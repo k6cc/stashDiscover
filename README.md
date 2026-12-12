@@ -51,4 +51,5 @@ lint/format/typecheck/build/单测/python 五道关，`pnpm dev:install` 能装�
 - 至少配置一个 stash-box 源。
 - 开发需要 Node.js ≥ 20 与 pnpm。
 
-开发笔记（`AGENTS.md`、`docs/`）只在本地保留，不提交到本仓库。
+开发笔记（`AGENTS.md`、`docs/dev/`）只在本地保留，不提交到本仓库。
+

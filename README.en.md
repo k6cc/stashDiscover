@@ -59,5 +59,5 @@ git-ignored `tools/local.json` (`{"url": ..., "apiKey": ..., "pluginDir": ...}`)
 - At least one stash-box source configured in Stash.
 - For development: Node.js ≥ 20 with `pnpm`.
 
-Development notes (`AGENTS.md`, `docs/`) are kept locally and are not committed
-to this repository.
+Development notes (`AGENTS.md`, `docs/dev/`) are kept locally and are not
+committed to this repository.

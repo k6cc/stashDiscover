@@ -26,4 +26,4 @@ tools/local.json
 *.zip
 # 开发笔记：本地保留，不进仓库（文件仍在磁盘上）
 AGENTS.md
-docs/
+docs/dev/
