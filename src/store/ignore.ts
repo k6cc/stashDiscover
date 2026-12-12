@@ -1,0 +1,490 @@
+/**
+ * 忽略名单：本机只存**判断用的 id 集**（`SSD:dp:ignore.v3`），服务端
+ * `meta-ignore.json` 是权威副本（记录带标题 / 封面等管理页字段）。
+ *
+ * 为什么本地不存快照：1 万场景 + 1 万演员的完整快照约 4.7MB，localStorage 装不下；
+ * id 集约 400KB，打开页面同步可读，列表过滤每帧都要问它。管理页的标题 / 搜索
+ * 走服务端 `meta_query`（一次 96 行）。
+ *
+ * 写：只把「这次新增 / 删除」排队，`meta_merge` 增量合并（300KB 切批）；
+ * stale 时 adopt 服务端 id 集后重放本批；条数上限由服务端按 `at` 淘汰，
+ * 它回传 `droppedKeys`，这里照着从本地删掉。
+ */
+import { metaMerge, metaQuery, type IgnoreIds } from "../api/meta";
+import { readJson, writeJson } from "./prefs-local";
+
+export const IGNORE_KEY = "SSD:dp:ignore.v3";
+export const IGNORE_CHANGED = "ssd:ignore-changed";
+export const IGNORE_BATCH_BYTES = 300_000;
+export const IGNORE_FLUSH_MS = 500;
+
+export type IgnoreKind = "scenes" | "performers";
+
+export interface IgnoreRecord {
+  at: number;
+  title?: string;
+  code?: string;
+  studio?: string;
+  date?: string;
+  /** 前几位演员名（服务端搜索用） */
+  p?: string[];
+  name?: string;
+  alias_list?: string[];
+}
+
+interface IgnoreState {
+  scenes: Record<string, 1>;
+  performers: Record<string, 1>;
+  trimmed: number;
+  rev: number;
+}
+
+export interface PendingOps {
+  scenes: Record<string, IgnoreRecord>;
+  performers: Record<string, IgnoreRecord>;
+  /** 键 = `kind\0endpoint:id` */
+  del: Record<string, 1>;
+}
+
+let memo: IgnoreState | null = null;
+let rev = 0;
+let pending: PendingOps = emptyPending();
+let timer = 0;
+let chain: Promise<void> = Promise.resolve();
+let booted: Promise<void> | null = null;
+
+function emptyPending(): PendingOps {
+  return { scenes: {}, performers: {}, del: {} };
+}
+
+export function ignoreKey(endpoint: string, id: string): string {
+  return `${String(endpoint ?? "").toLowerCase()}:${String(id ?? "").toLowerCase()}`;
+}
+
+function splitKey(key: string): [string, string] {
+  const cut = key.lastIndexOf(":");
+  return cut > 0 ? [key.slice(0, cut), key.slice(cut + 1)] : ["", key];
+}
+
+function clip(value: unknown, max: number): string {
+  const text = String(value ?? "").trim();
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+/** 场景忽略记录的最小集（管理页显示 + 服务端搜索） */
+export function sceneIgnoreRecord(scene: {
+  title: string;
+  code: string;
+  studio: string;
+  releaseDate: string;
+  performers: readonly { name: string }[];
+}): IgnoreRecord {
+  return {
+    at: Date.now(),
+    title: clip(scene.title, 200),
+    code: clip(scene.code, 40),
+    studio: clip(scene.studio, 80),
+    date: clip(scene.releaseDate, 20),
+    p: scene.performers
+      .map((performer) => clip(performer.name, 120))
+      .filter((name) => name !== "")
+      .slice(0, 4),
+  };
+}
+
+export function performerIgnoreRecord(performer: {
+  name: string;
+  aliases?: readonly string[];
+}): IgnoreRecord {
+  return {
+    at: Date.now(),
+    name: clip(performer.name, 120),
+    alias_list: (performer.aliases ?? [])
+      .map((alias) => clip(alias, 60))
+      .filter((alias) => alias !== "")
+      .slice(0, 12),
+  };
+}
+
+function flatIds(map: Record<string, string[]> | undefined, slot: Record<string, 1>): void {
+  for (const [endpoint, ids] of Object.entries(map ?? {})) {
+    for (const id of ids) {
+      if (id !== "") slot[ignoreKey(endpoint, id)] = 1;
+    }
+  }
+}
+
+function parseLocal(raw: unknown, state: IgnoreState): IgnoreState {
+  if (typeof raw !== "object" || raw === null) return state;
+  const row = raw as Record<string, unknown>;
+  const eps = row.eps;
+  if (typeof eps === "object" && eps !== null && Number(row.v) === 3) {
+    for (const [endpoint, group] of Object.entries(eps as Record<string, unknown>)) {
+      const entry = (group ?? {}) as { s?: unknown; p?: unknown };
+      for (const id of Array.isArray(entry.s) ? entry.s : []) {
+        if (typeof id === "string" && id !== "") state.scenes[ignoreKey(endpoint, id)] = 1;
+      }
+      for (const id of Array.isArray(entry.p) ? entry.p : []) {
+        if (typeof id === "string" && id !== "") state.performers[ignoreKey(endpoint, id)] = 1;
+      }
+    }
+  } else {
+    // 兼容更早的扁平快照（只取键）
+    for (const kind of ["scenes", "performers"] as const) {
+      const bag = row[kind];
+      if (typeof bag === "object" && bag !== null) {
+        for (const key of Object.keys(bag)) state[kind][key] = 1;
+      }
+    }
+  }
+  const trimmed = Number(row.trimmed ?? 0);
+  if (Number.isFinite(trimmed) && trimmed > 0) state.trimmed = Math.trunc(trimmed);
+  const storedRev = Number(row.rev ?? 0);
+  if (Number.isFinite(storedRev) && storedRev > 0) state.rev = Math.trunc(storedRev);
+  return state;
+}
+
+function serialize(state: IgnoreState): Record<string, unknown> {
+  const eps: Record<string, { s: string[]; p: string[] }> = {};
+  const put = (key: string, slot: "s" | "p"): void => {
+    const [endpoint, id] = splitKey(key);
+    if (endpoint === "" || id === "") return;
+    const group = eps[endpoint] ?? { s: [], p: [] };
+    group[slot].push(id);
+    eps[endpoint] = group;
+  };
+  for (const key of Object.keys(state.scenes)) put(key, "s");
+  for (const key of Object.keys(state.performers)) put(key, "p");
+  return { v: 3, rev: state.rev, trimmed: state.trimmed, eps };
+}
+
+/** 同步读本机 id 集（首屏列表过滤每帧都会问） */
+export function ignoreState(): IgnoreState {
+  if (memo !== null) return memo;
+  const state: IgnoreState = { scenes: {}, performers: {}, trimmed: 0, rev: 0 };
+  parseLocal(readJson<unknown>(IGNORE_KEY, null), state);
+  if (state.rev > 0) rev = state.rev;
+  memo = state;
+  return state;
+}
+
+function saveLocal(): void {
+  const state = ignoreState();
+  state.rev = rev;
+  writeJson(IGNORE_KEY, serialize(state));
+}
+
+export function ignoreRev(): number {
+  return rev;
+}
+
+export function ignoreTrimmed(): number {
+  return ignoreState().trimmed;
+}
+
+export function isSceneIgnored(endpoint: string, sceneId: string): boolean {
+  return ignoreState().scenes[ignoreKey(endpoint, sceneId)] === 1;
+}
+
+export function isPerformerIgnored(endpoint: string, stashId: string): boolean {
+  return ignoreState().performers[ignoreKey(endpoint, stashId)] === 1;
+}
+
+export function ignoredSceneKeys(): Record<string, 1> {
+  return ignoreState().scenes;
+}
+
+export function ignoreCount(): number {
+  const state = ignoreState();
+  return Object.keys(state.scenes).length + Object.keys(state.performers).length;
+}
+
+/** 导出：只带键（`endpoint:id`），换设备导入即可恢复忽略状态 */
+export function exportIgnoreKeys(): { scenes: string[]; performers: string[] } {
+  const state = ignoreState();
+  return {
+    scenes: Object.keys(state.scenes),
+    performers: Object.keys(state.performers),
+  };
+}
+
+/**
+ * 导入：只补本地没有的键，不覆盖已有记录与忽略时间。
+ * 导入的键没有标题等展示字段（管理页会显示成「已忽略的记录」），
+ * 之后在管理页恢复 / 重新忽略一次即可补全。
+ */
+export function importIgnoreKeys(input: {
+  scenes?: readonly string[];
+  performers?: readonly string[];
+}): number {
+  let added = 0;
+  const state = ignoreState();
+  for (const kind of ["scenes", "performers"] as const) {
+    for (const raw of input[kind] ?? []) {
+      const key = String(raw ?? "").trim();
+      if (key === "" || !key.includes(":") || state[kind][key] === 1) continue;
+      state[kind][key] = 1;
+      markAdd(kind, key, { at: Date.now() });
+      added++;
+    }
+  }
+  if (added > 0) {
+    saveLocal();
+    emitChanged();
+    scheduleFlush();
+  }
+  return added;
+}
+
+function emitChanged(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new CustomEvent(IGNORE_CHANGED));
+  } catch {
+    // 老浏览器：下一次交互重绘
+  }
+}
+
+/** 服务端 id 集覆盖本地（bootstrap / stale 用） */
+export function adoptIgnoreIds(ids: IgnoreIds | undefined, nextRev: number, trimmed = 0): void {
+  const state: IgnoreState = { scenes: {}, performers: {}, trimmed, rev: nextRev };
+  flatIds(ids?.scenes, state.scenes);
+  flatIds(ids?.performers, state.performers);
+  memo = state;
+  rev = nextRev;
+  saveLocal();
+}
+
+function markAdd(kind: IgnoreKind, key: string, record: IgnoreRecord): void {
+  delete pending.del[kind + "\u0000" + key];
+  pending[kind][key] = record;
+}
+
+function markDel(kind: IgnoreKind, key: string): void {
+  delete pending[kind][key];
+  pending.del[kind + "\u0000" + key] = 1;
+}
+
+function pendingCount(ops: PendingOps = pending): number {
+  return (
+    Object.keys(ops.scenes).length +
+    Object.keys(ops.performers).length +
+    Object.keys(ops.del).length
+  );
+}
+
+function scheduleFlush(): void {
+  if (timer !== 0) return;
+  timer = globalThis.setTimeout(() => {
+    timer = 0;
+    void flushIgnore();
+  }, IGNORE_FLUSH_MS);
+}
+
+/** 立即生效：先改内存 / 本地镜像，再排队合并到服务端 */
+export function ignoreScene(endpoint: string, sceneId: string, record: IgnoreRecord): void {
+  const key = ignoreKey(endpoint, sceneId);
+  ignoreState().scenes[key] = 1;
+  markAdd("scenes", key, { ...record, at: record.at || Date.now() });
+  saveLocal();
+  emitChanged();
+  scheduleFlush();
+}
+
+export function ignorePerformer(endpoint: string, stashId: string, record: IgnoreRecord): void {
+  const key = ignoreKey(endpoint, stashId);
+  ignoreState().performers[key] = 1;
+  markAdd("performers", key, { ...record, at: record.at || Date.now() });
+  saveLocal();
+  emitChanged();
+  scheduleFlush();
+}
+
+export function unignore(kind: IgnoreKind, key: string): void {
+  delete ignoreState()[kind][key];
+  markDel(kind, key);
+  saveLocal();
+  emitChanged();
+  scheduleFlush();
+}
+
+function dropLocalKeys(keys: readonly string[] | undefined): void {
+  if (keys === undefined || keys.length === 0) return;
+  const state = ignoreState();
+  for (const text of keys) {
+    const head = text.startsWith("scenes:")
+      ? "scenes"
+      : text.startsWith("performers:")
+        ? "performers"
+        : null;
+    if (head === null) continue;
+    delete state[head][text.slice(head.length + 1)];
+  }
+  saveLocal();
+}
+
+/** 把一批待写操作重新叠回本地（stale adopt 之后，界面不能丢这次操作） */
+function reapplyLocal(ops: PendingOps): void {
+  const state = ignoreState();
+  for (const key of Object.keys(ops.scenes)) state.scenes[key] = 1;
+  for (const key of Object.keys(ops.performers)) state.performers[key] = 1;
+  for (const text of Object.keys(ops.del)) {
+    const [kind, key] = text.split("\u0000") as [IgnoreKind, string];
+    if (kind === "scenes" || kind === "performers") delete state[kind][key];
+  }
+  saveLocal();
+}
+
+export interface IgnoreBatch {
+  del: string[];
+  add: { scenes: Record<string, IgnoreRecord>; performers: Record<string, IgnoreRecord> };
+}
+
+/**
+ * 按 300KB 切批（反代默认 1MB body，留三倍余量）；删除先发 —— 删比加便宜，
+ * 先让「恢复」落地。纯函数，供单测与 flush 共用。
+ */
+export function batchIgnoreOps(ops: PendingOps): IgnoreBatch[] {
+  const batches: IgnoreBatch[] = [];
+  let current: IgnoreBatch = {
+    del: [],
+    add: {
+      scenes: {} as Record<string, IgnoreRecord>,
+      performers: {} as Record<string, IgnoreRecord>,
+    },
+  };
+  let size = 2;
+  const flush = (): void => {
+    if (
+      current.del.length > 0 ||
+      Object.keys(current.add.scenes).length > 0 ||
+      Object.keys(current.add.performers).length > 0
+    ) {
+      batches.push(current);
+    }
+    current = { del: [], add: { scenes: {}, performers: {} } };
+    size = 2;
+  };
+  for (const text of Object.keys(ops.del)) {
+    const [kind, key] = text.split("\u0000") as [IgnoreKind, string];
+    const item = kind + ":" + key;
+    const bytes = item.length + 3;
+    if (size + bytes > IGNORE_BATCH_BYTES) flush();
+    current.del.push(item);
+    size += bytes;
+  }
+  for (const kind of ["scenes", "performers"] as const) {
+    for (const [key, record] of Object.entries(ops[kind])) {
+      const bytes = 400;
+      if (size + bytes > IGNORE_BATCH_BYTES) flush();
+      current.add[kind][key] = record;
+      size += bytes;
+    }
+  }
+  flush();
+  return batches;
+}
+
+async function submitSnapshot(ops: PendingOps, allowStale: boolean): Promise<boolean> {
+  for (const batch of batchIgnoreOps(ops)) {
+    try {
+      const result = await metaMerge("ignore", rev, batch.add, batch.del);
+      if (result.ok) {
+        rev = Number(result.rev ?? rev + 1);
+        const state = ignoreState();
+        if (typeof result.trimmed === "number") state.trimmed = result.trimmed;
+        saveLocal();
+        dropLocalKeys(result.droppedKeys);
+        continue;
+      }
+      if (result.stale === true && allowStale) {
+        // 别的设备先写过：服务端 id 集为准，叠回这批后带新 rev 重发一次
+        adoptIgnoreIds(result.ids, Number(result.rev ?? 0));
+        reapplyLocal(ops);
+        return submitSnapshot(ops, false);
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function mergePendingBack(ops: PendingOps): void {
+  for (const [key, record] of Object.entries(ops.scenes)) {
+    if (pending.scenes[key] === undefined) pending.scenes[key] = record;
+  }
+  for (const [key, record] of Object.entries(ops.performers)) {
+    if (pending.performers[key] === undefined) pending.performers[key] = record;
+  }
+  for (const text of Object.keys(ops.del)) {
+    if (pending.del[text] === undefined) pending.del[text] = 1;
+  }
+}
+
+/** 把排队的新增 / 删除合并到服务端；失败保留 pending，下次触发再试 */
+export function flushIgnore(): Promise<void> {
+  if (timer !== 0) {
+    globalThis.clearTimeout(timer);
+    timer = 0;
+  }
+  if (pendingCount() === 0) return chain;
+  chain = chain
+    .then(async () => {
+      const snapshot = pending;
+      pending = emptyPending();
+      if (pendingCount(snapshot) === 0) return;
+      const ok = await submitSnapshot(snapshot, true);
+      if (!ok) mergePendingBack(snapshot);
+    })
+    .catch(() => {
+      // submitSnapshot 内部已兜住失败
+    });
+  return chain;
+}
+
+/**
+ * 首屏对齐服务端：先只问 rev（很小）；版本不同就拉 id 集重建本地，
+ * 服务端为空而本地有记录时增量补推一次（幂等）。
+ */
+export function bootstrapIgnore(): Promise<void> {
+  if (booted !== null) return booted;
+  booted = (async () => {
+    try {
+      const peek = await metaQuery({ kind: "scenes", limit: 0 });
+      if (peek.ok !== true) return;
+      const serverRev = Number(peek.rev ?? 0);
+      const trimmed = Number(peek.trimmed ?? 0) || 0;
+      const local = ignoreState();
+      const localCount = Object.keys(local.scenes).length + Object.keys(local.performers).length;
+      if (serverRev === 0) {
+        rev = 0;
+        if (localCount > 0) {
+          // 服务端没有文件、本地却有：补推一次（之前的写失败或服务器被清）
+          for (const key of Object.keys(local.scenes)) {
+            markAdd("scenes", key, { at: Date.now() });
+          }
+          for (const key of Object.keys(local.performers)) {
+            markAdd("performers", key, { at: Date.now() });
+          }
+          await flushIgnore();
+        }
+        return;
+      }
+      rev = serverRev;
+      if (local.rev === serverRev && localCount > 0) {
+        local.trimmed = trimmed;
+        saveLocal();
+        return;
+      }
+      const full = await metaQuery({ kind: "scenes", idsOnly: true });
+      if (full.ok !== true || full.ids === undefined) return;
+      adoptIgnoreIds(full.ids, serverRev, trimmed);
+      emitChanged();
+    } catch {
+      // 通道不可用：继续用本机 id 集；写入时 stale 会再对一次
+    }
+  })().catch(() => {});
+  return booted;
+}

@@ -91,3 +91,212 @@ export async function favoritePerformers(): Promise<StashFavoritePerformer[]> {
         .map((link) => ({ endpoint: link.endpoint, stashId: link.stash_id })),
     }));
 }
+
+interface OwnedScenesQuery {
+  findScenes?: {
+    scenes?: {
+      code?: string;
+      stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+    }[];
+  };
+}
+
+/**
+ * 全库已拥有键：`endpoint:stash_id`（小写）。
+ * 发现页用它把已入库的场景从列表里摘掉（与旧实现 §4.3 同口径）。
+ */
+export async function ownedSceneKeys(): Promise<Set<string>> {
+  const data = await gql<OwnedScenesQuery>(
+    "query{findScenes(scene_filter:{stash_id_endpoint:{modifier:NOT_NULL}},filter:{per_page:-1})" +
+      "{scenes{code stash_ids{endpoint stash_id}}}}",
+  );
+  const keys = new Set<string>();
+  for (const scene of data.findScenes?.scenes ?? []) {
+    for (const link of scene.stash_ids ?? []) {
+      if (typeof link.endpoint === "string" && typeof link.stash_id === "string") {
+        keys.add(`${link.endpoint.toLowerCase()}:${link.stash_id.toLowerCase()}`);
+      }
+    }
+  }
+  return keys;
+}
+
+/** 入库：本地索引、判重、建库（P8）──────────────────────────────────────── */
+
+interface SceneIdQuery {
+  bySid?: { scenes?: { id?: string }[] };
+  byCode?: { scenes?: { id?: string }[] };
+}
+
+/** 库内是否已有这条场景：`endpoint+stash_id` 优先，番号只在开关打开时参与 */
+export async function findExistingScene(
+  endpoint: string,
+  sceneId: string,
+  code: string,
+  useCode: boolean,
+): Promise<string | null> {
+  const trimmedCode = String(code ?? "").trim();
+  const withCode = useCode && trimmedCode !== "";
+  const fields =
+    "bySid:findScenes(scene_filter:{stash_id_endpoint:{endpoint:$ep,stash_id:$sid,modifier:EQUALS}},filter:{per_page:1}){scenes{id}}" +
+    (withCode
+      ? " byCode:findScenes(scene_filter:{code:{value:$code,modifier:EQUALS}},filter:{per_page:1}){scenes{id}}"
+      : "");
+  const query = `query($ep:String!,$sid:String!${withCode ? ",$code:String!" : ""}){${fields}}`;
+  const data = await gql<SceneIdQuery>(
+    query,
+    withCode
+      ? { ep: String(endpoint).toLowerCase(), sid: String(sceneId), code: trimmedCode }
+      : { ep: String(endpoint).toLowerCase(), sid: String(sceneId) },
+  );
+  return data.bySid?.scenes?.[0]?.id ?? (withCode ? (data.byCode?.scenes?.[0]?.id ?? null) : null);
+}
+
+export interface LocalPerformerRow {
+  id: string;
+  name: string;
+  aliases: string[];
+  stashIds: { endpoint: string; stashId: string }[];
+}
+
+interface LocalPerformersQuery {
+  findPerformers?: {
+    performers?: {
+      id?: string;
+      name?: string;
+      alias_list?: string[] | null;
+      stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+    }[];
+  };
+}
+
+export async function localPerformerRows(): Promise<LocalPerformerRow[]> {
+  const data = await gql<LocalPerformersQuery>(
+    "query{findPerformers(filter:{per_page:-1})" +
+      "{performers{id name alias_list stash_ids{endpoint stash_id}}}}",
+  );
+  return (data.findPerformers?.performers ?? [])
+    .filter(
+      (row): row is typeof row & { id: string } => typeof row.id === "string" && row.id !== "",
+    )
+    .map((row) => ({
+      id: row.id,
+      name: typeof row.name === "string" ? row.name : "",
+      aliases: Array.isArray(row.alias_list) ? row.alias_list : [],
+      stashIds: (row.stash_ids ?? [])
+        .filter(
+          (link): link is { endpoint: string; stash_id: string } =>
+            typeof link.endpoint === "string" &&
+            link.endpoint !== "" &&
+            typeof link.stash_id === "string" &&
+            link.stash_id !== "",
+        )
+        .map((link) => ({ endpoint: link.endpoint, stashId: link.stash_id })),
+    }));
+}
+
+interface TagRowsQuery {
+  findTags?: { tags?: { id?: string; name?: string }[] };
+}
+
+/** 标签索引：小写名字 → id */
+export async function localTagIndex(): Promise<Record<string, string>> {
+  const data = await gql<TagRowsQuery>("query{findTags(filter:{per_page:-1}){tags{id name}}}");
+  const out: Record<string, string> = {};
+  for (const row of data.findTags?.tags ?? []) {
+    if (typeof row.id === "string" && typeof row.name === "string" && row.name !== "") {
+      out[row.name.toLowerCase()] = row.id;
+    }
+  }
+  return out;
+}
+
+export interface LocalStudioRow {
+  id: string;
+  name: string;
+  stashIds: { endpoint: string; stashId: string }[];
+}
+
+interface StudioRowsQuery {
+  findStudios?: {
+    studios?: {
+      id?: string;
+      name?: string;
+      stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+    }[];
+  };
+}
+
+export async function localStudioRows(): Promise<LocalStudioRow[]> {
+  const data = await gql<StudioRowsQuery>(
+    "query{findStudios(filter:{per_page:-1}){studios{id name stash_ids{endpoint stash_id}}}}",
+  );
+  return (data.findStudios?.studios ?? [])
+    .filter(
+      (row): row is typeof row & { id: string } => typeof row.id === "string" && row.id !== "",
+    )
+    .map((row) => ({
+      id: row.id,
+      name: typeof row.name === "string" ? row.name : "",
+      stashIds: (row.stash_ids ?? [])
+        .filter(
+          (link): link is { endpoint: string; stash_id: string } =>
+            typeof link.endpoint === "string" &&
+            link.endpoint !== "" &&
+            typeof link.stash_id === "string" &&
+            link.stash_id !== "",
+        )
+        .map((link) => ({ endpoint: link.endpoint, stashId: link.stash_id })),
+    }));
+}
+
+async function createId(
+  mutation: string,
+  input: Record<string, unknown>,
+  field: string,
+): Promise<string> {
+  const data = await gql<Record<string, { id?: string } | undefined>>(mutation, { input });
+  const id = data[field]?.id;
+  if (typeof id !== "string" || id === "") throw new AppError("source", "创建返回空结果");
+  return id;
+}
+
+export async function performerCreate(input: Record<string, unknown>): Promise<string> {
+  return createId(
+    "mutation($input:PerformerCreateInput!){performerCreate(input:$input){id}}",
+    input,
+    "performerCreate",
+  );
+}
+
+export async function studioCreate(input: Record<string, unknown>): Promise<string> {
+  return createId(
+    "mutation($input:StudioCreateInput!){studioCreate(input:$input){id}}",
+    input,
+    "studioCreate",
+  );
+}
+
+export async function tagCreate(name: string): Promise<string> {
+  return createId(
+    "mutation($input:TagCreateInput!){tagCreate(input:$input){id}}",
+    { name },
+    "tagCreate",
+  );
+}
+
+export async function sceneCreate(input: Record<string, unknown>): Promise<string> {
+  return createId(
+    "mutation($input:SceneCreateInput!){sceneCreate(input:$input){id}}",
+    input,
+    "sceneCreate",
+  );
+}
+
+export async function sceneUpdate(input: Record<string, unknown>): Promise<string> {
+  return createId(
+    "mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}",
+    input,
+    "sceneUpdate",
+  );
+}

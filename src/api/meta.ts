@@ -39,3 +39,57 @@ export async function metaPut<T>(name: MetaName, rev: number, data: T): Promise<
 export async function metaPatch<T>(name: MetaName, rev: number, data: T): Promise<MetaWriteResult> {
   return runPluginOp<MetaWriteResult>({ mode: "meta_patch", name, rev, data });
 }
+
+/** 忽略名单的 id 集：按源分组（服务端 `_ignore_ids` 的形状） */
+export interface IgnoreIds {
+  scenes: Record<string, string[]>;
+  performers: Record<string, string[]>;
+}
+
+export interface MetaMergeResult {
+  ok: boolean;
+  rev?: number;
+  error?: string;
+  stale?: boolean;
+  ids?: IgnoreIds;
+  added?: number;
+  deleted?: number;
+  dropped?: number;
+  droppedKeys?: string[];
+  trimmed?: number;
+}
+
+/** 忽略名单增量合并：只传本批新增 / 删除，服务端读旧文件合并后写回 */
+export async function metaMerge(
+  name: "ignore",
+  rev: number,
+  add: { scenes: Record<string, unknown>; performers: Record<string, unknown> },
+  del: string[],
+): Promise<MetaMergeResult> {
+  return runPluginOp<MetaMergeResult>({ mode: "meta_merge", name, rev, add, del });
+}
+
+export interface MetaQueryArgs {
+  kind: "scenes" | "performers";
+  q?: string;
+  offset?: number;
+  limit?: number;
+  idsOnly?: boolean;
+}
+
+export interface MetaQueryResult {
+  ok: boolean;
+  error?: string;
+  rev?: number;
+  trimmed?: number;
+  total?: number;
+  offset?: number;
+  limit?: number;
+  ids?: IgnoreIds;
+  rows?: Record<string, unknown>[];
+}
+
+/** 忽略管理页分块读：offset / limit 切片 + 服务端搜索 */
+export async function metaQuery(args: MetaQueryArgs): Promise<MetaQueryResult> {
+  return runPluginOp<MetaQueryResult>({ mode: "meta_query", name: "ignore", ...args });
+}
