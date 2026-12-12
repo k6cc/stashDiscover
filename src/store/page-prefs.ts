@@ -22,6 +22,8 @@ export interface PagePrefs {
   popRange?: number;
   /** 性别偏好（P11 设置页接线，当前只有默认值） */
   genderFilter?: string[];
+  /** 预告是否计入统计 / 未读（默认关） */
+  notifyPreviewScenes?: boolean;
 }
 
 export function readPagePrefs(): PagePrefs {

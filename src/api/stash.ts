@@ -46,3 +46,48 @@ export async function gql<T>(query: string, variables?: Record<string, unknown>)
 
   return body.data;
 }
+
+/** 库内收藏演员（含 stash-box 关联）：关注页「从收藏导入」用 */
+export interface StashFavoritePerformer {
+  id: string;
+  name: string;
+  image: string | null;
+  stashIds: { endpoint: string; stashId: string }[];
+}
+
+interface FavoritePerformersQuery {
+  findPerformers?: {
+    performers?: {
+      id?: string;
+      name?: string;
+      image_path?: string | null;
+      stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+    }[];
+  };
+}
+
+export async function favoritePerformers(): Promise<StashFavoritePerformer[]> {
+  const data = await gql<FavoritePerformersQuery>(
+    "query{findPerformers(performer_filter:{filter_favorites:true},filter:{per_page:-1})" +
+      "{performers{id name image_path stash_ids{endpoint stash_id}}}}",
+  );
+  const rows = data.findPerformers?.performers ?? [];
+  return rows
+    .filter(
+      (row): row is typeof row & { id: string } => typeof row.id === "string" && row.id !== "",
+    )
+    .map((row) => ({
+      id: row.id,
+      name: typeof row.name === "string" ? row.name : "",
+      image: typeof row.image_path === "string" && row.image_path !== "" ? row.image_path : null,
+      stashIds: (row.stash_ids ?? [])
+        .filter(
+          (link): link is { endpoint: string; stash_id: string } =>
+            typeof link.endpoint === "string" &&
+            link.endpoint !== "" &&
+            typeof link.stash_id === "string" &&
+            link.stash_id !== "",
+        )
+        .map((link) => ({ endpoint: link.endpoint, stashId: link.stash_id })),
+    }));
+}

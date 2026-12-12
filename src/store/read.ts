@@ -1,0 +1,207 @@
+/**
+ * 已读记录：本机镜像 `SSD:dp:read.v1` + 服务端 `meta-read.json`。
+ *
+ * 键与旧实现逐字一致：`<endpoint>:<sceneId>`（两段都转小写），换装不迁移。
+ * 过期规则 = max(7 天, (回看窗口 + 7) 天)，窗口不限（0）给 10 年；清理必须挂在
+ * **读**路径上，否则一批过期记录会一直把未读算成已读。
+ *
+ * 写入是最热的一条路径（快速翻场景时一秒十几条）：内存先记、1.5 秒静默后批量
+ * `meta_patch` 合并；失败静默、保留本机记录，等下一次触发再发（不弹提示）。
+ */
+import { metaGet, metaPatch, metaPut } from "../api/meta";
+import { readJson, readRaw, writeJson, writeRaw } from "./prefs-local";
+
+export const READ_KEY = "SSD:dp:read.v1";
+export const READ_SEEDED_KEY = "SSD:dp:read.seeded.v1";
+export const READ_FLUSH_MS = 1500;
+export const READ_TTL_MIN_MS = 7 * 24 * 3600 * 1000;
+/** 服务端合并时拿不到窗口：按镜像默认窗口（30 天）算 TTL */
+const READ_DEFAULT_WINDOW_DAYS = 30;
+
+export interface ReadStore {
+  marks: Record<string, number>;
+}
+
+let cache: ReadStore | null = null;
+let rev = 0;
+let batch: Record<string, number> = {};
+let dirty = false;
+let timer = 0;
+let chain: Promise<void> = Promise.resolve();
+let booted: Promise<void> | null = null;
+
+export function readSceneKey(endpoint: string, sceneId: string): string {
+  return `${String(endpoint).toLowerCase()}:${String(sceneId).toLowerCase()}`;
+}
+
+/** 过期时间：窗口 + 7 天；窗口不限（0）时给 10 年（等于不过期，但留个上限） */
+export function readTtlMs(windowDays: number): number {
+  const days = Number.isFinite(windowDays) ? Math.trunc(windowDays) : 0;
+  if (days <= 0) return 3650 * 24 * 3600 * 1000;
+  return Math.max(READ_TTL_MIN_MS, (days + 7) * 24 * 3600 * 1000);
+}
+
+/** 就地清过期项；返回是否真的删了东西（调用方决定要不要落盘） */
+export function pruneReadMarks(store: ReadStore, windowDays: number, now = Date.now()): boolean {
+  const ttl = readTtlMs(windowDays);
+  let dirtyNow = false;
+  for (const key of Object.keys(store.marks)) {
+    const at = store.marks[key] ?? 0;
+    if (now - at > ttl) {
+      delete store.marks[key];
+      dirtyNow = true;
+    }
+  }
+  return dirtyNow;
+}
+
+function marksOf(data: unknown): Record<string, number> {
+  const marks = (data as { marks?: unknown } | null)?.marks;
+  if (typeof marks !== "object" || marks === null) return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(marks as Record<string, unknown>)) {
+    const at = Number(value);
+    if (key !== "" && Number.isFinite(at) && at > 0) out[key] = at;
+  }
+  return out;
+}
+
+/** 本机镜像（首次读会整片解析一次；解析不了就当空） */
+export function readMarksStore(): ReadStore {
+  if (cache !== null) return cache;
+  const raw = readJson<unknown>(READ_KEY, null);
+  cache = { marks: marksOf(raw) };
+  return cache;
+}
+
+function writeMarks(store: ReadStore): void {
+  cache = store;
+  writeJson(READ_KEY, store);
+}
+
+export function isRead(endpoint: string, sceneId: string): boolean {
+  return readMarksStore().marks[readSceneKey(endpoint, sceneId)] !== undefined;
+}
+
+function scheduleFlush(): void {
+  if (timer !== 0) return;
+  timer = globalThis.setTimeout(() => {
+    timer = 0;
+    void flushRead();
+  }, READ_FLUSH_MS);
+}
+
+/** 记一条已读（同步、立即生效；服务器提交在 1.5 秒后合并发送） */
+export function markRead(endpoint: string, sceneId: string): void {
+  const store = readMarksStore();
+  const key = readSceneKey(endpoint, sceneId);
+  const now = Date.now();
+  store.marks[key] = now;
+  batch[key] = now;
+  dirty = true;
+  writeMarks(store);
+  scheduleFlush();
+}
+
+export function markReadAll(pairs: ReadonlyArray<readonly [string, string]>): void {
+  for (const [endpoint, sceneId] of pairs) markRead(endpoint, sceneId);
+  void flushRead();
+}
+
+async function submitRead(snapshot: Record<string, number>, allowStale: boolean): Promise<boolean> {
+  try {
+    const result = await metaPatch("read", rev, snapshot);
+    if (result.ok) {
+      rev = Number(result.rev ?? rev + 1);
+      // 服务端已收下这一批：把快照并回本机（bootstrap 可能刚用服务端版本覆盖过缓存）
+      const store = readMarksStore();
+      for (const [key, at] of Object.entries(snapshot)) {
+        if ((store.marks[key] ?? 0) < at) store.marks[key] = at;
+      }
+      writeMarks(store);
+      return true;
+    }
+    if (result.stale === true && allowStale) {
+      // 别的设备先写过：并集（取更大时间戳）后带新 rev 重发本批，只重来一次
+      const server = await metaGet<{ marks?: Record<string, number> }>("read");
+      const merged: Record<string, number> = { ...marksOf(server.data) };
+      for (const [key, at] of Object.entries(readMarksStore().marks)) {
+        if ((merged[key] ?? 0) < at) merged[key] = at;
+      }
+      rev = server.rev;
+      writeMarks({ marks: merged });
+      return submitRead(snapshot, false);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function submit(): Promise<void> {
+  if (!dirty) return;
+  await bootstrapRead(READ_DEFAULT_WINDOW_DAYS);
+  if (!dirty) return;
+  const snapshot = batch;
+  batch = {};
+  dirty = false;
+  if (Object.keys(snapshot).length === 0) return;
+  const ok = await submitRead(snapshot, true);
+  if (!ok) {
+    // 失败：本机记录保留，本批放回去等下一次触发；不自动重试、不弹提示
+    batch = { ...snapshot, ...batch };
+    dirty = true;
+  }
+}
+
+/** 立即提交攒着的这批（页面隐藏 / 关闭 / 全部已读时调用） */
+export function flushRead(): Promise<void> {
+  if (timer !== 0) {
+    globalThis.clearTimeout(timer);
+    timer = 0;
+  }
+  if (!dirty) return chain;
+  chain = chain.then(submit).catch(() => {
+    // submit 自己已兜住失败；这里只防链断掉
+  });
+  return chain;
+}
+
+/**
+ * 首屏对齐服务端：服务端有数据就整份接管（本机多出来的不合并）；服务端为空、
+ * 本机有旧记录且没迁移过时，用 meta_put 一次性上传（换装迁移）。
+ * 失败不抛：通道不可用时继续用本机镜像，提交时再对 rev。
+ */
+export function bootstrapRead(windowDays = READ_DEFAULT_WINDOW_DAYS): Promise<void> {
+  if (booted !== null) return booted;
+  booted = (async () => {
+    const local = readMarksStore();
+    if (pruneReadMarks(local, windowDays)) writeMarks(local);
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", () => void flushRead());
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") void flushRead();
+      });
+    }
+    try {
+      const server = await metaGet<{ marks?: Record<string, number> }>("read");
+      rev = server.rev;
+      const serverMarks = marksOf(server.data);
+      const localKeys = Object.keys(local.marks);
+      if (
+        Object.keys(serverMarks).length === 0 &&
+        localKeys.length > 0 &&
+        readRaw(READ_SEEDED_KEY) !== "1"
+      ) {
+        writeRaw(READ_SEEDED_KEY, "1");
+        const result = await metaPut("read", rev, { marks: { ...local.marks } });
+        if (result.ok) rev = Number(result.rev ?? rev + 1);
+        return;
+      }
+      writeMarks({ marks: serverMarks });
+    } catch {
+      // 通道不可用：保留本机
+    }
+  })().catch(() => {});
+  return booted;
+}

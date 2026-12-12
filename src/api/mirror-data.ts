@@ -25,6 +25,9 @@ import { gql } from "./stash";
 /** 元数据超过这个年龄才值得让服务端回源站补一轮 */
 const SYNC_UPDATE_MS = 12 * 60 * 60 * 1000;
 
+/** 同一源的刷新只跑一轮：发现页与角标轮询可能同时触发，别让服务端写两次 */
+const inflightRefresh = new Map<string, Promise<RefreshOutcome>>();
+
 export interface DiscoverSource {
   host: string;
   endpoint: string;
@@ -173,48 +176,60 @@ export function createMirrorData(): DiscoverData {
     async refresh(host, options = {}) {
       const target = host ?? (await pickHost());
       if (target === null) throw new AppError("source", "还没有可用的数据源");
-
-      const local = await mirrorDeps();
-      const before = await assemble(local, target, "perf");
-      const beforeRows = before?.scenes.length ?? 0;
-
-      const catalog = await catalogOf(target);
-      const windowDays = DEFAULT_MIRROR_WINDOW_DAYS;
-      const cachedDays = Number(catalog?.windowDays ?? 0);
-      const mode =
-        options.force === true || catalog === null || needsFullRefetch(cachedDays, windowDays)
-          ? "full"
-          : "incr";
-
-      const result = await runPluginOp<SyncFetchResult>({
-        mode: "sync_fetch",
-        host: target,
-        syncMode: mode,
-        windowDays,
+      const running = inflightRefresh.get(target);
+      if (running !== undefined) return running;
+      const task = refreshTarget(target, options).finally(() => {
+        inflightRefresh.delete(target);
       });
-      const row = result.sources?.[0];
-      if (!row) {
-        const skipped = result.skipped?.[0];
-        throw skipped === undefined
-          ? new AppError("source", "这个源这一轮没有取到数据")
-          : skippedReason(String(skipped.reason ?? ""));
-      }
-      if (row.ok === false) throw classifySourceError(String(row.error ?? ""));
-
-      const info = await pull(local, target, { full: catalog === null || options.force === true });
-      const dataset = await readLocal(target, false);
-      const items = dataset?.items ?? [];
-      return {
-        host: target,
-        sourceName: dataset?.sourceName ?? target,
-        items,
-        generatedAt: dataset?.generatedAt ?? info.generatedAt,
-        stale: false,
-        added: Math.max(0, items.length - beforeRows),
-        changed: info.changed.length,
-      };
+      inflightRefresh.set(target, task);
+      return task;
     },
   };
+
+  async function refreshTarget(
+    target: string,
+    options: { force?: boolean },
+  ): Promise<RefreshOutcome> {
+    const local = await mirrorDeps();
+    const before = await assemble(local, target, "perf");
+    const beforeRows = before?.scenes.length ?? 0;
+
+    const catalog = await catalogOf(target);
+    const windowDays = DEFAULT_MIRROR_WINDOW_DAYS;
+    const cachedDays = Number(catalog?.windowDays ?? 0);
+    const mode =
+      options.force === true || catalog === null || needsFullRefetch(cachedDays, windowDays)
+        ? "full"
+        : "incr";
+
+    const result = await runPluginOp<SyncFetchResult>({
+      mode: "sync_fetch",
+      host: target,
+      syncMode: mode,
+      windowDays,
+    });
+    const row = result.sources?.[0];
+    if (!row) {
+      const skipped = result.skipped?.[0];
+      throw skipped === undefined
+        ? new AppError("source", "这个源这一轮没有取到数据")
+        : skippedReason(String(skipped.reason ?? ""));
+    }
+    if (row.ok === false) throw classifySourceError(String(row.error ?? ""));
+
+    const info = await pull(local, target, { full: catalog === null || options.force === true });
+    const dataset = await readLocal(target, false);
+    const items = dataset?.items ?? [];
+    return {
+      host: target,
+      sourceName: dataset?.sourceName ?? target,
+      items,
+      generatedAt: dataset?.generatedAt ?? info.generatedAt,
+      stale: false,
+      added: Math.max(0, items.length - beforeRows),
+      changed: info.changed.length,
+    };
+  }
 }
 
 /** 镜像多久算旧、值得让服务端补一轮（页头/角标也读它） */
