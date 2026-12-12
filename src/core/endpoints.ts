@@ -14,6 +14,33 @@ export function hostOf(endpoint: string): string {
   }
 }
 
+/**
+ * 端点比对用的裸键：小写、去协议/路径。
+ * Stash 里有的人把端点写成 `javstash`，源配置里是 `https://javstash.org/graphql`，
+ * 这两个要认成同一个源。
+ */
+export function endpointKey(endpoint: string): string {
+  const raw = String(endpoint ?? "")
+    .trim()
+    .toLowerCase();
+  if (raw === "") return "";
+  const withScheme = raw.includes("://") ? raw : `https://${raw}`;
+  try {
+    return new URL(withScheme).host.replace(/^www\./i, "");
+  } catch {
+    return raw.replace(/\/+$/, "").split("/")[0] ?? "";
+  }
+}
+
+/** 同一个源：裸键相等，或一方是另一方的域名前缀（`javstash` ↔ `javstash.org`） */
+export function sameBoxEndpoint(a: string, b: string): boolean {
+  const left = endpointKey(a);
+  const right = endpointKey(b);
+  if (left === "" || right === "") return left === right;
+  if (left === right) return true;
+  return left.startsWith(`${right}.`) || right.startsWith(`${left}.`);
+}
+
 /** 局域网 / 本机源：改写成公网域名或 https 只会更连不上，一律不动 */
 export function isLocalHost(hostname: string): boolean {
   const host = String(hostname ?? "").toLowerCase();

@@ -250,6 +250,128 @@ export async function localStudioRows(): Promise<LocalStudioRow[]> {
     }));
 }
 
+export interface LocalEntityStashId {
+  endpoint: string;
+  stashId: string;
+}
+
+function toStashIds(
+  rows: { endpoint?: string; stash_id?: string }[] | null | undefined,
+): LocalEntityStashId[] {
+  return (rows ?? [])
+    .filter(
+      (link): link is { endpoint: string; stash_id: string } =>
+        typeof link.endpoint === "string" &&
+        link.endpoint !== "" &&
+        typeof link.stash_id === "string" &&
+        link.stash_id !== "",
+    )
+    .map((link) => ({ endpoint: link.endpoint, stashId: link.stash_id }));
+}
+
+export interface LocalPerformerDetail {
+  id: string;
+  name: string;
+  stashIds: LocalEntityStashId[];
+}
+
+interface PerformerDetailQuery {
+  findPerformer?: {
+    id?: string;
+    name?: string;
+    stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+  } | null;
+}
+
+/** 详情页 tab：按本地 id 读演员（含全部 stash-box 关联） */
+export async function findPerformerById(id: string): Promise<LocalPerformerDetail | null> {
+  const data = await gql<PerformerDetailQuery>(
+    "query($id:ID!){findPerformer(id:$id){id name stash_ids{endpoint stash_id}}}",
+    { id },
+  );
+  const row = data.findPerformer;
+  if (!row || typeof row.id !== "string" || row.id === "") return null;
+  return {
+    id: row.id,
+    name: typeof row.name === "string" ? row.name : "",
+    stashIds: toStashIds(row.stash_ids),
+  };
+}
+
+export interface LocalStudioChildDetail {
+  id: string;
+  name: string;
+  stashIds: LocalEntityStashId[];
+}
+
+export interface LocalStudioDetail {
+  id: string;
+  name: string;
+  stashIds: LocalEntityStashId[];
+  /** 本地子厂牌：母厂牌页要把它们的源站编号一起查 */
+  children: LocalStudioChildDetail[];
+}
+
+interface StudioDetailQuery {
+  findStudio?: {
+    id?: string;
+    name?: string;
+    stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+    child_studios?:
+      | {
+          id?: string;
+          name?: string;
+          stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+        }[]
+      | null;
+  } | null;
+}
+
+/** 详情页 tab：按本地 id 读工作室 + 直接子厂牌 */
+export async function findStudioById(id: string): Promise<LocalStudioDetail | null> {
+  const data = await gql<StudioDetailQuery>(
+    "query($id:ID!){findStudio(id:$id){id name stash_ids{endpoint stash_id}" +
+      "child_studios{id name stash_ids{endpoint stash_id}}}}",
+    { id },
+  );
+  const row = data.findStudio;
+  if (!row || typeof row.id !== "string" || row.id === "") return null;
+  return {
+    id: row.id,
+    name: typeof row.name === "string" ? row.name : "",
+    stashIds: toStashIds(row.stash_ids),
+    children: (row.child_studios ?? [])
+      .filter(
+        (child): child is typeof child & { id: string } =>
+          typeof child.id === "string" && child.id !== "",
+      )
+      .map((child) => ({
+        id: child.id,
+        name: typeof child.name === "string" ? child.name : "",
+        stashIds: toStashIds(child.stash_ids),
+      })),
+  };
+}
+
+/** 把演员在源站找到的编号写回库内（保留原有其它源的关联） */
+export async function updatePerformerStashIds(
+  performerId: string,
+  links: readonly LocalEntityStashId[],
+): Promise<void> {
+  const data = await gql<{ performerUpdate?: { id?: string } | null }>(
+    "mutation($input:PerformerUpdateInput!){performerUpdate(input:$input){id}}",
+    {
+      input: {
+        id: performerId,
+        stash_ids: links.map((link) => ({ endpoint: link.endpoint, stash_id: link.stashId })),
+      },
+    },
+  );
+  if (typeof data.performerUpdate?.id !== "string" || data.performerUpdate.id === "") {
+    throw new AppError("source", "performerUpdate 返回空结果");
+  }
+}
+
 async function createId(
   mutation: string,
   input: Record<string, unknown>,
