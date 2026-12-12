@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -895,6 +896,181 @@ def _meta_ids(data):
     return 0
 
 
+# ─── 忽略名单：增量合并 + 分块查询（与前端 store/ignore.ts 同口径）──────────
+# 忽略记录按 `endpoint:id` 存在 meta-ignore.json 的 scenes / performers 两张表里。
+# 满额 1 万 + 1 万约 4.7MB：每次点忽略都整包上传会撞反代 1MB body 上限，所以写走
+# 增量合并（meta_merge），管理页按块读（meta_query，一屏 96 行）。
+IGNORE_MAX_PER_KIND = 10000
+IGNORE_MERGE_MAX = 5000
+META_QUERY_MAX = 200
+
+_IGN_SKIP = re.compile(r"[\s\u00b7\u3001\uff0c,\u3002/\-\u2014_\u30fb]+")
+
+
+def ign_norm(value):
+    """搜索归一化：NFKC + 小写 + 去掉分隔符（与前端 ignNorm 逐字一致）。"""
+    if not value:
+        return ""
+    return _IGN_SKIP.sub("", unicodedata.normalize("NFKC", str(value)).lower())
+
+
+def ign_hay(kind, rec):
+    """搜索用的一整串：场景 = 标题+番号+工作室+演员名，演员 = 名字+别名。"""
+    if kind == "performers":
+        parts = [rec.get("name")] + list(rec.get("alias_list") or [])
+    else:
+        parts = [rec.get("title"), rec.get("code"), rec.get("studio")] + list(rec.get("p") or [])
+    return ign_norm(" ".join(str(x) for x in parts if x))
+
+
+def _ignore_ids(data):
+    """记录表 → 按源分组的 id 集：{scenes:{ep:[sid]}, performers:{ep:[sid]}}。"""
+    out = {"scenes": {}, "performers": {}}
+    for kind in ("scenes", "performers"):
+        bag = (data or {}).get(kind) if isinstance((data or {}).get(kind), dict) else {}
+        for key in bag.keys():
+            ep, _, sid = str(key).rpartition(":")
+            out[kind].setdefault(ep, []).append(sid)
+    return out
+
+
+def do_meta_merge(args, root=None):
+    """增量合并忽略名单：只收这批新增 / 删除，服务端读旧文件合并后写回。
+
+    stale 时把服务器那份 id 集带回去，前端 adopt 后重放本批（这次操作不丢）。
+    条数上限由服务端裁决（前端只有 id 集，没有 at 排不出新旧），被淘汰的键
+    放在 droppedKeys 里回传，前端照着从本地 id 集删掉。
+    """
+    name = _norm_meta(_arg(args, "name", ""))
+    if name != "ignore":
+        raise ValueError("meta_merge only supports ignore")
+    rev = int(_arg(args, "rev", 0) or 0)
+    add = _arg(args, "add", None)
+    if add is None:
+        add = {}
+    if not isinstance(add, dict):
+        raise ValueError("meta_merge add must be an object")
+    dels = _arg(args, "del", None)
+    if dels is None:
+        dels = []
+    if not isinstance(dels, list):
+        raise ValueError("meta_merge del must be a list")
+    add_scenes = add.get("scenes") if isinstance(add.get("scenes"), dict) else {}
+    add_perfs = add.get("performers") if isinstance(add.get("performers"), dict) else {}
+    if len(add_scenes) + len(add_perfs) > IGNORE_MERGE_MAX:
+        raise ValueError("meta_merge batch exceeds %d records" % IGNORE_MERGE_MAX)
+
+    current = meta_load(name, root)
+    current_rev = int(current.get("rev") or 0)
+    if rev != current_rev:
+        return {"name": name, "ok": False, "stale": True, "rev": current_rev,
+                "updatedAt": int(current.get("updatedAt") or 0),
+                "ids": _ignore_ids(current.get("data"))}
+
+    cur_data = current.get("data")
+    if not isinstance(cur_data, dict):
+        cur_data = {}
+    scenes = dict(cur_data.get("scenes")) if isinstance(cur_data.get("scenes"), dict) else {}
+    perfs = dict(cur_data.get("performers")) if isinstance(cur_data.get("performers"), dict) else {}
+    trimmed = int(cur_data.get("trimmed") or 0)
+
+    added = 0
+    for key, rec in add_scenes.items():
+        if isinstance(rec, dict):
+            scenes[str(key)] = rec
+            added += 1
+    for key, rec in add_perfs.items():
+        if isinstance(rec, dict):
+            perfs[str(key)] = rec
+            added += 1
+
+    deleted = 0
+    for item in dels:
+        head, _, key = str(item).partition(":")
+        target = scenes if head == "scenes" else perfs if head == "performers" else None
+        if target is not None and key in target:
+            del target[key]
+            deleted += 1
+
+    dropped = 0
+    dropped_keys = []
+    for kind, bag in (("scenes", scenes), ("performers", perfs)):
+        over = len(bag) - IGNORE_MAX_PER_KIND
+        if over <= 0:
+            continue
+        order = sorted(bag.keys(), key=lambda kk: int((bag.get(kk) or {}).get("at") or 0))
+        for key in order[:over]:
+            del bag[key]
+            dropped += 1
+            dropped_keys.append(kind + ":" + key)
+    if dropped:
+        trimmed += dropped
+
+    if not added and not deleted and not dropped:
+        return {"name": name, "ok": True, "rev": current_rev, "added": 0, "deleted": 0,
+                "dropped": 0, "droppedKeys": [], "trimmed": trimmed}
+
+    payload = {"scenes": scenes, "performers": perfs, "trimmed": trimmed}
+    blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    if len(blob.encode("utf-8")) > META_MAX_BYTES:
+        raise ValueError("ignore list exceeds %d MB" % (META_MAX_BYTES // 1048576))
+    doc = meta_save(name, current_rev + 1, payload, root)
+    return {"name": name, "ok": True, "rev": doc["rev"], "added": added,
+            "deleted": deleted, "dropped": dropped, "droppedKeys": dropped_keys,
+            "trimmed": trimmed}
+
+
+def do_meta_query(args, root=None):
+    """分块读忽略名单：offset / limit 切片 + 服务端搜索，只回这一块。
+
+    三种用法：
+      · 常规：kind + offset + limit(<= 200) -> {rows, total, rev, trimmed}
+      · limit=0：只回 {rev, trimmed, total}（开页 rev 校验用）
+      · idsOnly：只回按源分组的 id 集（本地重建用）
+    """
+    name = _norm_meta(_arg(args, "name", ""))
+    if name != "ignore":
+        raise ValueError("meta_query only supports ignore")
+    kind = str(_arg(args, "kind", "scenes") or "scenes").strip().lower()
+    if kind not in ("scenes", "performers"):
+        raise ValueError("meta_query kind must be scenes or performers")
+    offset = max(0, int(_arg(args, "offset", 0) or 0))
+    limit = max(0, min(int(_arg(args, "limit", 96) or 0), META_QUERY_MAX))
+    ids_only = bool(_arg(args, "idsOnly", False))
+    qq = ign_norm(_arg(args, "q", "") or "")
+
+    doc = meta_load(name, root)
+    data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
+    rev = int(doc.get("rev") or 0)
+    trimmed = int(data.get("trimmed") or 0)
+
+    if ids_only:
+        return {"name": name, "ok": True, "rev": rev, "trimmed": trimmed,
+                "idsOnly": True, "ids": _ignore_ids(data)}
+
+    bag = data.get(kind) if isinstance(data.get(kind), dict) else {}
+    hits = []
+    for key, rec in bag.items():
+        if not isinstance(rec, dict):
+            continue
+        if qq and qq not in ign_hay(kind, rec):
+            continue
+        hits.append((int(rec.get("at") or 0), str(key), rec))
+    hits.sort(key=lambda row: (-row[0], row[1]))
+    total = len(hits)
+    if limit == 0:
+        return {"name": name, "ok": True, "rev": rev, "trimmed": trimmed,
+                "kind": kind, "total": total}
+
+    rows = []
+    for _at, key, rec in hits[offset:offset + limit]:
+        row = {"key": key}
+        row.update(rec)
+        rows.append(row)
+    return {"name": name, "ok": True, "rev": rev, "trimmed": trimmed, "kind": kind,
+            "total": total, "offset": offset, "limit": limit, "rows": rows}
+
+
 # ─── ops ────────────────────────────────────────────────────────────────────
 def _arg(args, key, default=None):
     value = (args or {}).get(key, default)
@@ -1453,6 +1629,8 @@ OP_HANDLERS = {
     "meta_get": do_meta_get,
     "meta_put": do_meta_put,
     "meta_patch": do_meta_patch,
+    "meta_merge": do_meta_merge,
+    "meta_query": do_meta_query,
     "meta_reset": do_meta_reset,
     "maintenance_reset": do_maintenance_reset,
 }
