@@ -1,0 +1,444 @@
+/**
+ * 详情页 tab 的取数编排。
+ *
+ * 与发现页共用「源配置 + 镜像」的接线，但窗口和预算走自己的一套：
+ *   · 窗口：yml 的 recentDays / previewDays（domain/panel-window）；
+ *   · 预算：单页 15s、整次扫描 45s、单源 50 页（domain/scan-budget）；
+ *   · 只展示「库里还没有」的场景，多源按番号合并、先到先得。
+ *
+ * 取数失败不吞掉：每个源各自带一条错误，已取到的片照常返回。
+ */
+import { createSourceContext } from "../../api/context";
+import {
+  findPerformer,
+  isTpdb,
+  sceneList,
+  studioTree,
+  type SceneQueryInput,
+  type SourcePerformer,
+} from "../../api/box";
+import type { SourceBox } from "../../domain/source";
+import { createMirrorData, type DiscoverSource } from "../../api/mirror-data";
+import { readSettings } from "../../api/settings";
+import {
+  findPerformerById,
+  findStudioById,
+  ownedSceneKeys,
+  updatePerformerStashIds,
+  type LocalEntityStashId,
+  type LocalStudioChildDetail,
+} from "../../api/stash";
+import { hostOf, sameBoxEndpoint } from "../../core/endpoints";
+import { AppError, classifyError, describeError } from "../../core/errors";
+import { tc } from "../../core/i18n";
+import { tabPageTimeout } from "../../core/timeouts";
+import { dedupeByCode } from "../../domain/dedupe";
+import {
+  panelWindowFromSettings,
+  withinPanelWindow,
+  type PanelWindow,
+} from "../../domain/panel-window";
+import { fromSourceScene, type SceneItem } from "../../domain/scene";
+import { SCAN_TOTAL_BUDGET_MS, createScanBudget } from "../../domain/scan-budget";
+
+export type PanelKind = "performer" | "studio";
+
+export type PanelStop = "budget" | "pages";
+
+export interface PanelSourceState {
+  host: string;
+  name: string;
+  endpoint: string;
+  /** 这个源上匹配到的编号（工作室含子厂牌 / box 母厂牌） */
+  ids: string[];
+  items: SceneItem[];
+  error: string | null;
+  /** budget = 45 秒到点；pages = 单源 50 页上限 */
+  stopped: PanelStop | null;
+  /** 源本身不支持这类查询（TPDB 的工作室过滤）：不算错误，也不计入已扫源数 */
+  unsupported: boolean;
+  pages: number;
+}
+
+export interface PanelResult {
+  kind: PanelKind;
+  id: string;
+  name: string;
+  today: string;
+  window: PanelWindow;
+  sources: PanelSourceState[];
+  /** 多源合并、按番号去重后的全部条目（含预告） */
+  items: SceneItem[];
+  /** 本地现有的 stash-box 关联：关联流程在此基础上合并 */
+  links: LocalEntityStashId[];
+  stopped: PanelStop | null;
+  /** 已配置的源里没有一条本地关联 */
+  unlinked: boolean;
+}
+
+export interface PanelLoadHooks {
+  /** 已扫完的源数 / 需要扫的源数 */
+  onProgress?: (done: number, total: number) => void;
+}
+
+export interface PerformerCandidate {
+  box: SourceBox;
+  performer: SourcePerformer;
+  /** 这个源已经关联过同一个人 */
+  already: boolean;
+}
+
+export interface CandidateSearch {
+  candidates: PerformerCandidate[];
+  errors: { name: string; message: string }[];
+}
+
+interface PanelEntity {
+  name: string;
+  stashIds: LocalEntityStashId[];
+  children: LocalStudioChildDetail[];
+}
+
+/** 源站取数共用一份上下文：端点自愈、限流惩罚、TPDB per_page 学习都在里面 */
+const sourceCtx = createSourceContext();
+
+function todayIso(): string {
+  const now = new Date();
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function unique(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    if (value === "" || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+}
+
+function sourceErrorText(error: unknown): string {
+  if (classifyError(error) === "rate-limit") {
+    return tc("被限流，稍后重试", "Rate limited — try again shortly");
+  }
+  return describeError(error);
+}
+
+function matchedIds(links: readonly LocalEntityStashId[], endpoint: string): string[] {
+  return links
+    .filter((link) => sameBoxEndpoint(link.endpoint, endpoint))
+    .map((link) => link.stashId);
+}
+
+async function loadEntity(kind: PanelKind, id: string): Promise<PanelEntity> {
+  if (kind === "performer") {
+    const row = await findPerformerById(id);
+    if (row === null) throw new AppError("source", tc("库里找不到这位演员", "Performer not found"));
+    return { name: row.name, stashIds: row.stashIds, children: [] };
+  }
+  const row = await findStudioById(id);
+  if (row === null) throw new AppError("source", tc("库里找不到这个工作室", "Studio not found"));
+  return { name: row.name, stashIds: row.stashIds, children: row.children };
+}
+
+function boxHost(box: SourceBox): string {
+  return box.host ?? hostOf(box.endpoint);
+}
+
+/** 已拥有索引：本地 scene id（= 源站 stash_id）→ 存过它的源端点 */
+function buildOwnedIndex(keys: Set<string>): Map<string, string[]> {
+  const index = new Map<string, string[]>();
+  for (const key of keys) {
+    const cut = key.lastIndexOf(":");
+    if (cut <= 0) continue;
+    const endpoint = key.slice(0, cut);
+    const id = key.slice(cut + 1);
+    if (id === "") continue;
+    const list = index.get(id);
+    if (list) list.push(endpoint);
+    else index.set(id, [endpoint]);
+  }
+  return index;
+}
+
+function isOwnedScene(index: Map<string, string[]>, endpoint: string, sceneId: string): boolean {
+  return index.get(sceneId.toLowerCase())?.some((item) => sameBoxEndpoint(item, endpoint)) ?? false;
+}
+
+/** 工作室在 box 上的母厂牌编号（stash-box 支持时才查；失败不影响主流程） */
+async function boxParentIds(
+  box: SourceBox,
+  ownIds: readonly string[],
+  deadline: number,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const id of ownIds) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    try {
+      const node = await studioTree(box, id, {
+        ctx: sourceCtx,
+        timeoutMs: Math.min(tabPageTimeout(), left),
+        budgetMs: left,
+      });
+      if (node?.parent?.id) out.push(node.parent.id);
+    } catch {
+      // 层级查询是加分项：取不到就只按本地编号查
+    }
+  }
+  return out;
+}
+
+interface ScanOutcome {
+  items: SceneItem[];
+  error: string | null;
+  stopped: PanelStop | null;
+  pages: number;
+}
+
+async function scanSource(
+  box: SourceBox,
+  kind: PanelKind,
+  ids: readonly string[],
+  window: PanelWindow,
+  owned: Map<string, string[]>,
+  deadline: number,
+): Promise<ScanOutcome> {
+  const budget = createScanBudget(Date.now, { deadline });
+  const seen = new Map<string, SceneItem>();
+  const host = boxHost(box);
+  let error: string | null = null;
+  let stopped: PanelStop | null = null;
+
+  // 同一源上可能有多条本地关联（演员极少见，工作室通常是自厂牌 + 子厂牌）
+  const filters: SceneQueryInput[] =
+    kind === "performer"
+      ? ids.map((id) => ({ performers: { value: [id], modifier: "INCLUDES" } }))
+      : [{ studios: { value: [...ids], modifier: "INCLUDES" } }];
+
+  outer: for (const filter of filters) {
+    for (;;) {
+      const page = budget.nextPage();
+      if (page === null) {
+        stopped = budget.expired() ? "budget" : "pages";
+        break outer;
+      }
+      const input: SceneQueryInput = {
+        ...filter,
+        sort: "DATE",
+        direction: "DESC",
+        page,
+        per_page: 100,
+        ...(window.since === null
+          ? {}
+          : { date: { value: window.since, modifier: "GREATER_THAN" as const } }),
+      };
+      try {
+        const result = await sceneList(box, input, {
+          ctx: sourceCtx,
+          timeoutMs: budget.pageTimeout(),
+          budgetMs: budget.remaining(),
+        });
+        for (const scene of result.scenes) {
+          const item = fromSourceScene(scene, host);
+          if (!withinPanelWindow(item, window)) continue;
+          if (isOwnedScene(owned, box.endpoint, item.id)) continue;
+          if (!seen.has(item.id)) seen.set(item.id, item);
+        }
+        if (!result.hasMore) break;
+      } catch (cause) {
+        error = sourceErrorText(cause);
+        break outer;
+      }
+    }
+  }
+
+  return { items: [...seen.values()], error, stopped, pages: budget.pagesStarted() };
+}
+
+function mergedItems(sources: readonly PanelSourceState[]): SceneItem[] {
+  const items = sources.flatMap((source) => source.items);
+  const kept = dedupeByCode(items, (item) => item.code, true);
+  kept.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
+  return kept;
+}
+
+function overallStop(sources: readonly PanelSourceState[]): PanelStop | null {
+  if (sources.some((source) => source.stopped === "budget")) return "budget";
+  if (sources.some((source) => source.stopped === "pages")) return "pages";
+  return null;
+}
+
+/**
+ * 读一个详情页的全部未拥有场景。
+ * 实体、源配置、已拥有键并行读；源扫描共用同一个 45 秒截止时间。
+ */
+export async function loadPanel(
+  kind: PanelKind,
+  id: string,
+  hooks: PanelLoadHooks = {},
+): Promise<PanelResult> {
+  const today = todayIso();
+  const [entity, sources, settings, ownedKeys] = await Promise.all([
+    loadEntity(kind, id),
+    createMirrorData()
+      .sources()
+      .catch(() => [] as DiscoverSource[]),
+    readSettings().catch(
+      () => ({ recentDays: "", previewDays: "" }) as { recentDays: string; previewDays: string },
+    ),
+    ownedSceneKeys().catch(() => new Set<string>()),
+  ]);
+  const window = panelWindowFromSettings(settings, today);
+  const owned = buildOwnedIndex(ownedKeys);
+  const deadline = Date.now() + SCAN_TOTAL_BUDGET_MS;
+
+  const states: PanelSourceState[] = [];
+  const linked: { index: number; box: SourceBox; ids: string[] }[] = [];
+
+  for (const source of sources) {
+    const box: SourceBox = source;
+    const ownIds = matchedIds(entity.stashIds, box.endpoint);
+    const childIds = entity.children.flatMap((child) => matchedIds(child.stashIds, box.endpoint));
+    let ids = unique([...ownIds, ...childIds]);
+    if (kind === "studio" && ownIds.length > 0) {
+      ids = unique([...ids, ...(await boxParentIds(box, ownIds, deadline))]);
+    }
+    const state: PanelSourceState = {
+      host: boxHost(box),
+      name: box.name || boxHost(box),
+      endpoint: box.endpoint,
+      ids,
+      items: [],
+      error: null,
+      stopped: null,
+      unsupported: false,
+      pages: 0,
+    };
+    // TPDB 的 stash-box 兼容层没有工作室过滤：有这个源时不报错，只是说明不支持
+    if (kind === "studio" && isTpdb(box)) {
+      state.unsupported = ids.length > 0;
+      states.push(state);
+      continue;
+    }
+    states.push(state);
+    if (ids.length > 0) linked.push({ index: states.length - 1, box, ids });
+  }
+
+  let done = 0;
+  hooks.onProgress?.(0, linked.length);
+  await Promise.all(
+    linked.map(async ({ index, box, ids }) => {
+      const outcome = await scanSource(box, kind, ids, window, owned, deadline);
+      const state = states[index];
+      if (state !== undefined) {
+        state.items = outcome.items;
+        state.error = outcome.error;
+        state.stopped = outcome.stopped;
+        state.pages = outcome.pages;
+      }
+      done += 1;
+      hooks.onProgress?.(done, linked.length);
+    }),
+  );
+
+  return {
+    kind,
+    id,
+    name: entity.name,
+    today,
+    window,
+    sources: states,
+    items: mergedItems(states),
+    links: entity.stashIds,
+    stopped: overallStop(states),
+    unlinked:
+      entity.stashIds.length +
+        entity.children.reduce((count, child) => count + child.stashIds.length, 0) ===
+      0,
+  };
+}
+
+/**
+ * 未关联的演员：逐个源按名字找。
+ * 每个源最多 15 秒；失败只记在这个源名下，不影响别的源。
+ */
+export async function findPerformerCandidates(
+  name: string,
+  existing: readonly LocalEntityStashId[],
+  hooks: PanelLoadHooks = {},
+): Promise<CandidateSearch> {
+  let sources: SourceBox[];
+  try {
+    sources = await createMirrorData().sources();
+  } catch (error) {
+    throw new AppError(classifyError(error), describeError(error), { cause: error });
+  }
+
+  let done = 0;
+  hooks.onProgress?.(0, sources.length);
+  const rows = await Promise.all(
+    sources.map(async (box) => {
+      try {
+        const performer = await findPerformer(box, name, {
+          ctx: sourceCtx,
+          timeoutMs: tabPageTimeout(),
+          budgetMs: tabPageTimeout(),
+        });
+        return {
+          box,
+          found: performer,
+          error: null as string | null,
+          already:
+            performer !== null &&
+            existing.some(
+              (link) =>
+                sameBoxEndpoint(link.endpoint, box.endpoint) && link.stashId === performer.id,
+            ),
+        };
+      } catch (error) {
+        return { box, found: null, error: sourceErrorText(error), already: false };
+      } finally {
+        done += 1;
+        hooks.onProgress?.(done, sources.length);
+      }
+    }),
+  );
+
+  const candidates: PerformerCandidate[] = [];
+  const errors: { name: string; message: string }[] = [];
+  for (const row of rows) {
+    if (row.found !== null) {
+      candidates.push({ box: row.box, performer: row.found, already: row.already });
+    } else if (row.error !== null) {
+      errors.push({ name: row.box.name || boxHost(row.box), message: row.error });
+    }
+  }
+  return { candidates, errors };
+}
+
+/** 写入前合并：同一个源已有别的编号就替换，其它源原样保留 */
+export function mergedPerformerLinks(
+  existing: readonly LocalEntityStashId[],
+  box: SourceBox,
+  stashId: string,
+): LocalEntityStashId[] {
+  const next = existing.slice();
+  const index = next.findIndex((link) => sameBoxEndpoint(link.endpoint, box.endpoint));
+  const link = { endpoint: box.endpoint, stashId };
+  if (index >= 0) next[index] = link;
+  else next.push(link);
+  return next;
+}
+
+export async function linkPerformerToSource(
+  performerId: string,
+  existing: readonly LocalEntityStashId[],
+  candidate: PerformerCandidate,
+): Promise<LocalEntityStashId[]> {
+  const next = mergedPerformerLinks(existing, candidate.box, candidate.performer.id);
+  await updatePerformerStashIds(performerId, next);
+  return next;
+}

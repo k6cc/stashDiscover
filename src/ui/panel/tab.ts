@@ -11,6 +11,7 @@
  *     并把原生原本显示的 tab 还原（React 遇到同路由不重渲染，不还原就「第一次点击失灵」）。
  */
 import { tc } from "../../core/i18n";
+import { warn } from "../../core/log";
 import { el } from "../dom";
 
 export interface PanelTabConfig {
@@ -20,6 +21,8 @@ export interface PanelTabConfig {
   excludePattern?: RegExp;
   /** tab 条容器，按优先级尝试 */
   navSelectors: readonly string[];
+  /** 第一次点开 tab 时挂内容；返回的函数在节点被摘掉时调用 */
+  render?: (pane: HTMLElement, id: string) => (() => void) | undefined;
 }
 
 interface InjectedNodes {
@@ -36,6 +39,8 @@ export function startPanelTab(config: PanelTabConfig): () => void {
   let timer = 0;
   let prevLink: HTMLElement | null = null;
   let prevPane: HTMLElement | null = null;
+  let rendered = false;
+  let cleanup: (() => void) | null = null;
   const watchedNavs = new WeakSet<Element>();
 
   function entityId(): string | null {
@@ -52,6 +57,9 @@ export function startPanelTab(config: PanelTabConfig): () => void {
   }
 
   function removeInjected(): void {
+    cleanup?.();
+    cleanup = null;
+    rendered = false;
     nodes?.item.remove();
     nodes?.pane.remove();
     nodes = null;
@@ -91,6 +99,17 @@ export function startPanelTab(config: PanelTabConfig): () => void {
     link.setAttribute("aria-selected", "true");
     pane.classList.add("active", "show");
     pane.style.display = "";
+
+    // 内容懒挂载：只有用户真的点开「发现」tab 才去扫源，打开演员页不自动发请求
+    if (!rendered && config.render !== undefined && injectedId !== null) {
+      rendered = true;
+      try {
+        cleanup = config.render(pane, injectedId) ?? null;
+      } catch (error) {
+        cleanup = null;
+        warn("详情页 tab 内容挂载失败:", error);
+      }
+    }
   }
 
   function bindNativeTabs(nav: HTMLElement): void {
