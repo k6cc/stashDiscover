@@ -1,0 +1,4 @@
+# pnpm 12 起依赖的构建脚本默认不执行，需按包名白名单批准：
+# esbuild 的 postinstall 负责装平台二进制，缺了它 build.mjs 跑不起来。
+allowBuilds:
+  esbuild: true

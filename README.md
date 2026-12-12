@@ -1,40 +1,54 @@
-# stashDiscover (rewrite)
+# stashDiscover（重写版）
 
-A Stash plugin that finds scenes on your stash-box sources that your library
-does not own yet, and brings them into reach.
+[English](README.en.md) | **简体中文**
 
-This repository is a **from-scratch reimplementation of the existing
-`stashDiscover` plugin** (previously shipped from the `stash-jav-tools`
-monorepo). The goal is feature parity with the shipped plugin, on an
-architecture that can keep growing: TypeScript modules bundled into one file,
-a layered core/domain/api/store/ui split, and a test suite behind it.
+一个 Stash 插件：把 stash-box 源站上你库里还没有的场景找出来，让它们触手可及。
 
-- Plugin id stays **`stashDiscover`** — same settings, same routes, same
-  `plugin-data/stashDiscover/` directory as the shipped plugin.
-- Not published to any plugin source yet. Build from source and install the
-  zip, or serve a local index.
-- Licensed **AGPL-3.0-only** (see `LICENSE`, provenance in `NOTICE`).
+本仓库是对已发布插件 `stashDiscover` 的**从零重写**（原实现从 `stash-jav-tools`
+单仓发布）。目标是与原插件功能对齐，同时换一套能继续生长的架构：TypeScript 模块打成单文件、
+core/domain/api/store/ui 分层，并配一套测试兜底。
 
-## Status
+- 插件 id 仍是 **`stashDiscover`** —— 设置项、路由、`plugin-data/stashDiscover/` 目录与原插件一致。
+- 暂不发布到任何插件源：从源码构建后装 zip，或本地起索引。
+- 许可证 **AGPL-3.0-only**（见 `LICENSE`，来源说明见 `NOTICE`）。
 
-Planning. Nothing installable yet — the implementation is split into phases
-under [`docs/plan/`](docs/plan/); each phase carries its own build checklist
-and acceptance criteria, and the last phase closes on parity with the shipped
-plugin.
+## 状态
 
-## Where to look
+P0（工程基座）已完成：`pnpm build` 产出可安装的四件套到 `dist/`，`pnpm test` 卡住
+lint/format/typecheck/build/单测/python 五道关，`pnpm dev:install` 能装进本地 Stash 并校验版本。
+界面还是空的——入口只打一行版本 banner。功能从 P1 起逐期重建。
 
-| File | What it is |
+## 命令
+
+| 命令 | 作用 |
 |---|---|
-| `docs/plan/00-overview.md` | Phase table, feature matrix (every shipped feature → the phase that rebuilds it), overall acceptance rules |
-| `docs/plan/NN-*.md` | One phase: scope, checklist, acceptance |
-| `docs/architecture.md` | Layer map, module boundaries, build/ship shape, data locations, hard rules |
-| `AGENTS.md` | Working conventions for this repo (build, version, tests, commits) |
+| `pnpm build` | `src/` + `backend/` → `dist/stashDiscover.{yml,js,css,py}` |
+| `pnpm build:release` | 同上，压缩（release 用） |
+| `pnpm test` | biome lint + format → `tsc --noEmit` → build → vitest → ruff + unittest |
+| `pnpm test:unit` / `pnpm test:py` | 只跑单侧测试 |
+| `pnpm dev:install` | 构建 → 覆盖本地 Stash 插件目录 → `reloadPlugins` → 轮询版本 |
+| `pnpm zip` | 打扁平结构的 `stashDiscover-vX.Y.Z.zip` |
 
-## Requirements (target)
+`pnpm dev:install` 读 `STASH_URL` / `STASH_API_KEY` / `STASH_PLUGIN_DIR`，或读被 git 忽略的
+`tools/local.json`（`{"url": ..., "apiKey": ..., "pluginDir": ...}`）。
 
-- A current Stash release.
-- Python 3 available to the Stash process (the backend is Python, same as the
-  shipped plugin).
-- At least one stash-box source configured in Stash.
-- For development: Node.js ≥ 20 with `pnpm`.
+## 目录
+
+| 路径 | 说明 |
+|---|---|
+| `src/plugin/stashDiscover.yml` | 插件清单——版本号的唯一来源 |
+| `src/entry/index.ts` | 清单声明的唯一脚本，打成 `dist/stashDiscover.js` |
+| `src/css/*.css` | 样式源，由 `build.mjs` 按固定顺序拼接 |
+| `backend/stashDiscover.py` | Python 后端；版本在构建时注入 |
+| `build.mjs` | 五步构建管线 + 产物自检 |
+| `tools/` | `dev-install.mjs`、`zip.mjs` |
+| `tests/` | `unit/`（vitest）、`python/`（unittest） |
+
+## 环境要求
+
+- 较新的 Stash 版本。
+- Stash 进程可用的 Python 3（后端是 Python，与原插件一致）。
+- 至少配置一个 stash-box 源。
+- 开发需要 Node.js ≥ 20 与 pnpm。
+
+开发笔记（`AGENTS.md`、`docs/`）只在本地保留，不提交到本仓库。

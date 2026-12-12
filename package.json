@@ -1,0 +1,29 @@
+{
+  "name": "stash-discover",
+  "private": true,
+  "type": "module",
+  "description": "Stash plugin stashDiscover — 发现页与演员/工作室发现 tab（重写实现）",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "build:release": "node build.mjs --minify",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint .",
+    "format:check": "biome format .",
+    "test:unit": "vitest run",
+    "test:py": "python -m ruff check backend tests/python && python -m unittest discover -s tests/python",
+    "test": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm build && pnpm test:unit && pnpm test:py",
+    "dev:install": "node tools/dev-install.mjs",
+    "zip": "node tools/zip.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12"
+  }
+}
