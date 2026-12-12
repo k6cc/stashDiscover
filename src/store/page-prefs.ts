@@ -24,6 +24,8 @@ export interface PagePrefs {
   genderFilter?: string[];
   /** 预告是否计入统计 / 未读（默认关） */
   notifyPreviewScenes?: boolean;
+  /** Whisparr 推送用的质量档案 id（空 = 自动：Any / 最小 id） */
+  whisparrProfile?: string;
 }
 
 export function readPagePrefs(): PagePrefs {
