@@ -1,13 +1,292 @@
 /**
  * 插件入口：manifest 里 `ui.javascript` 唯一声明的那一个脚本。
  *
- * P0 只验证「单 bundle 能装、能报版本」：打印一行 banner，
- * 业务装配从 P1 开始（本文件不写业务）。
+ * 只做装配，不写业务：
+ *   1. 打版本 banner
+ *   2. 语言桥（Stash intl → tc）
+ *   3. 演员页 / 工作室页的「发现」tab（不受发现页总闸影响）
+ *   4. 发现页：原生菜单项 + 导航入口 + 路由壳（受 enableDiscoverPage 总闸控制）
  */
+import { NAV_ID, seedNavOnce } from "../api/nav";
+import { getPluginApi, type PluginApi, type ReactLike } from "../api/plugin-api";
+import { readSettings } from "../api/settings";
+import { setLocale, tc } from "../core/i18n";
+import { banner, info, warn } from "../core/log";
+import { installThemeTokens } from "../core/theme";
+import { PREF_KEYS, readRaw, writeRaw } from "../store/prefs-local";
+import { ICONS } from "../ui/icons";
+import { mountShell } from "../ui/page/shell";
+import { startPerformerTab } from "../ui/panel/performer";
+import { startStudioTab } from "../ui/panel/studio";
+
 declare const PLUGIN_VERSION: string;
 
-const TAG = "[stashDiscover]";
+const NAV_PATH = "/plugins/stashDiscover";
 
-console.log(`${TAG} v${PLUGIN_VERSION} loaded`);
+interface EntryState {
+  /** 总闸：本地缓存先给首帧用，异步设置回来后校正 */
+  discoverEnabled: boolean;
+  /** patch/route 只能注册一次 */
+  registered: boolean;
+  /** 首次 seed 把插件 id 写进 menuItems 之后、配置查询还没刷新的过渡位 */
+  navForced: boolean;
+}
 
-export {};
+const state: EntryState = {
+  discoverEnabled: readRaw(PREF_KEYS.discoverOn) !== "0",
+  registered: false,
+  navForced: false,
+};
+
+banner(PLUGIN_VERSION);
+
+const api = getPluginApi();
+if (api === null) {
+  warn("PluginApi 不可用，插件未装配（Stash 版本过旧或脚本未被加载）");
+} else {
+  start(api);
+}
+
+function start(pluginApi: PluginApi): void {
+  // 主题令牌：把正文色采下来挂成 --ssd-*，主题切换时重算
+  installThemeTokens();
+
+  const react = pluginApi.React;
+  if (react === undefined) {
+    warn("PluginApi.React 缺失，跳过界面装配");
+  } else {
+    installLocaleBridge(pluginApi, react);
+  }
+
+  // 两个详情页的 tab 与发现页总闸无关：关掉发现页也要能用
+  try {
+    startPerformerTab();
+    startStudioTab();
+  } catch (error) {
+    warn("详情页 tab 注入失败:", error);
+  }
+
+  if (state.discoverEnabled) registerDiscoverEntry(pluginApi);
+  refreshSettings(pluginApi);
+}
+
+/** Stash 的 intl locale → tc()；首帧可能早于 locale 初始化，变化时广播重绘 */
+function installLocaleBridge(pluginApi: PluginApi, react: ReactLike): void {
+  const hook = pluginApi.libraries?.Intl?.useIntl;
+  const patchBefore = pluginApi.patch?.before;
+  if (!hook || !patchBefore) return;
+  const useIntl: () => { locale?: string } = hook;
+
+  function IntlBridge(): unknown {
+    const intl = useIntl() ?? {};
+    react.useEffect(() => {
+      const next = typeof intl.locale === "string" ? intl.locale : "";
+      if (!setLocale(next)) return;
+      // 同帧其它 effect 还没挂监听，延到下一拍再广播
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent("ssd:locale-changed")), 0);
+    });
+    return null;
+  }
+
+  try {
+    patchBefore("App", (props) => {
+      if (!props) return [props];
+      const children = react.createElement(
+        react.Fragment,
+        null,
+        react.createElement(IntlBridge),
+        props.children,
+      );
+      return [{ ...props, children }];
+    });
+  } catch (error) {
+    warn("语言桥挂不上:", error);
+  }
+}
+
+function registerDiscoverEntry(pluginApi: PluginApi): void {
+  if (state.registered) return;
+  const react = pluginApi.React;
+  if (react === undefined || typeof pluginApi.register?.route !== "function") {
+    warn("register.route 不可用，发现页入口未注册");
+    return;
+  }
+  state.registered = true;
+
+  patchMenuItemsCheckbox(pluginApi);
+  patchNavBar(pluginApi, react);
+
+  try {
+    pluginApi.register.route(NAV_PATH, createPage(react));
+  } catch (error) {
+    warn("发现页路由注册失败:", error);
+  }
+
+  // 首次安装把 id seed 进 menuItems；之后没勾上就是用户主动取消，不再强插
+  seedNavOnce()
+    .then((seeded) => {
+      if (!seeded) return;
+      state.navForced = true;
+      info("已把入口写进「设置 → 界面 → 菜单项目」，刷新后可在导航栏看到");
+    })
+    .catch((error) => warn("导航入口 seed 失败:", error));
+}
+
+/**
+ * 设置页「菜单项目」里出现一个和内置项同款的原生开关。
+ * Stash 的 headingID 走它自己的词典，插件 id 不在词典里会原样回落，所以直接传当前语言文案。
+ */
+function patchMenuItemsCheckbox(pluginApi: PluginApi): void {
+  const patchBefore = pluginApi.patch?.before;
+  if (typeof patchBefore !== "function") return;
+
+  try {
+    patchBefore("CheckboxGroup", (props) => {
+      // 这段跑在 Stash 自己的 render 里：抛异常会把整站换成错误页，一律原样返回
+      try {
+        if (props?.groupId !== "menu-items" || !Array.isArray(props.items)) return [props];
+        const items = props.items as Record<string, unknown>[];
+        if (items.some((item) => item?.id === NAV_ID)) return [props];
+        return [
+          { ...props, items: items.concat([{ id: NAV_ID, headingID: tc("发现", "Discover") }]) },
+        ];
+      } catch {
+        return [props];
+      }
+    });
+  } catch (error) {
+    warn("菜单项目开关挂不上:", error);
+  }
+}
+
+function patchNavBar(pluginApi: PluginApi, react: ReactLike): void {
+  const patchBefore = pluginApi.patch?.before;
+  if (typeof patchBefore !== "function") return;
+
+  const DiscoverNavItem = createNavItem(pluginApi, react);
+  if (DiscoverNavItem === null) {
+    warn("导航栏库缺失（Bootstrap.Nav / ReactRouterDOM），入口未挂载");
+    return;
+  }
+
+  try {
+    // before 合并 children：after 只能改已渲染结果，会和其它同样在 after 上重建 children 的插件打架
+    patchBefore("MainNavBar.MenuItems", (props) => {
+      try {
+        if (!props) return [props];
+        if (!state.discoverEnabled) return [props];
+        if (!navVisible(pluginApi)) return [props];
+        const children = react.Children.toArray(props.children);
+        children.push(react.createElement(DiscoverNavItem, { key: "ssd-discover" }));
+        return [{ ...props, children }];
+      } catch {
+        return [props];
+      }
+    });
+  } catch (error) {
+    warn("导航栏挂不上:", error);
+  }
+}
+
+/**
+ * 入口是否显示以 Stash 的 menuItems 为准（和内置项同一判据）。
+ * 读不到配置时一律当「显示」—— 绝不让入口因为一次读取失败静默消失。
+ */
+function navVisible(pluginApi: PluginApi): boolean {
+  const hook = pluginApi.GQL?.useConfigurationQuery;
+  if (typeof hook !== "function") return true;
+  let data: unknown;
+  try {
+    data = hook().data;
+  } catch {
+    return true;
+  }
+  const items = (data as { configuration?: { interface?: { menuItems?: string[] } } } | undefined)
+    ?.configuration?.interface?.menuItems;
+  if (!items) return true;
+  return items.includes(NAV_ID) || state.navForced;
+}
+
+function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) | null {
+  const navLinkWrapper = (pluginApi.libraries?.Bootstrap?.Nav as { Link?: unknown } | undefined)
+    ?.Link;
+  const routeLink = pluginApi.libraries?.ReactRouterDOM?.NavLink;
+  if (!navLinkWrapper || !routeLink) return null;
+
+  function DiscoverNavItem(): unknown {
+    const [hidden, setHidden] = react.useState(!state.discoverEnabled);
+    const [tick, setTick] = react.useState(0);
+    react.useEffect(() => {
+      const hide = (): void => setHidden(true);
+      // 首帧可能早于 locale 初始化：文案变化后重挂一次
+      const relabel = (): void => setTick((value) => value + 1);
+      window.addEventListener("ssd:discover-disabled", hide);
+      window.addEventListener("ssd:locale-changed", relabel);
+      return () => {
+        window.removeEventListener("ssd:discover-disabled", hide);
+        window.removeEventListener("ssd:locale-changed", relabel);
+      };
+    }, []);
+    void tick;
+
+    if (hidden) return null;
+    return react.createElement(
+      navLinkWrapper,
+      { as: "div", eventKey: NAV_PATH, className: "col-4 col-sm-3 col-md-2 col-lg-auto" },
+      react.createElement(
+        routeLink,
+        {
+          to: NAV_PATH,
+          exact: true,
+          activeClassName: "active",
+          className:
+            "btn minimal p-4 p-xl-2 d-flex d-xl-inline-block flex-column justify-content-between align-items-center ssd-nav-item",
+        },
+        react.createElement("span", {
+          className: "fa-icon nav-menu-icon d-block d-xl-inline mb-2 mb-xl-0",
+          dangerouslySetInnerHTML: { __html: ICONS.satellite },
+        }),
+        react.createElement("span", null, tc("发现", "Discover")),
+      ),
+    );
+  }
+
+  return DiscoverNavItem;
+}
+
+/** 路由壳：React 只负责挂载点，页面本身是手写 DOM（与详情页 tab 同一套写法） */
+function createPage(react: ReactLike): () => unknown {
+  function DiscoverPage(): unknown {
+    const ref = react.useRef<HTMLElement | null>(null);
+    react.useEffect(() => {
+      const host = ref.current;
+      if (!host) return undefined;
+      const shell = mountShell(host);
+      return () => shell.destroy();
+    }, []);
+    return react.createElement("div", { ref, className: "ssd-dp-page" });
+  }
+  return DiscoverPage;
+}
+
+function refreshSettings(pluginApi: PluginApi): void {
+  readSettings()
+    .then((settings) => {
+      const on = settings.enableDiscoverPage;
+      writeRaw(PREF_KEYS.discoverOn, on ? "1" : "0");
+      if (on === state.discoverEnabled) return;
+      state.discoverEnabled = on;
+      if (on) {
+        registerDiscoverEntry(pluginApi);
+        return;
+      }
+      // 关总闸：导航项自己监听这个事件后会返回 null。设置可能在导航项挂载前就回来
+      // （事件白丢），所以下一拍再补一次。
+      const notifyDisabled = (): void => {
+        window.dispatchEvent(new CustomEvent("ssd:discover-disabled"));
+      };
+      notifyDisabled();
+      window.setTimeout(notifyDisabled, 0);
+    })
+    .catch((error) => warn("读插件设置失败:", error));
+}

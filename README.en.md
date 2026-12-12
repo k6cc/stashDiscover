@@ -19,11 +19,13 @@ a layered core/domain/api/store/ui split, and a test suite behind it.
 
 ## Status
 
-P0 (engineering base) is done: `pnpm build` produces the installable four-file
-plugin in `dist/`, `pnpm test` gates lint/format/typecheck/build/unit/python, and
-`pnpm dev:install` installs it into a local Stash and waits for the reported
-version. The UI is still empty — the entry only prints a version banner. Feature
-phases start at P1.
+P0 (engineering base) and P1 (skeleton) are done: `pnpm build` produces the
+installable four-file plugin, `pnpm test` gates
+lint/format/typecheck/build/unit/python, and `pnpm dev:install` installs it into a
+local Stash and waits for the reported version. The nav entry, the Discover page
+shell (six tabs) and the Discover tabs on performer and studio pages are in place,
+in Chinese and English — but there are no data sources yet, so every view is an
+empty state. Data arrives in P2/P3, cards from P5.
 
 ## Commands
 

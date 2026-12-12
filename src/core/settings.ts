@@ -1,0 +1,92 @@
+/**
+ * 插件设置：只做「归一化 + 默认值」，不负责取数（取数在 api/settings.ts）。
+ *
+ * 键名与旧实现 v2.10.1 的 yml 逐字一致。两个历史坑：
+ *   · Stash 只记录用户真正动过的设置 —— 新装或从没碰过的开关读出来是 undefined，
+ *     必须按 yml 里的默认语义兜住（`enableDiscoverPage` 默认开）；
+ *   · 有的 Stash 版本把 BOOLEAN 映射成字符串 "true"/"false"，两种都要认。
+ */
+
+export interface Settings {
+  recentDays: string;
+  previewDays: string;
+  jackettUrl: string;
+  jackettApiKey: string;
+  jackettTimeout: string;
+  downloaderType: string;
+  downloaderUrl: string;
+  downloaderUsername: string;
+  downloaderPassword: string;
+  downloaderCategory: string;
+  whisparrUrl: string;
+  whisparrApiKey: string;
+  preferredBox: string;
+  codeDedupe: boolean;
+  enableDiscoverPage: boolean;
+}
+
+const STRING_KEYS = [
+  "recentDays",
+  "previewDays",
+  "jackettUrl",
+  "jackettApiKey",
+  "jackettTimeout",
+  "downloaderType",
+  "downloaderUrl",
+  "downloaderUsername",
+  "downloaderPassword",
+  "downloaderCategory",
+  "whisparrUrl",
+  "whisparrApiKey",
+  "preferredBox",
+] as const satisfies readonly (keyof Settings)[];
+
+export const DEFAULT_SETTINGS: Settings = {
+  recentDays: "",
+  previewDays: "",
+  jackettUrl: "",
+  jackettApiKey: "",
+  jackettTimeout: "",
+  downloaderType: "",
+  downloaderUrl: "",
+  downloaderUsername: "",
+  downloaderPassword: "",
+  downloaderCategory: "",
+  whisparrUrl: "",
+  whisparrApiKey: "",
+  preferredBox: "",
+  // 默认关：欧美站的 code 不可靠（见旧实现注释），JAV 番号可靠时才值得打开
+  codeDedupe: false,
+  // yml 默认开：装上去就该有发现页
+  enableDiscoverPage: true,
+};
+
+/** 布尔开关：true/"true"/1 为真，false/"false"/0 为假，缺失用默认值 */
+export function toBool(value: unknown, fallback: boolean): boolean {
+  if (value === true || value === "true" || value === 1 || value === "1") return true;
+  if (value === false || value === "false" || value === 0 || value === "0") return false;
+  return fallback;
+}
+
+function toStr(value: unknown, fallback: string): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return fallback;
+}
+
+/** `configuration.plugins["stashDiscover"]` 的原始 map → 带默认值的设置 */
+export function normalizeSettings(raw: unknown): Settings {
+  const map = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const out: Settings = { ...DEFAULT_SETTINGS };
+  for (const key of STRING_KEYS) {
+    out[key] = toStr(map[key], DEFAULT_SETTINGS[key]);
+  }
+  out.codeDedupe = toBool(map.codeDedupe, DEFAULT_SETTINGS.codeDedupe);
+  out.enableDiscoverPage = toBool(map.enableDiscoverPage, DEFAULT_SETTINGS.enableDiscoverPage);
+  return out;
+}
+
+/** 总闸：false 时发现页、导航入口、角标都不创建（tab 不受影响） */
+export function isDiscoverPageEnabled(raw: unknown): boolean {
+  return normalizeSettings(raw).enableDiscoverPage;
+}
