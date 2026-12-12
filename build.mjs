@@ -23,7 +23,7 @@ export const VERSION_TOKEN = "__PLUGIN_VERSION__";
 const PLUGIN_ID = "stashDiscover";
 const CSS_DIR = path.join(ROOT, "src", "css");
 /** 拼接顺序即加载顺序：新增样式文件必须同时登记在这里，否则构建报错 */
-const CSS_ORDER = ["tokens.css", "shell.css"];
+const CSS_ORDER = ["tokens.css", "shell.css", "header.css", "toolbar.css", "list.css"];
 const DIST_FILES = [`${PLUGIN_ID}.yml`, `${PLUGIN_ID}.js`, `${PLUGIN_ID}.css`, `${PLUGIN_ID}.py`];
 
 /** 从插件清单里取 version（唯一权威） */

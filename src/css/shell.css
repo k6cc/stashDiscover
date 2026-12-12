@@ -1,75 +1,9 @@
 /* 发现页外壳：页头 / 一级 tab 条 / 内容容器，以及详情页注入 tab 的最小样式。
-   P1 只有骨架，卡片与工具栏样式随 P4-P6 补。 */
+   页头与筛选行的样式在 header.css / toolbar.css，行式列表在 list.css。 */
 
 .ssd-dp-page {
   padding: 0.75rem 1rem 2rem;
   color: var(--ssd-fg);
-}
-
-/* ─── 页头 ─────────────────────────────────────────────────────────────── */
-
-.ssd-dp-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--ssd-gap);
-  margin-bottom: 0.6rem;
-}
-
-.ssd-dp-title {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.ssd-dp-title svg {
-  width: 1.1em;
-  height: 1.1em;
-}
-
-.ssd-dp-chips {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.ssd-dp-status {
-  font-size: 0.85rem;
-  color: var(--ssd-muted);
-}
-
-.ssd-dp-refresh {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin-left: auto;
-  padding: 0.25rem 0.6rem;
-  font-size: 0.85rem;
-  line-height: 1.4;
-  color: var(--ssd-fg);
-  background: transparent;
-  border: 1px solid var(--ssd-border);
-  border-radius: var(--ssd-radius);
-  cursor: pointer;
-}
-
-.ssd-dp-refresh:hover:not(:disabled) {
-  color: var(--ssd-accent);
-  border-color: var(--ssd-accent);
-}
-
-.ssd-dp-refresh:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.ssd-dp-refresh svg {
-  width: 0.95rem;
-  height: 0.95rem;
 }
 
 /* ─── 一级 tab 条 ──────────────────────────────────────────────────────── */

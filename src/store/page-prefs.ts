@@ -1,0 +1,33 @@
+/**
+ * 发现页的设备偏好：`SSD:dp:prefs`（与旧实现同一个键，一份 JSON）。
+ *
+ * 只放「这台设备怎么显示」：排序、每页、网格/列表、卡片大小、选中的源、
+ * 标签按钮与「带标签问源站」。跨设备同步的偏好是另一份（`plugin-data` 的 meta-prefs），
+ * P7/P11 再接；这里本地一份就够首屏同步读。
+ */
+import { readJson, writeJson } from "./prefs-local";
+
+export const PAGE_PREF_KEY = "SSD:dp:prefs";
+
+export interface PagePrefs {
+  sort?: string;
+  perPage?: number;
+  mode?: string;
+  csize?: number;
+  /** 选中的源：存 endpoint（换 box 名字不影响选择） */
+  source?: string;
+  askTags?: boolean;
+  tagButton?: boolean;
+}
+
+export function readPagePrefs(): PagePrefs {
+  const raw = readJson<unknown>(PAGE_PREF_KEY, {});
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  return raw as PagePrefs;
+}
+
+/** 逐键合并后整份写回；写失败返回 false（配额满时调用方只提示一次） */
+export function writePagePrefs(patch: PagePrefs): boolean {
+  const next: PagePrefs = { ...readPagePrefs(), ...patch };
+  return writeJson(PAGE_PREF_KEY, next);
+}

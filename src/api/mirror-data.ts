@@ -1,0 +1,215 @@
+/**
+ * 发现页的数据适配器：把 P3 的镜像层接到页面上。
+ *
+ * 只做「一个源、一个口径（演员维度）」的取数与读回，视图口径（总览/热门/演员/工作室）
+ * 留给 P6。打开页面先读本机镜像（0 请求）；只有 catalog 超过 12 小时才让服务端补一轮，
+ * 与旧实现「打开页面一次源站查询都不发」的约定一致。
+ */
+import { hostOf } from "../core/endpoints";
+import { AppError } from "../core/errors";
+import type { Assembled } from "../store/mirror";
+import {
+  assemble,
+  getSharedDb,
+  localInfo,
+  pull,
+  stats,
+  type Catalog,
+  type MirrorDeps,
+} from "../store/mirror";
+import { hydrateScenes, type SceneItem } from "../domain/scene";
+import { DEFAULT_MIRROR_WINDOW_DAYS, needsFullRefetch } from "../domain/window";
+import { runPluginOp } from "./plugin-op";
+import { gql } from "./stash";
+
+/** 元数据超过这个年龄才值得让服务端回源站补一轮 */
+const SYNC_UPDATE_MS = 12 * 60 * 60 * 1000;
+
+export interface DiscoverSource {
+  host: string;
+  endpoint: string;
+  name: string;
+}
+
+export interface Dataset {
+  host: string;
+  sourceName: string;
+  items: SceneItem[];
+  /** 镜像真实生成时间（毫秒）：页头相对时间显示的就是它 */
+  generatedAt: number;
+  /** 服务端不可达、读的是本机旧镜像 */
+  stale: boolean;
+}
+
+export interface RefreshOutcome extends Dataset {
+  added: number;
+  changed: number;
+}
+
+export interface DiscoverData {
+  sources(): Promise<DiscoverSource[]>;
+  /** 读本机镜像（不发任何请求）；没有镜像返回 null */
+  load(host: string | null): Promise<Dataset | null>;
+  /** 让服务端补一轮，再按指纹拉变化块 */
+  refresh(host: string | null, options?: { force?: boolean }): Promise<RefreshOutcome>;
+}
+
+interface BoxesQuery {
+  configuration?: {
+    general?: {
+      stashBoxes?: { name?: string; endpoint?: string }[];
+    };
+  };
+}
+
+interface SyncFetchResult {
+  sources?: { ok?: boolean; error?: string; rows?: number; written?: string[] }[];
+  skipped?: { host?: string; reason?: string }[];
+}
+
+function classifySourceError(text: string): AppError {
+  const message = String(text ?? "");
+  if (/429|rate.?limit|限流/i.test(message)) return new AppError("rate-limit", message);
+  if (/401|403|api.?key|鉴权/i.test(message)) return new AppError("auth", message);
+  if (/timeout|timed out|超时/i.test(message)) return new AppError("timeout", message);
+  if (/unreachable|failed to fetch|connect|连不上|network/i.test(message)) {
+    return new AppError("unreachable", message);
+  }
+  return new AppError("source", message);
+}
+
+/** 未配置源 / 没有关联演员：不是网络问题，文案要分开说 */
+function skippedReason(reason: string): AppError {
+  if (reason === "no-linked-performers") {
+    return new AppError("source", "这个源上没有与库内演员关联的场景（先给演员建 stash-box 链接）");
+  }
+  if (reason === "no-api-key") return new AppError("auth", "这个源没有配置 API Key");
+  return new AppError("source", "这个源暂时没有可取的数据（" + reason + "）");
+}
+
+export function createMirrorData(): DiscoverData {
+  let deps: MirrorDeps | null = null;
+  let boxes: DiscoverSource[] | null = null;
+
+  async function mirrorDeps(): Promise<MirrorDeps> {
+    if (deps === null) {
+      const db = await getSharedDb();
+      if (db === null) throw new AppError("unknown", "本机浏览器存储不可用（隐私模式？）");
+      deps = { db };
+    }
+    return deps;
+  }
+
+  async function readSources(): Promise<DiscoverSource[]> {
+    if (boxes !== null) return boxes;
+    const data = await gql<BoxesQuery>("query{configuration{general{stashBoxes{name endpoint}}}}");
+    const rows = data.configuration?.general?.stashBoxes ?? [];
+    boxes = rows
+      .filter((box) => typeof box.endpoint === "string" && box.endpoint !== "")
+      .map((box) => {
+        const endpoint = String(box.endpoint);
+        const host = hostOf(endpoint);
+        return { host, endpoint, name: String(box.name ?? "") || host };
+      });
+    return boxes;
+  }
+
+  async function sourceNameOf(host: string): Promise<string> {
+    try {
+      const list = await readSources();
+      return list.find((source) => source.host === host)?.name ?? host;
+    } catch {
+      return host;
+    }
+  }
+
+  /** 没有指定源时：本机镜像里已存在的那个（多源时按 host 排序取第一个） */
+  async function pickHost(): Promise<string | null> {
+    const local = await stats(await mirrorDeps());
+    const hosts = Object.keys(local.hosts)
+      .map((key) => key.replace(/#studios$/, ""))
+      .filter((host, index, all) => all.indexOf(host) === index)
+      .sort();
+    return hosts[0] ?? null;
+  }
+
+  async function readLocal(host: string, stale: boolean): Promise<Dataset | null> {
+    const local = await mirrorDeps();
+    const assembled: Assembled | null = await assemble(local, host, "perf");
+    if (assembled === null) return null;
+    const info = await localInfo(local, host, "perf");
+    return {
+      host,
+      sourceName: await sourceNameOf(host),
+      items: hydrateScenes(assembled, host),
+      generatedAt: info.generatedAt,
+      stale,
+    };
+  }
+
+  async function catalogOf(host: string): Promise<Catalog | null> {
+    const result = await runPluginOp<{ catalog?: Catalog | null }>({ mode: "chunk_get", host });
+    return result.catalog ?? null;
+  }
+
+  return {
+    sources: readSources,
+
+    async load(host) {
+      const target = host ?? (await pickHost());
+      if (target === null) return null;
+      return readLocal(target, false);
+    },
+
+    async refresh(host, options = {}) {
+      const target = host ?? (await pickHost());
+      if (target === null) throw new AppError("source", "还没有可用的数据源");
+
+      const local = await mirrorDeps();
+      const before = await assemble(local, target, "perf");
+      const beforeRows = before?.scenes.length ?? 0;
+
+      const catalog = await catalogOf(target);
+      const windowDays = DEFAULT_MIRROR_WINDOW_DAYS;
+      const cachedDays = Number(catalog?.windowDays ?? 0);
+      const mode =
+        options.force === true || catalog === null || needsFullRefetch(cachedDays, windowDays)
+          ? "full"
+          : "incr";
+
+      const result = await runPluginOp<SyncFetchResult>({
+        mode: "sync_fetch",
+        host: target,
+        syncMode: mode,
+        windowDays,
+      });
+      const row = result.sources?.[0];
+      if (!row) {
+        const skipped = result.skipped?.[0];
+        throw skipped === undefined
+          ? new AppError("source", "这个源这一轮没有取到数据")
+          : skippedReason(String(skipped.reason ?? ""));
+      }
+      if (row.ok === false) throw classifySourceError(String(row.error ?? ""));
+
+      const info = await pull(local, target, { full: catalog === null || options.force === true });
+      const dataset = await readLocal(target, false);
+      const items = dataset?.items ?? [];
+      return {
+        host: target,
+        sourceName: dataset?.sourceName ?? target,
+        items,
+        generatedAt: dataset?.generatedAt ?? info.generatedAt,
+        stale: false,
+        added: Math.max(0, items.length - beforeRows),
+        changed: info.changed.length,
+      };
+    },
+  };
+}
+
+/** 镜像多久算旧、值得让服务端补一轮（页头/角标也读它） */
+export function mirrorIsStale(generatedAt: number, now = Date.now()): boolean {
+  if (generatedAt <= 0) return true;
+  return now - generatedAt > SYNC_UPDATE_MS;
+}

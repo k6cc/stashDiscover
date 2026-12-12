@@ -1,0 +1,131 @@
+/* 「最新」视图的行式列表：P4 的临时渲染（P5 换成场景卡）。
+   行里给的是日期 / 标题（搜索命中高亮）/ 番号 · 工作室 · 演员 / 标签，
+   用 data-csize 控制字号与行高，让卡片大小滑块在列表模式下也有反馈。 */
+
+.ssd-dp-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ssd-dp-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+}
+
+.ssd-dp-row:hover {
+  border-color: color-mix(in srgb, var(--ssd-accent) 45%, var(--ssd-border));
+}
+
+.ssd-dp-row-date {
+  flex: none;
+  width: 5.4rem;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ssd-muted);
+}
+
+.ssd-dp-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ssd-dp-row-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-dp-row-title mark {
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-accent) 30%, transparent);
+  border-radius: 3px;
+}
+
+.ssd-dp-row-meta,
+.ssd-dp-row-tags {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ssd-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-dp-row-tags {
+  color: color-mix(in srgb, var(--ssd-muted) 80%, transparent);
+}
+
+.ssd-dp-row-badge {
+  flex: none;
+  align-self: center;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: color-mix(in srgb, #facc15 85%, var(--ssd-fg));
+  border: 1px solid color-mix(in srgb, #facc15 45%, transparent);
+  border-radius: 999px;
+}
+
+/* 卡片大小三档：只改文字尺度，行高跟着走 */
+.ssd-dp-rows[data-csize="0"] .ssd-dp-row-title {
+  font-size: 13px;
+}
+
+.ssd-dp-rows[data-csize="1"] .ssd-dp-row-title {
+  font-size: 14px;
+}
+
+.ssd-dp-rows[data-csize="2"] .ssd-dp-row-title {
+  font-size: 16px;
+}
+
+/* 列表模式：更紧凑，去掉圆角背景感 */
+.ssd-dp-rows.is-list .ssd-dp-row {
+  padding: 4px 6px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ssd-border) 70%, transparent);
+  border-radius: 0;
+}
+
+.ssd-dp-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ssd-dp-pagebtn {
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ssd-dp-pagebtn:hover:not(:disabled) {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-pagebtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ssd-dp-pagelabel {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ssd-muted);
+}

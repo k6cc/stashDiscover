@@ -1,0 +1,371 @@
+/**
+ * 筛选行（工具栏）：搜索、标签、排序、每页、视图切换、卡片大小、源下拉、窄屏「更多」。
+ *
+ * 常驻不重建：数据变化只走 `update()`，否则输入框会在打字中途被换掉（旧实现的坑）。
+ * 宽度判定沿用旧实现：先量控件组的自然宽度，装不下就收成「搜索 + 标签 + 更多」，
+ * 点「更多」把控件组落到第二行；点面板外或按 Esc 收回。
+ */
+import { tc } from "../../core/i18n";
+import {
+  DEFAULT_CARD_SIZE,
+  DEFAULT_MODE,
+  DEFAULT_PER_PAGE,
+  DEFAULT_SORT,
+  PER_PAGE_OPTIONS,
+  SORT_KEYS,
+  type CardSize,
+  type SortKey,
+  type ViewMode,
+} from "../../domain/list";
+import type { TagOption, TagRules } from "../../domain/tags";
+import { el } from "../dom";
+import { ICONS } from "../icons";
+import { mountTagFilter, type TagFilterHandle } from "./tag-filter";
+
+export interface SourceOption {
+  host: string;
+  endpoint: string;
+  name: string;
+}
+
+export interface ToolbarState {
+  search: string;
+  sort: SortKey;
+  perPage: number;
+  mode: ViewMode;
+  csize: CardSize;
+  sources: SourceOption[];
+  /** 当前源 host；null = 全部 */
+  host: string | null;
+  tags: TagRules;
+  tagOptions: TagOption[];
+  askTags: boolean;
+  /** 当前视图是否吃标签规则（总览不吃） */
+  showTags: boolean;
+}
+
+export interface ToolbarEvents {
+  onSearch(value: string): void;
+  onSort(sort: SortKey): void;
+  onPerPage(perPage: number): void;
+  onMode(mode: ViewMode): void;
+  onCardSize(size: CardSize): void;
+  onSource(host: string): void;
+  onTags(rules: TagRules): void;
+  onAskTags(on: boolean): void;
+}
+
+export interface ToolbarHandle {
+  el: HTMLElement;
+  update(state: ToolbarState): void;
+  relabel(): void;
+  destroy(): void;
+}
+
+const SEARCH_MIN_WIDTH = 180;
+const SEARCH_DEBOUNCE_MS = 250;
+
+function sortLabel(sort: SortKey): string {
+  switch (sort) {
+    case "date-asc":
+      return tc("发布日期 ↑", "Date ↑");
+    case "title":
+      return tc("标题 A-Z", "Title A-Z");
+    case "perf-asc":
+      return tc("演员数 ↑", "Performers ↑");
+    case "perf-desc":
+      return tc("演员数 ↓", "Performers ↓");
+    case "hot":
+      return tc("原榜顺序", "List order");
+    case "unread":
+      return tc("未读场景", "Unread");
+    case "date-desc":
+    default:
+      return tc("发布日期 ↓", "Date ↓");
+  }
+}
+
+export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
+  const bar = el("div", "ssd-dp-toolbar");
+
+  // ── 搜索框 + 清空 ────────────────────────────────────────────────────────
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "grow";
+  search.value = "";
+  const searchWrap = el("span", "ssd-dp-searchwrap");
+  searchWrap.appendChild(search);
+  const searchClear = el("button", "ssd-clear-x", ICONS.close);
+  searchClear.type = "button";
+  searchClear.tabIndex = -1;
+  searchWrap.appendChild(searchClear);
+  bar.appendChild(searchWrap);
+
+  let debounce = 0;
+  const syncClear = (): void => {
+    searchClear.classList.toggle("on", search.value !== "");
+  };
+  search.addEventListener("input", () => {
+    syncClear();
+    window.clearTimeout(debounce);
+    debounce = window.setTimeout(() => events.onSearch(search.value), SEARCH_DEBOUNCE_MS);
+  });
+  search.addEventListener("compositionend", () => {
+    syncClear();
+    window.clearTimeout(debounce);
+    debounce = window.setTimeout(() => events.onSearch(search.value), SEARCH_DEBOUNCE_MS);
+  });
+  searchClear.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    window.clearTimeout(debounce);
+    search.value = "";
+    syncClear();
+    events.onSearch("");
+    search.focus();
+  });
+  syncClear();
+
+  // ── 标签筛选 ────────────────────────────────────────────────────────────
+  const tagFilter: TagFilterHandle = mountTagFilter({
+    onRules: (rules) => events.onTags(rules),
+    onAskTags: (on) => events.onAskTags(on),
+  });
+  bar.appendChild(tagFilter.el);
+
+  // ── 控件组 ──────────────────────────────────────────────────────────────
+  const tools = el("div", "ssd-dp-tools");
+
+  const sort = document.createElement("select");
+  sort.title = tc("排序方式", "Sort by");
+  sort.setAttribute("aria-label", tc("排序方式", "Sort by"));
+  for (const key of SORT_KEYS) {
+    const option = document.createElement("option");
+    option.value = key;
+    option.textContent = sortLabel(key);
+    sort.appendChild(option);
+  }
+  sort.addEventListener("change", () => events.onSort(sort.value as SortKey));
+  tools.appendChild(sort);
+
+  const perPage = document.createElement("select");
+  perPage.title = tc("每页数量", "Per page");
+  perPage.setAttribute("aria-label", tc("每页数量", "Per page"));
+  for (const value of PER_PAGE_OPTIONS) {
+    const option = document.createElement("option");
+    option.value = String(value);
+    option.textContent = String(value) + tc(" / 页", " / page");
+    perPage.appendChild(option);
+  }
+  perPage.addEventListener("change", () => events.onPerPage(Number.parseInt(perPage.value, 10)));
+  tools.appendChild(perPage);
+
+  const viewToggle = el("div", "ssd-dp-viewtoggle");
+  const gridButton = el("button", "", ICONS.grid);
+  const listButton = el("button", "", ICONS.list);
+  gridButton.type = "button";
+  listButton.type = "button";
+  gridButton.addEventListener("click", () => events.onMode("grid"));
+  listButton.addEventListener("click", () => events.onMode("list"));
+  viewToggle.append(gridButton, listButton);
+  tools.appendChild(viewToggle);
+
+  const sourceWrap = el("span", "ssd-dp-srcwrap");
+  tools.appendChild(sourceWrap);
+
+  const csizeWrap = el("div", "ssd-dp-csize");
+  const csize = document.createElement("input");
+  csize.type = "range";
+  csize.min = "0";
+  csize.max = "2";
+  csize.step = "1";
+  csize.className = "ssd-dp-range";
+  csize.value = String(DEFAULT_CARD_SIZE);
+  csize.addEventListener("input", () => {
+    const value = Number.parseInt(csize.value, 10);
+    events.onCardSize(value === 0 || value === 2 ? value : 1);
+  });
+  csizeWrap.appendChild(csize);
+  tools.appendChild(csizeWrap);
+
+  bar.appendChild(tools);
+
+  const more = el("button", "ssd-dp-more", ICONS.filter);
+  more.type = "button";
+  more.setAttribute("aria-expanded", "false");
+  more.addEventListener("click", () => setOpen(!bar.classList.contains("is-open")));
+  bar.appendChild(more);
+
+  let state: ToolbarState | null = null;
+  let sourceSelect: HTMLSelectElement | null = null;
+
+  function setOpen(open: boolean): void {
+    bar.classList.toggle("is-open", open);
+    more.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  /** 控件组的自然宽度：临时绝对定位量一次，读写同一个 task 内完成，不会闪 */
+  function toolsNaturalWidth(): number {
+    const style = tools.style;
+    const old = [style.display, style.position, style.width, style.visibility, style.pointerEvents];
+    style.display = "flex";
+    style.position = "absolute";
+    style.width = "max-content";
+    style.visibility = "hidden";
+    style.pointerEvents = "none";
+    const width = tools.getBoundingClientRect().width;
+    style.display = old[0] ?? "";
+    style.position = old[1] ?? "";
+    style.width = old[2] ?? "";
+    style.visibility = old[3] ?? "";
+    style.pointerEvents = old[4] ?? "";
+    return width;
+  }
+
+  function syncCollapse(): void {
+    if (!bar.isConnected || bar.clientWidth < 1) return;
+    const computed = getComputedStyle(bar);
+    const padX =
+      (Number.parseFloat(computed.paddingLeft) || 0) +
+      (Number.parseFloat(computed.paddingRight) || 0);
+    let gap = Number.parseFloat(computed.columnGap);
+    if (Number.isNaN(gap)) gap = 0;
+    const avail = bar.clientWidth - padX;
+    const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
+    const need = SEARCH_MIN_WIDTH + gap + tagWidth + toolsNaturalWidth();
+    const collapse = need > avail + 0.5;
+    if (collapse === bar.classList.contains("is-collapsed")) {
+      if (!collapse) setOpen(false);
+      return;
+    }
+    bar.classList.toggle("is-collapsed", collapse);
+    if (!collapse) setOpen(false);
+  }
+
+  function syncSourceSelect(): void {
+    if (state === null) return;
+    const sources = state.sources;
+    if (sources.length < 2) {
+      sourceWrap.hidden = true;
+      sourceWrap.replaceChildren();
+      sourceSelect = null;
+      return;
+    }
+    sourceWrap.hidden = false;
+    if (sourceSelect === null) {
+      sourceSelect = document.createElement("select");
+      sourceSelect.title = tc("数据源", "Source");
+      sourceSelect.setAttribute("aria-label", tc("数据源", "Source"));
+      sourceSelect.addEventListener("change", () => {
+        const picked = state?.sources.find((source) => source.endpoint === sourceSelect?.value);
+        if (picked) events.onSource(picked.host);
+      });
+      sourceWrap.appendChild(sourceSelect);
+    }
+    if (sourceSelect.options.length !== sources.length) {
+      sourceSelect.replaceChildren();
+      for (const source of sources) {
+        const option = document.createElement("option");
+        // 值一律用 endpoint（与设置面板同一口径），显示品牌名
+        option.value = source.endpoint;
+        option.textContent = source.name || source.host;
+        sourceSelect.appendChild(option);
+      }
+    }
+    const current = sources.find((source) => source.host === state?.host) ?? sources[0];
+    if (current && sourceSelect.value !== current.endpoint) sourceSelect.value = current.endpoint;
+  }
+
+  function relabel(): void {
+    search.placeholder = tc("搜索场景 / 演员 / 工作室…", "Search scenes / performers / studios…");
+    search.setAttribute("aria-label", tc("搜索", "Search"));
+    searchClear.title = tc("清空", "Clear");
+    searchClear.setAttribute("aria-label", tc("清空", "Clear"));
+    sort.title = tc("排序方式", "Sort by");
+    sort.setAttribute("aria-label", tc("排序方式", "Sort by"));
+    SORT_KEYS.forEach((key, index) => {
+      const option = sort.options[index];
+      if (option) option.textContent = sortLabel(key);
+    });
+    perPage.title = tc("每页数量", "Per page");
+    perPage.setAttribute("aria-label", tc("每页数量", "Per page"));
+    PER_PAGE_OPTIONS.forEach((value, index) => {
+      const option = perPage.options[index];
+      if (option) option.textContent = String(value) + tc(" / 页", " / page");
+    });
+    gridButton.title = tc("网格", "Grid");
+    listButton.title = tc("列表", "List");
+    gridButton.setAttribute("aria-label", tc("网格", "Grid"));
+    listButton.setAttribute("aria-label", tc("列表", "List"));
+    csize.title = tc("场景卡大小", "Scene card size");
+    csize.setAttribute("aria-label", tc("场景卡大小", "Scene card size"));
+    more.title = tc("更多筛选", "More filters");
+    more.setAttribute("aria-label", tc("更多筛选", "More filters"));
+    if (sourceSelect !== null) {
+      sourceSelect.title = tc("数据源", "Source");
+      sourceSelect.setAttribute("aria-label", tc("数据源", "Source"));
+    }
+    tagFilter.relabel();
+  }
+
+  // 点筛选区以外 / Esc 收回展开面板
+  const onDocPointer = (event: PointerEvent): void => {
+    if (!bar.isConnected || !bar.classList.contains("is-open")) return;
+    const target = event.target;
+    if (target instanceof Node && bar.contains(target)) return;
+    setOpen(false);
+  };
+  const onDocKey = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || !bar.isConnected) return;
+    if (bar.classList.contains("is-open")) setOpen(false);
+    if (tagFilter.isOpen()) tagFilter.close();
+  };
+  document.addEventListener("pointerdown", onDocPointer, true);
+  document.addEventListener("keydown", onDocKey);
+
+  let resizeTimer = 0;
+  const onResize = (): void => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(syncCollapse, 150);
+  };
+  window.addEventListener("resize", onResize);
+
+  relabel();
+
+  return {
+    el: bar,
+    update(next) {
+      state = next;
+      if (search.value !== next.search) {
+        search.value = next.search;
+        syncClear();
+      }
+      sort.value = next.sort || DEFAULT_SORT;
+      perPage.value = String(next.perPage || DEFAULT_PER_PAGE);
+      const mode: ViewMode = next.mode || DEFAULT_MODE;
+      gridButton.classList.toggle("on", mode === "grid");
+      listButton.classList.toggle("on", mode === "list");
+      gridButton.setAttribute("aria-pressed", mode === "grid" ? "true" : "false");
+      listButton.setAttribute("aria-pressed", mode === "list" ? "true" : "false");
+      csize.value = String(next.csize ?? DEFAULT_CARD_SIZE);
+      bar.classList.toggle("is-list", mode === "list");
+      tagFilter.el.hidden = !next.showTags;
+      tagFilter.update({ rules: next.tags, options: next.tagOptions, askTags: next.askTags });
+      syncSourceSelect();
+      syncCollapse();
+    },
+    relabel() {
+      relabel();
+      syncCollapse();
+    },
+    destroy() {
+      window.clearTimeout(debounce);
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("pointerdown", onDocPointer, true);
+      document.removeEventListener("keydown", onDocKey);
+      tagFilter.destroy();
+      bar.remove();
+    },
+  };
+}

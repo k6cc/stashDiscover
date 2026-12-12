@@ -1,0 +1,521 @@
+/* 筛选行：搜索框 + 标签按钮 + 控件组 + 窄屏「更多」。
+   单行优先（nowrap，搜索框先缩）；真放不下时由 JS 打 .is-collapsed，
+   收成「搜索 + 标签 + 更多」，点开把控件组落到第二行。 */
+
+.ssd-dp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: nowrap;
+  margin-bottom: 0.75rem;
+}
+
+.ssd-dp-searchwrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 280px;
+  min-width: 180px;
+  max-width: 280px;
+}
+
+.ssd-dp-toolbar .grow {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 32px 7px 12px;
+  font-size: 13px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+/* 原生那颗小灰叉只在聚焦时露面 —— 换成自己的按钮 */
+.ssd-dp-toolbar .grow::-webkit-search-cancel-button,
+.ssd-dp-toolbar .grow::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.ssd-dp-toolbar .grow:focus {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-toolbar .grow::placeholder {
+  color: color-mix(in srgb, var(--ssd-muted) 80%, transparent);
+}
+
+/* 通用清空按钮：有字就常驻，圆底、带底色 */
+.ssd-clear-x {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 12%, transparent);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.ssd-clear-x.on {
+  display: inline-flex;
+}
+
+.ssd-clear-x:hover {
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 20%, transparent);
+}
+
+.ssd-clear-x svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ─── 控件组 ───────────────────────────────────────────────────────────── */
+
+.ssd-dp-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.ssd-dp-toolbar select {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+  outline: none;
+}
+
+.ssd-dp-toolbar select:focus {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-viewtoggle {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+}
+
+.ssd-dp-viewtoggle button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 0;
+  cursor: pointer;
+}
+
+.ssd-dp-viewtoggle button + button {
+  border-left: 1px solid var(--ssd-border);
+}
+
+.ssd-dp-viewtoggle button:hover {
+  color: var(--ssd-fg);
+}
+
+.ssd-dp-viewtoggle button.on {
+  color: var(--ssd-accent);
+  background: color-mix(in srgb, var(--ssd-accent) 14%, transparent);
+}
+
+.ssd-dp-viewtoggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ssd-dp-srcwrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ssd-dp-srcwrap[hidden] {
+  display: none;
+}
+
+/* 卡片大小滑块：轨道与手柄自绘，深色主题下也看得出位置 */
+.ssd-dp-csize {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ssd-dp-toolbar .ssd-dp-range {
+  width: 84px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ssd-dp-toolbar .ssd-dp-range::-webkit-slider-runnable-track {
+  height: 4px;
+  background: color-mix(in srgb, var(--ssd-fg) 22%, transparent);
+  border-radius: 2px;
+}
+
+.ssd-dp-toolbar .ssd-dp-range::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  -webkit-appearance: none;
+  background: var(--ssd-accent);
+  border: 0;
+  border-radius: 50%;
+}
+
+.ssd-dp-toolbar .ssd-dp-range::-moz-range-track {
+  height: 4px;
+  background: color-mix(in srgb, var(--ssd-fg) 22%, transparent);
+  border-radius: 2px;
+}
+
+.ssd-dp-toolbar .ssd-dp-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: var(--ssd-accent);
+  border: 0;
+  border-radius: 50%;
+}
+
+/* 列表模式下卡片大小没有意义：藏起来（旧实现同款） */
+.ssd-dp-toolbar.is-list .ssd-dp-csize {
+  display: none;
+}
+
+/* ─── 窄屏收起 ─────────────────────────────────────────────────────────── */
+
+.ssd-dp-more {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ssd-dp-more svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ssd-dp-more:hover {
+  color: var(--ssd-fg);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-toolbar.is-open .ssd-dp-more {
+  color: #fff;
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-toolbar.is-collapsed {
+  flex-wrap: wrap;
+}
+
+.ssd-dp-toolbar.is-collapsed .ssd-dp-more {
+  display: inline-flex;
+}
+
+.ssd-dp-toolbar.is-collapsed .ssd-dp-searchwrap {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.ssd-dp-toolbar.is-collapsed .ssd-dp-tools {
+  display: none;
+}
+
+.ssd-dp-toolbar.is-collapsed.is-open .ssd-dp-tools {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  order: 3;
+  gap: 6px;
+  justify-content: flex-start;
+  padding-top: 8px;
+  border-top: 1px solid var(--ssd-border);
+}
+
+@media (max-width: 560px) {
+  .ssd-clear-x {
+    right: 4px;
+    width: 24px;
+    height: 24px;
+  }
+
+  .ssd-clear-x svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .ssd-dp-toolbar .grow {
+    padding-right: 34px;
+  }
+}
+
+/* ─── 标签筛选 ─────────────────────────────────────────────────────────── */
+
+.ssd-tagf {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.ssd-tagf[hidden] {
+  display: none;
+}
+
+.ssd-dp-tagbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ssd-dp-tagbtn.on {
+  color: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-tagbtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ssd-tagf-n {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 15px;
+  color: #fff;
+  text-align: center;
+  background: var(--ssd-accent);
+  border-radius: 999px;
+}
+
+.ssd-tagf-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: auto;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(300px, calc(100vw - 24px));
+  max-height: min(60vh, 460px);
+  padding: 10px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 8%, #111);
+  border: 1px solid var(--ssd-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+}
+
+.ssd-tagf-panel[hidden] {
+  display: none;
+}
+
+.ssd-tagf-qwrap {
+  position: relative;
+}
+
+.ssd-tagf-q {
+  width: 100%;
+  padding: 6px 28px 6px 10px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 7px;
+  outline: none;
+}
+
+.ssd-tagf-mode,
+.ssd-tagf-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ssd-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ssd-tagf-mode input,
+.ssd-tagf-ask input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ssd-tagf-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 16px;
+  background: color-mix(in srgb, var(--ssd-fg) 22%, transparent);
+  border-radius: 999px;
+  transition: background 0.15s;
+}
+
+.ssd-tagf-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+
+.ssd-tagf-mode input:checked + .ssd-tagf-switch,
+.ssd-tagf-ask input:checked + .ssd-tagf-switch {
+  background: var(--ssd-accent);
+}
+
+.ssd-tagf-mode input:checked + .ssd-tagf-switch::after,
+.ssd-tagf-ask input:checked + .ssd-tagf-switch::after {
+  transform: translateX(14px);
+}
+
+.ssd-tagf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  min-height: 60px;
+  padding-right: 2px;
+}
+
+.ssd-tagf-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ssd-tagf-row:hover {
+  background: color-mix(in srgb, var(--ssd-fg) 8%, transparent);
+}
+
+.ssd-tagf-row.is-inc {
+  color: var(--ssd-accent);
+  background: color-mix(in srgb, var(--ssd-accent) 12%, transparent);
+}
+
+.ssd-tagf-row.is-exc {
+  color: color-mix(in srgb, var(--ssd-fg) 55%, transparent);
+  text-decoration: line-through;
+}
+
+.ssd-tagf-mark {
+  flex: none;
+  width: 12px;
+  text-align: center;
+}
+
+.ssd-tagf-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-tagf-cnt {
+  flex: none;
+  color: var(--ssd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-tagf-empty {
+  padding: 8px 6px;
+  font-size: 12px;
+  color: var(--ssd-muted);
+}
+
+.ssd-tagf-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ssd-border);
+}
+
+.ssd-tagf-clear {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--ssd-muted);
+  background: transparent;
+  border: 1px solid var(--ssd-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ssd-tagf-clear:hover {
+  color: var(--ssd-fg);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-tagf-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--ssd-muted) 85%, transparent);
+}
+
+@media (max-width: 560px) {
+  .ssd-tagf-panel {
+    width: min(86vw, 320px);
+  }
+}

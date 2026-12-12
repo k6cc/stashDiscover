@@ -1,0 +1,147 @@
+/* 页头：标题 + 计数 chips + 状态位 + 刷新按钮。
+   要领与旧实现一致（2026-10-27）：
+   · 状态文字吸在刷新按钮左侧（margin-left:auto），变长时只向左生长；
+   · 刷新按钮 flex:none，永远不换行、不被文字挤走；
+   · ≤480px 隐藏刷新按钮，标题与状态文字整块可点刷新。 */
+
+.ssd-dp-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-top: 0.35rem;
+  margin-bottom: 0.6rem;
+}
+
+.ssd-dp-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--ssd-fg);
+}
+
+.ssd-dp-title svg {
+  width: 1.15em;
+  height: 1.15em;
+  color: var(--ssd-accent);
+}
+
+.ssd-dp-chips {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ssd-dp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 3px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 999px;
+}
+
+.ssd-dp-chip b {
+  color: var(--ssd-fg);
+  font-weight: 600;
+}
+
+/* 状态文字：只向左生长，刷新按钮位置不动 */
+.ssd-dp-status {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ssd-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ssd-dp-status.is-fail {
+  color: #f87171;
+}
+
+.ssd-dp-status.is-soft {
+  color: color-mix(in srgb, var(--ssd-muted) 75%, transparent);
+}
+
+.ssd-dp-refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 5px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 9px;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.ssd-dp-refresh:hover:not(:disabled) {
+  color: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-refresh:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* svg 没有 width/height 时在 flex 里会被压成 0 宽 —— 必须显式给尺寸 */
+.ssd-dp-refresh svg {
+  display: block;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: color-mix(in srgb, #38bdf8 80%, var(--ssd-fg));
+}
+
+.ssd-dp-refresh svg.spinning,
+.ssd-dp-title svg.spinning {
+  animation: ssd-dp-spin 0.9s linear infinite;
+}
+
+@keyframes ssd-dp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssd-dp-refresh svg.spinning,
+  .ssd-dp-title svg.spinning {
+    animation: none;
+  }
+}
+
+/* 窄屏：刷新按钮让位给「标题 + 状态文字」整块可点 */
+@media (max-width: 480px) {
+  .ssd-dp-head {
+    gap: 0.45rem;
+  }
+
+  .ssd-dp-title {
+    font-size: 1.3rem;
+    cursor: pointer;
+  }
+
+  .ssd-dp-refresh {
+    display: none;
+  }
+
+  .ssd-dp-status {
+    cursor: pointer;
+  }
+}
