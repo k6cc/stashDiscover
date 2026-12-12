@@ -1,0 +1,427 @@
+/**
+ * 浏览器镜像：`ssdDiscoverSync`（store `chunks` / `meta`）。
+ *
+ * 服务端是写者（按 ISO 周分块 + 算指纹 + 写 catalog），这里是读者：
+ * 对指纹 → 只拉变化块 → 存块 → 拼成渲染用结构。只存块，不存「拼好的全量」。
+ * 分块键、哈希、catalog 字段名与旧实现逐字一致，换装不需要迁移。
+ */
+import { runPluginOp } from "../api/plugin-op";
+import { type ByteRecord, estimateQuota, evictOldest, mirrorLimit } from "./capacity";
+import { type Db, type DbRecord, openDb } from "./idb";
+
+export const SYNC_FMT = 1;
+export const DB_NAME = "ssdDiscoverSync";
+export const DB_VER = 1;
+export const ST_CHUNK = "chunks";
+export const ST_META = "meta";
+const PULL_BATCH_BYTES = 4 * 1024 * 1024;
+
+export type Scope = "perf" | "studios";
+
+export interface CatalogChunk {
+  key: string;
+  hash: string;
+  rows?: number;
+  bytes?: number;
+  minDate?: string;
+  maxDate?: string;
+}
+
+export interface Catalog {
+  fm: number;
+  host?: string;
+  scope?: string;
+  rev?: number;
+  windowDays?: number;
+  spillDays?: number;
+  favSig?: string;
+  generatedAt?: number;
+  chunks: CatalogChunk[];
+  [field: string]: unknown;
+}
+
+export interface PullOptions {
+  scope?: Scope;
+  full?: boolean;
+  /** 调用方刚问过服务端 catalog 时直接给，别为同一份 1KB 再发一次 */
+  catalog?: Catalog | null;
+}
+
+export interface PullInfo {
+  host: string;
+  scope: Scope;
+  rev: number;
+  changed: string[];
+  removed: string[];
+  bytes: number;
+  rows: number;
+  reused: boolean;
+  /** 镜像真实生成时间（毫秒）；服务端不可达时页头要靠它说「这份镜像什么时候生成的」 */
+  generatedAt: number;
+}
+
+export interface Assembled {
+  host: string;
+  scenes: SlimScene[];
+  perfIndex: Record<string, { n?: string; g?: string }>;
+  tagDict: string[];
+  chunks: number;
+}
+
+export interface SlimScene {
+  id: string;
+  [field: string]: unknown;
+  tags?: number[];
+}
+
+export interface MirrorDeps {
+  db: Db;
+  runOp?: typeof runPluginOp;
+  /** 镜像上限（字节）；默认按浏览器配额推 */
+  limitBytes?: () => Promise<number>;
+}
+
+let sharedDb: Promise<Db | null> | null = null;
+
+/** 真实运行用的默认库（只在这里开一次） */
+export function getSharedDb(): Promise<Db | null> {
+  if (!sharedDb) {
+    sharedDb = openDb(DB_NAME, DB_VER, [
+      {
+        name: ST_CHUNK,
+        indexes: [
+          { name: "host", keyPath: "host" },
+          { name: "at", keyPath: "at" },
+        ],
+      },
+      { name: ST_META },
+    ]);
+  }
+  return sharedDb;
+}
+
+export function normalizeScope(scope: string | undefined): Scope {
+  return scope === "studios" ? "studios" : "perf";
+}
+
+/** 每源每个口径一份命名空间：演员维度用 host，工作室维度用 host#studios */
+export function nsKey(host: string, scope?: string): string {
+  const s = normalizeScope(scope);
+  return s === "perf" ? String(host) : `${host}#${s}`;
+}
+
+export function chunkKey(ns: string, ck: string): string {
+  return `${ns}|${ck}`;
+}
+
+/** catalog.generatedAt 是秒（py 用 int(time.time())）→ 统一换成毫秒 */
+export function catalogTime(catalog: Catalog | null | undefined): number {
+  const value = Number(catalog?.generatedAt ?? 0);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return value < 1e12 ? value * 1000 : value;
+}
+
+async function gzipText(text: string): Promise<Uint8Array | null> {
+  if (typeof CompressionStream !== "function" || typeof Blob !== "function") return null;
+  try {
+    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+async function gunzipText(payload: Uint8Array): Promise<string> {
+  const part = payload.buffer.slice(
+    payload.byteOffset,
+    payload.byteOffset + payload.byteLength,
+  ) as ArrayBuffer;
+  const stream = new Blob([part]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).text();
+}
+
+async function decodeChunk(record: DbRecord): Promise<unknown | null> {
+  try {
+    if (record.gz === true && record.payload instanceof Uint8Array) {
+      return JSON.parse(await gunzipText(record.payload)) as unknown;
+    }
+    return JSON.parse(String(record.payload)) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+async function saveChunk(
+  deps: MirrorDeps,
+  ns: string,
+  chunk: Record<string, unknown>,
+): Promise<void> {
+  const text = JSON.stringify(chunk);
+  const packed = await gzipText(text);
+  await deps.db.put(ST_CHUNK, {
+    key: chunkKey(ns, String(chunk.key ?? "")),
+    host: ns,
+    ck: String(chunk.key ?? ""),
+    hash: String(chunk.hash ?? ""),
+    rows: Number(chunk.rows ?? 0),
+    fm: Number(chunk.fm ?? SYNC_FMT),
+    at: Date.now(),
+    bytes: packed ? packed.byteLength : text.length,
+    gz: packed !== null,
+    payload: packed ?? text,
+  });
+}
+
+async function readMeta(deps: MirrorDeps, ns: string): Promise<DbRecord | null> {
+  const meta = await deps.db.get(ST_META, ns);
+  if (!meta || meta.fm !== SYNC_FMT) return null;
+  return meta && typeof meta.chunks === "object" && meta.chunks !== null ? meta : null;
+}
+
+async function writeMeta(
+  deps: MirrorDeps,
+  ns: string,
+  catalog: Catalog,
+  hashes: Record<string, string>,
+): Promise<void> {
+  await deps.db.put(ST_META, {
+    key: ns,
+    fm: SYNC_FMT,
+    host: ns,
+    scope: normalizeScope(catalog.scope),
+    rev: Number(catalog.rev ?? 0),
+    windowDays: Number(catalog.windowDays ?? 0),
+    spillDays: Number(catalog.spillDays ?? 0),
+    favSig: String(catalog.favSig ?? ""),
+    generatedAt: catalogTime(catalog),
+    at: Date.now(),
+    chunks: hashes,
+  });
+}
+
+async function limitOf(deps: MirrorDeps): Promise<number> {
+  if (deps.limitBytes) return deps.limitBytes();
+  return mirrorLimit(await estimateQuota());
+}
+
+export async function enforceCapacity(
+  deps: MirrorDeps,
+): Promise<{ evicted: number; remainingBytes: number }> {
+  const rows = await deps.db.getAll(ST_CHUNK);
+  const records: (ByteRecord & { dbKey: string })[] = rows.map((row) => ({
+    key: String(row.key),
+    dbKey: String(row.key),
+    bytes: Number(row.bytes ?? 0),
+    at: Number(row.at ?? 0),
+  }));
+  return evictOldest(records, await limitOf(deps), async (key) => {
+    await deps.db.delete(ST_CHUNK, key);
+  });
+}
+
+/** 对指纹、拉变化块、写 meta；返回这一轮发生了什么 */
+export async function pull(
+  deps: MirrorDeps,
+  host: string,
+  options: PullOptions = {},
+): Promise<PullInfo> {
+  const scope = normalizeScope(options.scope);
+  const ns = nsKey(host, scope);
+  const runOp = deps.runOp ?? runPluginOp;
+
+  const catalog =
+    options.catalog ??
+    (await runOp<{ catalog?: Catalog }>({ mode: "chunk_get", host, scope })).catalog ??
+    null;
+  if (!catalog || !Array.isArray(catalog.chunks)) {
+    throw new Error("服务端没有这个口径的镜像（先跑一次取数）");
+  }
+  if (catalog.fm !== SYNC_FMT) {
+    throw new Error(`catalog 格式 ${catalog.fm} 与本端 ${SYNC_FMT} 不一致`);
+  }
+
+  const remote = new Map<string, CatalogChunk>();
+  let rows = 0;
+  let bytes = 0;
+  for (const chunk of catalog.chunks) {
+    if (!chunk?.key) continue;
+    remote.set(chunk.key, chunk);
+    rows += chunk.rows ?? 0;
+    bytes += chunk.bytes ?? 0;
+  }
+
+  const local = await readMeta(deps, ns);
+  const localHashes = (local?.chunks as Record<string, string> | undefined) ?? {};
+  const needFull = options.full === true || local === null;
+
+  const changed: string[] = [];
+  for (const [key, chunk] of remote) {
+    if (needFull || localHashes[key] !== chunk.hash) changed.push(key);
+  }
+  const removed = Object.keys(localHashes).filter((key) => !remote.has(key));
+  const generatedAt = catalogTime(catalog);
+
+  if (changed.length === 0 && removed.length === 0) {
+    // 没有变化也把 catalog 元信息写回：generatedAt 要能读到
+    await writeMeta(deps, ns, catalog, localHashes);
+    return {
+      host,
+      scope,
+      rev: Number(catalog.rev ?? 0),
+      changed: [],
+      removed: [],
+      bytes,
+      rows,
+      reused: true,
+      generatedAt,
+    };
+  }
+
+  for (const key of removed) await deps.db.delete(ST_CHUNK, chunkKey(ns, key));
+
+  const hashes: Record<string, string> = {};
+  for (const [key, chunk] of remote) {
+    if (!changed.includes(key)) hashes[key] = chunk.hash;
+  }
+
+  // 按体积分批，单次不超过 4MB
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let batchBytes = 0;
+  for (const key of changed) {
+    const size = remote.get(key)?.bytes ?? 0;
+    if (batch.length > 0 && batchBytes + size > PULL_BATCH_BYTES) {
+      batches.push(batch);
+      batch = [];
+      batchBytes = 0;
+    }
+    batch.push(key);
+    batchBytes += size;
+  }
+  if (batch.length > 0) batches.push(batch);
+
+  for (const keys of batches) {
+    const got = await runOp<{ chunks?: Record<string, Record<string, unknown>> }>({
+      mode: "chunk_get",
+      host,
+      scope,
+      keys,
+    });
+    for (const key of keys) {
+      const chunk = got.chunks?.[key];
+      if (!chunk) continue;
+      await saveChunk(deps, ns, chunk);
+      hashes[key] = String(chunk.hash ?? remote.get(key)?.hash ?? "");
+    }
+  }
+
+  await writeMeta(deps, ns, catalog, hashes);
+  await enforceCapacity(deps);
+  return {
+    host,
+    scope,
+    rev: Number(catalog.rev ?? 0),
+    changed,
+    removed,
+    bytes,
+    rows,
+    reused: false,
+    generatedAt,
+  };
+}
+
+/** 把块拼成渲染结构：块内标签下标重映射到全局 tagDict，场景按日期倒序 */
+export async function assemble(
+  deps: MirrorDeps,
+  host: string,
+  scope?: string,
+): Promise<Assembled | null> {
+  const ns = nsKey(host, scope);
+  const records = await deps.db.byIndex(ST_CHUNK, "host", ns);
+  if (records.length === 0) return null;
+
+  records.sort((a, b) => String(a.ck ?? "").localeCompare(String(b.ck ?? "")));
+  const chunks: Record<string, unknown>[] = [];
+  for (const record of records) {
+    const chunk = await decodeChunk(record);
+    if (chunk && typeof chunk === "object") chunks.push(chunk as Record<string, unknown>);
+  }
+
+  const tagDict: string[] = [];
+  const tagIndex = new Map<string, number>();
+  const perfIndex: Assembled["perfIndex"] = {};
+  const scenes: SlimScene[] = [];
+  const seen = new Set<string>();
+
+  for (const chunk of chunks) {
+    const dict = Array.isArray(chunk.tagDict) ? (chunk.tagDict as string[]) : [];
+    const map = dict.map((name) => {
+      const found = tagIndex.get(name);
+      if (found !== undefined) return found;
+      const next = tagDict.length;
+      tagDict.push(name);
+      tagIndex.set(name, next);
+      return next;
+    });
+
+    const index = (chunk.perfIndex ?? {}) as Assembled["perfIndex"];
+    for (const [id, record] of Object.entries(index)) {
+      if (!perfIndex[id]) perfIndex[id] = record;
+    }
+
+    const rows = Array.isArray(chunk.scenes) ? (chunk.scenes as SlimScene[]) : [];
+    for (const scene of rows) {
+      if (!scene || !scene.id || seen.has(scene.id)) continue;
+      seen.add(scene.id);
+      if (Array.isArray(scene.tags) && scene.tags.length > 0) {
+        scene.tags = scene.tags.map((tag) =>
+          typeof tag === "number" && map[tag] !== undefined ? map[tag] : tag,
+        );
+      }
+      scenes.push(scene);
+    }
+  }
+
+  scenes.sort((a, b) => {
+    const da = String(a.release_date ?? "");
+    const db = String(b.release_date ?? "");
+    if (da !== db) return da < db ? 1 : -1;
+    return String(a.id) < String(b.id) ? 1 : -1;
+  });
+
+  return { host: ns, scenes, perfIndex, tagDict, chunks: records.length };
+}
+
+/** 本机 meta 记着的镜像生成时间（服务端不可达时页头要用） */
+export async function localInfo(
+  deps: MirrorDeps,
+  host: string,
+  scope?: string,
+): Promise<{ generatedAt: number; at: number }> {
+  const meta = await readMeta(deps, nsKey(host, scope));
+  return { generatedAt: Number(meta?.generatedAt ?? 0), at: Number(meta?.at ?? 0) };
+}
+
+export async function stats(deps: MirrorDeps): Promise<{
+  limitBytes: number;
+  total: number;
+  hosts: Record<string, { chunks: number; rows: number; bytes: number }>;
+}> {
+  const rows = await deps.db.getAll(ST_CHUNK);
+  const hosts: Record<string, { chunks: number; rows: number; bytes: number }> = {};
+  for (const row of rows) {
+    const key = String(row.host ?? "?");
+    const entry = hosts[key] ?? { chunks: 0, rows: 0, bytes: 0 };
+    entry.chunks += 1;
+    entry.rows += Number(row.rows ?? 0);
+    entry.bytes += Number(row.bytes ?? 0);
+    hosts[key] = entry;
+  }
+  return { limitBytes: await limitOf(deps), total: rows.length, hosts };
+}
+
+/** 清掉整层（换源 / 初始化插件用） */
+export async function clearAll(deps: MirrorDeps): Promise<void> {
+  await deps.db.clear(ST_CHUNK);
+  await deps.db.clear(ST_META);
+}

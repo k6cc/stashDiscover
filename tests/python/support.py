@@ -23,5 +23,7 @@ def load_backend(version=None):
     if version is not None:
         source = source.replace(VERSION_TOKEN, version)
     module = types.ModuleType("stashDiscover_under_test")
+    # 真实运行时 Stash 用文件路径启动插件，__file__ 一定存在；exec 里补上同语义
+    module.__file__ = str(BACKEND)
     exec(compile(source, str(BACKEND), "exec"), module.__dict__)
     return module

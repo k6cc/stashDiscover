@@ -1,0 +1,340 @@
+# -*- coding: utf-8 -*-
+"""镜像与共享 meta：分块、指纹、增量、窗口裁剪、chunk_get、meta 的 rev 语义。
+
+全部在临时目录里跑，不碰真实 plugin-data，也不发网络。
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import load_backend, manifest_version  # noqa: E402
+
+SD = load_backend(manifest_version())
+SD.set_today("2026-12-13")
+
+HOST = "stashdb.org"
+
+
+def scene(sid, date, performers=("p1",), tags=("Tag A",)):
+    return {
+        "id": sid,
+        "title": "T-" + sid,
+        "code": "C-" + sid,
+        "details": "d",
+        "release_date": date,
+        "production_date": "",
+        "duration": 100,
+        "director": "",
+        "urls": [{"url": "https://example.test/" + sid, "site": {"name": "Site"}}],
+        "studio": {"id": "s1", "name": "Studio"},
+        "performers": [
+            {"as": "", "performer": {"id": pid, "name": "Perf " + pid, "gender": "FEMALE"}}
+            for pid in performers
+        ],
+        "tags": [{"id": "t1", "name": nm} for nm in tags],
+        "images": [{"url": "https://img.test/" + sid + ".jpg"}],
+    }
+
+
+class MirrorTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        SD.set_data_root(self.tmp.name)
+        self.dir = SD._scope_dir(HOST, "perf")
+
+    def tearDown(self):
+        SD.set_data_root(None)
+        self.tmp.cleanup()
+
+    def catalog(self):
+        with open(os.path.join(self.dir, "catalog.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def chunk(self, key):
+        with open(os.path.join(self.dir, "chunk-%s.json" % key), encoding="utf-8") as f:
+            return json.load(f)
+
+    # ── 首建 ────────────────────────────────────────────────────────────────
+    def test_first_build_writes_catalog_and_week_chunks(self):
+        scenes = [
+            scene("a1", "2026-12-10"),
+            scene("a2", "2026-12-09"),
+            scene("b1", "2026-12-03"),  # 上一 ISO 周
+            scene("p1", "2027-01-02"),  # 未来 → preview 块
+        ]
+        out = SD.ingest(HOST, scenes, mode="full", window=30, spill=7)
+
+        self.assertEqual(sorted(out["written"]), sorted(["2026-W50", "2026-W49", "preview"]))
+        self.assertEqual(out["rev"], 1)
+        for key in ("2026-W50", "2026-W49", "preview"):
+            self.assertTrue(os.path.isfile(os.path.join(self.dir, "chunk-%s.json" % key)))
+
+        cat = self.catalog()
+        self.assertEqual(cat["fm"], 1)
+        self.assertEqual(cat["host"], HOST)
+        self.assertEqual(cat["scope"], "perf")
+        self.assertEqual(cat["windowDays"], 30)
+        self.assertEqual(cat["spillDays"], 7)
+        self.assertEqual(cat["rev"], 1)
+        self.assertGreater(cat["generatedAt"], 0)
+        meta = {m["key"]: m for m in cat["chunks"]}
+        self.assertEqual(meta["2026-W50"]["rows"], 2)
+        self.assertEqual(meta["2026-W50"]["minDate"], "2026-12-09")
+        self.assertEqual(meta["2026-W50"]["maxDate"], "2026-12-10")
+        self.assertEqual(len(meta["2026-W50"]["hash"]), 16)
+        self.assertGreater(meta["2026-W50"]["bytes"], 0)
+
+    def test_chunk_payload_shape(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10", performers=("p1", "p2"), tags=("A", "B"))],
+                  mode="full", window=30)
+        ch = self.chunk("2026-W50")
+        self.assertEqual(ch["fm"], 1)
+        self.assertEqual(ch["rows"], 1)
+        self.assertEqual(sorted(ch["perfIndex"].keys()), ["p1", "p2"])
+        self.assertEqual(sorted(ch["tagDict"]), ["A", "B"])
+        sc = ch["scenes"][0]
+        self.assertEqual(sc["performers"], ["p1", "p2"])
+        self.assertEqual(len(sc["tags"]), 2)
+        self.assertEqual(sc["urls"][0]["sn"], "Site")
+        self.assertEqual(sc["images"][0]["url"], "https://img.test/a1.jpg")
+
+    # ── 增量 ────────────────────────────────────────────────────────────────
+    def test_incremental_rewrites_only_changed_week(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10"), scene("b1", "2026-12-03")], mode="full")
+        before = {m["key"]: m["hash"] for m in self.catalog()["chunks"]}
+
+        out = SD.ingest(HOST, [scene("a2", "2026-12-11"), scene("a1", "2026-12-10")],
+                        mode="incr", sweep=True)
+
+        self.assertIn("2026-W50", out["written"])
+        self.assertNotIn("2026-W49", out["written"])   # 没进这一轮的周不重写
+        after = {m["key"]: m["hash"] for m in self.catalog()["chunks"]}
+        self.assertEqual(after["2026-W49"], before["2026-W49"])   # 未变的周指纹不动
+        self.assertNotEqual(after["2026-W50"], before["2026-W50"])
+        # incr 会把这周的新旧一起合并（本周旧块里的 a1 不能丢）
+        rows = {s["id"] for s in self.chunk("2026-W50")["scenes"]}
+        self.assertEqual(rows, {"a1", "a2"})
+
+    def test_incr_does_not_shrink_remembered_window(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full", window=30)
+        SD.ingest(HOST, [scene("a2", "2026-12-11")], mode="incr", window=90, sweep=True)
+        self.assertEqual(self.catalog()["windowDays"], 30)
+
+        SD.ingest(HOST, [scene("a3", "2026-12-12")], mode="full", window=90)
+        self.assertEqual(self.catalog()["windowDays"], 90)
+
+    def test_preview_chunk_dropped_when_source_has_none(self):
+        SD.ingest(HOST, [scene("p1", "2027-01-02")], mode="full")
+        self.assertTrue(os.path.isfile(os.path.join(self.dir, "chunk-preview.json")))
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="incr", sweep=True)
+        self.assertFalse(os.path.isfile(os.path.join(self.dir, "chunk-preview.json")))
+        self.assertEqual([m["key"] for m in self.catalog()["chunks"]], ["2026-W50"])
+
+    # ── 窗口 ────────────────────────────────────────────────────────────────
+    def test_smaller_window_prunes_old_chunks(self):
+        SD.ingest(HOST, [scene("old", "2026-06-01"), scene("new", "2026-12-10")],
+                  mode="full", window=365)
+        keys = {m["key"] for m in self.catalog()["chunks"]}
+        self.assertIn("2026-W23", keys)
+
+        out = SD.ingest(HOST, [scene("new", "2026-12-10")], mode="full", window=30, spill=7)
+        # 全量轮次里没出现的块算「源站已删」，与窗口裁剪是一致的结局
+        self.assertIn("2026-W23", out["dropped"] + out["pruned"])
+        self.assertFalse(os.path.isfile(os.path.join(self.dir, "chunk-2026-W23.json")))
+        self.assertEqual([m["key"] for m in self.catalog()["chunks"]], ["2026-W50"])
+
+    def test_full_drops_chunks_absent_from_source(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10"), scene("b1", "2026-12-03")], mode="full")
+        out = SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full")
+        self.assertIn("2026-W49", out["dropped"])
+        self.assertEqual([m["key"] for m in self.catalog()["chunks"]], ["2026-W50"])
+
+    # ── studios 口径与 chunk_get ────────────────────────────────────────────
+    def test_studios_scope_has_own_catalog(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full", scope="studios",
+                  extra={"favSig": SD._fav_sig(["s1", "s2"]), "favCount": 2})
+        studios_dir = SD._scope_dir(HOST, "studios")
+        self.assertTrue(os.path.isfile(os.path.join(studios_dir, "catalog.json")))
+        with open(os.path.join(studios_dir, "catalog.json"), encoding="utf-8") as f:
+            cat = json.load(f)
+        self.assertEqual(cat["scope"], "studios")
+        self.assertEqual(cat["favCount"], 2)
+        self.assertEqual(len(cat["favSig"]), 8)
+        # 演员口径不受影响
+        self.assertFalse(os.path.isfile(os.path.join(self.dir, "catalog.json")))
+
+    def test_chunk_get_catalog_then_keys(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full")
+        catalog_only = SD.do_chunk_get({"host": HOST, "scope": "perf"})
+        self.assertIn("catalog", catalog_only)
+        self.assertEqual(len(catalog_only["catalog"]["chunks"]), 1)
+
+        got = SD.do_chunk_get({"host": HOST, "scope": "perf", "keys": ["2026-W50", "nope"]})
+        self.assertEqual(list(got["chunks"].keys()), ["2026-W50"])
+        self.assertEqual(got["missing"], ["nope"])
+        self.assertEqual(got["rev"], 1)
+
+    def test_chunk_key_for_bad_date(self):
+        SD.ingest(HOST, [scene("x", "")], mode="full")
+        self.assertIn("0000-W00", [m["key"] for m in self.catalog()["chunks"]])
+
+    # ── meta ────────────────────────────────────────────────────────────────
+    def test_meta_put_rev_guard_and_patch_merge(self):
+        got = SD.do_meta_get({"name": "read"})
+        self.assertEqual((got["rev"], got["data"]), (0, None))
+
+        put = SD.do_meta_put({"name": "read", "rev": 0, "data": {"a": 100}})
+        self.assertTrue(put["ok"])
+        self.assertEqual(put["rev"], 1)
+
+        stale = SD.do_meta_put({"name": "read", "rev": 0, "data": {"a": 200}})
+        self.assertFalse(stale["ok"])
+        self.assertTrue(stale["stale"])
+        self.assertEqual(stale["rev"], 1)
+
+        patched = SD.do_meta_patch({"name": "read", "rev": 1, "data": {"a": 50, "b": 300}})
+        self.assertTrue(patched["ok"])
+        data = SD.do_meta_get({"name": "read"})["data"]
+        self.assertEqual(data, {"a": 100, "b": 300})   # 旧值更大时不回退
+
+        reset = SD.do_meta_reset({"name": "read"})
+        self.assertTrue(reset["ok"])
+        self.assertEqual(SD.do_meta_get({"name": "read"})["data"], {})
+
+    def test_meta_unknown_name_rejected(self):
+        with self.assertRaises(ValueError):
+            SD.do_meta_get({"name": "nope"})
+
+    # ── 维护 ────────────────────────────────────────────────────────────────
+    def test_maintenance_reset_clears_sync_tree(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full")
+        removed = SD.do_maintenance_reset({})
+        self.assertGreaterEqual(removed["removedFiles"], 2)
+        self.assertFalse(os.path.isdir(os.path.join(SD.plugin_data_dir(), "sync")))
+
+
+class SyncFetchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        SD.set_data_root(self.tmp.name)
+
+    def tearDown(self):
+        SD.set_data_root(None)
+        self.tmp.cleanup()
+
+    def fake_gql(self, linked=True):
+        def gql(query):
+            if "stashBoxes" in query:
+                return {"configuration": {"general": {"stashBoxes": [
+                    {"name": "stashdb", "endpoint": "https://stashdb.org/graphql", "api_key": "k"},
+                ]}}}
+            if "findPerformers" in query:
+                rows = [{"id": "1", "stash_ids": [
+                    {"endpoint": "https://stashdb.org/graphql", "stash_id": "pb1"}]}] if linked else []
+                return {"findPerformers": {"performers": rows}}
+            return {"findStudios": {"studios": []}}
+
+        return gql
+
+    def test_sync_fetch_ingests_box_scenes(self):
+        def http(url, method, headers, body, timeout_ms):
+            return {"data": {"queryScenes": {"count": 2, "scenes": [
+                scene("a1", "2026-12-10"), scene("a2", "2026-12-09")]}}}
+
+        out = SD.do_sync_fetch({"syncMode": "full", "windowDays": 30}, gql=self.fake_gql(),
+                               http=http)
+        self.assertEqual(len(out["sources"]), 1)
+        self.assertTrue(out["sources"][0]["ok"])
+        self.assertEqual(out["sources"][0]["rows"], 2)
+        cat = SD.do_chunk_get({"host": "stashdb.org"})["catalog"]
+        self.assertEqual(cat["windowDays"], 30)
+
+    def test_sync_fetch_failure_keeps_catalog_empty(self):
+        def http(url, method, headers, body, timeout_ms):
+            raise SD.SourceError("auth", "HTTP 401", status=401)
+
+        out = SD.do_sync_fetch({"syncMode": "full"}, gql=self.fake_gql(), http=http)
+        self.assertFalse(out["sources"][0]["ok"])
+        self.assertIn("401", out["sources"][0]["error"])
+        self.assertFalse(os.path.isfile(
+            os.path.join(SD._scope_dir("stashdb.org", "perf"), "catalog.json")))
+
+    def test_sync_fetch_skips_box_without_linked_performers(self):
+        out = SD.do_sync_fetch({"syncMode": "full"}, gql=self.fake_gql(linked=False),
+                               http=lambda *a, **k: {})
+        self.assertEqual(out["sources"], [])
+        self.assertEqual(out["skipped"][0]["reason"], "no-linked-performers")
+
+
+class DispatchTest(unittest.TestCase):
+    """run_plugin_operation 收的是 Stash 的完整 fragment，不是纯 args。
+
+    真实故障：分发时把 payload 当第二个位置参数传给了 handler，而那个参数是测试用的
+    root，于是 plugin_data_dir 拿 dict 的 repr 当路径，Windows 报 WinError 123。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        SD.set_data_root(self.tmp.name)
+
+    def tearDown(self):
+        SD.set_data_root(None)
+        self.tmp.cleanup()
+
+    def fragment(self, mode, **args):
+        return {
+            "server_connection": {
+                "Scheme": "http",
+                "Host": "0.0.0.0",
+                "Port": 9999,
+                "SessionCookie": {"Name": "session", "Value": "x"},
+                "Dir": self.tmp.name,
+                "PluginDir": self.tmp.name,
+            },
+            "args": dict(mode=mode, **args),
+        }
+
+    def test_sync_put_does_not_treat_fragment_as_root(self):
+        out = SD.run_plugin_operation(self.fragment(
+            "sync_put", host="accept.test", windowDays=30,
+            scenes=[scene("a1", "2026-12-10")]))
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(out["rev"], 1)
+        self.assertTrue(os.path.isfile(os.path.join(
+            SD._scope_dir("accept.test", "perf"), "catalog.json")))
+
+    def test_meta_put_works_through_dispatch(self):
+        out = SD.run_plugin_operation(self.fragment(
+            "meta_put", name="read", rev=0, data={"a": 1}))
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(SD.do_meta_get({"name": "read"})["data"], {"a": 1})
+
+    def test_unknown_mode_reports_error(self):
+        out = SD.run_plugin_operation(self.fragment("nope"))
+        self.assertFalse(out["ok"])
+        self.assertIn("Unknown mode", out["error"])
+
+    def test_server_gql_builds_endpoint_from_scheme_host_port(self):
+        seen = {}
+
+        def http(url, method, headers, body, timeout_ms):
+            seen.update(url=url, headers=headers)
+            return {"data": {"configuration": {"general": {"stashBoxes": []}}}}
+
+        gql = SD._server_gql(self.fragment("ping"))
+        original = SD._http_json
+        SD._http_json = http
+        try:
+            gql("query{a}")
+        finally:
+            SD._http_json = original
+        self.assertEqual(seen["url"], "http://127.0.0.1:9999/graphql")
+        self.assertEqual(seen["headers"]["Cookie"], "session=x")
+
+
+if __name__ == "__main__":
+    unittest.main()

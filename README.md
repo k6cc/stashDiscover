@@ -14,10 +14,12 @@ core/domain/api/store/ui 分层，并配一套测试兜底。
 
 ## 状态
 
-P0（工程基座）与 P1（骨架与横切）已完成：`pnpm build` 产出可安装的四件套，
-`pnpm test` 卡住 lint/format/typecheck/build/单测/python，`pnpm dev:install` 能装进本地 Stash 并校验版本。
-界面上导航入口、发现页外壳（六个 tab）、演员页 / 工作室页的「发现」tab、中英双语都已就位，
-但还没有数据源 —— 每个视图只有空态。数据从 P2/P3 接入，卡片从 P5 起。
+P0（工程基座）、P1（骨架与横切）、P2（源接入层）、P3（窗口、镜像与缓存）已完成：
+`pnpm build` 产出可安装的四件套，`pnpm test` 卡住 lint/format/typecheck/build/单测/python，
+`pnpm dev:install` 能装进本地 Stash 并校验版本。
+界面上导航入口、发现页外壳（六个 tab）、演员页 / 工作室页的「发现」tab、中英双语都已就位；
+数据层已能取数、按 ISO 周分块落盘到 `plugin-data/stashDiscover/sync/`，浏览器侧有镜像与页面缓存，
+但视图仍是空态 —— 卡片从 P5 起，接线从 P4 起。
 
 ## 命令
 
