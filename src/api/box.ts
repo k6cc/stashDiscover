@@ -1,0 +1,575 @@
+/**
+ * stash-box 源接入：取数、端点自愈、限流。
+ *
+ * 这一层只负责「把源站的场景/演员/工作室取回来」，不落盘、不缓存、不排序展示。
+ * TPDB 的 stash-box 兼容层有缺口（queryScenes 恒空、无热度榜），按能力表改走 REST。
+ */
+import { capabilitiesOf } from "../core/capabilities";
+import { ENDPOINT_BAD_TTL_MS, ENDPOINT_PROBE_TIMEOUT_MS, discoveryTimeout } from "../core/timeouts";
+import { equivalentEndpoints, hostOf } from "../core/endpoints";
+import { AppError } from "../core/errors";
+import { info, warn } from "../core/log";
+import type { SourceBox } from "../domain/source";
+import { type SourceContext } from "./context";
+import {
+  type TpdbPerformer,
+  type TpdbScene,
+  TPDB_NET_RETRY_MS,
+  tpdbFindPerformer,
+  tpdbGlobalScenes,
+  tpdbPerformerScenes,
+  tpdbSceneById,
+} from "./tpdb";
+import { requestJson } from "./transport";
+
+export const BOX_SCENE_FIELDS =
+  "id title code details release_date production_date duration director " +
+  "urls { url site { name } } " +
+  "studio { id name } " +
+  "performers { as performer { id name gender } } " +
+  "tags { id name } " +
+  "images { url }";
+
+const PERFORMER_FIELDS = "id name gender birth_date images{url} scene_count";
+
+export interface SourceScene {
+  id: string;
+  title: string;
+  code: string;
+  details: string;
+  release_date: string;
+  production_date: string;
+  duration: number;
+  director: string;
+  urls: { url: string; site: { name: string } }[];
+  studio: { id: string; name: string } | null;
+  performers: {
+    as: string;
+    performer: { id: string; name: string; gender: string | null; images: { url: string }[] };
+  }[];
+  tags: { id: string; name: string }[];
+  images: { url: string }[];
+}
+
+export interface ScenePage {
+  count: number;
+  scenes: SourceScene[];
+  hasMore: boolean;
+}
+
+export interface SourcePerformer {
+  id: string;
+  name: string;
+  gender: string | null;
+  birth_date: string | null;
+  images: { url: string }[];
+  scene_count: number;
+}
+
+export interface SideCallOptions {
+  timeoutMs?: number;
+  budgetMs?: number;
+  ctx: SourceContext;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function list<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+function normalizeScene(raw: unknown): SourceScene | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const row = raw as Record<string, unknown>;
+  const studio = (row.studio ?? null) as Record<string, unknown> | null;
+  return {
+    id: String(row.id ?? ""),
+    title: text(row.title),
+    code: text(row.code),
+    details: text(row.details),
+    release_date: text(row.release_date),
+    production_date: text(row.production_date),
+    duration: typeof row.duration === "number" ? row.duration : 0,
+    director: text(row.director),
+    urls: list<{ url?: unknown; site?: { name?: unknown } | null }>(row.urls).map((entry) => ({
+      url: text(entry?.url),
+      site: { name: text(entry?.site?.name) },
+    })),
+    studio: studio ? { id: String(studio.id ?? ""), name: text(studio.name) } : null,
+    performers: list<{ as?: unknown; performer?: Record<string, unknown> | null }>(
+      row.performers,
+    ).map((entry) => {
+      const performer = (entry?.performer ?? {}) as Record<string, unknown>;
+      return {
+        as: text(entry?.as),
+        performer: {
+          id: String(performer.id ?? ""),
+          name: text(performer.name),
+          gender: typeof performer.gender === "string" ? performer.gender : null,
+          images: list<{ url?: unknown }>(performer.images).map((image) => ({
+            url: text(image?.url),
+          })),
+        },
+      };
+    }),
+    tags: list<{ id?: unknown; name?: unknown }>(row.tags).map((tag) => ({
+      id: String(tag?.id ?? ""),
+      name: text(tag?.name),
+    })),
+    images: list<{ url?: unknown }>(row.images).map((image) => ({ url: text(image?.url) })),
+  };
+}
+
+function normalizePerformer(raw: unknown): SourcePerformer | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const row = raw as Record<string, unknown>;
+  return {
+    id: String(row.id ?? ""),
+    name: text(row.name),
+    gender: typeof row.gender === "string" ? row.gender : null,
+    birth_date: typeof row.birth_date === "string" ? row.birth_date : null,
+    images: list<{ url?: unknown }>(row.images).map((image) => ({ url: text(image?.url) })),
+    scene_count: typeof row.scene_count === "number" ? row.scene_count : 0,
+  };
+}
+
+function pageOf(result: unknown, perPage: number, page: number): ScenePage {
+  const row = (result ?? {}) as { count?: unknown; scenes?: unknown };
+  const scenes = list<unknown>(row.scenes)
+    .map((entry) => normalizeScene(entry))
+    .filter((entry): entry is SourceScene => entry !== null);
+  const count = typeof row.count === "number" ? row.count : scenes.length;
+  return { count, scenes, hasMore: page * perPage < count };
+}
+
+/** 端点自愈时的单次探测：只试到能连上为止 */
+async function callBoxGqlRaw(
+  box: SourceBox,
+  url: string,
+  query: string,
+  variables: Record<string, unknown> | undefined,
+  options: SideCallOptions,
+  timeoutMs: number,
+): Promise<unknown> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (box.apiKey) headers.ApiKey = box.apiKey;
+  return requestJson(
+    url,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify(variables === undefined ? { query } : { query, variables }),
+      timeoutMs,
+      softWaitMs: TPDB_NET_RETRY_MS,
+      gateKey: box.endpoint,
+      ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+    },
+    options.ctx,
+  );
+}
+
+/**
+ * 只在网络层失败时试等价写法；试通就记住（P3 落盘），试不通 10 分钟内不再试。
+ * 鉴权 / 接口报错说明「连上了」——记住改写并把真正的错误交给用户，不继续猜。
+ */
+async function healEndpoint(
+  box: SourceBox,
+  query: string,
+  variables: Record<string, unknown> | undefined,
+  options: SideCallOptions,
+  timeoutMs: number,
+  lastError: unknown,
+): Promise<unknown> {
+  const { ctx } = options;
+  const endpoint = box.endpoint;
+  const until = ctx.badUntil.get(endpoint);
+  if (until !== undefined && until > (ctx.now?.() ?? Date.now())) throw lastError;
+
+  const remembered = ctx.rewrites.get(endpoint);
+  const candidates = remembered
+    ? [remembered, ...equivalentEndpoints(endpoint).filter((url) => url !== remembered)]
+    : equivalentEndpoints(endpoint);
+
+  if (candidates.length === 0) {
+    ctx.badUntil.set(endpoint, (ctx.now?.() ?? Date.now()) + ENDPOINT_BAD_TTL_MS);
+    throw lastError;
+  }
+  info(`端点可能写错，依次尝试等价写法：${candidates.join(" → ")}`);
+
+  const probeTimeout = Math.min(timeoutMs, ENDPOINT_PROBE_TIMEOUT_MS);
+  let current: unknown = lastError;
+  for (const candidate of candidates) {
+    try {
+      const data = await callBoxGqlRaw(box, candidate, query, variables, options, probeTimeout);
+      ctx.rewrites.set(endpoint, candidate);
+      ctx.badUntil.delete(endpoint);
+      info(`端点改写生效：${endpoint} → ${candidate}`);
+      return data;
+    } catch (error) {
+      current = error;
+      if (
+        !(error instanceof AppError) ||
+        (error.kind !== "unreachable" && error.kind !== "timeout")
+      ) {
+        ctx.rewrites.set(endpoint, candidate);
+        ctx.badUntil.delete(endpoint);
+        throw error;
+      }
+    }
+  }
+
+  // 全试不通：接下来 10 分钟不再试（也把失效的改写忘掉，下次别先撞它）
+  ctx.badUntil.set(endpoint, (ctx.now?.() ?? Date.now()) + ENDPOINT_BAD_TTL_MS);
+  ctx.rewrites.delete(endpoint);
+  throw current;
+}
+
+export async function callBoxGql<T>(
+  box: SourceBox,
+  query: string,
+  variables: Record<string, unknown> | undefined,
+  options: SideCallOptions,
+): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? discoveryTimeout();
+  try {
+    const body = await callBoxGqlRaw(box, box.endpoint, query, variables, options, timeoutMs);
+    return assertNoErrors<T>(body);
+  } catch (error) {
+    if (!(error instanceof AppError) || error.kind !== "unreachable") throw error;
+    warn(`${hostOf(box.endpoint)} 连接失败，尝试等价端点`);
+    const body = await healEndpoint(box, query, variables, options, timeoutMs, error);
+    return assertNoErrors<T>(body);
+  }
+}
+
+function assertNoErrors<T>(body: unknown): T {
+  const row = (body ?? {}) as { data?: unknown; errors?: { message?: string }[] };
+  if (Array.isArray(row.errors) && row.errors.length > 0) {
+    const message = row.errors.map((item) => item?.message ?? "unknown").join("; ");
+    throw new AppError("source", `graphql: ${message}`);
+  }
+  if (row.data === undefined || row.data === null)
+    throw new AppError("source", "graphql: empty data");
+  return row.data as T;
+}
+
+export function isTpdb(box: SourceBox): boolean {
+  return capabilitiesOf(box.endpoint).kind === "tpdb";
+}
+
+export interface SceneQueryInput {
+  performers?: { value: string[]; modifier: "INCLUDES" };
+  studios?: { value: string[]; modifier: "INCLUDES" };
+  date?: { value: string; modifier: "GREATER_THAN" };
+  sort?: string;
+  direction?: "ASC" | "DESC";
+  page?: number;
+  per_page?: number;
+}
+
+/** 场景列表：非 TPDB 走 GraphQL，TPDB 走 REST（按能力表选路） */
+export async function sceneList(
+  box: SourceBox,
+  input: SceneQueryInput,
+  options: SideCallOptions,
+): Promise<ScenePage> {
+  if (isTpdb(box)) return tpdbSceneList(box, input, options);
+
+  const data = await callBoxGql<{ queryScenes?: unknown }>(
+    box,
+    `query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{${BOX_SCENE_FIELDS}}}}`,
+    { input },
+    options,
+  );
+  const perPage = input.per_page ?? 100;
+  const page = input.page ?? 1;
+  return pageOf(data.queryScenes, perPage, page);
+}
+
+async function tpdbSceneList(
+  box: SourceBox,
+  input: SceneQueryInput,
+  options: SideCallOptions,
+): Promise<ScenePage> {
+  const page = input.page ?? 1;
+  const perPage = input.per_page ?? 100;
+  const performers = input.performers?.value ?? [];
+  const studios = input.studios?.value ?? [];
+
+  const tpdbOptions = {
+    timeoutMs: options.timeoutMs ?? discoveryTimeout(),
+    ctx: options.ctx,
+    ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+  };
+
+  if (performers.length === 1 && performers[0] !== undefined) {
+    const result = await tpdbPerformerScenes(box, performers[0], page, perPage, tpdbOptions);
+    const scenes = result.scenes.map(toSourceScene);
+    return { count: result.count, scenes, hasMore: result.hasMore };
+  }
+
+  // 多演员 / 多工作室批量（TPDB 用 performers[N] 多键 OR）；P2 只做单键与全站两种，
+  // 批量取数在 P3 的镜像管线里按批组装。
+  if (performers.length > 1 || studios.length > 0) {
+    throw new AppError("source", "tpdb: batch filters not supported in P2");
+  }
+
+  const result = await tpdbGlobalScenes(box, page, perPage, tpdbOptions);
+  return { count: result.count, scenes: result.scenes.map(toSourceScene), hasMore: result.hasMore };
+}
+
+function toSourceScene(raw: TpdbScene): SourceScene {
+  return {
+    ...raw,
+    production_date: "",
+    director: "",
+  };
+}
+
+/**
+ * 热门场景榜：按源站位次原样返回（**不重排、不重新编号**），rank 即下标。
+ * 源不提供热度榜（TPDB）时返回空 + degraded，不发请求、不报错。
+ */
+export async function trendingScenes(
+  box: SourceBox,
+  options: SideCallOptions & { perPage?: number },
+): Promise<{ scenes: SourceScene[]; degraded: boolean }> {
+  const capabilities = capabilitiesOf(box.endpoint);
+  if (!capabilities.trendingScenes) return { scenes: [], degraded: true };
+  const perPage = options.perPage ?? 100;
+  const page = await sceneList(
+    box,
+    { sort: "TRENDING", direction: "DESC", page: 1, per_page: perPage },
+    { ...options, timeoutMs: options.timeoutMs ?? discoveryTimeout() },
+  );
+  return { scenes: page.scenes, degraded: false };
+}
+
+/** 按性别分桶轮转交错：避免排头全是多数性别 */
+export function interleaveByGender(
+  rows: readonly SourcePerformer[],
+  limit: number,
+): SourcePerformer[] {
+  const buckets = new Map<string, SourcePerformer[]>();
+  for (const row of rows) {
+    const key = row.gender ?? "UNKNOWN";
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(row);
+    else buckets.set(key, [row]);
+  }
+  const keys = [...buckets.keys()].sort();
+  const out: SourcePerformer[] = [];
+  const seen = new Set<string>();
+  const longest = Math.max(0, ...[...buckets.values()].map((bucket) => bucket.length));
+  for (let index = 0; index < longest && out.length < limit; index += 1) {
+    for (const key of keys) {
+      if (out.length >= limit) break;
+      const row = buckets.get(key)?.[index];
+      if (!row || seen.has(row.id)) continue;
+      seen.add(row.id);
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+/**
+ * 热门演员榜：源端按 LAST_SCENE 排，客户端按性别偏好过滤并交错。
+ * TPDB 没有热门演员榜 → 空 + degraded。
+ */
+export async function trendingPerformers(
+  box: SourceBox,
+  options: SideCallOptions & { perPage?: number; genders?: readonly string[] },
+): Promise<{ performers: SourcePerformer[]; degraded: boolean }> {
+  const capabilities = capabilitiesOf(box.endpoint);
+  if (!capabilities.trendingPerformers) return { performers: [], degraded: true };
+
+  const perPage = options.perPage ?? 30;
+  const genders = options.genders ?? [];
+  const allowed = new Set(genders.map((gender) => gender.toUpperCase()));
+
+  const data = await callBoxGql<{ queryPerformers?: { performers?: unknown } }>(
+    box,
+    `query($input:PerformerQueryInput!){queryPerformers(input:$input){count performers{${PERFORMER_FIELDS}}}}`,
+    {
+      input: {
+        sort: "LAST_SCENE",
+        direction: "DESC",
+        page: 1,
+        per_page: Math.max(perPage * 3, 90),
+      },
+    },
+    options,
+  );
+
+  const rows = list<unknown>(data.queryPerformers?.performers)
+    .map((entry) => normalizePerformer(entry))
+    .filter((entry): entry is SourcePerformer => entry !== null);
+  const kept =
+    allowed.size === 0
+      ? rows
+      : rows.filter((row) => row.gender !== null && allowed.has(row.gender));
+
+  if (kept.length >= Math.min(perPage, 12)) {
+    return { performers: interleaveByGender(kept, perPage), degraded: false };
+  }
+
+  // 降级：按性别逐个再查一遍（每个 20s 超时兜底），失败的那一档当空
+  if (allowed.size === 0) return { performers: interleaveByGender(kept, perPage), degraded: true };
+  const perGender = await Promise.all(
+    [...allowed].map(async (gender) => {
+      try {
+        const fallback = await callBoxGql<{ queryPerformers?: { performers?: unknown } }>(
+          box,
+          `query($input:PerformerQueryInput!){queryPerformers(input:$input){count performers{${PERFORMER_FIELDS}}}}`,
+          { input: { gender, sort: "LAST_SCENE", direction: "DESC", page: 1, per_page: perPage } },
+          { ...options, timeoutMs: discoveryTimeout() },
+        );
+        return list<unknown>(fallback.queryPerformers?.performers)
+          .map((entry) => normalizePerformer(entry))
+          .filter((entry): entry is SourcePerformer => entry !== null);
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return { performers: interleaveByGender(perGender.flat(), perPage), degraded: true };
+}
+
+/** 编号解析不出 stash_id 时按名字找演员（同一份 stash-box 里 name 可能重名，先取精确匹配） */
+export async function findPerformer(
+  box: SourceBox,
+  name: string,
+  options: SideCallOptions,
+): Promise<SourcePerformer | null> {
+  const wanted = name.trim();
+  if (wanted === "") return null;
+
+  if (isTpdb(box)) {
+    const found = await tpdbFindPerformer(box, wanted, {
+      timeoutMs: options.timeoutMs ?? discoveryTimeout(),
+      ctx: options.ctx,
+    });
+    return found === null ? null : toSourcePerformer(found);
+  }
+
+  const data = await callBoxGql<{ queryPerformers?: { performers?: unknown } }>(
+    box,
+    `query($input:PerformerQueryInput!){queryPerformers(input:$input){count performers{${PERFORMER_FIELDS}}}}`,
+    // stash-box 的 PerformerQueryInput.name 就是一个字符串（不是 criterion），实测精确匹配
+    { input: { name: wanted, per_page: 10 } },
+    options,
+  );
+  const rows = list<unknown>(data.queryPerformers?.performers)
+    .map((entry) => normalizePerformer(entry))
+    .filter((entry): entry is SourcePerformer => entry !== null);
+  const lowered = wanted.toLowerCase();
+  return rows.find((row) => row.name.trim().toLowerCase() === lowered) ?? rows[0] ?? null;
+}
+
+function toSourcePerformer(raw: TpdbPerformer): SourcePerformer {
+  return {
+    id: raw.id,
+    name: raw.name,
+    gender: raw.gender,
+    birth_date: raw.birth_date,
+    images: raw.images,
+    scene_count: raw.scene_count,
+  };
+}
+
+/** 某个演员在某个窗口内的场景（DESC 按日期） */
+export function performerScenes(
+  box: SourceBox,
+  performerId: string,
+  options: SideCallOptions & { since?: string; page?: number; perPage?: number },
+): Promise<ScenePage> {
+  const input: SceneQueryInput = {
+    performers: { value: [performerId], modifier: "INCLUDES" },
+    sort: "DATE",
+    direction: "DESC",
+    page: options.page ?? 1,
+    per_page: options.perPage ?? 100,
+  };
+  if (options.since) input.date = { value: options.since, modifier: "GREATER_THAN" };
+  return sceneList(box, input, options);
+}
+
+export interface StudioNode {
+  id: string;
+  name: string;
+  parent: { id: string; name: string } | null;
+}
+
+/** 母厂牌层级：stash-box 的 findStudio 带 parent；TPDB 无此能力（返回 null） */
+export async function studioTree(
+  box: SourceBox,
+  id: string,
+  options: SideCallOptions,
+): Promise<StudioNode | null> {
+  if (!capabilitiesOf(box.endpoint).studioTree) return null;
+
+  const data = await callBoxGql<{ findStudio?: unknown }>(
+    box,
+    "query($id:ID!){findStudio(id:$id){id name parent{id name}}}",
+    { id },
+    options,
+  );
+  const raw = data.findStudio as
+    | { id?: unknown; name?: unknown; parent?: { id?: unknown; name?: unknown } | null }
+    | null
+    | undefined;
+  if (!raw) return null;
+  return {
+    id: String(raw.id ?? ""),
+    name: text(raw.name),
+    parent: raw.parent ? { id: String(raw.parent.id ?? ""), name: text(raw.parent.name) } : null,
+  };
+}
+
+/** 批量补详情：逐条 findScene（并发 4），取不到的丢掉，不报错 */
+export async function sceneByIds(
+  box: SourceBox,
+  ids: readonly string[],
+  options: SideCallOptions,
+): Promise<SourceScene[]> {
+  const unique = [...new Set(ids.filter((id) => id !== ""))];
+  if (unique.length === 0) return [];
+
+  if (isTpdb(box)) {
+    const out: SourceScene[] = [];
+    for (const id of unique) {
+      const scene = await tpdbSceneById(box, id, {
+        timeoutMs: options.timeoutMs ?? discoveryTimeout(),
+        ctx: options.ctx,
+      });
+      if (scene) out.push(toSourceScene(scene));
+    }
+    return out;
+  }
+
+  const result: SourceScene[] = [];
+  const queue = [...unique];
+  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+    for (;;) {
+      const id = queue.shift();
+      if (id === undefined) return;
+      try {
+        const data = await callBoxGql<{ findScene?: unknown }>(
+          box,
+          `query($id:ID!){findScene(id:$id){${BOX_SCENE_FIELDS}}}`,
+          { id },
+          options,
+        );
+        const scene = normalizeScene(data.findScene);
+        if (scene) result.push(scene);
+      } catch (error) {
+        warn(`findScene ${id} 失败:`, error);
+      }
+    }
+  });
+  await Promise.all(workers);
+  return result;
+}

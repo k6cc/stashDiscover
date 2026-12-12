@@ -1,0 +1,53 @@
+{
+  "count": 2,
+  "scenes": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "title": "Fixture Scene A",
+      "code": "ABC-001",
+      "details": "sample details",
+      "release_date": "2026-11-30",
+      "production_date": "2026-10-01",
+      "duration": 3600,
+      "director": "Director A",
+      "urls": [{ "url": "https://example.test/a", "site": { "name": "Site A" } }],
+      "studio": { "id": "22222222-2222-4222-8222-222222222222", "name": "Studio A" },
+      "performers": [
+        {
+          "as": "",
+          "performer": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "name": "Performer A",
+            "gender": "FEMALE"
+          }
+        }
+      ],
+      "tags": [{ "id": "44444444-4444-4444-8444-444444444444", "name": "Tag A" }],
+      "images": [{ "url": "https://img.example.test/a.jpg" }]
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "title": "Fixture Scene B",
+      "code": "ABC-002",
+      "details": null,
+      "release_date": "2026-11-29",
+      "production_date": null,
+      "duration": 1800,
+      "director": null,
+      "urls": [],
+      "studio": null,
+      "performers": [
+        {
+          "as": "Alias B",
+          "performer": {
+            "id": "66666666-6666-4666-8666-666666666666",
+            "name": "Performer B",
+            "gender": "MALE"
+          }
+        }
+      ],
+      "tags": [],
+      "images": []
+    }
+  ]
+}

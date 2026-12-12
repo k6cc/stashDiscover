@@ -11,12 +11,38 @@ export type ErrorKind = "unreachable" | "source" | "rate-limit" | "timeout" | "a
 /** 带分类的错误：抛出方在边界上就分好类，UI 只负责取文案 */
 export class AppError extends Error {
   readonly kind: ErrorKind;
+  /** HTTP 状态码（有的话），重试判定与日志用 */
+  readonly status: number | undefined;
+  /** 源站要求的等待毫秒（`Retry-After`），限流退避用 */
+  readonly retryAfterMs: number | undefined;
+  /** 响应正文（只截一段，422 的 per_page 上限要从里面学） */
+  readonly body: string | undefined;
 
-  constructor(kind: ErrorKind, message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  constructor(
+    kind: ErrorKind,
+    message: string,
+    options?: { cause?: unknown; status?: number; retryAfterMs?: number; body?: string },
+  ) {
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = "AppError";
     this.kind = kind;
+    this.status = options?.status;
+    this.retryAfterMs = options?.retryAfterMs;
+    this.body = options?.body;
   }
+}
+
+/** `Retry-After` 有两种格式：秒数，或 HTTP-date。解析不出返回 undefined */
+export function parseRetryAfter(
+  value: string | null | undefined,
+  now = Date.now(),
+): number | undefined {
+  if (!value) return undefined;
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return Number.parseInt(text, 10) * 1000;
+  const at = Date.parse(text);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(0, at - now);
 }
 
 const TEXTS: Record<ErrorKind, { zh: string; en: string }> = {

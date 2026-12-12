@@ -1,0 +1,63 @@
+/**
+ * 端点归一化与「等价写法」候选。
+ *
+ * 端点写得不标准时（http 被跳 https、带 www 被跳裸域、只填了 host），源站会回 3xx；
+ * 浏览器里 3xx 常常因为跨域不带 CORS 头而直接失败，用户看到的就是「连不上」。
+ * 这里不改用户的配置，只在网络层失败时按等价写法依次重试，试通就记住。
+ */
+
+export function hostOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return String(endpoint ?? "");
+  }
+}
+
+/** 局域网 / 本机源：改写成公网域名或 https 只会更连不上，一律不动 */
+export function isLocalHost(hostname: string): boolean {
+  const host = String(hostname ?? "").toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "[::1]" ||
+    host === "::1" ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    /\.local$/.test(host) ||
+    /^[^.]+$/.test(host) // 单段主机名（docker 服务名等）
+  );
+}
+
+/**
+ * 源站自己就会这么跳的等价写法，顺序即尝试顺序。
+ * 返回空数组表示「没有可试的写法」：没写 scheme、本机/内网源、或本来就规范。
+ */
+export function equivalentEndpoints(endpoint: string): string[] {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return []; // 没写 scheme，无从改写
+  }
+  if (isLocalHost(url.hostname)) return [];
+
+  const originalPath = url.pathname || "/";
+  const path = originalPath === "/" ? "/graphql" : originalPath; // 只填了 host
+  const host = url.host;
+  const bare = host.replace(/^www\./i, "");
+  const isHttp = url.protocol === "http:";
+  const out: string[] = [];
+
+  const push = (scheme: string, candidateHost: string): void => {
+    const candidate = `${scheme}://${candidateHost}${path}${url.search}`;
+    if (candidate !== endpoint && !out.includes(candidate)) out.push(candidate);
+  };
+
+  if (path !== originalPath) push(isHttp ? "https" : url.protocol.replace(":", ""), host);
+  if (isHttp) push("https", host);
+  if (bare !== host) push("https", bare);
+
+  return out;
+}
