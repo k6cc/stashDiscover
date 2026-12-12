@@ -64,6 +64,7 @@ import { setDiscoverActive } from "../follow-poll";
 import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
+import { openFindDialog } from "../dialogs/find-dialog";
 import { showToast } from "../toast";
 import type { IgnoredRow } from "../views/context";
 import { renderIgnoredView } from "../views/ignored";
@@ -520,6 +521,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           onPerformer: (performer) => jumpPerformer(performer),
           ignoreNode,
           addNode: importNode,
+          actions: {
+            find: () => {
+              dialog?.close();
+              openFindDialog({ scene: item, endpoint: endpointFor(item.host) });
+            },
+          },
           onClose: () => {
             rebuildFollow();
             render();

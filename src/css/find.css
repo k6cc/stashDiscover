@@ -1,0 +1,213 @@
+/* 找资源弹窗：搜索栏、备选词、结果行、Whisparr 区块。 */
+
+.ssd-find-dialog {
+  width: min(820px, 95vw);
+}
+
+.ssd-find {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ssd-find-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ssd-find-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ssd-fg);
+}
+
+.ssd-find-sub {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ssd-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-find-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.ssd-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+}
+
+.ssd-find-search {
+  flex: none;
+  padding: 7px 16px;
+  font-size: 13px;
+  color: #fff;
+  background: var(--ssd-accent);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ssd-find-search:hover {
+  filter: brightness(1.08);
+}
+
+.ssd-find-alts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ssd-muted);
+}
+
+.ssd-find-act {
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ssd-find-act:hover:not(:disabled) {
+  border-color: var(--ssd-accent);
+  color: var(--ssd-accent);
+}
+
+.ssd-find-act.primary {
+  color: #fff;
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-find-act:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ssd-find-whisparr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--ssd-accent) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ssd-accent) 25%, var(--ssd-border));
+  border-radius: 8px;
+}
+
+.ssd-find-whisparr-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ssd-fg);
+}
+
+.ssd-find-select {
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 6px;
+}
+
+.ssd-find-status {
+  font-size: 12px;
+  color: var(--ssd-muted);
+}
+
+.ssd-find-status.is-fail {
+  color: #dc2626;
+}
+
+.ssd-find-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 56vh;
+  padding-right: 4px;
+  overflow: auto;
+}
+
+.ssd-find-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--ssd-fg) 3%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+}
+
+.ssd-find-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ssd-find-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ssd-fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-find-meta {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--ssd-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-find-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.ssd-find-row-status {
+  max-width: 240px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--ssd-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-find-low {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--ssd-muted);
+  border: 1px dashed var(--ssd-border);
+  border-radius: 8px;
+}
+
+@media (max-width: 560px) {
+  .ssd-find-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ssd-find-actions {
+    justify-content: flex-end;
+  }
+}

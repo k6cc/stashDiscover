@@ -35,6 +35,7 @@ const CSS_ORDER = [
   "follow.css",
   "ignore.css",
   "import.css",
+  "find.css",
   "pager.css",
   "badge.css",
   "mobile.css",
