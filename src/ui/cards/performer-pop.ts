@@ -7,10 +7,14 @@
  */
 import { tc } from "../../core/i18n";
 import type { PerformerRef } from "../../domain/scene";
+import { createFollowBtn } from "../components/follow-btn";
 import { el } from "../dom";
 
 export interface PerformerPopOptions {
   onPick?: (performer: PerformerRef) => void;
+  /** 卡片浮窗里的关注按钮：与关注页 / 弹窗同一套状态 */
+  isFollowed?: (performer: PerformerRef) => boolean;
+  onToggleFollow?: (performer: PerformerRef) => boolean | Promise<boolean>;
 }
 
 function genderClass(gender: string): string {
@@ -53,21 +57,30 @@ export function attachPerformerPopover(
     pop = el("div", "ssd-perf-pop");
     pop.setAttribute("role", "tooltip");
     for (const performer of performers) {
-      const row =
-        options.onPick && performer.localId
-          ? el("button", "ssd-perf-pop-row ssd-perf-pop-link")
-          : el("div", "ssd-perf-pop-row");
-      if (row instanceof HTMLButtonElement) row.type = "button";
+      const row = el("div", "ssd-perf-pop-row");
       const dot = el("span", "ssd-perf-pop-dot " + genderClass(performer.gender));
-      const name = el("span", "ssd-perf-pop-name");
-      name.textContent = performer.name || performer.id;
-      row.append(dot, name);
-      if (row instanceof HTMLButtonElement) {
-        row.title = tc("打开演员详情", "Open performer page");
-        row.addEventListener("click", (event) => {
+      const clickable = options.onPick !== undefined && performer.localId !== undefined;
+      const name = clickable
+        ? el("button", "ssd-perf-pop-name ssd-perf-pop-link")
+        : el("span", "ssd-perf-pop-name");
+      if (name instanceof HTMLButtonElement) {
+        name.type = "button";
+        name.title = tc("打开演员详情", "Open performer page");
+        name.addEventListener("click", (event) => {
           event.stopPropagation();
           options.onPick?.(performer);
         });
+      }
+      name.textContent = performer.name || performer.id;
+      row.append(dot, name);
+      if (options.isFollowed !== undefined && options.onToggleFollow !== undefined) {
+        const follow = createFollowBtn({
+          followed: options.isFollowed(performer),
+          iconOnly: true,
+          onToggle: () => options.onToggleFollow?.(performer) ?? false,
+        });
+        follow.el.classList.add("ssd-perf-pop-follow");
+        row.appendChild(follow.el);
       }
       pop.appendChild(row);
     }

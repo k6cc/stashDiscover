@@ -43,6 +43,9 @@ export function cardGrid(
         onOpen: ctx.onOpen,
         onToggleSelect: ctx.onToggleSelect,
         onPerformer: (sceneItem, performerId) => ctx.onPerformer(sceneItem, performerId),
+        unread: ctx.isFollowUnread(item),
+        isFollowed: (performer) => ctx.isFollowed(performer),
+        onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
         ...(ctx.multiSource ? { boxName: ctx.boxName } : {}),
         ...(options.showRank === true ? { showRank: true } : {}),
         today: ctx.today,
@@ -64,6 +67,7 @@ export function sceneRows(
     const selected = ctx.isSelected(item);
     row.classList.toggle("is-selecting", ctx.selecting);
     row.classList.toggle("is-selected", selected);
+    row.classList.toggle("is-unread", ctx.isFollowUnread(item));
     row.tabIndex = 0;
     row.setAttribute("role", "button");
     row.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
@@ -139,7 +143,9 @@ function pageOf(
 ): { pageItems: SceneItem[]; page: number; pages: number } {
   const filtered = filterScenes(items, ctx);
   const sorted =
-    options.sort === undefined ? sortItems(filtered, ctx.sort) : options.sort(filtered.slice());
+    options.sort === undefined
+      ? sortItems(filtered, ctx.sort, (item) => !ctx.isReadScene(item))
+      : options.sort(filtered.slice());
   const capped = options.cap === undefined ? sorted : options.cap(sorted);
   const pages = pageCount(capped.length, ctx.perPage);
   const page = clampPage(ctx.page, pages);

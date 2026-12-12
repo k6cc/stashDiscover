@@ -22,9 +22,28 @@ import {
 import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
 import { uniquePerformerCount, type PerformerRef, type SceneItem } from "../../domain/scene";
 import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
-import { addDays } from "../../domain/window";
+import { DEFAULT_MIRROR_WINDOW_DAYS, windowStart } from "../../domain/window";
+import {
+  followUnreadKeys,
+  groupFollowedScenes,
+  sceneIsPreview,
+  totalUnread,
+  type FollowGroup,
+} from "../../domain/unread";
 import { saveReturn, takeReturn, type StorageLike } from "../../domain/back-stack";
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
+import {
+  emptyFollow,
+  importFollowing,
+  loadFollow,
+  toggleFollow,
+  type FollowSync,
+} from "../../store/follow";
+import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
+import { readPollState } from "../../store/poll";
+import { POLL_EVENT } from "../../core/poll";
+import { notifyMuted, publishUnread } from "../nav-badge";
+import { setDiscoverActive } from "../follow-poll";
 import { clear, el } from "../dom";
 import { ICONS } from "../icons";
 import { createSelection, sceneKey, type SelectionStore } from "../cards/selection";
@@ -33,6 +52,7 @@ import { mountHeader } from "./header";
 import { REFRESH_NOTE_MS, staleAgeLabel, type RefreshNote } from "./status";
 import { createWatchdog } from "./watchdog";
 import { renderLatestView } from "../views/latest";
+import { renderFollowView } from "../views/follow";
 import { renderOverviewView } from "../views/overview";
 import { renderPerformersView } from "../views/performers";
 import { capLatest, computePaged, errorBox, loadingBox, pagedScenes } from "../views/shared";
@@ -150,6 +170,17 @@ interface ShellState {
   stale: boolean;
   genders: string[];
   codeDedupe: boolean;
+  follow: FollowSync | null;
+  followGroups: FollowGroup[];
+  followUnread: Set<string>;
+  followSeq: string[] | null;
+  followTotal: number;
+  followOpenKey: string | null;
+  followBusy: boolean;
+  followNote: string | null;
+  previewCounted: boolean;
+  notifyOn: boolean;
+  pollGenAt: number;
 }
 
 function prefsNow(): {
@@ -161,6 +192,7 @@ function prefsNow(): {
   askTags: boolean;
   popRange: number;
   genders: string[];
+  previewCounted: boolean;
 } {
   const prefs = readPagePrefs();
   return {
@@ -172,11 +204,13 @@ function prefsNow(): {
     askTags: prefs.askTags === true,
     popRange: Number.isFinite(Number(prefs.popRange)) ? Number(prefs.popRange) : 30,
     genders: normalizeGenders(prefs.genderFilter),
+    previewCounted: prefs.notifyPreviewScenes === true,
   };
 }
 
 export function mountShell(host: HTMLElement, options: ShellOptions = {}): ShellHandle {
   clear(host);
+  setDiscoverActive(true);
   const prefs = prefsNow();
   const restored = takeReturn(sessionStore(), location.pathname + location.search);
   const restoredView =
@@ -216,6 +250,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     stale: false,
     genders: prefs.genders.length > 0 ? prefs.genders : [...DEFAULT_GENDERS],
     codeDedupe: false,
+    follow: null,
+    followGroups: [],
+    followUnread: new Set(),
+    followSeq: null,
+    followTotal: 0,
+    followOpenKey: null,
+    followBusy: false,
+    followNote: null,
+    previewCounted: prefs.previewCounted,
+    notifyOn: !notifyMuted(),
+    pollGenAt: readPollState().genAt,
   };
   state.sortByView[state.view] = defaultSort(state.view, prefs.sort);
   state.pageByView[state.view] = restored?.page ?? 1;
@@ -227,6 +272,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   let noteTimer = 0;
   let noteExpiryAt = 0;
+  let followNoteTimer = 0;
   function scheduleNoteExpiry(): void {
     const until = state.note?.until;
     if (until === undefined) {
@@ -261,6 +307,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     button.dataset.view = view.id;
     const label = button.querySelector("span");
     if (label) label.textContent = viewLabel(view);
+    if (view.id === "follow") button.appendChild(el("span", "ssd-dp-tab-dot"));
     button.addEventListener("click", () => setView(view.id));
     tabButtons.set(view.id, button);
     tabs.appendChild(button);
@@ -379,8 +426,32 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       popRange: state.popRange,
       selecting: picker.isOn(),
       isSelected: (item) => picker.has(sceneKey(item)),
+      isFollowUnread: (item) => state.followUnread.has(sceneKey(item)),
+      isReadScene: (item) =>
+        (sceneIsPreview(item, todayIso()) && !state.previewCounted) ||
+        isRead(endpointFor(item.host), item.id),
+      isFollowed: (performer) => state.follow?.store.performers[performer.id] !== undefined,
+      follow: {
+        groups: state.followGroups,
+        openKey: state.followOpenKey,
+        unread: state.followTotal,
+        busy: state.followBusy,
+        note: state.followNote,
+        allCount: state.follow === null ? 0 : Object.keys(state.follow.store.performers).length,
+        previewCounted: state.previewCounted,
+      },
       onOpen: (item) => {
-        openSceneDialog(item, { onPerformer: (performer) => jumpPerformer(performer) });
+        // 点开即记已读（关注与否都记；红框只在关注演员的未读上画）。
+        // 不在这里重绘：会换掉正在点击的卡片、丢掉弹窗关闭后的焦点归还。
+        markRead(endpointFor(item.host), item.id);
+        rebuildFollow();
+        openSceneDialog(item, {
+          onPerformer: (performer) => jumpPerformer(performer),
+          onClose: () => {
+            rebuildFollow();
+            render();
+          },
+        });
       },
       onPerformer: (item, performerId) => {
         const performer = item.performers.find((entry) => entry.id === performerId);
@@ -433,12 +504,200 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         void loadDataset("popular", true);
         render();
       },
+      onToggleFollow: (item, performer) => togglePerformerFollow(item, performer),
+      onFollowToggleGroup: (stashId) => {
+        state.followOpenKey = state.followOpenKey === stashId ? null : stashId;
+        renderContent();
+        if (state.followOpenKey !== null) stickGroupTop(stashId);
+      },
+      onFollowMarkAll: markAllFollowRead,
+      onFollowUnfollow: unfollowPerformer,
+      onImportFollow: () => void importFollowFavorites(),
     };
   }
 
   function scrollTop(): void {
     const scrolling = document.scrollingElement ?? document.documentElement;
     if (scrolling) scrolling.scrollTop = 0;
+  }
+
+  // ── 关注与未读 ──────────────────────────────────────────────────────────
+  function endpointFor(host: string | null): string {
+    if (host === null || host === "") return "";
+    return state.sources.find((source) => source.host === host)?.endpoint ?? host;
+  }
+
+  function unreadOptions(endpoint: string) {
+    const today = todayIso();
+    return {
+      today,
+      windowStart: windowStart(DEFAULT_MIRROR_WINDOW_DAYS, today),
+      previewCounted: state.previewCounted,
+      isRead: (sceneId: string) => isRead(endpoint, sceneId),
+    };
+  }
+
+  /**
+   * 重新分组 / 未读集合 / 角标；数据、关注、已读任一变都要调用。
+   * resetOrder = 重排组顺序（取数 / 关注变动 / 全部已读 / 重进关注页）；
+   * 只读不重排 —— 否则刚点开的那位立刻沉底，正在看的分组被换出视窗。
+   */
+  function rebuildFollow(resetOrder = false): void {
+    if (resetOrder) state.followSeq = null;
+    const latest = state.latest;
+    if (latest === null || state.follow === null) {
+      state.followGroups = [];
+      state.followUnread = new Set();
+      state.followSeq = [];
+      state.followTotal = 0;
+      publishUnread(0);
+      return;
+    }
+    const endpoint = endpointFor(latest.host);
+    const wanted = endpoint.toLowerCase();
+    const followed = Object.values(state.follow.store.performers).filter(
+      (record) => record.endpoint.toLowerCase() === wanted,
+    );
+    const options = unreadOptions(endpoint);
+    const groups = groupFollowedScenes(latest.items, followed, options);
+    if (state.followSeq === null) {
+      state.followSeq = groups.map((group) => group.performer.stashId);
+    } else {
+      const rank = new Map(state.followSeq.map((id, index) => [id, index]));
+      groups.sort((a, b) => {
+        const ra = rank.get(a.performer.stashId);
+        const rb = rank.get(b.performer.stashId);
+        if (ra === undefined && rb === undefined) return 0;
+        if (ra === undefined) return 1;
+        if (rb === undefined) return -1;
+        return ra - rb;
+      });
+    }
+    state.followGroups = groups;
+    state.followUnread = followUnreadKeys(groups, options);
+    state.followTotal = totalUnread(groups);
+    // 有未读的组默认展开（用户手动收起后 openKey 非空，不再自动改）
+    if (resetOrder && state.followOpenKey === null) {
+      const firstUnread = groups.find((group) => group.unread > 0);
+      if (firstUnread !== undefined) state.followOpenKey = firstUnread.performer.stashId;
+    }
+    publishUnread(state.followTotal);
+  }
+
+  function setFollowNote(text: string | null): void {
+    state.followNote = text;
+    if (followNoteTimer !== 0) {
+      window.clearTimeout(followNoteTimer);
+      followNoteTimer = 0;
+    }
+    if (text === null) return;
+    followNoteTimer = window.setTimeout(() => {
+      followNoteTimer = 0;
+      state.followNote = null;
+      renderContent();
+    }, 2600);
+  }
+
+  async function togglePerformerFollow(item: SceneItem, performer: PerformerRef): Promise<boolean> {
+    const current = state.follow;
+    if (current === null) return false;
+    const before = current.store.performers[performer.id] !== undefined;
+    const result = await toggleFollow(current, {
+      stashId: performer.id,
+      endpoint: endpointFor(item.host),
+      name: performer.name,
+      image: null,
+      localId: performer.localId ?? null,
+    });
+    if (result.outcome === "fail") {
+      setFollowNote(tc("关注没能保存", "Follow was not saved"));
+      return before;
+    }
+    if (result.outcome === "stale") {
+      setFollowNote(
+        tc(
+          "另一台设备刚改过关注，已同步最新版本，请再操作一次",
+          "Another device changed the follow list — synced the latest, try again",
+        ),
+      );
+    }
+    state.follow = result.sync;
+    rebuildFollow(true);
+    render();
+    return result.outcome === "on";
+  }
+
+  async function unfollowPerformer(stashId: string): Promise<boolean> {
+    const current = state.follow;
+    const record = current?.store.performers[stashId];
+    if (current === null || record === undefined) return false;
+    const result = await toggleFollow(current, record);
+    if (result.outcome === "fail") {
+      setFollowNote(tc("取消关注没能保存", "Unfollow was not saved"));
+      return true;
+    }
+    state.follow = result.sync;
+    if (state.followOpenKey === stashId) state.followOpenKey = null;
+    rebuildFollow(true);
+    render();
+    return false;
+  }
+
+  function markAllFollowRead(): void {
+    const endpoint = endpointFor(state.latest?.host ?? state.host);
+    const pairs: [string, string][] = [];
+    for (const group of state.followGroups) {
+      for (const item of group.items) {
+        // 预告不计入统计时也不标记已读（与组头计数 / 角标同一口径）
+        if (!state.previewCounted && sceneIsPreview(item, todayIso())) continue;
+        pairs.push([endpoint, item.id]);
+      }
+    }
+    if (pairs.length === 0) {
+      return;
+    }
+    markReadAll(pairs);
+    void flushRead();
+    rebuildFollow(true);
+    render();
+  }
+
+  async function importFollowFavorites(): Promise<void> {
+    if (state.follow === null || state.latest === null) return;
+    state.followBusy = true;
+    state.followNote = null;
+    renderContent();
+    const outcome = await importFollowing(state.follow, endpointFor(state.latest.host));
+    state.followBusy = false;
+    state.follow = outcome.sync;
+    if (outcome.failed) {
+      setFollowNote(
+        tc("导入失败：关注名单没能保存", "Import failed — the follow list was not saved"),
+      );
+    } else if (outcome.imported > 0) {
+      setFollowNote(tc("已导入 " + outcome.imported + " 位", "Imported " + outcome.imported));
+      await doRefresh({ silent: true });
+    } else {
+      setFollowNote(tc("均已关注", "Already followed"));
+    }
+    rebuildFollow(true);
+    render();
+  }
+
+  /** 展开某位演员后把组头顶到视口上方（手风琴单开，页面高度骤减时不跑偏） */
+  function stickGroupTop(stashId: string): void {
+    let node: HTMLElement | null = null;
+    for (const candidate of content.querySelectorAll<HTMLElement>(".ssd-follow-group")) {
+      if (candidate.dataset.stashId === stashId) {
+        node = candidate;
+        break;
+      }
+    }
+    if (node === null) return;
+    const head = node.querySelector<HTMLElement>(".ssd-follow-head") ?? node;
+    const rect = head.getBoundingClientRect();
+    const y = Math.max(0, (window.scrollY || 0) + rect.top - 8);
+    window.scrollTo(0, y);
   }
 
   // ── 数据加载：每个数据集独立成功/失败 ──────────────────────────────────
@@ -476,6 +735,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           state.host = state.host ?? local.host;
           if (local.generatedAt > 0) state.displayAt = Math.max(state.displayAt, local.generatedAt);
           state.stale = local.generatedAt <= 0 || Date.now() - local.generatedAt > 12 * 3600 * 1000;
+          rebuildFollow(true);
         }
       } else if (key === "trending") {
         const result = await data.trending(state.host, genderOptions());
@@ -557,7 +817,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         refreshTotal: state.refreshTotal,
         loadingPending: state.loading.size,
         loadingTotal: Math.max(1, datasetsFor(state.view).length),
-        displayAt: state.displayAt,
+        // 页头时间取「镜像生成时间」与「角标轮询时间」里较新的一个
+        displayAt: Math.max(state.displayAt, state.pollGenAt),
         note: state.note,
       },
       busy: state.refreshing || state.booting,
@@ -601,6 +862,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         break;
       case "latest":
         content.appendChild(renderLatestView(ctx));
+        break;
+      case "follow":
+        content.appendChild(renderFollowView(ctx));
         break;
       case "trending":
         content.appendChild(renderTrendingView(ctx));
@@ -654,6 +918,18 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const active = id === state.view;
       button.classList.toggle("on", active);
       button.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    const followTab = tabButtons.get("follow");
+    if (followTab !== undefined) {
+      const dot = followTab.querySelector(".ssd-dp-tab-dot");
+      const showDot = state.notifyOn && state.followTotal > 0;
+      dot?.classList.toggle("on", showDot);
+      followTab.title = showDot
+        ? tc(
+            state.followTotal + " 部关注中的未读新作",
+            state.followTotal + " unread from followed performers",
+          )
+        : "";
     }
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
@@ -730,6 +1006,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       };
       state.host = state.host ?? outcome.host;
       if (outcome.generatedAt > 0) state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
+      rebuildFollow(true);
       state.note = {
         text: outcome.added > 0 ? "+" + outcome.added : tc("无新增", "no new"),
         until: Date.now() + REFRESH_NOTE_MS,
@@ -805,6 +1082,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       } catch {
         // 设置读不到就用默认值，不影响取数
       }
+      // 关注名单与已读记录先就位：latest 落地后就能立刻算未读 / 红框
+      state.follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
+      await bootstrapRead(MIRROR_WINDOW_DAYS);
+      state.notifyOn = !notifyMuted();
+      state.pollGenAt = Math.max(state.pollGenAt, readPollState().genAt);
       await loadDataset("latest");
       state.booting = false;
       watchdog.disarm("boot");
@@ -837,6 +1119,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.degraded = { trending: false, popular: false, performers: false };
     state.displayAt = 0;
     state.drill = null;
+    state.followOpenKey = null;
     state.pageByView[state.view] = 1;
     state.host = nextHost;
     render();
@@ -882,6 +1165,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   window.addEventListener("ssd:locale-changed", syncLabels);
 
+  // 角标轮询刷新了镜像：重读本机镜像（不再发源站查询），未读与页头时间一起更新
+  const onPollUpdate = (event: Event): void => {
+    const detail = (event as CustomEvent<{ genAt?: number }>).detail;
+    const genAt = Number(detail?.genAt ?? 0);
+    if (!Number.isFinite(genAt) || genAt <= state.pollGenAt) return;
+    state.pollGenAt = genAt;
+    void loadDataset("latest", true).then(() => {
+      rebuildFollow(true);
+      render();
+    });
+  };
+  window.addEventListener(POLL_EVENT, onPollUpdate);
+
   let seenSearch = location.search;
   const poll = window.setInterval(() => {
     if (location.search === seenSearch) return;
@@ -904,6 +1200,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (state.drill !== null) {
       state.drill = null;
       renderContent();
+      return;
+    }
+    if (state.followOpenKey !== null) {
+      state.followOpenKey = null;
+      renderContent();
     }
   };
   document.addEventListener("keydown", onEscape);
@@ -918,12 +1219,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearInterval(poll);
       window.clearInterval(clock);
       window.clearTimeout(noteTimer);
+      window.clearTimeout(followNoteTimer);
       window.removeEventListener("ssd:locale-changed", syncLabels);
+      window.removeEventListener(POLL_EVENT, onPollUpdate);
       document.removeEventListener("keydown", onEscape);
       watchdog.disarmAll();
       toolbar.destroy();
       header.destroy();
       clear(host);
+      setDiscoverActive(false);
     },
   };
 }

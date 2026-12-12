@@ -1,0 +1,313 @@
+/* 关注页：工具条、分组手风琴、导入按钮、全部已读确认、关注按钮（卡片浮窗共用）。 */
+
+/* ─── 顶部条 ───────────────────────────────────────────────────────────── */
+
+.ssd-follow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px 2px;
+}
+
+.ssd-follow-count {
+  font-size: 12px;
+  color: var(--ssd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-follow-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ssd-accent);
+}
+
+.ssd-follow-bar-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ssd-follow-allread,
+.ssd-follow-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ssd-follow-allread:hover,
+.ssd-follow-import:hover:not(:disabled) {
+  border-color: var(--ssd-accent);
+  color: var(--ssd-accent);
+}
+
+.ssd-follow-allread {
+  color: #fff;
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-follow-allread:hover {
+  color: #fff;
+  filter: brightness(1.08);
+}
+
+.ssd-follow-import:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ssd-follow-import-icon {
+  color: #e11d48;
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* ─── 空态 ─────────────────────────────────────────────────────────────── */
+
+.ssd-follow-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 0;
+}
+
+.ssd-follow-empty .ssd-dp-state {
+  padding: 0;
+  text-align: center;
+}
+
+/* ─── 分组 ─────────────────────────────────────────────────────────────── */
+
+.ssd-follow-group {
+  margin-top: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ssd-fg) 3%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 10px;
+}
+
+.ssd-follow-group.has-unread {
+  border-color: color-mix(in srgb, #ef4444 55%, var(--ssd-border));
+}
+
+.ssd-follow-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.ssd-follow-head.is-toggle {
+  cursor: pointer;
+}
+
+.ssd-follow-head.is-toggle:hover {
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+}
+
+.ssd-follow-avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 50px;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 10%, transparent);
+  border-radius: 6px;
+}
+
+.ssd-follow-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ssd-follow-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ssd-follow-name {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ssd-fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-follow-sub {
+  font-size: 11px;
+  color: var(--ssd-muted);
+}
+
+.ssd-follow-sub.has-unread {
+  font-weight: 600;
+  color: #dc2626;
+}
+
+.ssd-follow-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.ssd-follow-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--ssd-muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ssd-follow-caret:hover {
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+}
+
+.ssd-follow-caret svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.16s ease;
+  transform: rotate(-90deg);
+}
+
+.ssd-follow-caret.open svg {
+  transform: rotate(0deg);
+}
+
+.ssd-follow-details {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ssd-accent) 35%, transparent);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.ssd-follow-details:hover {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-follow-body {
+  padding: 0 10px 10px;
+}
+
+.ssd-follow-more {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px;
+  font-size: 12px;
+  color: var(--ssd-accent);
+  background: none;
+  border: 1px dashed var(--ssd-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ssd-follow-more:hover {
+  border-color: var(--ssd-accent);
+}
+
+/* ─── 关注按钮（组头 / 卡片演员浮窗共用）──────────────────────────────── */
+
+.ssd-follow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--ssd-muted);
+  background: transparent;
+  border: 1px solid var(--ssd-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ssd-follow-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ssd-follow-btn:hover:not(:disabled) {
+  color: #e11d48;
+  border-color: color-mix(in srgb, #e11d48 60%, var(--ssd-border));
+}
+
+.ssd-follow-btn.is-on {
+  color: #e11d48;
+  border-color: color-mix(in srgb, #e11d48 60%, var(--ssd-border));
+  background: color-mix(in srgb, #e11d48 10%, transparent);
+}
+
+.ssd-follow-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ssd-follow-unfollow {
+  color: #dc2626;
+}
+
+.ssd-perf-pop-follow {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0;
+  margin-left: auto;
+}
+
+.ssd-perf-pop-follow svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ─── 全部已读确认 ─────────────────────────────────────────────────────── */
+
+.ssd-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 260px;
+  padding: 4px 2px;
+}
+
+.ssd-confirm-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ssd-fg);
+}
+
+.ssd-confirm-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

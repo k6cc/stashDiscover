@@ -3,9 +3,10 @@
  * 每个数据集都可能独立失败（`errors`）或还在路上（`loading`）。
  */
 import type { DatasetKey } from "../../domain/datasets";
+import type { FollowGroup } from "../../domain/unread";
 import type { CardSize, SortKey, ViewMode } from "../../domain/list";
 import type { PerformerItem, StudioGroup } from "../page/view-data";
-import type { SceneItem } from "../../domain/scene";
+import type { PerformerRef, SceneItem } from "../../domain/scene";
 import type { TagRules } from "../../domain/tags";
 import type { ViewId } from "../page/views";
 
@@ -13,6 +14,19 @@ export interface DegradedFlags {
   trending: boolean;
   popular: boolean;
   performers: boolean;
+}
+
+/** 关注页状态：分组 / 展开态 / 未读合计 / 导入中 / 上一次导入结果 */
+export interface FollowViewState {
+  groups: FollowGroup[];
+  openKey: string | null;
+  unread: number;
+  busy: boolean;
+  note: string | null;
+  /** 全部关注数（含别的源）：空态文案区分「一位都没关注」与「当前源没有」 */
+  allCount: number;
+  /** 预告是否计入统计 / 未读（设备偏好 notifyPreviewScenes） */
+  previewCounted: boolean;
 }
 
 export interface ViewContext {
@@ -51,6 +65,13 @@ export interface ViewContext {
 
   selecting: boolean;
   isSelected(item: SceneItem): boolean;
+  /** 关注演员的未读（卡片红框） */
+  isFollowUnread(item: SceneItem): boolean;
+  /** 场景级已读（「未读」排序用） */
+  isReadScene(item: SceneItem): boolean;
+  isFollowed(performer: PerformerRef): boolean;
+
+  follow: FollowViewState;
 
   onOpen(item: SceneItem): void;
   onPerformer(item: SceneItem, performerId: string): void;
@@ -63,4 +84,11 @@ export interface ViewContext {
   onTrendingTab(tab: "recent" | "popular"): void;
   onLatestTab(tab: "published" | "preview"): void;
   onPopRange(days: number): void;
+  /** 关注 / 取消关注；返回新状态（true = 已关注） */
+  onToggleFollow(item: SceneItem, performer: PerformerRef): Promise<boolean>;
+  onFollowToggleGroup(stashId: string): void;
+  onFollowMarkAll(): void;
+  /** 取关；返回 false（已不再关注） */
+  onFollowUnfollow(stashId: string): Promise<boolean>;
+  onImportFollow(): void;
 }

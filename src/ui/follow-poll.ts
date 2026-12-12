@@ -1,0 +1,122 @@
+/**
+ * 关注轮询：任意页面打开即检查一次，6 小时内至多真拉一次。
+ *
+ * 取数只走镜像（服务端 sync_fetch 一轮 + 按指纹拉变化块），不额外查源站；
+ * 算完后写 `poll.genAt`（页头时间用）与 `unread.v1`（角标初值用）。
+ * 失败不写状态、不覆盖角标 —— 下次打开自然重试。
+ */
+import { createMirrorData } from "../api/mirror-data";
+import { POLL_MIN_MS, nextPollState, pollDue } from "../core/poll";
+import { warn } from "../core/log";
+import { DEFAULT_MIRROR_WINDOW_DAYS, windowStart } from "../domain/window";
+import { groupFollowedScenes, totalUnread } from "../domain/unread";
+import { loadFollow } from "../store/follow";
+import { readPagePrefs } from "../store/page-prefs";
+import { readPollState, writePollState } from "../store/poll";
+import { bootstrapRead, isRead } from "../store/read";
+import { notifyMuted, publishUnread, readCachedUnread } from "./nav-badge";
+
+const mirror = createMirrorData();
+let running: Promise<number> | null = null;
+/** 发现页打开期间以页面自己算的未读为准；轮询不覆盖，避免两个源口径打架 */
+let pageActive = false;
+
+export function setDiscoverActive(on: boolean): void {
+  pageActive = on;
+}
+
+function todayIso(): string {
+  const now = new Date();
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export interface FollowPollOptions {
+  /** 绕过节流（刚导入关注后立即重算） */
+  force?: boolean;
+}
+
+/**
+ * 检查并（至多每 6 小时）重算未读；返回角标数字。
+ * 并发调用共享同一轮，不重复发请求。
+ */
+export function startFollowPoll(options: FollowPollOptions = {}): Promise<number> {
+  if (running !== null) return running;
+  running = run(options).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function run(options: FollowPollOptions): Promise<number> {
+  // 提醒关闭：不轮询、不动角标（缓存保持原值，重新打开即可恢复）
+  if (notifyMuted()) return readCachedUnread();
+  // 发现页已打开：页面会按当前源自己算，轮询不必再拉一轮
+  if (pageActive) return readCachedUnread();
+
+  const follow = await loadFollow();
+  if (Object.keys(follow.store.performers).length === 0) {
+    publishUnread(0);
+    return 0;
+  }
+
+  const state = readPollState();
+  if (!pollDue(state, Date.now(), options.force === true)) {
+    const cached = readCachedUnread();
+    publishUnread(cached);
+    return cached;
+  }
+
+  let sources: Awaited<ReturnType<typeof mirror.sources>>;
+  try {
+    sources = await mirror.sources();
+  } catch {
+    return readCachedUnread();
+  }
+  if (sources.length === 0) return readCachedUnread();
+
+  const prefs = readPagePrefs();
+  const wanted = typeof prefs.source === "string" ? prefs.source.toLowerCase() : "";
+  const box = sources.find((source) => source.endpoint.toLowerCase() === wanted) ?? sources[0];
+  if (box === undefined) return readCachedUnread();
+
+  const today = todayIso();
+  const windowDays = DEFAULT_MIRROR_WINDOW_DAYS;
+  const start = windowStart(windowDays, today);
+  const previewCounted = prefs.notifyPreviewScenes === true;
+
+  try {
+    await bootstrapRead(windowDays);
+    let dataset = await mirror.load(box.host);
+    if (dataset === null || Date.now() - dataset.generatedAt >= POLL_MIN_MS) {
+      const outcome = await mirror.refresh(box.host);
+      dataset = {
+        host: outcome.host,
+        sourceName: outcome.sourceName,
+        items: outcome.items,
+        generatedAt: outcome.generatedAt,
+        stale: false,
+      };
+    }
+
+    const endpoint = box.endpoint.toLowerCase();
+    const followed = Object.values(follow.store.performers).filter(
+      (record) => record.endpoint.toLowerCase() === endpoint,
+    );
+    const groups = groupFollowedScenes(dataset.items, followed, {
+      today,
+      windowStart: start,
+      previewCounted,
+      isRead: (sceneId) => isRead(box.endpoint, sceneId),
+    });
+    // 红框集合在发现页里自己算；这里只落角标数字
+    const n = totalUnread(groups);
+    writePollState(nextPollState(state, box.host, dataset.generatedAt));
+    // 计算期间发现页可能刚挂上：交给页面发布，别用这里的源口径覆盖它
+    if (!pageActive) publishUnread(n);
+    return n;
+  } catch (error) {
+    warn("关注轮询失败:", error);
+    return readCachedUnread();
+  }
+}

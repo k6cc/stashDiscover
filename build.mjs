@@ -32,7 +32,9 @@ const CSS_ORDER = [
   "card.css",
   "dialog.css",
   "views.css",
+  "follow.css",
   "pager.css",
+  "badge.css",
   "mobile.css",
 ];
 const DIST_FILES = [`${PLUGIN_ID}.yml`, `${PLUGIN_ID}.js`, `${PLUGIN_ID}.css`, `${PLUGIN_ID}.py`];

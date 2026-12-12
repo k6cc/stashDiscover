@@ -22,6 +22,8 @@ export interface SceneDialogActions {
 export interface SceneDialogOptions {
   actions?: SceneDialogActions;
   onPerformer?: (performer: PerformerRef) => void;
+  /** 关闭后回调（已读标记的重绘放在这里，避免打开时把卡片 DOM 换掉） */
+  onClose?: () => void;
 }
 
 function group(label: string): HTMLElement {
@@ -212,5 +214,6 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     label: tc("场景详情", "Scene details"),
     body,
     className: "ssd-scene-dialog",
+    ...(options.onClose === undefined ? {} : { onClose: options.onClose }),
   });
 }

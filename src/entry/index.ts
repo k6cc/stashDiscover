@@ -14,7 +14,15 @@ import { setLocale, tc } from "../core/i18n";
 import { banner, info, warn } from "../core/log";
 import { installThemeTokens } from "../core/theme";
 import { PREF_KEYS, readRaw, writeRaw } from "../store/prefs-local";
+import { startFollowPoll } from "../ui/follow-poll";
 import { ICONS } from "../ui/icons";
+import {
+  NOTIFY_EVENT,
+  UNREAD_EVENT,
+  badgeText,
+  notifyMuted,
+  readCachedUnread,
+} from "../ui/nav-badge";
 import { mountShell } from "../ui/page/shell";
 import { createViewData } from "../ui/page/view-data";
 import { startPerformerTab } from "../ui/panel/performer";
@@ -67,7 +75,11 @@ function start(pluginApi: PluginApi): void {
     warn("详情页 tab 注入失败:", error);
   }
 
-  if (state.discoverEnabled) registerDiscoverEntry(pluginApi);
+  if (state.discoverEnabled) {
+    registerDiscoverEntry(pluginApi);
+    // 任意页面打开都检查关注；节流 6 小时，失败静默
+    void startFollowPoll();
+  }
   refreshSettings(pluginApi);
 }
 
@@ -217,20 +229,34 @@ function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) 
   function DiscoverNavItem(): unknown {
     const [hidden, setHidden] = react.useState(!state.discoverEnabled);
     const [tick, setTick] = react.useState(0);
+    // 角标数字：硬刷新后先用缓存恢复，轮询 / 关注页变化时经事件校正
+    const [unread, setUnread] = react.useState(readCachedUnread());
+    const [muted, setMuted] = react.useState(notifyMuted());
     react.useEffect(() => {
       const hide = (): void => setHidden(true);
       // 首帧可能早于 locale 初始化：文案变化后重挂一次
       const relabel = (): void => setTick((value) => value + 1);
+      const onUnread = (event: Event): void => {
+        const detail = (event as CustomEvent<number>).detail;
+        const next = Number(detail);
+        setUnread(Number.isFinite(next) && next > 0 ? Math.trunc(next) : 0);
+      };
+      const onNotify = (): void => setMuted(notifyMuted());
       window.addEventListener("ssd:discover-disabled", hide);
       window.addEventListener("ssd:locale-changed", relabel);
+      window.addEventListener(UNREAD_EVENT, onUnread);
+      window.addEventListener(NOTIFY_EVENT, onNotify);
       return () => {
         window.removeEventListener("ssd:discover-disabled", hide);
         window.removeEventListener("ssd:locale-changed", relabel);
+        window.removeEventListener(UNREAD_EVENT, onUnread);
+        window.removeEventListener(NOTIFY_EVENT, onNotify);
       };
     }, []);
     void tick;
 
     if (hidden) return null;
+    const showBadge = !muted && unread > 0;
     return react.createElement(
       navLinkWrapper,
       { as: "div", eventKey: NAV_PATH, className: "col-4 col-sm-3 col-md-2 col-lg-auto" },
@@ -242,12 +268,31 @@ function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) 
           activeClassName: "active",
           className:
             "btn minimal p-4 p-xl-2 d-flex d-xl-inline-block flex-column justify-content-between align-items-center ssd-nav-item",
+          ...(showBadge
+            ? {
+                title: tc(
+                  unread + " 部关注中的未读新作",
+                  unread + " unread from followed performers",
+                ),
+              }
+            : {}),
         },
         react.createElement("span", {
           className: "fa-icon nav-menu-icon d-block d-xl-inline mb-2 mb-xl-0",
           dangerouslySetInnerHTML: { __html: ICONS.satellite },
         }),
-        react.createElement("span", null, tc("发现", "Discover")),
+        react.createElement(
+          "span",
+          { className: "ssd-nav-label" },
+          tc("发现", "Discover"),
+          showBadge
+            ? react.createElement(
+                "span",
+                { className: "ssd-nav-badge", "aria-label": String(unread) },
+                badgeText(unread),
+              )
+            : null,
+        ),
       ),
     );
   }
@@ -279,6 +324,7 @@ function refreshSettings(pluginApi: PluginApi): void {
       state.discoverEnabled = on;
       if (on) {
         registerDiscoverEntry(pluginApi);
+        void startFollowPoll();
         return;
       }
       // 关总闸：导航项自己监听这个事件后会返回 null。设置可能在导航项挂载前就回来

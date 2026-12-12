@@ -9,7 +9,7 @@
  */
 import { tc } from "../../core/i18n";
 import { formatDuration, localDate } from "../../domain/format";
-import type { SceneItem } from "../../domain/scene";
+import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import { ignoredBadge, libraryBadge, previewBadge, rankBadge, sourceBadge } from "./overlays";
@@ -27,6 +27,10 @@ export interface SceneCardOptions {
   /** 只在热门 / 累计热度视图为 true；列表模式由调用方不传 */
   showRank?: boolean;
   today?: string;
+  /** 关注演员的未读：卡片画红框 */
+  unread?: boolean;
+  isFollowed?(performer: PerformerRef): boolean;
+  onToggleFollow?(item: SceneItem, performer: PerformerRef): boolean | Promise<boolean>;
 }
 
 function buildCover(item: SceneItem): HTMLElement {
@@ -152,17 +156,22 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
         .map((performer) => performer.name)
         .filter(Boolean)
         .join(" · ");
-      attachPerformerPopover(
-        badge,
-        item.performers,
-        options.onPerformer === undefined
+      attachPerformerPopover(badge, item.performers, {
+        ...(options.onPerformer === undefined
           ? {}
           : {
-              onPick: (performer) => {
+              onPick: (performer: PerformerRef) => {
                 options.onPerformer?.(item, performer.id);
               },
-            },
-      );
+            }),
+        ...(options.isFollowed === undefined || options.onToggleFollow === undefined
+          ? {}
+          : {
+              isFollowed: (performer: PerformerRef) => options.isFollowed?.(performer) === true,
+              onToggleFollow: (performer: PerformerRef) =>
+                options.onToggleFollow?.(item, performer) ?? false,
+            }),
+      });
       perfCount.appendChild(badge);
       popovers.appendChild(perfCount);
     }
@@ -181,6 +190,7 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
 
   card.classList.toggle("is-selecting", options.selecting);
   card.classList.toggle("is-selected", options.selected);
+  card.classList.toggle("ssd-card-new", options.unread === true);
   check.setAttribute("aria-checked", options.selected ? "true" : "false");
 
   const activate = (): void => {

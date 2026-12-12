@@ -1,0 +1,65 @@
+/* 提醒角标：导航数字、关注 tab 红点、卡片未读红框。 */
+
+.ssd-nav-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ssd-nav-badge {
+  position: absolute;
+  top: -10px;
+  right: -14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: #e11d48;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--ssd-bg, #141414);
+  pointer-events: none;
+}
+
+/* 关注 tab 的红点（数字在关注页顶部，不给 tab 塞字） */
+.ssd-dp-tab {
+  position: relative;
+}
+
+.ssd-dp-tab-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: none;
+  width: 6px;
+  height: 6px;
+  background: #e11d48;
+  border-radius: 50%;
+}
+
+.ssd-dp-tab-dot.on {
+  display: block;
+}
+
+/* 关注演员的未读：卡片红框（box-shadow 不占布局，不会把网格挤歪） */
+.ssd-scene-card.ssd-card-new {
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px #e11d48;
+}
+
+.ssd-scene-card.ssd-card-new:focus-visible {
+  box-shadow:
+    0 0 0 2px #e11d48,
+    0 0 0 4px var(--ssd-accent);
+}
+
+/* 列表模式：左侧红条 */
+.ssd-dp-row.is-unread {
+  box-shadow: inset 3px 0 0 #e11d48;
+}
