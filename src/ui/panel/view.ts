@@ -201,6 +201,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const linkedSources = current.sources.filter(
       (source) => source.ids.length > 0 && !source.unsupported,
     );
+    const anyUnsupported = current.sources.some((source) => source.unsupported);
     const needsSourceState =
       current.sources.length === 0 ||
       current.sources.some(
@@ -228,10 +229,12 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     if (linkedSources.length === 0) {
       body.appendChild(
         stateBox(
-          tc(
-            "已关联的源暂不支持这类查询",
-            "The linked sources don't support this kind of query yet",
-          ),
+          anyUnsupported
+            ? tc(
+                "已关联的源暂不支持这类查询",
+                "The linked sources don't support this kind of query yet",
+              )
+            : tc("已关联的源上都没有这个工作室", "None of the linked sources has this studio"),
         ),
       );
       return;
