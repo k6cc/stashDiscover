@@ -19,7 +19,7 @@ a layered core/domain/api/store/ui split, and a test suite behind it.
 
 ## Status
 
-P0 (engineering base) through P8 (import and ignore) are done:
+P0 (engineering base) through P9 (find sources and push) are done:
 `pnpm build` produces the installable four-file plugin, `pnpm test` gates
 lint/format/typecheck/build/unit/python, and `pnpm dev:install` installs it into
 a local Stash and waits for the reported version. The nav entry, the Discover
@@ -33,7 +33,10 @@ six hours, and unread scenes from followed performers get a red outline. Scenes
 can be added to the library (field preview, performer/tag/studio tri-state, dedupe
 by code or stash-box id) or ignored (instant, undoable, with an ignored-items page
 that supports search, restore, and JSON export/import); owned and ignored entries
-are dropped from the discover lists automatically.
+are dropped from the discover lists automatically. "Find sources" infers a query
+from code / studio+performer / date+performer / title, re-ranks and folds weak
+matches, copies magnets, and pushes to qBittorrent, Motrix, or (stashdb only)
+Whisparr — every indexer and downloader request goes through the plugin backend.
 
 ## Commands
 
@@ -48,6 +51,10 @@ are dropped from the discover lists automatically.
 
 `pnpm dev:install` reads `STASH_URL` / `STASH_API_KEY` / `STASH_PLUGIN_DIR`, or a
 git-ignored `tools/local.json` (`{"url": ..., "apiKey": ..., "pluginDir": ...}`).
+
+> Reverse-proxy timeout: Jackett aggregate searches often exceed 60s on a slow
+> indexer. Raise the proxy read timeout to **180s or more**, otherwise long
+> searches are cut off before the plugin can answer.
 
 ## Layout
 
