@@ -16,6 +16,29 @@ export interface DegradedFlags {
   performers: boolean;
 }
 
+/** 已忽略管理页的一行（服务端记录 + key） */
+export interface IgnoredRow {
+  key: string;
+  at?: number;
+  title?: string;
+  code?: string;
+  studio?: string;
+  date?: string;
+  p?: string[];
+  name?: string;
+  alias_list?: string[];
+}
+
+export interface IgnoredViewState {
+  kind: "scenes" | "performers";
+  q: string;
+  rows: IgnoredRow[];
+  total: number;
+  trimmed: number;
+  loading: boolean;
+  error: string | null;
+}
+
 /** 关注页状态：分组 / 展开态 / 未读合计 / 导入中 / 上一次导入结果 */
 export interface FollowViewState {
   groups: FollowGroup[];
@@ -70,8 +93,13 @@ export interface ViewContext {
   /** 场景级已读（「未读」排序用） */
   isReadScene(item: SceneItem): boolean;
   isFollowed(performer: PerformerRef): boolean;
+  /** 库内已拥有 / 已忽略：都要从发现列表里摘掉 */
+  isOwnedScene(item: SceneItem): boolean;
+  isIgnoredScene(item: SceneItem): boolean;
 
   follow: FollowViewState;
+  ignored: IgnoredViewState;
+  ignoredCount: number;
 
   onOpen(item: SceneItem): void;
   onPerformer(item: SceneItem, performerId: string): void;
@@ -91,4 +119,18 @@ export interface ViewContext {
   /** 取关；返回 false（已不再关注） */
   onFollowUnfollow(stashId: string): Promise<boolean>;
   onImportFollow(): void;
+
+  /** 卡片 / 弹窗动作 */
+  onIgnore(item: SceneItem): void;
+  onImport(item: SceneItem): void;
+
+  /** 已忽略管理页 */
+  onOpenIgnored(): void;
+  onBack(): void;
+  onIgnoredTab(kind: "scenes" | "performers"): void;
+  onIgnoredSearch(q: string): void;
+  onIgnoredMore(): void;
+  onIgnoredRestore(kind: "scenes" | "performers", key: string): void;
+  onIgnoredExport(): void;
+  onIgnoredImportFile(file: File): void;
 }

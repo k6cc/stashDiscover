@@ -24,6 +24,9 @@ export interface SceneDialogOptions {
   onPerformer?: (performer: PerformerRef) => void;
   /** 关闭后回调（已读标记的重绘放在这里，避免打开时把卡片 DOM 换掉） */
   onClose?: () => void;
+  /** 已接线好的动作节点（入库 / 忽略）；不传就用禁用占位按钮 */
+  addNode?: HTMLElement;
+  ignoreNode?: HTMLElement;
 }
 
 function group(label: string): HTMLElement {
@@ -204,9 +207,9 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   const acts = el("div", "ssd-modal-acts");
   acts.append(
     actionButton(tc("想要", "Want"), "想要", actions.want, "primary"),
-    actionButton(tc("忽略", "Ignore"), "忽略", actions.ignore),
+    options.ignoreNode ?? actionButton(tc("忽略", "Ignore"), "忽略", actions.ignore),
     actionButton(tc("找资源", "Find sources"), "找资源", actions.find),
-    actionButton(tc("入库", "Add to library"), "入库", actions.add, "primary"),
+    options.addNode ?? actionButton(tc("入库", "Add to library"), "入库", actions.add, "primary"),
   );
   body.appendChild(acts);
 

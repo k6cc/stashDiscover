@@ -12,6 +12,7 @@ import { formatDuration, localDate } from "../../domain/format";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import { ICONS } from "../icons";
+import { createIgnoreBtn } from "../components/ignore-btn";
 import { ignoredBadge, libraryBadge, previewBadge, rankBadge, sourceBadge } from "./overlays";
 import { attachPerformerPopover } from "./performer-pop";
 
@@ -31,6 +32,7 @@ export interface SceneCardOptions {
   unread?: boolean;
   isFollowed?(performer: PerformerRef): boolean;
   onToggleFollow?(item: SceneItem, performer: PerformerRef): boolean | Promise<boolean>;
+  onIgnore?(item: SceneItem): void;
 }
 
 function buildCover(item: SceneItem): HTMLElement {
@@ -187,6 +189,12 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
     options.onToggleSelect(item);
   });
   card.appendChild(check);
+
+  if (options.onIgnore !== undefined) {
+    const ignore = createIgnoreBtn({ onIgnore: () => options.onIgnore?.(item) });
+    ignore.classList.add("ssd-card-ignore");
+    card.appendChild(ignore);
+  }
 
   card.classList.toggle("is-selecting", options.selecting);
   card.classList.toggle("is-selected", options.selected);

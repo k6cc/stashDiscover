@@ -262,6 +262,12 @@ export function renderFollowView(ctx: ViewContext): HTMLElement {
     all.addEventListener("click", () => confirmMarkAll(ctx));
     acts.appendChild(all);
   }
+  const ignored = el("button", "ssd-follow-ignored");
+  ignored.type = "button";
+  ignored.textContent = tc("已忽略 " + ctx.ignoredCount, ctx.ignoredCount + " ignored");
+  ignored.title = tc("管理已忽略的场景 / 演员", "Manage ignored scenes and performers");
+  ignored.addEventListener("click", () => ctx.onOpenIgnored());
+  acts.appendChild(ignored);
   acts.appendChild(importButton(ctx, true));
   bar.appendChild(acts);
   wrap.appendChild(bar);

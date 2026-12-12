@@ -9,6 +9,8 @@ import { tc } from "../../core/i18n";
 import { AppError, classifyError, describeError } from "../../core/errors";
 import { appUrl } from "../../core/url";
 import { readSettings } from "../../api/settings";
+import { ownedSceneKeys } from "../../api/stash";
+import { metaQuery } from "../../api/meta";
 import { datasetsFor, type DatasetKey } from "../../domain/datasets";
 import {
   normalizeCardSize,
@@ -41,9 +43,31 @@ import {
 } from "../../store/follow";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
 import { readPollState } from "../../store/poll";
+import {
+  IGNORE_CHANGED,
+  bootstrapIgnore,
+  exportIgnoreKeys,
+  flushIgnore,
+  ignoreCount,
+  ignoreKey,
+  ignorePerformer,
+  ignoreScene,
+  importIgnoreKeys,
+  isPerformerIgnored,
+  isSceneIgnored,
+  sceneIgnoreRecord,
+  unignore,
+} from "../../store/ignore";
 import { POLL_EVENT } from "../../core/poll";
 import { notifyMuted, publishUnread } from "../nav-badge";
 import { setDiscoverActive } from "../follow-poll";
+import { createIgnoreBtn } from "../components/ignore-btn";
+import { createImportBtn } from "../components/import-btn";
+import { openSceneImportConfirm } from "../dialogs/import-confirm";
+import { showToast } from "../toast";
+import type { IgnoredRow } from "../views/context";
+import { renderIgnoredView } from "../views/ignored";
+import { planSceneImport, submitSceneImport } from "./scene-import";
 import { clear, el } from "../dom";
 import { ICONS } from "../icons";
 import { createSelection, sceneKey, type SelectionStore } from "../cards/selection";
@@ -181,6 +205,15 @@ interface ShellState {
   previewCounted: boolean;
   notifyOn: boolean;
   pollGenAt: number;
+  owned: Set<string>;
+  ignoredKind: "scenes" | "performers";
+  ignoredQ: string;
+  ignoredRows: IgnoredRow[];
+  ignoredTotal: number;
+  ignoredTrimmed: number;
+  ignoredLoading: boolean;
+  ignoredError: string | null;
+  ignoredReturnView: ViewId;
 }
 
 function prefsNow(): {
@@ -261,6 +294,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     previewCounted: prefs.previewCounted,
     notifyOn: !notifyMuted(),
     pollGenAt: readPollState().genAt,
+    owned: new Set(),
+    ignoredKind: "scenes",
+    ignoredQ: "",
+    ignoredRows: [],
+    ignoredTotal: 0,
+    ignoredTrimmed: 0,
+    ignoredLoading: false,
+    ignoredError: null,
+    ignoredReturnView: "follow",
   };
   state.sortByView[state.view] = defaultSort(state.view, prefs.sort);
   state.pageByView[state.view] = restored?.page ?? 1;
@@ -273,6 +315,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   let noteTimer = 0;
   let noteExpiryAt = 0;
   let followNoteTimer = 0;
+  let ignoredSeq = 0;
+  let ignoredSearchTimer = 0;
   function scheduleNoteExpiry(): void {
     const until = state.note?.until;
     if (until === undefined) {
@@ -431,6 +475,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         (sceneIsPreview(item, todayIso()) && !state.previewCounted) ||
         isRead(endpointFor(item.host), item.id),
       isFollowed: (performer) => state.follow?.store.performers[performer.id] !== undefined,
+      isOwnedScene: (item) => isOwnedItem(item),
+      isIgnoredScene: (item) => isIgnoredItem(item),
       follow: {
         groups: state.followGroups,
         openKey: state.followOpenKey,
@@ -440,13 +486,40 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         allCount: state.follow === null ? 0 : Object.keys(state.follow.store.performers).length,
         previewCounted: state.previewCounted,
       },
+      ignored: {
+        kind: state.ignoredKind,
+        q: state.ignoredQ,
+        rows: state.ignoredRows,
+        total: state.ignoredTotal,
+        trimmed: state.ignoredTrimmed,
+        loading: state.ignoredLoading,
+        error: state.ignoredError,
+      },
+      ignoredCount: ignoreCount(),
       onOpen: (item) => {
         // 点开即记已读（关注与否都记；红框只在关注演员的未读上画）。
         // 不在这里重绘：会换掉正在点击的卡片、丢掉弹窗关闭后的焦点归还。
         markRead(endpointFor(item.host), item.id);
         rebuildFollow();
-        openSceneDialog(item, {
+        let dialog: ReturnType<typeof openSceneDialog> | null = null;
+        const ignoreNode = createIgnoreBtn({
+          label: tc("忽略", "Ignore"),
+          onIgnore: () => {
+            dialog?.close();
+            ignoreItem(item);
+          },
+        });
+        const importNode = createImportBtn({
+          owned: isOwnedItem(item),
+          onImport: () => {
+            dialog?.close();
+            void startSceneImport(item);
+          },
+        });
+        dialog = openSceneDialog(item, {
           onPerformer: (performer) => jumpPerformer(performer),
+          ignoreNode,
+          addNode: importNode,
           onClose: () => {
             rebuildFollow();
             render();
@@ -513,6 +586,27 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onFollowMarkAll: markAllFollowRead,
       onFollowUnfollow: unfollowPerformer,
       onImportFollow: () => void importFollowFavorites(),
+      onIgnore: (item) => ignoreItem(item),
+      onImport: (item) => void startSceneImport(item),
+      onOpenIgnored: openIgnored,
+      onBack: backFromIgnored,
+      onIgnoredTab: (kind) => {
+        if (state.ignoredKind === kind) return;
+        state.ignoredKind = kind;
+        void loadIgnored(true);
+      },
+      onIgnoredSearch: (q) => {
+        state.ignoredQ = q;
+        if (ignoredSearchTimer !== 0) window.clearTimeout(ignoredSearchTimer);
+        ignoredSearchTimer = window.setTimeout(() => {
+          ignoredSearchTimer = 0;
+          void loadIgnored(true);
+        }, 300);
+      },
+      onIgnoredMore: () => void loadIgnored(false),
+      onIgnoredRestore: restoreIgnored,
+      onIgnoredExport: exportIgnored,
+      onIgnoredImportFile: (file) => void importIgnoredFile(file),
     };
   }
 
@@ -556,10 +650,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const endpoint = endpointFor(latest.host);
     const wanted = endpoint.toLowerCase();
     const followed = Object.values(state.follow.store.performers).filter(
-      (record) => record.endpoint.toLowerCase() === wanted,
+      (record) =>
+        record.endpoint.toLowerCase() === wanted &&
+        !isPerformerIgnored(record.endpoint, record.stashId),
     );
     const options = unreadOptions(endpoint);
-    const groups = groupFollowedScenes(latest.items, followed, options);
+    const items = latest.items.filter(
+      (item) => !isOwnedItem(item) && !isSceneIgnored(endpointFor(item.host), item.id),
+    );
+    const groups = groupFollowedScenes(items, followed, options);
     if (state.followSeq === null) {
       state.followSeq = groups.map((group) => group.performer.stashId);
     } else {
@@ -684,6 +783,218 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     render();
   }
 
+  // ── 库内拥有 / 忽略 / 入库 ──────────────────────────────────────────────
+  function isOwnedItem(item: SceneItem): boolean {
+    return state.owned.has(ignoreKey(endpointFor(item.host), item.id));
+  }
+
+  function isIgnoredItem(item: SceneItem): boolean {
+    return isSceneIgnored(endpointFor(item.host), item.id);
+  }
+
+  async function loadOwned(): Promise<void> {
+    try {
+      state.owned = await ownedSceneKeys();
+    } catch {
+      // 读不到就按「都不在库」跑，不影响其它功能
+      return;
+    }
+    rebuildFollow();
+    render();
+  }
+
+  function ignoreItem(item: SceneItem): void {
+    const endpoint = endpointFor(item.host);
+    if (isSceneIgnored(endpoint, item.id)) return;
+    ignoreScene(endpoint, item.id, sceneIgnoreRecord(item));
+    void flushIgnore();
+    showToast({
+      text: tc("已忽略", "Ignored"),
+      actionText: tc("撤销", "Undo"),
+      onAction: () => {
+        unignore("scenes", ignoreKey(endpoint, item.id));
+        void flushIgnore();
+      },
+    });
+  }
+
+  function splitIgnoreKey(key: string): [string, string] {
+    const cut = key.lastIndexOf(":");
+    return cut > 0 ? [key.slice(0, cut), key.slice(cut + 1)] : ["", key];
+  }
+
+  function reignoreRow(kind: "scenes" | "performers", row: IgnoredRow): void {
+    const [endpoint, id] = splitIgnoreKey(row.key);
+    if (endpoint === "" || id === "") return;
+    const record = {
+      at: row.at ?? Date.now(),
+      ...(row.title === undefined ? {} : { title: row.title }),
+      ...(row.code === undefined ? {} : { code: row.code }),
+      ...(row.studio === undefined ? {} : { studio: row.studio }),
+      ...(row.date === undefined ? {} : { date: row.date }),
+      ...(row.p === undefined ? {} : { p: row.p }),
+      ...(row.name === undefined ? {} : { name: row.name }),
+      ...(row.alias_list === undefined ? {} : { alias_list: row.alias_list }),
+    };
+    if (kind === "scenes") ignoreScene(endpoint, id, record);
+    else ignorePerformer(endpoint, id, record);
+    void flushIgnore();
+  }
+
+  function restoreIgnored(kind: "scenes" | "performers", key: string): void {
+    const row = state.ignoredRows.find((entry) => entry.key === key);
+    unignore(kind, key);
+    void flushIgnore();
+    state.ignoredRows = state.ignoredRows.filter((entry) => entry.key !== key);
+    state.ignoredTotal = Math.max(0, state.ignoredTotal - 1);
+    renderContent();
+    showToast({
+      text: tc("已恢复", "Restored"),
+      actionText: tc("撤销", "Undo"),
+      onAction: () => {
+        if (row !== undefined) reignoreRow(kind, row);
+      },
+    });
+  }
+
+  async function loadIgnored(reset: boolean): Promise<void> {
+    const seq = ++ignoredSeq;
+    state.ignoredLoading = true;
+    if (reset) {
+      state.ignoredRows = [];
+      state.ignoredError = null;
+    }
+    renderContent();
+    try {
+      const result = await metaQuery({
+        kind: state.ignoredKind,
+        q: state.ignoredQ,
+        offset: reset ? 0 : state.ignoredRows.length,
+        limit: 96,
+      });
+      if (seq !== ignoredSeq) return;
+      if (result.ok !== true) {
+        state.ignoredError =
+          result.error ?? tc("读取忽略名单失败", "Could not read the ignore list");
+      } else {
+        const rows = (result.rows ?? []) as unknown as IgnoredRow[];
+        state.ignoredRows = reset ? rows : [...state.ignoredRows, ...rows];
+        state.ignoredTotal = Number(result.total ?? state.ignoredRows.length) || 0;
+        state.ignoredTrimmed = Number(result.trimmed ?? 0) || 0;
+      }
+    } catch (error) {
+      if (seq === ignoredSeq) {
+        state.ignoredError = error instanceof AppError ? error.message : describeError(error);
+      }
+    } finally {
+      if (seq === ignoredSeq) {
+        state.ignoredLoading = false;
+        renderContent();
+      }
+    }
+  }
+
+  function openIgnored(): void {
+    if (state.view !== "ignored") state.ignoredReturnView = state.view;
+    state.ignoredKind = "scenes";
+    state.ignoredQ = "";
+    state.ignoredRows = [];
+    state.ignoredError = null;
+    state.drill = null;
+    if (state.view === "ignored") {
+      render();
+      void loadIgnored(true);
+    } else {
+      setView("ignored");
+      void loadIgnored(true);
+    }
+  }
+
+  function backFromIgnored(): void {
+    setView(state.ignoredReturnView);
+  }
+
+  function exportIgnored(): void {
+    const payload = exportIgnoreKeys();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "stashDiscover-ignore.json";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast({ text: tc("已导出忽略名单", "Ignore list exported") });
+  }
+
+  async function importIgnoredFile(file: File): Promise<void> {
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        scenes?: unknown;
+        performers?: unknown;
+      };
+      const keys = (value: unknown): string[] =>
+        Array.isArray(value)
+          ? value.filter((entry): entry is string => typeof entry === "string")
+          : typeof value === "object" && value !== null
+            ? Object.keys(value)
+            : [];
+      const added = importIgnoreKeys({
+        scenes: keys(parsed.scenes),
+        performers: keys(parsed.performers),
+      });
+      await flushIgnore();
+      showToast({
+        text:
+          added > 0
+            ? tc("已导入 " + added + " 条", "Imported " + added)
+            : tc("没有新的忽略记录", "Nothing new to import"),
+      });
+      await loadIgnored(true);
+    } catch {
+      showToast({
+        text: tc("导入失败：文件不是有效的 JSON", "Import failed: not valid JSON"),
+        duration: 6000,
+      });
+    }
+  }
+
+  async function startSceneImport(item: SceneItem): Promise<void> {
+    const endpoint = endpointFor(item.host);
+    try {
+      const plan = await planSceneImport(item, endpoint, {
+        codeDedupe: state.codeDedupe,
+        ownedKeys: state.owned,
+      });
+      if (plan.existingId !== null) {
+        state.owned.add(ignoreKey(endpoint, item.id));
+        item.inLib = { id: plan.existingId };
+        rebuildFollow();
+        render();
+        showToast({
+          text: tc("该场景已在库中，未重复创建", "Already in library — nothing created"),
+        });
+        return;
+      }
+      openSceneImportConfirm({
+        plan,
+        codeLocked: state.codeDedupe,
+        onSubmit: async (pick) => {
+          const result = await submitSceneImport(plan, pick);
+          state.owned.add(ignoreKey(endpoint, item.id));
+          item.inLib = { id: result.id };
+          markRead(endpoint, item.id);
+          void flushRead();
+          rebuildFollow();
+          render();
+          showToast({ text: tc("已加入库", "Added to library") });
+        },
+      });
+    } catch (error) {
+      const message = error instanceof AppError ? error.message : describeError(error);
+      showToast({ text: tc("入库失败：", "Import failed: ") + message, duration: 7000 });
+    }
+  }
+
   /** 展开某位演员后把组头顶到视口上方（手风琴单开，页面高度骤减时不跑偏） */
   function stickGroupTop(stashId: string): void {
     let node: HTMLElement | null = null;
@@ -799,6 +1110,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   // ── 页头 / 工具栏 ───────────────────────────────────────────────────────
   function renderHeaderAndToolbar(): void {
     const latest = state.latest;
+    const visible =
+      latest === null
+        ? null
+        : latest.items.filter((item) => !isOwnedItem(item) && !isIgnoredItem(item));
     const sourceName =
       latest?.sourceName ??
       state.sources.find((source) => source.host === state.host)?.name ??
@@ -806,8 +1121,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       "—";
     header.update({
       counts: {
-        scenes: latest === null ? null : latest.items.length,
-        performers: latest === null ? null : uniquePerformerCount(latest.items),
+        scenes: visible === null ? null : visible.length,
+        performers: visible === null ? null : uniquePerformerCount(visible),
         sourceName,
         sourceTip: tc("数据源：", "Source: ") + sourceName,
       },
@@ -875,6 +1190,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       case "studios":
         content.appendChild(renderStudiosView(ctx));
         break;
+      case "ignored":
+        content.appendChild(renderIgnoredView(ctx));
+        break;
       default:
         renderView(content, currentView());
         break;
@@ -933,6 +1251,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
+    toolbar.el.hidden = state.view === "ignored";
     if (selecting) {
       const count = picker.size();
       selCount.textContent = tc("已选 " + count + " 项", count + " selected");
@@ -1087,6 +1406,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       await bootstrapRead(MIRROR_WINDOW_DAYS);
       state.notifyOn = !notifyMuted();
       state.pollGenAt = Math.max(state.pollGenAt, readPollState().genAt);
+      // 库内拥有与忽略名单：异步对齐，不阻塞首屏
+      void loadOwned();
+      void bootstrapIgnore();
       await loadDataset("latest");
       state.booting = false;
       watchdog.disarm("boot");
@@ -1178,6 +1500,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   window.addEventListener(POLL_EVENT, onPollUpdate);
 
+  const onIgnoreChanged = (): void => {
+    rebuildFollow();
+    if (state.view === "ignored") renderContent();
+    else render();
+  };
+  window.addEventListener(IGNORE_CHANGED, onIgnoreChanged);
+
   let seenSearch = location.search;
   const poll = window.setInterval(() => {
     if (location.search === seenSearch) return;
@@ -1202,6 +1531,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       renderContent();
       return;
     }
+    if (state.view === "ignored") {
+      backFromIgnored();
+      return;
+    }
     if (state.followOpenKey !== null) {
       state.followOpenKey = null;
       renderContent();
@@ -1220,8 +1553,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearInterval(clock);
       window.clearTimeout(noteTimer);
       window.clearTimeout(followNoteTimer);
+      window.clearTimeout(ignoredSearchTimer);
       window.removeEventListener("ssd:locale-changed", syncLabels);
       window.removeEventListener(POLL_EVENT, onPollUpdate);
+      window.removeEventListener(IGNORE_CHANGED, onIgnoreChanged);
       document.removeEventListener("keydown", onEscape);
       watchdog.disarmAll();
       toolbar.destroy();

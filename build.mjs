@@ -33,6 +33,8 @@ const CSS_ORDER = [
   "dialog.css",
   "views.css",
   "follow.css",
+  "ignore.css",
+  "import.css",
   "pager.css",
   "badge.css",
   "mobile.css",

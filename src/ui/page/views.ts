@@ -8,10 +8,19 @@
 import { tc } from "../../core/i18n";
 import { clear, el } from "../dom";
 
-export type ViewId = "overview" | "follow" | "latest" | "trending" | "performers" | "studios";
+export type ViewId =
+  | "overview"
+  | "follow"
+  | "latest"
+  | "trending"
+  | "performers"
+  | "studios"
+  | "ignored";
+
+export type TabViewId = Exclude<ViewId, "ignored">;
 
 export interface ViewDef {
-  id: ViewId;
+  id: TabViewId;
   zh: string;
   en: string;
 }

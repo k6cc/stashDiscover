@@ -17,7 +17,8 @@ import type { ViewContext } from "./context";
 
 /** 搜索 + 标签（顺序与旧实现一致：先搜索、标签计数以搜索后为准） */
 export function filterScenes(items: readonly SceneItem[], ctx: ViewContext): SceneItem[] {
-  const searched = items.filter((item) => matchesQuery(item, ctx.search));
+  const visible = items.filter((item) => !ctx.isOwnedScene(item) && !ctx.isIgnoredScene(item));
+  const searched = visible.filter((item) => matchesQuery(item, ctx.search));
   if (!isTagActive(ctx.tags)) return searched;
   return searched.filter((item) => tagMatches(item.tags, ctx.tags));
 }
@@ -46,6 +47,7 @@ export function cardGrid(
         unread: ctx.isFollowUnread(item),
         isFollowed: (performer) => ctx.isFollowed(performer),
         onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
+        onIgnore: (sceneItem) => ctx.onIgnore(sceneItem),
         ...(ctx.multiSource ? { boxName: ctx.boxName } : {}),
         ...(options.showRank === true ? { showRank: true } : {}),
         today: ctx.today,
