@@ -5,6 +5,7 @@ P2 起这里多了「源接入层」：端点归一化、按源排队与 429 退
 TPDB REST 的取数。语义与前端 `src/api/box.ts` / `src/core/ratelimit.ts` 一一对应
 （两份实现，各自有测试）。仍是单文件：dist 只拷这一个 py，不做构建期拼接。
 """
+import base64
 import datetime
 import hashlib
 import json
@@ -17,6 +18,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 # 构建时由 build.mjs 用 src/plugin/stashDiscover.yml 的 version 替换
 PLUGIN_VERSION = "__PLUGIN_VERSION__"
@@ -1623,6 +1625,688 @@ def _server_gql(payload):
     return gql
 
 
+# ─── 找资源与推送（Jackett / qBittorrent / Motrix / Whisparr）────────────────
+# 浏览器不直连索引器与下载器（CORS / CSP / 混合内容都不稳），全部走后端。
+# 凭据由前端从插件设置读出后随请求传入，后端不落盘、不写日志。
+SEARCH_RESULT_LIMIT = 200
+ADULT_CATEGORY = "6000"
+TORRENT_MAX_BYTES = 8 * 1024 * 1024
+
+
+def _arg_text(args, key, default=""):
+    value = _arg(args, key, default)
+    return str(value or "").strip()
+
+
+def _int_arg(args, key, default, lo, hi):
+    raw = _arg(args, key, None)
+    if raw is None or str(raw).strip() == "":
+        return default
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    if value <= 0:
+        return default
+    return max(lo, min(hi, value))
+
+
+def _http_raw(url, method="GET", headers=None, body=None, timeout_ms=30000,
+              max_bytes=TORRENT_MAX_BYTES):
+    """一次 HTTP 请求，返回 (status, bytes, headers)。失败抛 ValueError（前端原样展示）。"""
+    if isinstance(body, str):
+        body = body.encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=max(1, timeout_ms) / 1000.0) as response:
+            raw = response.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise ValueError("响应超过 %d MB，已拒绝" % (max_bytes // 1048576))
+            return int(getattr(response, "status", 200)), raw, response.headers
+    except urllib.error.HTTPError as error:
+        try:
+            raw = error.read(max_bytes)
+        except Exception:  # noqa: BLE001 - 读正文失败不该盖掉状态码
+            raw = b""
+        return int(error.code), raw, error.headers or {}
+    except urllib.error.URLError as error:
+        reason = str(getattr(error, "reason", error))
+        raise ValueError("连接失败：%s" % reason) from error
+    except TimeoutError as error:
+        raise ValueError("请求超时") from error
+
+
+def _text(raw):
+    return (raw or b"").decode("utf-8", "replace")
+
+
+def _xml_local(tag):
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def _human_size(size):
+    if not size or size <= 0:
+        return "?"
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024:
+            return "%.1f %s" % (value, unit)
+        value /= 1024
+    return "%.1f PB" % value
+
+
+def _normalize_torznab_url(url):
+    base = str(url or "").strip().rstrip("/")
+    if not base:
+        return base
+    if base.endswith("/torznab"):
+        return base
+    if "/api/v2." in base:
+        return base + "/torznab"
+    return base + "/api/v2.0/indexers/all/results/torznab"
+
+
+def _parse_torznab(xml_text):
+    """Torznab XML → (results, error)。Newznab 的错误也是 XML，不能当成「没搜到」。"""
+    results = []
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as error:
+        raise ValueError("索引器返回的不是有效 XML：%s" % error) from error
+    ns = {"torznab": "http://torznab.com/schemas/2015/feed"}
+    channel = root.find("channel")
+    node = root if _xml_local(root.tag) == "error" else root.find("error")
+    if node is None and channel is not None:
+        node = channel.find("error")
+    if node is not None:
+        code = (node.get("code") or "").strip()
+        desc = (node.get("description") or node.text or "").strip()
+        head = "索引器返回错误" + ("（%s）" % code if code else "")
+        return results, head + ("：" + desc if desc else "")
+    if channel is None:
+        return results, None
+
+    for item in channel.findall("item"):
+        title = (item.findtext("title") or "").strip()
+        guid = (item.findtext("guid") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        pub_date = (item.findtext("pubDate") or "").strip()
+        try:
+            size = int(item.findtext("size") or "0")
+        except ValueError:
+            size = 0
+        seeders = leechers = None
+        magnet = None
+        tracker = None
+        for attr in item.findall("torznab:attr", ns):
+            name = attr.get("name", "")
+            value = attr.get("value", "")
+            if name == "seeders":
+                try:
+                    seeders = int(value)
+                except ValueError:
+                    pass
+            elif name == "peers":
+                try:
+                    leechers = int(value)
+                except ValueError:
+                    pass
+            elif name == "magneturl":
+                magnet = value
+            elif name == "tracker":
+                tracker = value
+        indexer = None
+        for child in item:
+            if not isinstance(child.tag, str):
+                continue
+            if child.tag.rsplit("}", 1)[-1].lower().endswith("indexer"):
+                indexer = (child.text or "").strip() or (child.get("id") or "").strip()
+                break
+        if not magnet and link.startswith("magnet:"):
+            magnet = link
+        if not magnet and guid.startswith("magnet:"):
+            magnet = guid
+        if not title and magnet:
+            found = re.search(r"dn=([^&]+)", magnet)
+            if found:
+                title = urllib.parse.unquote_plus(found.group(1))
+        results.append({
+            "title": title,
+            "magnet": magnet or "",
+            "link": link or guid,
+            "size": size,
+            "size_human": _human_size(size),
+            "seeders": seeders if seeders is not None else -1,
+            "leechers": leechers if leechers is not None else -1,
+            "pub_date": pub_date,
+            "indexer": indexer or tracker or "",
+        })
+    results.sort(key=lambda row: (bool(row["magnet"]), row["seeders"]), reverse=True)
+    return results, None
+
+
+def do_search(args, root=None):
+    query = _arg_text(args, "query")
+    url = _normalize_torznab_url(_arg_text(args, "jackettUrl"))
+    key = _arg_text(args, "jackettApiKey")
+    timeout = _int_arg(args, "jackettTimeout", 120, 10, 600)
+    if not url or not key:
+        raise ValueError("Jackett 未配置：请在插件设置里填写 API 地址与 API Key。")
+    if not query:
+        raise ValueError("搜索词为空。")
+    sep = "&" if "?" in url else "?"
+    full = "%s%sapikey=%s&cat=%s&q=%s" % (
+        url, sep, urllib.parse.quote(key), ADULT_CATEGORY, urllib.parse.quote(query))
+    try:
+        status, raw, _ = _http_raw(full, timeout_ms=timeout * 1000, max_bytes=8 * 1024 * 1024)
+    except ValueError as error:
+        raise ValueError("Jackett 搜索失败：%s（%d 秒超时）" % (error, timeout)) from error
+    if status != 200:
+        raise ValueError("Jackett 请求失败（HTTP %d）：%s" % (status, _text(raw)[:200]))
+    results, error = _parse_torznab(_text(raw))
+    if error:
+        raise ValueError(error)
+    total = len(results)
+    shown = results[:SEARCH_RESULT_LIMIT]
+    return {"query": query, "count": total, "shown": len(shown),
+            "truncated": total > SEARCH_RESULT_LIMIT, "results": shown}
+
+
+def _bdecode(data, i=0):
+    char = data[i:i + 1]
+    if char == b"d":
+        i += 1
+        out = {}
+        while data[i:i + 1] != b"e":
+            key, i = _bdecode(data, i)
+            value, i = _bdecode(data, i)
+            out[key] = value
+        return out, i + 1
+    if char == b"l":
+        i += 1
+        out = []
+        while data[i:i + 1] != b"e":
+            value, i = _bdecode(data, i)
+            out.append(value)
+        return out, i + 1
+    if char == b"i":
+        end = data.index(b"e", i)
+        return int(data[i + 1:end]), end + 1
+    end = data.index(b":", i)
+    length = int(data[i:end])
+    return data[end + 1:end + 1 + length], end + 1 + length
+
+
+def _torrent_meta(raw):
+    """(文件数, 名称)。单文件种子没有 info.files，也算 1 个。"""
+    try:
+        meta, _ = _bdecode(raw)
+    except Exception:  # noqa: BLE001 - 半个种子文件按无效处理
+        return 0, ""
+    info = meta.get(b"info") or {}
+    name = (info.get(b"name") or b"").decode("utf-8", "replace")
+    files = info.get(b"files")
+    if files:
+        return len(files), name
+    return (1 if name else 0), name
+
+
+def _fetch_torrent(link):
+    if not link or str(link).startswith("magnet:"):
+        return b""
+    try:
+        status, raw, _ = _http_raw(link, timeout_ms=20000)
+    except ValueError:
+        return b""
+    if status != 200 or not raw:
+        return b""
+    return raw if _torrent_meta(raw)[0] else b""
+
+
+def _session_cookie(headers):
+    lines = []
+    try:
+        lines = headers.get_all("Set-Cookie") or []
+    except AttributeError:
+        for key, value in (headers or {}).items():
+            if str(key).lower() == "set-cookie":
+                lines.append(value)
+    pairs = []
+    for line in lines:
+        for part in re.split(r",\s*(?=[^=;,\s]+=)", line or ""):
+            matched = re.match(r"\s*([^=;,\s]+)=([^;,]*)", part)
+            if not matched:
+                continue
+            if "SID" in matched.group(1).upper():
+                pairs.append("%s=%s" % (matched.group(1), matched.group(2)))
+    return "; ".join(pairs)
+
+
+def _form_body(data):
+    return urllib.parse.urlencode(data).encode("utf-8")
+
+
+def _qb_multipart(raw, savepath, category=""):
+    boundary = "----stashDiscover" + base64.b16encode(os.urandom(8)).decode()
+    parts = []
+    if savepath:
+        parts.append(("--%s\r\nContent-Disposition: form-data; name=\"savepath\"\r\n\r\n%s\r\n"
+                      % (boundary, savepath)).encode("utf-8"))
+    if category:
+        parts.append(("--%s\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n%s\r\n"
+                      % (boundary, category)).encode("utf-8"))
+    parts.append(("--%s\r\nContent-Disposition: form-data; name=\"torrents\"; "
+                  "filename=\"sd.torrent\"\r\nContent-Type: application/x-bittorrent\r\n\r\n"
+                  % boundary).encode() + raw + b"\r\n")
+    parts.append(("--%s--\r\n" % boundary).encode())
+    return b"".join(parts), "multipart/form-data; boundary=%s" % boundary
+
+
+def _qb_headers(args):
+    base = _arg_text(args, "downloaderUrl").rstrip("/")
+    user = _arg_text(args, "downloaderUsername")
+    password = _arg_text(args, "downloaderPassword")
+    key = password if password.lower().startswith("qbt_") else ""
+    if not base:
+        raise ValueError("下载器地址未填写。")
+    if key:
+        return base, {"Authorization": "Bearer %s" % key}
+    status, raw, headers = _http_raw(
+        base + "/api/v2/auth/login", method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        body=_form_body({"username": user, "password": password}), timeout_ms=15000)
+    text = _text(raw).strip()
+    if not (status == 204 or (status == 200 and text == "Ok.")):
+        raise ValueError("qBittorrent 登录失败（HTTP %d）：%s" % (status, text[:100]))
+    cookie = _session_cookie(headers)
+    if not cookie:
+        raise ValueError("qBittorrent 登录成功但没有返回会话 cookie。")
+    return base, {"Cookie": cookie}
+
+
+def _push_qbittorrent(args, magnet, raw):
+    base, headers = _qb_headers(args)
+    category = _arg_text(args, "downloaderCategory")
+    savepath = _arg_text(args, "savepath")
+    if raw:
+        body, content_type = _qb_multipart(raw, savepath, category)
+        status, response, _ = _http_raw(
+            base + "/api/v2/torrents/add", method="POST",
+            headers=dict(headers, **{"Content-Type": content_type}),
+            body=body, timeout_ms=30000)
+    else:
+        form = {"urls": magnet}
+        if savepath:
+            form["savepath"] = savepath
+        if category:
+            form["category"] = category
+        status, response, _ = _http_raw(
+            base + "/api/v2/torrents/add", method="POST",
+            headers=dict(headers, **{"Content-Type": "application/x-www-form-urlencoded"}),
+            body=_form_body(form), timeout_ms=15000)
+    text = _text(response).strip()
+    if status in (200, 201):
+        if text.lower() == "fails.":
+            return {"ok": True, "duplicate": True, "message": "已在下载器中"}
+        return {"ok": True, "duplicate": False, "message": "已推送到下载器"}
+    if status == 409:
+        return {"ok": True, "duplicate": True, "message": "已在下载器中"}
+    if status in (401, 403) and _arg_text(args, "downloaderPassword").lower().startswith("qbt_"):
+        raise ValueError("qBittorrent 拒绝了 API 密钥（HTTP %d）。密钥需在 qB 5.2+ 设置里生成。"
+                         % status)
+    raise ValueError("qBittorrent 添加任务失败（HTTP %d）：%s" % (status, text[:200]))
+
+
+def _motrix_auth(secret):
+    return "Basic " + base64.b64encode((":" + secret).encode("utf-8")).decode()
+
+
+def _post_json_raw(url, payload, headers=None, timeout_ms=15000):
+    merged = {"Content-Type": "application/json"}
+    merged.update(headers or {})
+    return _http_raw(url, method="POST", headers=merged,
+                     body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                     timeout_ms=timeout_ms)
+
+
+def _aria2_call(base, secret, method, params, timeout_ms=15000):
+    args = (["token:" + secret] if secret else []) + list(params)
+    status, raw, _ = _post_json_raw(
+        base + "/jsonrpc",
+        {"jsonrpc": "2.0", "id": PLUGIN_ID, "method": method, "params": args},
+        timeout_ms=timeout_ms)
+    try:
+        obj = json.loads(_text(raw) or "null")
+    except ValueError:
+        return status, None, _text(raw)[:200]
+    if isinstance(obj, dict) and obj.get("error"):
+        error = obj["error"]
+        if isinstance(error, dict):
+            return status or 500, None, str(error.get("message") or error)
+        return status or 500, None, str(error)
+    return status, (obj or {}).get("result") if isinstance(obj, dict) else None, ""
+
+
+def _rpc_call(base, secret, name, args, timeout_ms=15000):
+    kind = name.split(":", 1)[0]
+    status, raw, _ = _post_json_raw(
+        "%s/rpc/%s/%s" % (base, kind, name), {"args": args},
+        headers={"Authorization": _motrix_auth(secret)}, timeout_ms=timeout_ms)
+    try:
+        obj = json.loads(_text(raw) or "null")
+    except ValueError:
+        return status, None, _text(raw)[:200]
+    if isinstance(obj, dict) and obj.get("error"):
+        return status or 500, None, str(obj["error"])[:200]
+    return status, obj, ""
+
+
+def _motrix_probe(base, secret):
+    status, raw, _ = _http_raw(base + "/rpc/auth/status",
+                               headers={"Authorization": _motrix_auth(secret)},
+                               timeout_ms=10000)
+    try:
+        obj = json.loads(_text(raw) or "null")
+    except ValueError:
+        obj = {}
+    if status == 200 and isinstance(obj, dict) and obj.get("authed"):
+        return "web", ""
+    status, result, error = _aria2_call(base, secret, "aria2.getVersion", [], timeout_ms=10000)
+    if status == 200 and isinstance(result, dict):
+        return "aria2", ""
+    return "", (error or _text(raw)[:120] or "HTTP %d" % status)
+
+
+def _motrix_error(status, error):
+    if status == 413:
+        return "种子超过 Motrix Server 的请求体上限（默认 8 MiB）"
+    if status == 429:
+        return "Motrix Server 正在处理其它大请求，稍后再推"
+    if status in (401, 403) or "unauthorized" in str(error).lower():
+        return "Motrix 鉴权失败：检查 operator token"
+    if error:
+        return "Motrix 添加任务失败：%s" % error
+    return "Motrix 返回 HTTP %d" % status
+
+
+MOTRIX_CONFLICT = {
+    "active-info-hash": "同一种子已在下载器中",
+    "selection-mismatch": "同一种子已有任务，但选中的文件不同",
+    "existing-files": "同一种子已有任务，文件也已在下载目录里",
+}
+
+
+def _push_motrix(args, magnet, raw):
+    base = _arg_text(args, "downloaderUrl").rstrip("/")
+    secret = _arg_text(args, "downloaderPassword")
+    kind, why = _motrix_probe(base, secret)
+    if not kind:
+        health_status, health_raw, _ = _http_raw(base + "/healthz", timeout_ms=5000)
+        if health_status == 200:
+            raise ValueError("Motrix 鉴权失败：检查 operator token")
+        raise ValueError("连不上 Motrix（%s）。桌面版地址填 http://127.0.0.1:16800。"
+                         % (why or "unknown"))
+    if kind == "aria2":
+        if raw:
+            status, result, error = _aria2_call(
+                base, secret, "aria2.addTorrent", [base64.b64encode(raw).decode()])
+        else:
+            status, result, error = _aria2_call(base, secret, "aria2.addUri", [[magnet]])
+        if result:
+            return {"ok": True, "duplicate": False, "message": "已推送到下载器"}
+        low = (error or "").lower()
+        if "already registered" in low or "duplicate" in low:
+            return {"ok": True, "duplicate": True, "message": "已在下载器中"}
+        raise ValueError("Motrix 添加任务失败：%s" % error)
+    _, settings, _ = _rpc_call(base, secret, "query:getSettings", [{}])
+    save_dir = ""
+    if isinstance(settings, dict):
+        save_dir = str((settings.get("app") or {}).get("defaultSaveDir") or "").strip()
+    if not save_dir:
+        raise ValueError("读不到 Motrix 的默认下载目录，请先在 Motrix 里设置一个。")
+    if raw:
+        count, name = _torrent_meta(raw)
+        if not count:
+            raise ValueError("种子文件里读不到文件清单。")
+        task = {
+            "type": "bt",
+            "payload": {"kind": "torrent-base64", "base64": base64.b64encode(raw).decode()},
+            "selectedFiles": list(range(count)),
+            "saveDir": save_dir,
+        }
+        if name:
+            task["displayName"] = name
+    else:
+        task = {"type": "bt", "payload": {"kind": "magnet", "uri": magnet}, "saveDir": save_dir}
+    status, result, error = _rpc_call(base, secret, "command:createTask", [task], timeout_ms=30000)
+    outcome = str((result or {}).get("outcome") or "") if isinstance(result, dict) else ""
+    if outcome in ("created", "reused", "rechecked"):
+        return {"ok": True, "duplicate": outcome != "created",
+                "message": "已在下载器中" if outcome != "created" else "已推送到下载器"}
+    if outcome == "conflict":
+        conflict = (result or {}).get("conflict") or {}
+        text = MOTRIX_CONFLICT.get(str(conflict.get("reason") or ""), "同一种子已有任务")
+        name = str(conflict.get("existingTaskName") or "").strip()
+        return {"ok": True, "duplicate": True, "message": text + ("（%s）" % name if name else "")}
+    raise ValueError(_motrix_error(status, error or str(result)[:160]))
+
+
+def do_push_download(args, root=None):
+    magnet = _arg_text(args, "magnet")
+    link = _arg_text(args, "link")
+    dl_type = _arg_text(args, "downloaderType", "qbittorrent").lower()
+    raw = _fetch_torrent(link)
+    if not raw and not magnet:
+        if link.startswith("magnet:"):
+            magnet = link
+        else:
+            raise ValueError("没有拿到种子或磁力链接。")
+    if dl_type in ("qbittorrent", "qb", "qbit"):
+        return _push_qbittorrent(args, magnet, raw)
+    if dl_type in ("motrix", "motrix2", "aria2"):
+        return _push_motrix(args, magnet, raw)
+    raise ValueError("暂不支持下载器类型 %s，可选 qbittorrent 或 motrix。" % dl_type)
+
+
+def do_push_test(args, root=None):
+    """设置页「测试」：连不上就说清是地址、鉴权还是分类不存在。"""
+    target = _arg_text(args, "target", "qbittorrent").lower()
+    if target in ("qbittorrent", "qb", "qbit"):
+        base, headers = _qb_headers(args)
+        status, raw, _ = _http_raw(base + "/api/v2/app/version",
+                                   headers=headers, timeout_ms=10000)
+        if status != 200:
+            raise ValueError("qBittorrent 返回 HTTP %d" % status)
+        version = _text(raw).strip()
+        category = _arg_text(args, "downloaderCategory")
+        if category:
+            status, raw, _ = _http_raw(base + "/api/v2/torrents/categories",
+                                       headers=headers, timeout_ms=10000)
+            try:
+                categories = json.loads(_text(raw) or "{}")
+            except ValueError:
+                categories = {}
+            if status != 200 or not isinstance(categories, dict):
+                raise ValueError("读不到 qBittorrent 的分类列表")
+            if category not in categories:
+                raise ValueError("分类不存在：%s" % category)
+        return {"target": "qbittorrent", "ok": True, "version": version}
+    if target in ("motrix", "motrix2", "aria2"):
+        base = _arg_text(args, "downloaderUrl").rstrip("/")
+        secret = _arg_text(args, "downloaderPassword")
+        kind, why = _motrix_probe(base, secret)
+        if not kind:
+            raise ValueError("连不上 Motrix（%s）" % (why or "unknown"))
+        return {"target": "motrix", "ok": True, "kind": kind}
+    if target == "whisparr":
+        base = _arg_text(args, "whisparrUrl").rstrip("/")
+        key = _arg_text(args, "whisparrApiKey")
+        if not base or not key:
+            return {"target": "whisparr", "ok": True, "configured": False}
+        status, raw, _ = _whisparr_req(base, key, "GET", "/api/v3/system/status")
+        if status != 200:
+            raise ValueError(_whisparr_err(status, _text(raw)))
+        try:
+            version = (json.loads(_text(raw)) or {}).get("version") or "?"
+        except ValueError:
+            version = "?"
+        return {"target": "whisparr", "ok": True, "version": version}
+    raise ValueError("未知的测试目标：%s" % target)
+
+
+# ─── Whisparr（仅 v3，仅 stashdb 源）─────────────────────────────────────────
+
+def _whisparr_req(base, key, method, path, payload=None, timeout_ms=25000):
+    headers = {"X-Api-Key": key, "Accept": "application/json"}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    status, raw, _ = _http_raw(base + path, method=method, headers=headers, body=body,
+                              timeout_ms=timeout_ms)
+    return status, _text(raw)
+
+
+def _whisparr_err(status, body):
+    detail = ""
+    try:
+        parsed = json.loads(body or "null")
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, list):
+        parts = []
+        for item in parsed[:3]:
+            if not isinstance(item, dict):
+                continue
+            message = str(item.get("errorMessage") or "").strip()
+            prop = str(item.get("propertyName") or "").strip()
+            if prop and prop.lower() != "path" and prop not in message:
+                parts.append("%s: %s" % (prop, message))
+            else:
+                parts.append(message)
+        detail = "; ".join(part for part in parts if part)
+    elif isinstance(parsed, dict):
+        detail = parsed.get("message") or ""
+    detail = detail or (body or "")[:160]
+    if status == 401:
+        return "Whisparr 的 API Key 不对"
+    return "Whisparr 返回 %d：%s" % (status, detail)
+
+
+def _whisparr_find(base, key, stash_id):
+    status, body = _whisparr_req(
+        base, key, "GET", "/api/v3/movie?stashId=%s" % urllib.parse.quote(stash_id, safe=""))
+    if status != 200:
+        return None, (status, body)
+    try:
+        array = json.loads(body or "[]")
+    except ValueError:
+        return None, (status, body)
+    return (array[0] if isinstance(array, list) and array else None), None
+
+
+def _whisparr_profiles_fetch(base, key):
+    status, body = _whisparr_req(base, key, "GET", "/api/v3/qualityprofile")
+    if status != 200:
+        return [], (status, body)
+    try:
+        array = json.loads(body or "[]") or []
+    except ValueError:
+        return [], (status, body)
+    out = []
+    for item in array:
+        if not isinstance(item, dict) or item.get("id") is None:
+            continue
+        out.append({"id": item.get("id"), "name": str(item.get("name") or "").strip()})
+    out.sort(key=lambda row: row["id"])
+    return out, None
+
+
+def do_whisparr_profiles(args, root=None):
+    base = _arg_text(args, "whisparrUrl").rstrip("/")
+    key = _arg_text(args, "whisparrApiKey")
+    if not base or not key:
+        return {"configured": False, "profiles": []}
+    profiles, error = _whisparr_profiles_fetch(base, key)
+    if error:
+        return {"configured": True, "ok": False, "profiles": [],
+                "error": _whisparr_err(error[0], error[1])}
+    return {"configured": True, "ok": True, "profiles": profiles}
+
+
+def do_whisparr_status(args, root=None):
+    base = _arg_text(args, "whisparrUrl").rstrip("/")
+    key = _arg_text(args, "whisparrApiKey")
+    if not base or not key:
+        return {"configured": False}
+    stash_id = _arg_text(args, "stashId")
+    if not stash_id:
+        return {"configured": True, "ok": False, "message": "这条场景没有 stash-box ID"}
+    movie, error = _whisparr_find(base, key, stash_id)
+    if error:
+        return {"configured": True, "ok": False, "message": _whisparr_err(error[0], error[1])}
+    return {"configured": True, "ok": True, "exists": bool(movie),
+            "has_file": bool((movie or {}).get("hasFile"))}
+
+
+def do_whisparr_push(args, root=None):
+    base = _arg_text(args, "whisparrUrl").rstrip("/")
+    key = _arg_text(args, "whisparrApiKey")
+    if not base or not key:
+        raise ValueError("Whisparr 未配置：设置里填 URL 和 API Key。")
+    stash_id = _arg_text(args, "stashId")
+    if not stash_id:
+        raise ValueError("这条场景没有 stash-box ID，无法交给 Whisparr。")
+    movie, error = _whisparr_find(base, key, stash_id)
+    if error:
+        raise ValueError(_whisparr_err(error[0], error[1]))
+    if movie:
+        return {"ok": True, "exists": True, "message": "已在 Whisparr 里"}
+    status, body = _whisparr_req(base, key, "GET", "/api/v3/rootfolder")
+    folders = []
+    if status == 200:
+        try:
+            folders = json.loads(body or "[]") or []
+        except ValueError:
+            folders = []
+    if not folders:
+        raise ValueError("Whisparr 里没有根目录。先在 Whisparr 设置 → 媒体管理 里加一个。")
+    root_folder = str((folders[0] or {}).get("path") or "")
+    profiles, error = _whisparr_profiles_fetch(base, key)
+    if error:
+        raise ValueError(_whisparr_err(error[0], error[1]))
+    if not profiles:
+        raise ValueError("Whisparr 里没有质量档案。")
+    wanted = _arg_text(args, "profile")
+    chosen = next((row for row in profiles if str(row["id"]) == wanted), None) if wanted else None
+    missing = wanted if (wanted and not chosen) else ""
+    if chosen is None:
+        chosen = next((row for row in profiles if row["name"].lower() == "any"), None) or profiles[0]
+    payload = {
+        "title": _arg_text(args, "title") or stash_id,
+        "stashId": stash_id,
+        "foreignId": stash_id,
+        "monitored": True,
+        "qualityProfileId": chosen["id"],
+        "rootFolderPath": root_folder,
+        "addOptions": {"searchForMovie": True},
+    }
+    year = _arg_text(args, "year")
+    if year.isdigit():
+        payload["year"] = int(year)
+    status, body = _whisparr_req(base, key, "POST", "/api/v3/movie", payload)
+    if status in (200, 201, 202):
+        if missing:
+            message = "未找到档案 %s，已用「%s」发送" % (missing, chosen["name"])
+        else:
+            message = "已发送到 Whisparr（%s）" % chosen["name"]
+        return {"ok": True, "exists": False, "profile": chosen,
+                "fallback": bool(missing), "message": message}
+    if "MovieExistsValidator" in (body or ""):
+        return {"ok": True, "exists": True, "message": "已在 Whisparr 里"}
+    raise ValueError(_whisparr_err(status, body))
+
+
 OP_HANDLERS = {
     "sync_put": do_sync_put,
     "chunk_get": do_chunk_get,
@@ -1632,6 +2316,12 @@ OP_HANDLERS = {
     "meta_merge": do_meta_merge,
     "meta_query": do_meta_query,
     "meta_reset": do_meta_reset,
+    "search": do_search,
+    "push_download": do_push_download,
+    "push_test": do_push_test,
+    "whisparr_profiles": do_whisparr_profiles,
+    "whisparr_status": do_whisparr_status,
+    "whisparr_push": do_whisparr_push,
     "maintenance_reset": do_maintenance_reset,
 }
 
