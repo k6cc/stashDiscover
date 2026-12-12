@@ -19,13 +19,17 @@ a layered core/domain/api/store/ui split, and a test suite behind it.
 
 ## Status
 
-P0 (engineering base) and P1 (skeleton) are done: `pnpm build` produces the
-installable four-file plugin, `pnpm test` gates
-lint/format/typecheck/build/unit/python, and `pnpm dev:install` installs it into a
-local Stash and waits for the reported version. The nav entry, the Discover page
-shell (six tabs) and the Discover tabs on performer and studio pages are in place,
-in Chinese and English — but there are no data sources yet, so every view is an
-empty state. Data arrives in P2/P3, cards from P5.
+P0 (engineering base) through P7 (follow, read marks, badge) are done:
+`pnpm build` produces the installable four-file plugin, `pnpm test` gates
+lint/format/typecheck/build/unit/python, and `pnpm dev:install` installs it into
+a local Stash and waits for the reported version. The nav entry, the Discover
+page with six views on real data (overview, latest incl. previews, trending with
+rank badges and popularity ranges, performer drill-down, studio groups, and a
+follow view grouped by performer with unread-first ordering and mark-all-read),
+and the Discover tabs on performer/studio pages are in place, in Chinese and
+English. Follow lists and read marks live in shared plugin metadata, so a new
+browser rebuilds them from the server; the nav badge checks at most once every
+six hours, and unread scenes from followed performers get a red outline.
 
 ## Commands
 
