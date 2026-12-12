@@ -1,0 +1,297 @@
+/* 弹窗：遮罩 + 面板 + 内层滚动 + 关闭按钮；场景详情的内容样式也在这里。
+   面板底色走 Stash 原生的 --sx-sheet / --sx-ui（没有就退回深色兜底），
+   这样主题切换时弹窗与原生弹窗同色。 */
+
+.ssd-modal-open {
+  overflow: hidden;
+}
+
+.ssd-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 30px 16px;
+  background: rgb(0 0 0 / 75%);
+}
+
+.ssd-modal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 820px;
+  max-height: calc(100dvh - 60px);
+  margin: auto 0;
+  overflow: hidden;
+  color: var(--ssd-fg);
+  background: var(--sx-sheet, color-mix(in srgb, var(--ssd-fg) 8%, #161616));
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 60%);
+}
+
+.ssd-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.ssd-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 14%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.72;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    opacity 0.15s;
+}
+
+.ssd-modal-close:hover {
+  color: #fff;
+  background: #c0392b;
+  opacity: 1;
+}
+
+.ssd-modal-close svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+/* ─── 场景详情 ─────────────────────────────────────────────────────────── */
+
+.ssd-scene-details {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px 22px;
+}
+
+.ssd-modal-cover {
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+  aspect-ratio: 16 / 9;
+}
+
+.ssd-modal-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.ssd-modal-title {
+  margin: 0;
+  padding-right: 40px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.ssd-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.ssd-meta-item {
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 6px;
+}
+
+.ssd-meta-label {
+  font-size: 11px;
+  color: var(--ssd-muted);
+}
+
+.ssd-meta-value {
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.ssd-code-copyable {
+  cursor: copy;
+  transition: background 0.15s;
+}
+
+.ssd-code-copyable:hover {
+  background: color-mix(in srgb, var(--ssd-accent) 14%, transparent);
+}
+
+.ssd-code-copyable.ssd-copied {
+  color: #16a34a;
+}
+
+.ssd-dg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ssd-dg-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ssd-muted);
+  letter-spacing: 0.02em;
+}
+
+.ssd-dg-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+}
+
+.ssd-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ssd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 9%, transparent);
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
+
+.ssd-pill-performer {
+  cursor: pointer;
+}
+
+.ssd-pill-performer:hover {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-syn-clip {
+  position: relative;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--ssd-fg) 88%, transparent);
+  white-space: pre-wrap;
+}
+
+.ssd-syn-clip:not(.is-open):not(.is-fit) {
+  max-height: 7.2em;
+}
+
+.ssd-syn-clip:not(.is-open):not(.is-fit)::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2.4em;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--ssd-fg) 8%, #161616));
+  pointer-events: none;
+}
+
+.ssd-syn-toggle {
+  align-self: flex-start;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: var(--ssd-accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ssd-url-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ssd-detail-link {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--ssd-accent);
+  text-decoration: none;
+  background: color-mix(in srgb, var(--ssd-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ssd-accent) 35%, transparent);
+  border-radius: 6px;
+}
+
+.ssd-detail-link:hover {
+  background: color-mix(in srgb, var(--ssd-accent) 20%, transparent);
+}
+
+/* ─── 底部动作区 ───────────────────────────────────────────────────────── */
+
+.ssd-modal-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--ssd-border);
+}
+
+.ssd-dialog-act {
+  padding: 7px 16px;
+  font-size: 13px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 7%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.ssd-dialog-act.primary {
+  color: #fff;
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dialog-act:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ssd-dialog-act:hover:not(:disabled) {
+  border-color: var(--ssd-accent);
+}
+
+@media (max-width: 560px) {
+  .ssd-modal-overlay {
+    padding: 0;
+  }
+
+  .ssd-modal {
+    max-width: none;
+    max-height: 100dvh;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .ssd-scene-details {
+    padding: 16px 14px 20px;
+  }
+}

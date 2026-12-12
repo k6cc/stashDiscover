@@ -1,0 +1,60 @@
+/* 移动端（340–480）：卡片两列、标题一行、多选勾放大、工具栏与弹窗更紧凑。 */
+
+@media (max-width: 480px) {
+  .ssd-card-grid {
+    --ssd-card-min: 150px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .ssd-card-grid[data-csize="2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 两列时标题只留一行：两行标题会把卡片高度拉开，同排卡片对不齐 */
+  .ssd-scene-card .card-section-title .TruncatedText,
+  .ssd-scene-card .scene-card__description {
+    -webkit-line-clamp: 1;
+  }
+
+  .ssd-scene-card .card-section {
+    padding: 0.4rem 0.45rem 0.3rem;
+  }
+
+  .ssd-scene-card .studio-overlay {
+    max-width: 62%;
+    font-size: 10px;
+  }
+
+  .ssd-card-badges > span {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+
+  .ssd-scene-card-check {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ssd-dp-selbar {
+    flex-wrap: wrap;
+  }
+
+  .ssd-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ssd-modal-acts .ssd-dialog-act {
+    flex: 1 1 calc(50% - 8px);
+  }
+}
+
+@media (max-width: 360px) {
+  .ssd-card-grid {
+    --ssd-card-min: 130px;
+  }
+
+  .ssd-scene-card .card-popovers {
+    padding: 0.25rem 0.4rem 0.4rem;
+  }
+}

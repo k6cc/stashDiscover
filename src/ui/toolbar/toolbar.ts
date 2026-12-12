@@ -42,6 +42,8 @@ export interface ToolbarState {
   askTags: boolean;
   /** 当前视图是否吃标签规则（总览不吃） */
   showTags: boolean;
+  /** 多选态：排序 / 每页 / 卡片大小 / 源 / 搜索都要禁用（它们会换掉这一屏） */
+  selecting: boolean;
 }
 
 export interface ToolbarEvents {
@@ -53,6 +55,7 @@ export interface ToolbarEvents {
   onSource(host: string): void;
   onTags(rules: TagRules): void;
   onAskTags(on: boolean): void;
+  onSelect(on: boolean): void;
 }
 
 export interface ToolbarHandle {
@@ -160,6 +163,13 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   perPage.addEventListener("change", () => events.onPerPage(Number.parseInt(perPage.value, 10)));
   tools.appendChild(perPage);
 
+  // 多选入口：紧跟「N / 页」，与视图切换语义相邻（旧实现同位置）
+  const selectButton = el("button", "ssd-dp-selbtn");
+  selectButton.type = "button";
+  selectButton.setAttribute("aria-pressed", "false");
+  selectButton.addEventListener("click", () => events.onSelect(state?.selecting !== true));
+  tools.appendChild(selectButton);
+
   const viewToggle = el("div", "ssd-dp-viewtoggle");
   const gridButton = el("button", "", ICONS.grid);
   const listButton = el("button", "", ICONS.list);
@@ -262,6 +272,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       });
       sourceWrap.appendChild(sourceSelect);
     }
+    sourceSelect.disabled = state?.selecting === true;
     if (sourceSelect.options.length !== sources.length) {
       sourceSelect.replaceChildren();
       for (const source of sources) {
@@ -301,6 +312,9 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     csize.setAttribute("aria-label", tc("场景卡大小", "Scene card size"));
     more.title = tc("更多筛选", "More filters");
     more.setAttribute("aria-label", tc("更多筛选", "More filters"));
+    selectButton.innerHTML = ICONS.check;
+    selectButton.title = tc("多选", "Select");
+    selectButton.setAttribute("aria-label", tc("多选", "Select"));
     if (sourceSelect !== null) {
       sourceSelect.title = tc("数据源", "Source");
       sourceSelect.setAttribute("aria-label", tc("数据源", "Source"));
@@ -349,8 +363,19 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       listButton.setAttribute("aria-pressed", mode === "list" ? "true" : "false");
       csize.value = String(next.csize ?? DEFAULT_CARD_SIZE);
       bar.classList.toggle("is-list", mode === "list");
+      bar.classList.toggle("is-selecting", next.selecting);
+      selectButton.classList.toggle("on", next.selecting);
+      selectButton.setAttribute("aria-pressed", next.selecting ? "true" : "false");
+      // 多选态下这些控件会换掉「这一屏装的是哪些片」：一律禁用
+      search.disabled = next.selecting;
+      sort.disabled = next.selecting;
+      perPage.disabled = next.selecting;
+      csize.disabled = next.selecting;
+      more.disabled = next.selecting;
+      tagFilter.setDisabled(next.selecting);
       tagFilter.el.hidden = !next.showTags;
       tagFilter.update({ rules: next.tags, options: next.tagOptions, askTags: next.askTags });
+      if (sourceSelect !== null) sourceSelect.disabled = next.selecting;
       syncSourceSelect();
       syncCollapse();
     },

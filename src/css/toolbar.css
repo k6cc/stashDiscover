@@ -284,6 +284,75 @@
   }
 }
 
+/* ─── 多选 ─────────────────────────────────────────────────────────────── */
+
+.ssd-dp-selbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 0.6rem;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--ssd-accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ssd-accent) 40%, transparent);
+  border-radius: 8px;
+}
+
+.ssd-dp-selbar[hidden] {
+  display: none;
+}
+
+.ssd-dp-selcount {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ssd-fg);
+}
+
+.ssd-dp-selact {
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ssd-dp-selact:hover {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-selbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ssd-dp-selbtn.on {
+  color: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-selbtn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 多选态下被禁用的控件统一降透明，别让用户以为点了没反应 */
+.ssd-dp-toolbar.is-selecting .ssd-dp-searchwrap,
+.ssd-dp-toolbar.is-selecting select,
+.ssd-dp-toolbar.is-selecting .ssd-dp-csize,
+.ssd-dp-toolbar.is-selecting .ssd-tagf {
+  opacity: 0.5;
+}
+
 /* ─── 标签筛选 ─────────────────────────────────────────────────────────── */
 
 .ssd-tagf {

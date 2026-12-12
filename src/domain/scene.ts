@@ -11,6 +11,14 @@ export interface PerformerRef {
   id: string;
   name: string;
   gender: string;
+  /** 本地演员 id：P10 接上库内映射后才有，用来从浮窗跳详情 */
+  localId?: string;
+}
+
+export interface SceneUrl {
+  url: string;
+  /** 源站给的站点名（stash-box 的 `site.name`），没有就空串 */
+  site: string;
 }
 
 export interface SceneItem {
@@ -22,10 +30,21 @@ export interface SceneItem {
   details: string;
   /** ISO 日期（`YYYY-MM-DD`），可能是空串（源上就没写） */
   releaseDate: string;
+  productionDate: string;
+  /** 秒 */
+  duration: number;
+  director: string;
   studio: string;
   performers: PerformerRef[];
   tags: string[];
   images: string[];
+  urls: SceneUrl[];
+  /** 榜单名次：只有热门 / 累计热度视图注入，列表模式不显示 */
+  rank?: number;
+  /** 在库中（P8 接上库内匹配后填）：有值就画蓝标 */
+  inLib?: { id?: string };
+  /** 已忽略（P8）：只在「临时查看已忽略」时出现 */
+  ignored?: boolean;
 }
 
 function text(value: unknown): string {
@@ -71,6 +90,15 @@ export function hydrateScene(
     if (url !== "") images.push(url);
   }
 
+  const urls: SceneUrl[] = [];
+  for (const entry of Array.isArray(raw.urls) ? raw.urls : []) {
+    const url = text((entry as { url?: unknown } | null)?.url);
+    if (url === "") continue;
+    urls.push({ url, site: text((entry as { sn?: unknown } | null)?.sn) });
+  }
+
+  const duration = Number(raw.duration);
+
   return {
     id,
     host,
@@ -78,10 +106,14 @@ export function hydrateScene(
     code: text(raw.code),
     details: text(raw.details),
     releaseDate: text(raw.release_date).slice(0, 10),
+    productionDate: text(raw.production_date).slice(0, 10),
+    duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : 0,
+    director: text(raw.director),
     studio: text(studio.name),
     performers,
     tags,
     images,
+    urls,
   };
 }
 

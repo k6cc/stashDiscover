@@ -1,0 +1,382 @@
+/* 场景卡：外套 Stash 原生 .scene-card 结构（主题直接生效），只补自己的角标与多选勾。 */
+
+.ssd-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--ssd-card-min, 210px), 1fr));
+  gap: 0.9rem;
+  align-items: start;
+}
+
+/* 卡片档位：滑块只改 --ssd-card-min，auto-fill 自行调列数 */
+.ssd-card-grid[data-csize="0"] {
+  --ssd-card-min: 160px;
+}
+
+.ssd-card-grid[data-csize="1"] {
+  --ssd-card-min: 210px;
+}
+
+.ssd-card-grid[data-csize="2"] {
+  --ssd-card-min: 300px;
+}
+
+.ssd-scene-card {
+  position: relative;
+  margin: 0;
+  cursor: pointer;
+  outline: none;
+}
+
+.ssd-scene-card:focus-visible {
+  box-shadow: 0 0 0 2px var(--ssd-accent);
+}
+
+/* 封面：16:9 与原生场景卡一致；圆角跟着卡片走 */
+.ssd-scene-card .scene-card-preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #000;
+  border-radius: 4px;
+}
+
+.ssd-scene-card .scene-card-preview-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  display: block;
+}
+
+.ssd-card-cover-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: rgb(255 255 255 / 35%);
+  background: linear-gradient(135deg, #1a1a1a, #0d0d0d);
+}
+
+.ssd-card-cover-empty svg {
+  width: 32px;
+  height: 32px;
+}
+
+/* ─── 角标：左上角一列，避免互相压住 ─────────────────────────────────── */
+
+.ssd-card-badges {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.ssd-card-badges > span {
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #fff;
+  white-space: nowrap;
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+/* 在库中：固定深蓝（主题主色可能接近白色，不能跟它走） */
+.ssd-overlay-owned {
+  background: #1d6fa5;
+}
+
+/* 榜单名次：橙棕，跳号是刻意的（本地过滤会剔条目） */
+.ssd-overlay-rank {
+  background: #c2410c;
+}
+
+/* 预告：紫 */
+.ssd-overlay-preview {
+  background: rgba(121, 80, 242, 0.92);
+}
+
+/* 已忽略：红 */
+.ssd-overlay-ignored {
+  background: rgba(209, 77, 65, 0.94);
+}
+
+/* 源名：绿（只有多源时出现） */
+.ssd-overlay-box {
+  background: rgba(12, 166, 120, 0.92);
+}
+
+/* 工作室（原生 .studio-overlay 在右上角） */
+.ssd-scene-card .studio-overlay {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 8;
+  max-width: 55%;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 75%);
+}
+
+.ssd-scene-card .studio-overlay a {
+  color: #fff;
+  text-decoration: none;
+}
+
+/* 时长（原生 .scene-specs-overlay 在右下角） */
+.ssd-scene-card .scene-specs-overlay {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  z-index: 8;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 75%);
+}
+
+/* ─── 文字区 ───────────────────────────────────────────────────────────── */
+
+.ssd-scene-card .card-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.5rem 0.55rem 0.35rem;
+}
+
+.ssd-scene-card .card-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ssd-scene-card .TruncatedText {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ssd-scene-card .scene-card__details {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 1.4em;
+  margin-bottom: 0;
+}
+
+.ssd-scene-card .scene-card__date {
+  font-size: 11px;
+  color: var(--ssd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-scene-card .scene-card__description {
+  font-size: 11px;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--ssd-muted) 85%, transparent);
+  -webkit-line-clamp: 2;
+}
+
+/* 标签数 / 演员数：与原生同排，靠原生 .card-popovers 的间距 */
+.ssd-scene-card > hr {
+  margin: 0.1rem 0.55rem 0;
+  border: 0;
+  border-top: 1px solid var(--ssd-border);
+}
+
+.ssd-scene-card > .card-popovers {
+  display: flex;
+  gap: 6px;
+  padding: 0.3rem 0.55rem 0.5rem;
+}
+
+.ssd-scene-card .card-popovers button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: var(--ssd-muted);
+  background: color-mix(in srgb, var(--ssd-fg) 8%, transparent);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ssd-scene-card .card-popovers button:hover {
+  color: var(--ssd-fg);
+  border-color: var(--ssd-border);
+}
+
+.ssd-scene-card .card-popovers svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* ─── 多选勾 ───────────────────────────────────────────────────────────── */
+
+.ssd-scene-card-check {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 12;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background: rgb(0 0 0 / 55%);
+  border: 1.5px solid rgb(255 255 255 / 75%);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.ssd-scene-card-check::after {
+  content: "";
+  width: 11px;
+  height: 6px;
+  border-bottom: 2px solid #fff;
+  border-left: 2px solid #fff;
+  opacity: 0;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.ssd-scene-card.is-selecting .ssd-scene-card-check {
+  display: flex;
+}
+
+.ssd-scene-card.is-selected .ssd-scene-card-check {
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-scene-card.is-selected .ssd-scene-card-check::after {
+  opacity: 1;
+}
+
+.ssd-scene-card.is-selected {
+  box-shadow: 0 0 0 2px var(--ssd-accent);
+  border-radius: 5px;
+}
+
+/* 列表行里的勾：与卡片同款，靠左排在日期前 */
+.ssd-dp-row .ssd-scene-card-check {
+  position: static;
+  display: none;
+  flex: none;
+  align-self: center;
+  background: color-mix(in srgb, var(--ssd-fg) 8%, transparent);
+  border-color: var(--ssd-border);
+}
+
+.ssd-dp-row.is-selecting .ssd-scene-card-check {
+  display: inline-flex;
+}
+
+.ssd-dp-row.is-selecting .ssd-scene-card-check::after {
+  border-color: var(--ssd-fg);
+}
+
+.ssd-dp-row.is-selected .ssd-scene-card-check {
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-row.is-selected .ssd-scene-card-check::after {
+  opacity: 1;
+  border-color: #fff;
+}
+
+.ssd-dp-row.is-selected {
+  border-color: var(--ssd-accent);
+}
+
+/* 演员浮窗：只列名字 + 性别色点（镜像里没有头像，P10 接库内映射） */
+.ssd-perf-pop {
+  position: fixed;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  max-width: 260px;
+  max-height: 280px;
+  padding: 6px;
+  overflow-y: auto;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 10%, #141414);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.ssd-perf-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+}
+
+.ssd-perf-pop-link {
+  cursor: pointer;
+}
+
+.ssd-perf-pop-link:hover {
+  background: color-mix(in srgb, var(--ssd-fg) 12%, transparent);
+}
+
+.ssd-perf-pop-dot,
+.ssd-pill-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ssd-muted);
+}
+
+.ssd-perf-pop-dot.pf-f,
+.ssd-pill-dot.pf-f {
+  background: #ec4899;
+}
+
+.ssd-perf-pop-dot.pf-m,
+.ssd-pill-dot.pf-m {
+  background: #3b82f6;
+}
+
+.ssd-perf-pop-dot.pf-tf,
+.ssd-pill-dot.pf-tf {
+  background: #a855f7;
+}
+
+.ssd-perf-pop-dot.pf-tm,
+.ssd-pill-dot.pf-tm {
+  background: #06b6d4;
+}
+
+.ssd-perf-pop-dot.pf-nb,
+.ssd-pill-dot.pf-nb {
+  background: #f59e0b;
+}
+
+.ssd-perf-pop-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

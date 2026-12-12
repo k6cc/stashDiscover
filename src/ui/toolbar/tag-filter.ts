@@ -24,6 +24,8 @@ export interface TagFilterEvents {
 export interface TagFilterHandle {
   el: HTMLElement;
   update(state: TagFilterState): void;
+  /** 多选态：按钮与面板一并禁用（规则会换掉这一屏） */
+  setDisabled(disabled: boolean): void;
   isOpen(): boolean;
   close(): void;
   relabel(): void;
@@ -223,6 +225,10 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       askBox.checked = next.askTags;
       paintButton();
       if (!panel.hidden) paintRows();
+    },
+    setDisabled(disabled) {
+      button.disabled = disabled;
+      if (disabled) setOpen(false);
     },
     isOpen: () => !panel.hidden,
     close: () => setOpen(false),

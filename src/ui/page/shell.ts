@@ -10,6 +10,7 @@ import type { DiscoverData, Dataset, DiscoverSource } from "../../api/mirror-dat
 import { mirrorIsStale } from "../../api/mirror-data";
 import { tc } from "../../core/i18n";
 import { AppError, classifyError, describeError } from "../../core/errors";
+import { appUrl } from "../../core/url";
 import {
   clampPage,
   normalizeCardSize,
@@ -21,12 +22,21 @@ import {
   type SortKey,
   type ViewMode,
 } from "../../domain/list";
-import { isPreview, uniquePerformerCount } from "../../domain/scene";
+import {
+  isPreview,
+  uniquePerformerCount,
+  type PerformerRef,
+  type SceneItem,
+} from "../../domain/scene";
 import { highlight } from "../../domain/search";
 import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
+import { takeReturn, saveReturn, type StorageLike } from "../../domain/back-stack";
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import { clear, el } from "../dom";
 import { ICONS } from "../icons";
+import { buildSceneCard } from "../cards/scene-card";
+import { createSelection, sceneKey, type SelectionStore } from "../cards/selection";
+import { openSceneDialog } from "../dialogs/scene-dialog";
 import { mountHeader } from "./header";
 import { REFRESH_NOTE_MS, staleAgeLabel, type RefreshNote } from "./status";
 import { createWatchdog } from "./watchdog";
@@ -63,6 +73,15 @@ function todayIso(): string {
   const now = new Date();
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** sessionStorage 在隐私模式下会抛：拿不到就当没有返回原位 */
+function sessionStore(): StorageLike | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
 export interface ShellOptions {
@@ -123,20 +142,25 @@ function initialPrefs(): {
 export function mountShell(host: HTMLElement, options: ShellOptions = {}): ShellHandle {
   clear(host);
   const prefs = initialPrefs();
+  const restored = takeReturn(sessionStore(), location.pathname + location.search);
+  const restoredView =
+    restored !== null && isViewId(restored.view) ? (restored.view as ViewId) : null;
+  /** 返回原位的滚动位置：等首屏数据画出来再写（提前写会被钳到 0） */
+  let pendingScroll = restored?.scrollTop ?? 0;
 
   const state: ShellState = {
-    view: options.initialView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW,
+    view: options.initialView ?? restoredView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW,
     dataset: null,
     sources: [],
     host: null,
-    search: "",
+    search: restored?.search ?? "",
     tags: newTagRules(),
     sort: prefs.sort,
     perPage: prefs.perPage,
     mode: prefs.mode,
     csize: prefs.csize,
     askTags: prefs.askTags,
-    page: 1,
+    page: restored?.page ?? 1,
     refreshing: false,
     booting: false,
     refreshDone: 0,
@@ -234,10 +258,31 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       writePagePrefs({ askTags: on });
       render();
     },
+    onSelect: (on) => {
+      picker.setOn(on);
+    },
   });
 
+  // 多选：选中集跨页、跨视图保留；外壳只负责画与退出
+  const picker: SelectionStore = createSelection();
+  picker.subscribe(() => render());
+
+  const selbar = el("div", "ssd-dp-selbar");
+  const selCount = el("span", "ssd-dp-selcount");
+  const selAll = el("button", "ssd-dp-selact");
+  selAll.type = "button";
+  const selExit = el("button", "ssd-dp-selact");
+  selExit.type = "button";
+  selbar.append(selCount, selAll, selExit);
+  selbar.hidden = true;
+
+  selAll.addEventListener("click", () => {
+    picker.selectAll(selection().pageItems.map((item) => sceneKey(item)));
+  });
+  selExit.addEventListener("click", () => picker.setOn(false));
+
   const content = el("div", "ssd-dp-content");
-  host.append(header.el, tabs, toolbar.el, content);
+  host.append(header.el, tabs, selbar, toolbar.el, content);
 
   // ── 渲染 ────────────────────────────────────────────────────────────────
   function currentView(): ViewDef {
@@ -299,11 +344,52 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       ),
       askTags: state.askTags,
       showTags: state.view !== "overview",
+      selecting: picker.isOn(),
     });
   }
 
-  function rowOf(item: ReturnType<typeof selectItems>["pageItems"][number]): HTMLElement {
+  function openItem(item: SceneItem): void {
+    openSceneDialog(item, {
+      onPerformer: (performer) => jumpPerformer(performer),
+    });
+  }
+
+  function toggleItem(item: SceneItem): void {
+    picker.toggle(sceneKey(item));
+  }
+
+  /** 演员详情跳转：只有拿到本地 id（P10 映射）才跳，否则静默 —— 不造死链 */
+  function jumpPerformer(performer: PerformerRef): void {
+    const localId = performer.localId ?? "";
+    if (localId === "") return;
+    saveReturn(sessionStore(), {
+      path: location.pathname + location.search,
+      view: state.view,
+      page: state.page,
+      search: state.search,
+      scrollTop: window.scrollY || document.scrollingElement?.scrollTop || 0,
+    });
+    location.href = appUrl("/performer/" + encodeURIComponent(localId));
+  }
+
+  function rowOf(item: SceneItem): HTMLElement {
     const row = el("article", "ssd-dp-row");
+    const selected = picker.has(sceneKey(item));
+    row.classList.toggle("is-selecting", picker.isOn());
+    row.classList.toggle("is-selected", selected);
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
+
+    const check = el("span", "ssd-scene-card-check");
+    check.setAttribute("role", "checkbox");
+    check.setAttribute("aria-checked", selected ? "true" : "false");
+    check.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleItem(item);
+    });
+    row.appendChild(check);
+
     const date = el("span", "ssd-dp-row-date");
     date.textContent = item.releaseDate || "—";
     const main = el("div", "ssd-dp-row-main");
@@ -338,6 +424,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       badge.textContent = tc("预告", "Preview");
       row.appendChild(badge);
     }
+
+    row.addEventListener("click", () => {
+      if (picker.isOn()) toggleItem(item);
+      else openItem(item);
+    });
+    row.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      if (picker.isOn()) toggleItem(item);
+      else openItem(item);
+    });
     return row;
   }
 
@@ -403,9 +500,33 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     const rows = el("div", "ssd-dp-rows");
     rows.dataset.csize = String(state.csize);
-    rows.classList.toggle("is-list", state.mode === "list");
-    for (const item of result.pageItems) rows.appendChild(rowOf(item));
-    content.appendChild(rows);
+    rows.classList.add("is-list");
+    if (state.mode === "grid") {
+      const grid = el("div", "ssd-card-grid");
+      grid.dataset.csize = String(state.csize);
+      const boxName = state.sources.length > 1 ? (state.dataset?.sourceName ?? "") : "";
+      for (const item of result.pageItems) {
+        grid.appendChild(
+          buildSceneCard({
+            item,
+            selecting: picker.isOn(),
+            selected: picker.has(sceneKey(item)),
+            onOpen: openItem,
+            onToggleSelect: toggleItem,
+            onPerformer: (sceneItem, performerId) => {
+              const performer = sceneItem.performers.find((entry) => entry.id === performerId);
+              if (performer !== undefined) jumpPerformer(performer);
+            },
+            ...(boxName === "" ? {} : { boxName }),
+            today: todayIso(),
+          }),
+        );
+      }
+      content.appendChild(grid);
+    } else {
+      for (const item of result.pageItems) rows.appendChild(rowOf(item));
+      content.appendChild(rows);
+    }
     const pager = renderPager(result);
     if (pager !== null) content.appendChild(pager);
   }
@@ -415,6 +536,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const active = id === state.view;
       button.classList.toggle("on", active);
       button.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    const selecting = picker.isOn();
+    selbar.hidden = !selecting;
+    if (selecting) {
+      const count = picker.size();
+      selCount.textContent = tc("已选 " + count + " 项", count + " selected");
+      selAll.textContent = tc("全选本页", "Select page");
+      selExit.textContent = tc("退出多选（Esc）", "Exit selection (Esc)");
     }
     const result = selection();
     // 页码被夹住时回写，避免「第 3 页只有 1 页数据」这种状态残留
@@ -428,6 +557,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   // ── 数据：首屏读本机镜像，镜像旧了才让服务端补一轮 ──────────────────────
   function hasItems(): boolean {
     return (state.dataset?.items.length ?? 0) > 0;
+  }
+
+  /** 首屏数据落位后再恢复滚动；只恢复一次 */
+  function restoreScroll(): void {
+    if (pendingScroll <= 0) return;
+    const top = pendingScroll;
+    pendingScroll = 0;
+    window.requestAnimationFrame(() => window.scrollTo(0, top));
   }
 
   function failNote(kind: string, message: string): RefreshNote {
@@ -506,6 +643,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.booting = false;
       watchdog.disarm("boot");
       render();
+      restoreScroll();
       // 一块镜像都没有：首跑要真去取一轮（旧实现同款）；有镜像但超过 12 小时才后台补
       if (dataset === null || state.stale) await doRefresh({ auto: true });
     } catch (error) {
@@ -514,6 +652,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const kind = classifyError(error);
       state.note = failNote(kind, error instanceof AppError ? error.message : String(error));
       render();
+      restoreScroll();
     }
   }
 
@@ -637,6 +776,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     syncHeader(selection());
   }, CLOCK_TICK_MS);
 
+  // Esc 退出多选（弹窗打开时它的捕获阶段监听会先截住，不会误退出）
+  const onEscape = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape") return;
+    if (picker.isOn()) picker.setOn(false);
+  };
+  document.addEventListener("keydown", onEscape);
+
   render();
   void boot();
 
@@ -648,6 +794,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearInterval(clock);
       window.clearTimeout(noteTimer);
       window.removeEventListener("ssd:locale-changed", syncLabels);
+      document.removeEventListener("keydown", onEscape);
       watchdog.disarmAll();
       toolbar.destroy();
       header.destroy();

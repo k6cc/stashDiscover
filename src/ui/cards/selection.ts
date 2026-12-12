@@ -1,0 +1,65 @@
+/**
+ * 多选状态：选中集是「跨页、跨视图」的，键用 `host:id`。
+ *
+ * 只存键与模式，不碰 DOM：卡片按 `has()` 画勾，外壳按 `size()` 写「已选 N 项」。
+ * 退出多选清空选中集（旧实现同款）；切视图 / 翻页只重画，不清。
+ */
+import type { SceneItem } from "../../domain/scene";
+
+export function sceneKey(item: Pick<SceneItem, "host" | "id">): string {
+  return `${item.host}:${item.id}`;
+}
+
+export interface SelectionStore {
+  isOn(): boolean;
+  size(): number;
+  has(key: string): boolean;
+  toggle(key: string): void;
+  setOn(on: boolean): void;
+  clear(): void;
+  selectAll(keys: readonly string[]): void;
+  keys(): string[];
+  subscribe(listener: () => void): () => void;
+}
+
+export function createSelection(): SelectionStore {
+  let on = false;
+  const selected = new Set<string>();
+  const listeners = new Set<() => void>();
+
+  function notify(): void {
+    for (const listener of listeners) listener();
+  }
+
+  return {
+    isOn: () => on,
+    size: () => selected.size,
+    has: (key) => selected.has(key),
+    toggle(key) {
+      if (!on) on = true;
+      if (selected.has(key)) selected.delete(key);
+      else selected.add(key);
+      notify();
+    },
+    setOn(next) {
+      if (on === next) return;
+      on = next;
+      if (!on) selected.clear();
+      notify();
+    },
+    clear() {
+      if (selected.size === 0) return;
+      selected.clear();
+      notify();
+    },
+    selectAll(keys) {
+      for (const key of keys) selected.add(key);
+      notify();
+    },
+    keys: () => [...selected],
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
