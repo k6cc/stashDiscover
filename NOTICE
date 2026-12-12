@@ -1,0 +1,18 @@
+stashDiscover — provenance and licence
+
+Copyright (C) 2026 k6cc
+
+This repository is a reimplementation of the Stash plugin "stashDiscover",
+which k6cc authored and shipped from the `stash-jav-tools` monorepo under the
+MIT licence. The author has relicensed that work, together with the new
+code in this repository, as a whole under the GNU Affero General Public
+License, version 3 only (see LICENSE).
+
+No third-party source code is included in this repository. The plugin talks to
+Stash, stash-box (StashDB, JavStash, ThePornDB) and the user's own Jackett /
+qBittorrent / Motrix / Whisparr instances over their public HTTP APIs; nothing
+from those projects is copied here.
+
+If code from another AGPL-licensed fork of stashDiscover is ever brought into
+this repository, record it here with its origin and licence — mixing it in
+silently would misstate this project's licensing.

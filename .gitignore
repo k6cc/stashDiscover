@@ -1,0 +1,23 @@
+# build output — never committed
+dist/
+# deps
+node_modules/
+.pnpm-store/
+# tool caches
+coverage/
+.vitest/
+.eslintcache
+*.tsbuildinfo
+# python
+__pycache__/
+*.pyc
+.ruff_cache/
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# local only
+.env
+.env.local
+*.log
