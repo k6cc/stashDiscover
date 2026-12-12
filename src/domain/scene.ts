@@ -127,6 +127,66 @@ export function hydrateScenes(assembled: Assembled | null, host: string): SceneI
   return out;
 }
 
+/** 源站直接返回的场景（GraphQL/REST 已归一化）：结构与 SourceScene 对齐，不 import 上层 */
+export interface SourceSceneLike {
+  id: string;
+  title?: string;
+  code?: string;
+  details?: string;
+  release_date?: string;
+  production_date?: string;
+  duration?: number;
+  director?: string;
+  urls?: { url?: string; site?: { name?: string } | null }[];
+  studio?: { id?: string; name?: string } | null;
+  performers?: {
+    as?: string;
+    performer?: { id?: string; name?: string; gender?: string | null };
+  }[];
+  tags?: { name?: string }[];
+  images?: { url?: string }[];
+}
+
+/** 源站场景 → UI 模型；榜单角标（rank）由调用方另外注入 */
+export function fromSourceScene(scene: SourceSceneLike, host: string): SceneItem {
+  const performers: PerformerRef[] = [];
+  for (const entry of scene.performers ?? []) {
+    const performer = entry?.performer;
+    const id = text(performer?.id);
+    if (id === "") continue;
+    performers.push({
+      id,
+      name: text(performer?.name),
+      gender: text(performer?.gender).toUpperCase(),
+    });
+  }
+
+  const urls: SceneUrl[] = [];
+  for (const entry of scene.urls ?? []) {
+    const url = text(entry?.url);
+    if (url !== "") urls.push({ url, site: text(entry?.site?.name) });
+  }
+
+  return {
+    id: text(scene.id),
+    host,
+    title: text(scene.title),
+    code: text(scene.code),
+    details: text(scene.details),
+    releaseDate: text(scene.release_date).slice(0, 10),
+    productionDate: text(scene.production_date).slice(0, 10),
+    duration: Number.isFinite(Number(scene.duration))
+      ? Math.max(0, Math.round(Number(scene.duration)))
+      : 0,
+    director: text(scene.director),
+    studio: text(scene.studio?.name),
+    performers,
+    tags: (scene.tags ?? []).map((tag) => text(tag?.name)).filter((name) => name !== ""),
+    images: (scene.images ?? []).map((image) => text(image?.url)).filter((url) => url !== ""),
+    urls,
+  };
+}
+
 /** 场景内演员数：水滴卡按它排「演员数 ↑/↓」，0 人恒沉底 */
 export function performerCount(item: SceneItem): number {
   return item.performers.length;

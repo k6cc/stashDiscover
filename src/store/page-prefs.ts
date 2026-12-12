@@ -18,6 +18,10 @@ export interface PagePrefs {
   source?: string;
   askTags?: boolean;
   tagButton?: boolean;
+  /** 累计热度的发行时间范围（天；0 = 不限） */
+  popRange?: number;
+  /** 性别偏好（P11 设置页接线，当前只有默认值） */
+  genderFilter?: string[];
 }
 
 export function readPagePrefs(): PagePrefs {

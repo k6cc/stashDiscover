@@ -1,0 +1,27 @@
+/**
+ * 数据集与视图的依赖表。
+ *
+ * 一个视图 = 若干数据集的并集；每个数据集**独立成功/失败**，一个模块挂了不能把整页
+ * 顶成错误页（旧实现踩过）。总览先轻后重：演员榜 → 热门 → 工作室 → 最新。
+ */
+export type DatasetKey = "latest" | "trending" | "popular" | "performers" | "studios";
+
+export type ViewKey = "overview" | "follow" | "latest" | "trending" | "performers" | "studios";
+
+export const VIEW_DATA: Record<ViewKey, readonly DatasetKey[]> = {
+  overview: ["performers", "trending", "studios", "latest"],
+  // 关注页的数据来自 latest 的过滤，P7 接未读
+  follow: ["latest"],
+  latest: ["latest"],
+  trending: ["trending", "popular"],
+  performers: ["performers"],
+  studios: ["studios"],
+};
+
+export function datasetsFor(view: string): readonly DatasetKey[] {
+  return VIEW_DATA[view as ViewKey] ?? ["latest"];
+}
+
+/** 总览里每个模块用哪份数据（顺序即默认模块顺序） */
+export const OVERVIEW_MODULES = ["latest", "trending", "preview", "performers", "studios"] as const;
+export type OverviewModule = (typeof OVERVIEW_MODULES)[number];

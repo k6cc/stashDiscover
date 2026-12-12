@@ -1,45 +1,45 @@
 /**
- * 发现页外壳：页头（计数 / 状态 / 刷新）+ 一级 tab 条 + 筛选行 + 内容容器。
+ * 发现页外壳：页头（计数 / 状态 / 刷新）+ 一级 tab 条 + 筛选行 + 视图内容。
  *
- * 这一期接的是 P3 的镜像层：打开页面先读本机镜像（0 请求），超过 12 小时的镜像才让
- * 服务端补一轮；页头文案、看门狗、工具栏全部按旧实现的口径。视图内容（总览/热门/
- * 演员/工作室）还是空态，P6 接；卡片视觉在 P5 —— 这里用最简单的行式列表先把
- * 「筛选 / 排序 / 分页确实生效」跑通。
+ * 数据：五个数据集（latest / trending / popular / performers / studios）各自加载、各自
+ * 成败；总览只做组合。壳子本身不做取数规则（在 page/view-data.ts），也不画卡片
+ * （在 ui/views/*）。多选、弹窗、返回原位沿用 P5。
  */
-import type { DiscoverData, Dataset, DiscoverSource } from "../../api/mirror-data";
-import { mirrorIsStale } from "../../api/mirror-data";
 import { tc } from "../../core/i18n";
 import { AppError, classifyError, describeError } from "../../core/errors";
 import { appUrl } from "../../core/url";
+import { readSettings } from "../../api/settings";
+import { datasetsFor, type DatasetKey } from "../../domain/datasets";
 import {
-  clampPage,
   normalizeCardSize,
   normalizeMode,
   normalizePerPage,
   normalizeSort,
-  selectItems,
   type CardSize,
   type SortKey,
   type ViewMode,
 } from "../../domain/list";
-import {
-  isPreview,
-  uniquePerformerCount,
-  type PerformerRef,
-  type SceneItem,
-} from "../../domain/scene";
-import { highlight } from "../../domain/search";
+import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
+import { uniquePerformerCount, type PerformerRef, type SceneItem } from "../../domain/scene";
 import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
-import { takeReturn, saveReturn, type StorageLike } from "../../domain/back-stack";
+import { addDays } from "../../domain/window";
+import { saveReturn, takeReturn, type StorageLike } from "../../domain/back-stack";
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import { clear, el } from "../dom";
 import { ICONS } from "../icons";
-import { buildSceneCard } from "../cards/scene-card";
 import { createSelection, sceneKey, type SelectionStore } from "../cards/selection";
 import { openSceneDialog } from "../dialogs/scene-dialog";
 import { mountHeader } from "./header";
 import { REFRESH_NOTE_MS, staleAgeLabel, type RefreshNote } from "./status";
 import { createWatchdog } from "./watchdog";
+import { renderLatestView } from "../views/latest";
+import { renderOverviewView } from "../views/overview";
+import { renderPerformersView } from "../views/performers";
+import { capLatest, computePaged, errorBox, loadingBox, pagedScenes } from "../views/shared";
+import { renderStudiosView } from "../views/studios";
+import { renderTrendingView } from "../views/trending";
+import type { DegradedFlags, ViewContext } from "../views/context";
+import { matchesQuery } from "../../domain/search";
 import {
   DEFAULT_VIEW,
   VIEWS,
@@ -50,16 +50,23 @@ import {
   type ViewId,
 } from "./views";
 import { mountToolbar } from "../toolbar/toolbar";
+import {
+  createViewData,
+  popularDateAfter,
+  type PerformerDataset,
+  type SceneDataset,
+  type StudioDataset,
+  type ViewData,
+} from "./view-data";
 
 const VIEW_PARAM = /[?&]view=([a-z]+)/i;
 const LOCATION_POLL_MS = 300;
 const CLOCK_TICK_MS = 60_000;
 const BOOT_WATCH_MS = 60_000;
 const REFRESH_WATCH_MS = 75_000;
-/** TPDB 要先把库内演员解析成整数 id，本地排队就要几分钟，别按 60s 误判 */
 const TPDB_WATCH_MS = 180_000;
+const MIRROR_WINDOW_DAYS = 30;
 
-/** `?view=xxx` 只认白名单里的六个 id；其它值当没写 */
 export function viewFromSearch(search: string): ViewId | null {
   const id = VIEW_PARAM.exec(search)?.[1]?.toLowerCase();
   return id !== undefined && isViewId(id) ? id : null;
@@ -75,7 +82,6 @@ function todayIso(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** sessionStorage 在隐私模式下会抛：拿不到就当没有返回原位 */
 function sessionStore(): StorageLike | null {
   try {
     return window.sessionStorage;
@@ -84,9 +90,24 @@ function sessionStore(): StorageLike | null {
   }
 }
 
+function defaultSort(view: ViewId, persisted: SortKey): SortKey {
+  if (view === "trending") return "hot";
+  if (view === "studios") return "date-desc";
+  return persisted;
+}
+
+type Drill =
+  | { kind: "studio"; name: string; items: SceneItem[] }
+  | {
+      kind: "performer";
+      id: string;
+      name: string;
+      items: SceneItem[] | null;
+      error: string | null;
+    };
+
 export interface ShellOptions {
-  /** 数据适配器：不传 = 纯空壳（单测/首帧） */
-  data?: DiscoverData;
+  data?: ViewData;
   initialView?: ViewId;
 }
 
@@ -98,35 +119,48 @@ export interface ShellHandle {
 
 interface ShellState {
   view: ViewId;
-  dataset: Dataset | null;
-  sources: DiscoverSource[];
-  /** 当前源 host */
+  sources: Awaited<ReturnType<ViewData["sources"]>>;
   host: string | null;
   search: string;
   tags: TagRules;
-  sort: SortKey;
+  sortByView: Record<string, SortKey>;
   perPage: number;
   mode: ViewMode;
   csize: CardSize;
   askTags: boolean;
-  page: number;
+  pageByView: Record<string, number>;
+  latest: { items: SceneItem[]; sourceName: string; generatedAt: number; host: string } | null;
+  trending: SceneDataset | null;
+  popular: SceneDataset | null;
+  performers: PerformerDataset | null;
+  studios: StudioDataset | null;
+  degraded: DegradedFlags;
+  loading: Set<DatasetKey>;
+  errors: Partial<Record<DatasetKey, string>>;
+  trendingTab: "recent" | "popular";
+  latestTab: "published" | "preview";
+  popRange: number;
+  drill: Drill | null;
   refreshing: boolean;
   booting: boolean;
   refreshDone: number;
   refreshTotal: number;
   displayAt: number;
   note: RefreshNote | null;
-  /** 手里的数据是旧的（服务端不可达） */
   stale: boolean;
+  genders: string[];
+  codeDedupe: boolean;
 }
 
-function initialPrefs(): {
+function prefsNow(): {
   sort: SortKey;
   perPage: number;
   mode: ViewMode;
   csize: CardSize;
   source: string;
   askTags: boolean;
+  popRange: number;
+  genders: string[];
 } {
   const prefs = readPagePrefs();
   return {
@@ -136,31 +170,43 @@ function initialPrefs(): {
     csize: normalizeCardSize(prefs.csize),
     source: typeof prefs.source === "string" ? prefs.source : "",
     askTags: prefs.askTags === true,
+    popRange: Number.isFinite(Number(prefs.popRange)) ? Number(prefs.popRange) : 30,
+    genders: normalizeGenders(prefs.genderFilter),
   };
 }
 
 export function mountShell(host: HTMLElement, options: ShellOptions = {}): ShellHandle {
   clear(host);
-  const prefs = initialPrefs();
+  const prefs = prefsNow();
   const restored = takeReturn(sessionStore(), location.pathname + location.search);
   const restoredView =
     restored !== null && isViewId(restored.view) ? (restored.view as ViewId) : null;
-  /** 返回原位的滚动位置：等首屏数据画出来再写（提前写会被钳到 0） */
   let pendingScroll = restored?.scrollTop ?? 0;
 
   const state: ShellState = {
     view: options.initialView ?? restoredView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW,
-    dataset: null,
     sources: [],
     host: null,
     search: restored?.search ?? "",
     tags: newTagRules(),
-    sort: prefs.sort,
+    sortByView: {},
     perPage: prefs.perPage,
     mode: prefs.mode,
     csize: prefs.csize,
     askTags: prefs.askTags,
-    page: restored?.page ?? 1,
+    pageByView: {},
+    latest: null,
+    trending: null,
+    popular: null,
+    performers: null,
+    studios: null,
+    degraded: { trending: false, popular: false, performers: false },
+    loading: new Set(),
+    errors: {},
+    trendingTab: "recent",
+    latestTab: "published",
+    popRange: prefs.popRange,
+    drill: null,
     refreshing: false,
     booting: false,
     refreshDone: 0,
@@ -168,10 +214,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     displayAt: 0,
     note: null,
     stale: false,
+    genders: prefs.genders.length > 0 ? prefs.genders : [...DEFAULT_GENDERS],
+    codeDedupe: false,
   };
+  state.sortByView[state.view] = defaultSort(state.view, prefs.sort);
+  state.pageByView[state.view] = restored?.page ?? 1;
 
+  const data: ViewData = options.data ?? createViewData();
   const watchdog = createWatchdog();
-  // 结果类后缀（+3 / 无新增）挂 10 秒后自己退回纯时间；失败类没有 until，不会被这里清
+  const picker: SelectionStore = createSelection();
+  picker.subscribe(() => render());
+
   let noteTimer = 0;
   let noteExpiryAt = 0;
   function scheduleNoteExpiry(): void {
@@ -198,7 +251,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   // ── 结构 ────────────────────────────────────────────────────────────────
-  const header = mountHeader({ onRefresh: () => void doRefresh({ auto: false }) });
+  const header = mountHeader({ onRefresh: () => void doRefresh() });
 
   const tabs = el("div", "ssd-dp-tabs");
   const tabButtons = new Map<ViewId, HTMLButtonElement>();
@@ -216,18 +269,18 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const toolbar = mountToolbar({
     onSearch: (value) => {
       state.search = value;
-      state.page = 1;
+      state.pageByView[state.view] = 1;
       render();
     },
     onSort: (sort) => {
-      state.sort = sort;
-      state.page = 1;
-      writePagePrefs({ sort });
+      state.sortByView[state.view] = sort;
+      state.pageByView[state.view] = 1;
+      if (state.view === "latest" && state.latestTab === "published") writePagePrefs({ sort });
       render();
     },
     onPerPage: (perPage) => {
       state.perPage = perPage;
-      state.page = 1;
+      state.pageByView[state.view] = 1;
       writePagePrefs({ perPage });
       render();
     },
@@ -243,14 +296,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     },
     onSource: (nextHost) => {
       state.host = nextHost;
-      state.page = 1;
       const source = state.sources.find((item) => item.host === nextHost);
       if (source !== undefined) writePagePrefs({ source: source.endpoint });
       void switchSource(nextHost);
     },
     onTags: (rules) => {
       state.tags = rules;
-      state.page = 1;
+      state.pageByView[state.view] = 1;
       render();
     },
     onAskTags: (on) => {
@@ -258,80 +310,266 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       writePagePrefs({ askTags: on });
       render();
     },
-    onSelect: (on) => {
-      picker.setOn(on);
-    },
+    onSelect: (on) => picker.setOn(on),
   });
-
-  // 多选：选中集跨页、跨视图保留；外壳只负责画与退出
-  const picker: SelectionStore = createSelection();
-  picker.subscribe(() => render());
 
   const selbar = el("div", "ssd-dp-selbar");
   const selCount = el("span", "ssd-dp-selcount");
   const selAll = el("button", "ssd-dp-selact");
-  selAll.type = "button";
   const selExit = el("button", "ssd-dp-selact");
+  selAll.type = "button";
   selExit.type = "button";
   selbar.append(selCount, selAll, selExit);
   selbar.hidden = true;
-
   selAll.addEventListener("click", () => {
-    picker.selectAll(selection().pageItems.map((item) => sceneKey(item)));
+    picker.selectAll(currentPageItems().map((item) => sceneKey(item)));
   });
   selExit.addEventListener("click", () => picker.setOn(false));
 
   const content = el("div", "ssd-dp-content");
   host.append(header.el, tabs, selbar, toolbar.el, content);
 
-  // ── 渲染 ────────────────────────────────────────────────────────────────
-  function currentView(): ViewDef {
-    return VIEWS.find((view) => view.id === state.view) ?? (VIEWS[0] as ViewDef);
+  // ── 视图上下文 ──────────────────────────────────────────────────────────
+  function currentItemsRaw(): SceneItem[] {
+    switch (state.view) {
+      case "latest":
+        return state.latest?.items ?? [];
+      case "trending":
+        return (state.trendingTab === "popular" ? state.popular : state.trending)?.items ?? [];
+      case "studios":
+        return state.drill?.kind === "studio"
+          ? state.drill.items
+          : (state.studios?.groups ?? []).flatMap((group) => group.items);
+      default:
+        return state.latest?.items ?? [];
+    }
   }
 
-  function selection(): ReturnType<typeof selectItems> {
-    return selectItems(state.dataset?.items ?? [], {
+  function currentPageItems(): SceneItem[] {
+    const ctx = viewContext();
+    return computePaged(currentItemsRaw(), ctx, state.view === "latest" ? { cap: capLatest } : {});
+  }
+
+  function viewContext(): ViewContext {
+    const view = state.view;
+    const sort = state.sortByView[view] ?? defaultSort(view, prefs.sort);
+    return {
+      view,
+      today: todayIso(),
+      tpdb: isTpdbHost(state.host),
+      multiSource: state.sources.length > 1,
+      boxName: state.latest?.sourceName ?? "",
       search: state.search,
       tags: state.tags,
-      host: state.host,
-      sort: state.sort,
+      sort,
       perPage: state.perPage,
-      page: state.page,
-    });
+      page: state.pageByView[view] ?? 1,
+      mode: state.mode,
+      csize: state.csize,
+      latest: state.latest?.items ?? null,
+      trending: state.trending?.items ?? null,
+      popular: state.popular?.items ?? null,
+      performers: state.performers?.items ?? null,
+      studios: state.studios?.groups ?? null,
+      degraded: state.degraded,
+      errors: state.errors,
+      loading: state.loading,
+      trendingTab: state.trendingTab,
+      latestTab: state.latestTab,
+      popRange: state.popRange,
+      selecting: picker.isOn(),
+      isSelected: (item) => picker.has(sceneKey(item)),
+      onOpen: (item) => {
+        openSceneDialog(item, { onPerformer: (performer) => jumpPerformer(performer) });
+      },
+      onPerformer: (item, performerId) => {
+        const performer = item.performers.find((entry) => entry.id === performerId);
+        if (performer !== undefined) jumpPerformer(performer);
+      },
+      onToggleSelect: (item) => picker.toggle(sceneKey(item)),
+      onPage: (page) => {
+        state.pageByView[view] = page;
+        renderContent();
+      },
+      onNavigate: (next) => setView(next),
+      onOpenStudio: (group) => {
+        state.drill = { kind: "studio", name: group.name, items: group.items };
+        state.pageByView[view] = 1;
+        renderContent();
+        scrollTop();
+      },
+      onOpenPerformer: (performer) => {
+        const drill: Drill = {
+          kind: "performer",
+          id: performer.id,
+          name: performer.name,
+          items: null,
+          error: null,
+        };
+        state.drill = drill;
+        renderContent();
+        scrollTop();
+        void loadPerformerScenes(drill);
+      },
+      onRetry: (key) => void loadDataset(key, true),
+      onTrendingTab: (tab) => {
+        state.trendingTab = tab;
+        state.pageByView[state.view] = 1;
+        ensureDatasets();
+        render();
+      },
+      onLatestTab: (tab) => {
+        state.latestTab = tab;
+        state.pageByView.latest = 1;
+        state.sortByView.latest = tab === "preview" ? "date-asc" : normalizeSort(prefs.sort);
+        render();
+      },
+      onPopRange: (days) => {
+        state.popRange = days;
+        writePagePrefs({ popRange: days });
+        state.popular = null;
+        delete state.errors.popular;
+        state.pageByView[state.view] = 1;
+        void loadDataset("popular", true);
+        render();
+      },
+    };
   }
 
-  function syncHeader(result: ReturnType<typeof selectItems>): void {
-    const hasData = state.dataset !== null;
+  function scrollTop(): void {
+    const scrolling = document.scrollingElement ?? document.documentElement;
+    if (scrolling) scrolling.scrollTop = 0;
+  }
+
+  // ── 数据加载：每个数据集独立成功/失败 ──────────────────────────────────
+  function genderOptions(): { genders: readonly string[]; codeDedupe: boolean } {
+    return { genders: state.genders, codeDedupe: state.codeDedupe };
+  }
+
+  async function loadDataset(key: DatasetKey, force = false): Promise<void> {
+    if (state.loading.has(key)) return;
+    if (!force && isLoaded(key)) return;
+    state.loading.add(key);
+    delete state.errors[key];
+    // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头永远停在「加载中」
+    const watchMs = isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS;
+    watchdog.arm("data:" + key, watchMs, (waited) => {
+      if (!state.loading.has(key)) return;
+      state.loading.delete(key);
+      state.errors[key] = tc(
+        "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
+        "The source did not answer within " + Math.round(waited / 1000) + "s",
+      );
+      render();
+    });
+    renderHeaderAndToolbar();
+    try {
+      if (key === "latest") {
+        const local = await data.mirror.load(state.host);
+        if (local !== null) {
+          state.latest = {
+            items: local.items,
+            sourceName: local.sourceName,
+            generatedAt: local.generatedAt,
+            host: local.host,
+          };
+          state.host = state.host ?? local.host;
+          if (local.generatedAt > 0) state.displayAt = Math.max(state.displayAt, local.generatedAt);
+          state.stale = local.generatedAt <= 0 || Date.now() - local.generatedAt > 12 * 3600 * 1000;
+        }
+      } else if (key === "trending") {
+        const result = await data.trending(state.host, genderOptions());
+        state.trending = result;
+        state.degraded.trending = result.degraded;
+      } else if (key === "popular") {
+        const dateAfter = popularDateAfter(state.popRange, todayIso());
+        const result = await data.popular(state.host, {
+          ...genderOptions(),
+          ...(dateAfter === undefined ? {} : { dateAfter }),
+        });
+        state.popular = result;
+        state.degraded.popular = result.degraded;
+      } else if (key === "performers") {
+        const result = await data.performers(state.host, { genders: state.genders });
+        state.performers = result;
+        state.degraded.performers = result.degraded;
+      } else if (key === "studios") {
+        const result = await data.studios(state.host, { windowDays: MIRROR_WINDOW_DAYS });
+        state.studios = result;
+      }
+    } catch (error) {
+      state.errors[key] = error instanceof AppError ? error.message : describeError(error);
+    } finally {
+      watchdog.disarm("data:" + key);
+      state.loading.delete(key);
+      render();
+    }
+  }
+
+  function isLoaded(key: DatasetKey): boolean {
+    switch (key) {
+      case "latest":
+        return state.latest !== null;
+      case "trending":
+        return state.trending !== null;
+      case "popular":
+        return state.popular !== null;
+      case "performers":
+        return state.performers !== null;
+      case "studios":
+        return state.studios !== null;
+    }
+  }
+
+  function ensureDatasets(): void {
+    for (const key of datasetsFor(state.view)) {
+      if (!isLoaded(key) && !state.loading.has(key)) void loadDataset(key);
+    }
+  }
+
+  async function loadPerformerScenes(drill: Extract<Drill, { kind: "performer" }>): Promise<void> {
+    try {
+      drill.items = await data.performerScenes(state.host, drill.id, genderOptions());
+    } catch (error) {
+      drill.error = error instanceof AppError ? error.message : describeError(error);
+    }
+    renderContent();
+  }
+
+  // ── 页头 / 工具栏 ───────────────────────────────────────────────────────
+  function renderHeaderAndToolbar(): void {
+    const latest = state.latest;
     const sourceName =
-      state.dataset?.sourceName ??
+      latest?.sourceName ??
       state.sources.find((source) => source.host === state.host)?.name ??
       state.host ??
       "—";
-    const sourceTip = tc("数据源：", "Source: ") + sourceName;
     header.update({
       counts: {
-        scenes: hasData ? result.all.length : null,
-        performers: hasData ? uniquePerformerCount(result.all) : null,
+        scenes: latest === null ? null : latest.items.length,
+        performers: latest === null ? null : uniquePerformerCount(latest.items),
         sourceName,
-        sourceTip,
+        sourceTip: tc("数据源：", "Source: ") + sourceName,
       },
       status: {
         refreshing: state.refreshing,
         refreshDone: state.refreshDone,
         refreshTotal: state.refreshTotal,
-        loadingPending: state.booting ? 1 : 0,
-        loadingTotal: 1,
+        loadingPending: state.loading.size,
+        loadingTotal: Math.max(1, datasetsFor(state.view).length),
         displayAt: state.displayAt,
         note: state.note,
       },
       busy: state.refreshing || state.booting,
     });
-  }
 
-  function syncToolbar(result: ReturnType<typeof selectItems>): void {
+    const sortable =
+      state.view === "latest" || state.view === "trending" || state.view === "studios";
+    const raw = currentItemsRaw();
+    const searched = raw.filter((item) => matchesQuery(item, state.search));
     toolbar.update({
       search: state.search,
-      sort: state.sort,
+      sort: state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
       perPage: state.perPage,
       mode: state.mode,
       csize: state.csize,
@@ -339,196 +577,76 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       host: state.host,
       tags: state.tags,
       tagOptions: collectTags(
-        result.searched.map((item) => item.tags),
+        searched.map((item) => item.tags),
         state.tags,
       ),
       askTags: state.askTags,
-      showTags: state.view !== "overview",
+      showTags: sortable,
       selecting: picker.isOn(),
+      sortDisabled: !sortable,
     });
   }
 
-  function openItem(item: SceneItem): void {
-    openSceneDialog(item, {
-      onPerformer: (performer) => jumpPerformer(performer),
-    });
-  }
-
-  function toggleItem(item: SceneItem): void {
-    picker.toggle(sceneKey(item));
-  }
-
-  /** 演员详情跳转：只有拿到本地 id（P10 映射）才跳，否则静默 —— 不造死链 */
-  function jumpPerformer(performer: PerformerRef): void {
-    const localId = performer.localId ?? "";
-    if (localId === "") return;
-    saveReturn(sessionStore(), {
-      path: location.pathname + location.search,
-      view: state.view,
-      page: state.page,
-      search: state.search,
-      scrollTop: window.scrollY || document.scrollingElement?.scrollTop || 0,
-    });
-    location.href = appUrl("/performer/" + encodeURIComponent(localId));
-  }
-
-  function rowOf(item: SceneItem): HTMLElement {
-    const row = el("article", "ssd-dp-row");
-    const selected = picker.has(sceneKey(item));
-    row.classList.toggle("is-selecting", picker.isOn());
-    row.classList.toggle("is-selected", selected);
-    row.tabIndex = 0;
-    row.setAttribute("role", "button");
-    row.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
-
-    const check = el("span", "ssd-scene-card-check");
-    check.setAttribute("role", "checkbox");
-    check.setAttribute("aria-checked", selected ? "true" : "false");
-    check.addEventListener("click", (event) => {
-      event.stopPropagation();
-      toggleItem(item);
-    });
-    row.appendChild(check);
-
-    const date = el("span", "ssd-dp-row-date");
-    date.textContent = item.releaseDate || "—";
-    const main = el("div", "ssd-dp-row-main");
-    const title = el("div", "ssd-dp-row-title");
-    for (const part of highlight(item.title || item.code, state.search)) {
-      if (part.hit) {
-        const mark = document.createElement("mark");
-        mark.textContent = part.text;
-        title.appendChild(mark);
-      } else {
-        title.appendChild(document.createTextNode(part.text));
-      }
-    }
-    const meta = el("div", "ssd-dp-row-meta");
-    meta.textContent = [
-      item.code,
-      item.studio,
-      item.performers
-        .map((performer) => performer.name)
-        .filter(Boolean)
-        .join(" / "),
-    ]
-      .filter((text) => text !== "")
-      .join(" · ");
-    const tags = el("div", "ssd-dp-row-tags");
-    tags.textContent = item.tags.slice(0, 8).join(" · ");
-    main.append(title, meta, tags);
-    row.append(date, main);
-
-    if (item.releaseDate !== "" && isPreview(item, todayIso())) {
-      const badge = el("span", "ssd-dp-row-badge");
-      badge.textContent = tc("预告", "Preview");
-      row.appendChild(badge);
-    }
-
-    row.addEventListener("click", () => {
-      if (picker.isOn()) toggleItem(item);
-      else openItem(item);
-    });
-    row.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      if (picker.isOn()) toggleItem(item);
-      else openItem(item);
-    });
-    return row;
-  }
-
-  function renderPager(result: ReturnType<typeof selectItems>): HTMLElement | null {
-    if (result.pages <= 1) return null;
-    const pager = el("div", "ssd-dp-pager");
-    const prev = el("button", "ssd-dp-pagebtn", "‹");
-    const next = el("button", "ssd-dp-pagebtn", "›");
-    prev.type = "button";
-    next.type = "button";
-    prev.disabled = result.page <= 1;
-    next.disabled = result.page >= result.pages;
-    prev.setAttribute("aria-label", tc("上一页", "Previous page"));
-    next.setAttribute("aria-label", tc("下一页", "Next page"));
-    prev.addEventListener("click", () => {
-      state.page = clampPage(result.page - 1, result.pages);
-      render();
-    });
-    next.addEventListener("click", () => {
-      state.page = clampPage(result.page + 1, result.pages);
-      render();
-    });
-    const label = el("span", "ssd-dp-pagelabel");
-    label.textContent = `${result.page} / ${result.pages}`;
-    pager.append(prev, label, next);
-    return pager;
-  }
-
+  // ── 渲染 ────────────────────────────────────────────────────────────────
   function renderContent(): void {
     clear(content);
-    const view = currentView();
-    if (view.id !== "latest") {
-      // P6 起每个视图有自己的数据集；这一期只有「最新」接了镜像。
-      // 有数据时别再写「还没有数据」—— 页头明明数着 16 个场景。
-      if (state.dataset === null) {
-        renderView(content, view);
-      } else {
-        const hint = el("div", "ssd-dp-state");
-        hint.textContent = tc(
-          "这个视图还在接入，先看「最新」",
-          "This view is still being wired up — try Latest for now",
-        );
-        content.appendChild(hint);
-      }
+    if (state.drill !== null) {
+      content.appendChild(renderDrill(state.drill));
       return;
     }
-
-    const result = selection();
-    if (result.filtered.length === 0) {
-      const empty = el("div", "ssd-dp-state");
-      if (state.dataset === null) {
-        empty.textContent = state.refreshing
-          ? tc("正在取数…", "Loading…")
-          : tc("还没有数据，点右上角刷新", "No data yet — press Refresh");
-      } else if (result.all.length === 0) {
-        empty.textContent = tc("这个源还没有场景", "No scenes on this source yet");
-      } else {
-        empty.textContent = tc("没有匹配的场景", "No matching scenes");
-      }
-      content.appendChild(empty);
-      return;
+    const ctx = viewContext();
+    switch (state.view) {
+      case "overview":
+        content.appendChild(renderOverviewView(ctx));
+        break;
+      case "latest":
+        content.appendChild(renderLatestView(ctx));
+        break;
+      case "trending":
+        content.appendChild(renderTrendingView(ctx));
+        break;
+      case "performers":
+        content.appendChild(renderPerformersView(ctx));
+        break;
+      case "studios":
+        content.appendChild(renderStudiosView(ctx));
+        break;
+      default:
+        renderView(content, currentView());
+        break;
     }
+  }
 
-    const rows = el("div", "ssd-dp-rows");
-    rows.dataset.csize = String(state.csize);
-    rows.classList.add("is-list");
-    if (state.mode === "grid") {
-      const grid = el("div", "ssd-card-grid");
-      grid.dataset.csize = String(state.csize);
-      const boxName = state.sources.length > 1 ? (state.dataset?.sourceName ?? "") : "";
-      for (const item of result.pageItems) {
-        grid.appendChild(
-          buildSceneCard({
-            item,
-            selecting: picker.isOn(),
-            selected: picker.has(sceneKey(item)),
-            onOpen: openItem,
-            onToggleSelect: toggleItem,
-            onPerformer: (sceneItem, performerId) => {
-              const performer = sceneItem.performers.find((entry) => entry.id === performerId);
-              if (performer !== undefined) jumpPerformer(performer);
-            },
-            ...(boxName === "" ? {} : { boxName }),
-            today: todayIso(),
-          }),
-        );
-      }
-      content.appendChild(grid);
-    } else {
-      for (const item of result.pageItems) rows.appendChild(rowOf(item));
-      content.appendChild(rows);
+  function renderDrill(drill: Drill): HTMLElement {
+    const wrap = el("div", "ssd-drill");
+    const bar = el("div", "ssd-drill-head");
+    const back = el("button", "ssd-drill-back", "← " + tc("返回", "Back"));
+    back.type = "button";
+    back.addEventListener("click", () => {
+      state.drill = null;
+      state.pageByView[state.view] = 1;
+      renderContent();
+    });
+    const title = el("h3", "ssd-drill-title");
+    title.textContent = drill.name;
+    bar.append(back, title);
+    wrap.appendChild(bar);
+
+    if (drill.kind === "performer" && drill.items === null) {
+      wrap.appendChild(
+        drill.error === null
+          ? loadingBox()
+          : errorBox(drill.error, () => void loadPerformerScenes(drill)),
+      );
+      return wrap;
     }
-    const pager = renderPager(result);
-    if (pager !== null) content.appendChild(pager);
+    const items = drill.kind === "studio" ? drill.items : (drill.items ?? []);
+    wrap.appendChild(pagedScenes(items, viewContext()));
+    return wrap;
+  }
+
+  function currentView(): ViewDef {
+    return VIEWS.find((view) => view.id === state.view) ?? (VIEWS[0] as ViewDef);
   }
 
   function render(): void {
@@ -545,30 +663,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selAll.textContent = tc("全选本页", "Select page");
       selExit.textContent = tc("退出多选（Esc）", "Exit selection (Esc)");
     }
-    const result = selection();
-    // 页码被夹住时回写，避免「第 3 页只有 1 页数据」这种状态残留
-    state.page = result.page;
     scheduleNoteExpiry();
-    syncHeader(result);
-    syncToolbar(result);
+    renderHeaderAndToolbar();
     renderContent();
   }
 
-  // ── 数据：首屏读本机镜像，镜像旧了才让服务端补一轮 ──────────────────────
-  function hasItems(): boolean {
-    return (state.dataset?.items.length ?? 0) > 0;
-  }
-
-  /** 首屏数据落位后再恢复滚动；只恢复一次 */
-  function restoreScroll(): void {
-    if (pendingScroll <= 0) return;
-    const top = pendingScroll;
-    pendingScroll = 0;
-    window.requestAnimationFrame(() => window.scrollTo(0, top));
-  }
-
+  // ── 刷新（镜像 + 当前视图的源站数据集）──────────────────────────────────
   function failNote(kind: string, message: string): RefreshNote {
-    if (kind === "unreachable" && hasItems()) {
+    if (kind === "unreachable" && state.latest !== null) {
       return {
         text: tc("连不上服务端 · 本机镜像", "Server unreachable · local mirror"),
         tip: tc(
@@ -578,33 +680,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         fail: true,
       };
     }
-    return {
-      text: tc("刷新失败", "Refresh failed"),
-      tip: message,
-      fail: true,
-    };
-  }
-
-  function applyDataset(dataset: Dataset): void {
-    state.dataset = dataset;
-    state.host = state.host ?? dataset.host;
-    if (dataset.generatedAt > 0) state.displayAt = Math.max(state.displayAt, dataset.generatedAt);
-  }
-
-  function armBootWatch(): void {
-    watchdog.arm("boot", isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS, (waited) => {
-      if (!state.booting) return;
-      state.booting = false;
-      state.note = {
-        text: tc("请求超时", "Request timed out"),
-        tip: tc(
-          "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
-          "The source did not answer within " + Math.round(waited / 1000) + "s",
-        ),
-        fail: true,
-      };
-      render();
-    });
+    return { text: tc("刷新失败", "Refresh failed"), tip: message, fail: true };
   }
 
   function armRefreshWatch(): void {
@@ -620,68 +696,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     });
   }
 
-  async function boot(): Promise<void> {
-    if (options.data === undefined) return;
-    state.booting = true;
-    armBootWatch();
-    render();
-    try {
-      try {
-        state.sources = await options.data.sources();
-      } catch {
-        state.sources = [];
-      }
-      const wanted = prefs.source;
-      const picked =
-        state.sources.find((source) => source.endpoint === wanted) ?? state.sources[0] ?? null;
-      state.host = picked?.host ?? null;
-      const dataset = await options.data.load(state.host);
-      if (dataset !== null) {
-        applyDataset(dataset);
-        state.stale = mirrorIsStale(dataset.generatedAt);
-      }
-      state.booting = false;
-      watchdog.disarm("boot");
-      render();
-      restoreScroll();
-      // 一块镜像都没有：首跑要真去取一轮（旧实现同款）；有镜像但超过 12 小时才后台补
-      if (dataset === null || state.stale) await doRefresh({ auto: true });
-    } catch (error) {
-      state.booting = false;
-      watchdog.disarm("boot");
-      const kind = classifyError(error);
-      state.note = failNote(kind, error instanceof AppError ? error.message : String(error));
-      render();
-      restoreScroll();
-    }
-  }
-
-  async function switchSource(nextHost: string): Promise<void> {
-    state.note = null;
-    state.dataset = null;
-    state.displayAt = 0;
-    render();
-    if (options.data === undefined) return;
-    try {
-      const dataset = await options.data.load(nextHost);
-      if (dataset !== null) {
-        applyDataset(dataset);
-        state.stale = mirrorIsStale(dataset.generatedAt);
-        render();
-        if (state.stale) await doRefresh({ auto: true });
-        return;
-      }
-    } catch (error) {
-      state.note = failNote(classifyError(error), describeError(error));
-      render();
-      return;
-    }
-    // 这个源本机还没有镜像：直接补一轮（用户切源就是要看它）
-    await doRefresh({ auto: false });
-  }
-
-  async function doRefresh(optionsRefresh: { auto: boolean }): Promise<void> {
-    if (state.refreshing || options.data === undefined) return;
+  async function doRefresh(options: { silent?: boolean } = {}): Promise<void> {
+    if (data === null || state.refreshing) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       state.note = {
         text: tc(
@@ -702,24 +718,40 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     render();
 
     try {
-      const outcome = await options.data.refresh(state.host);
-      watchdog.disarm("refresh");
+      const outcome = await data.mirror.refresh(state.host);
       state.refreshing = false;
-      state.refreshDone = 1;
+      watchdog.disarm("refresh");
       state.stale = false;
-      applyDataset(outcome);
+      state.latest = {
+        items: outcome.items,
+        sourceName: outcome.sourceName,
+        generatedAt: outcome.generatedAt,
+        host: outcome.host,
+      };
+      state.host = state.host ?? outcome.host;
+      if (outcome.generatedAt > 0) state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
       state.note = {
         text: outcome.added > 0 ? "+" + outcome.added : tc("无新增", "no new"),
         until: Date.now() + REFRESH_NOTE_MS,
       };
+      if (options.silent !== true) {
+        // 刷新当前视图的源站数据集（镜像之外的）
+        for (const key of datasetsFor(state.view)) {
+          if (key === "latest") continue;
+          state.trending = key === "trending" ? null : state.trending;
+          state.popular = key === "popular" ? null : state.popular;
+          state.performers = key === "performers" ? null : state.performers;
+          state.studios = key === "studios" ? null : state.studios;
+        }
+        ensureDatasets();
+      }
     } catch (error) {
       watchdog.disarm("refresh");
       state.refreshing = false;
       state.refreshDone = 1;
       const kind = classifyError(error);
       const message = error instanceof AppError ? error.message : describeError(error);
-      if (optionsRefresh.auto && hasItems()) {
-        // 静默失败：不打扰，只说明手里这份有多旧（旧实现同口径）
+      if (options.silent === true && state.latest !== null) {
         const age = staleAgeLabel(state.displayAt);
         state.note = {
           text:
@@ -735,16 +767,108 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.note = failNote(kind, message);
       }
     }
+    state.refreshDone = 1;
     render();
+  }
+
+  // ── 启动 / 切源 ─────────────────────────────────────────────────────────
+  function armBootWatch(): void {
+    watchdog.arm("boot", isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS, (waited) => {
+      if (!state.booting) return;
+      state.booting = false;
+      state.errors.latest = tc(
+        "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
+        "The source did not answer within " + Math.round(waited / 1000) + "s",
+      );
+      render();
+    });
+  }
+
+  async function boot(): Promise<void> {
+    if (data === null) return;
+    state.booting = true;
+    armBootWatch();
+    render();
+    try {
+      try {
+        state.sources = await data.sources();
+      } catch {
+        state.sources = [];
+      }
+      const wanted = prefs.source;
+      const picked =
+        state.sources.find((source) => source.endpoint === wanted) ?? state.sources[0] ?? null;
+      state.host = picked?.host ?? null;
+      try {
+        const settings = await readSettings();
+        state.codeDedupe = settings.codeDedupe;
+      } catch {
+        // 设置读不到就用默认值，不影响取数
+      }
+      await loadDataset("latest");
+      state.booting = false;
+      watchdog.disarm("boot");
+      if (state.latest === null || state.stale) await doRefresh({ silent: true });
+      ensureDatasets();
+      restoreScroll();
+    } catch (error) {
+      state.booting = false;
+      watchdog.disarm("boot");
+      state.errors.latest = error instanceof AppError ? error.message : describeError(error);
+      render();
+      restoreScroll();
+    }
+  }
+
+  function restoreScroll(): void {
+    if (pendingScroll <= 0) return;
+    const top = pendingScroll;
+    pendingScroll = 0;
+    window.requestAnimationFrame(() => window.scrollTo(0, top));
+  }
+
+  async function switchSource(nextHost: string): Promise<void> {
+    state.latest = null;
+    state.trending = null;
+    state.popular = null;
+    state.performers = null;
+    state.studios = null;
+    state.errors = {};
+    state.degraded = { trending: false, popular: false, performers: false };
+    state.displayAt = 0;
+    state.drill = null;
+    state.pageByView[state.view] = 1;
+    state.host = nextHost;
+    render();
+    await loadDataset("latest");
+    if (state.latest === null) await doRefresh({ silent: true });
+    ensureDatasets();
+  }
+
+  // ── 演员跳转 / 返回原位 ─────────────────────────────────────────────────
+  function jumpPerformer(performer: PerformerRef): void {
+    const localId = performer.localId ?? "";
+    if (localId === "") return;
+    saveReturn(sessionStore(), {
+      path: location.pathname + location.search,
+      view: state.view,
+      page: state.pageByView[state.view] ?? 1,
+      search: state.search,
+      scrollTop: window.scrollY || document.scrollingElement?.scrollTop || 0,
+    });
+    location.href = appUrl("/performer/" + encodeURIComponent(localId));
   }
 
   // ── 视图 / URL / 语言 ───────────────────────────────────────────────────
   function setView(view: ViewId): void {
     if (state.view === view) return;
     state.view = view;
-    state.page = 1;
+    state.drill = null;
+    if (!(view in state.sortByView)) state.sortByView[view] = defaultSort(view, prefs.sort);
+    if (!(view in state.pageByView)) state.pageByView[view] = 1;
+    ensureDatasets();
     render();
-    content.scrollTop = 0;
+    scrollTop();
   }
 
   const syncLabels = (): void => {
@@ -763,23 +887,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (location.search === seenSearch) return;
     seenSearch = location.search;
     const next = viewFromSearch(seenSearch);
-    if (next !== null && next !== state.view) {
-      state.view = next;
-      state.page = 1;
-      render();
-    }
+    if (next !== null && next !== state.view) setView(next);
   }, LOCATION_POLL_MS);
 
-  // 相对时间每分钟重算一次（触发条件是重绘，不是改数据）
   const clock = window.setInterval(() => {
     if (state.refreshing || state.booting) return;
-    syncHeader(selection());
+    renderHeaderAndToolbar();
   }, CLOCK_TICK_MS);
 
-  // Esc 退出多选（弹窗打开时它的捕获阶段监听会先截住，不会误退出）
   const onEscape = (event: KeyboardEvent): void => {
     if (event.key !== "Escape") return;
-    if (picker.isOn()) picker.setOn(false);
+    if (picker.isOn()) {
+      picker.setOn(false);
+      return;
+    }
+    if (state.drill !== null) {
+      state.drill = null;
+      renderContent();
+    }
   };
   document.addEventListener("keydown", onEscape);
 

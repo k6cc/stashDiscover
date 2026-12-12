@@ -347,6 +347,34 @@ export async function trendingScenes(
   return { scenes: page.scenes, degraded: false };
 }
 
+/**
+ * 累计热度榜：`POPULARITY` 排序（不看近期热度），同样原样返回位次。
+ * `dateAfter` 由调用方算好（源站的 date 条件是「严格大于」，传起始日的前一天）。
+ * TPDB 没有热度数据 → 空 + degraded，不发请求。
+ */
+export async function popularScenes(
+  box: SourceBox,
+  options: SideCallOptions & { perPage?: number; dateAfter?: string },
+): Promise<{ scenes: SourceScene[]; degraded: boolean }> {
+  const capabilities = capabilitiesOf(box.endpoint);
+  if (!capabilities.trendingScenes) return { scenes: [], degraded: true };
+
+  const input: SceneQueryInput = {
+    sort: "POPULARITY",
+    direction: "DESC",
+    page: 1,
+    per_page: options.perPage ?? 100,
+  };
+  if (options.dateAfter !== undefined && options.dateAfter !== "") {
+    input.date = { value: options.dateAfter, modifier: "GREATER_THAN" };
+  }
+  const page = await sceneList(box, input, {
+    ...options,
+    timeoutMs: options.timeoutMs ?? discoveryTimeout(),
+  });
+  return { scenes: page.scenes, degraded: false };
+}
+
 /** 按性别分桶轮转交错：避免排头全是多数性别 */
 export function interleaveByGender(
   rows: readonly SourcePerformer[],

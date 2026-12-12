@@ -29,6 +29,8 @@ export interface DiscoverSource {
   host: string;
   endpoint: string;
   name: string;
+  /** 源站 API Key：只有配置面拿得到，取数（trending/performers）要用 */
+  apiKey: string;
 }
 
 export interface Dataset {
@@ -57,7 +59,7 @@ export interface DiscoverData {
 interface BoxesQuery {
   configuration?: {
     general?: {
-      stashBoxes?: { name?: string; endpoint?: string }[];
+      stashBoxes?: { name?: string; endpoint?: string; api_key?: string }[];
     };
   };
 }
@@ -102,14 +104,21 @@ export function createMirrorData(): DiscoverData {
 
   async function readSources(): Promise<DiscoverSource[]> {
     if (boxes !== null) return boxes;
-    const data = await gql<BoxesQuery>("query{configuration{general{stashBoxes{name endpoint}}}}");
+    const data = await gql<BoxesQuery>(
+      "query{configuration{general{stashBoxes{name endpoint api_key}}}}",
+    );
     const rows = data.configuration?.general?.stashBoxes ?? [];
     boxes = rows
       .filter((box) => typeof box.endpoint === "string" && box.endpoint !== "")
       .map((box) => {
         const endpoint = String(box.endpoint);
         const host = hostOf(endpoint);
-        return { host, endpoint, name: String(box.name ?? "") || host };
+        return {
+          host,
+          endpoint,
+          name: String(box.name ?? "") || host,
+          apiKey: String(box.api_key ?? ""),
+        };
       });
     return boxes;
   }

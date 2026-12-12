@@ -44,6 +44,8 @@ export interface ToolbarState {
   showTags: boolean;
   /** 多选态：排序 / 每页 / 卡片大小 / 源 / 搜索都要禁用（它们会换掉这一屏） */
   selecting: boolean;
+  /** 当前视图没有「排序」这个概念（总览 / 演员榜）时禁用下拉 */
+  sortDisabled?: boolean;
 }
 
 export interface ToolbarEvents {
@@ -368,7 +370,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       selectButton.setAttribute("aria-pressed", next.selecting ? "true" : "false");
       // 多选态下这些控件会换掉「这一屏装的是哪些片」：一律禁用
       search.disabled = next.selecting;
-      sort.disabled = next.selecting;
+      sort.disabled = next.selecting || next.sortDisabled === true;
       perPage.disabled = next.selecting;
       csize.disabled = next.selecting;
       more.disabled = next.selecting;

@@ -1,0 +1,62 @@
+/* 分页条：首/末页 + 上下页 + 页码窗口 + 总页数（各视图共用）。 */
+
+.ssd-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.ssd-pagebtn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 7px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-pagebtn:hover:not(:disabled) {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-pagebtn.on {
+  color: #fff;
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-pagebtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ssd-pagebtn.on:disabled {
+  opacity: 1;
+}
+
+.ssd-pagecount {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--ssd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .ssd-pagebtn {
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+  }
+
+  .ssd-pagecount {
+    flex-basis: 100%;
+    text-align: center;
+  }
+}

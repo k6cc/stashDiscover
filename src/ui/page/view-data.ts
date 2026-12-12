@@ -1,0 +1,324 @@
+/**
+ * 视图数据编排：把 P2 的源站调用 + P3 的镜像 + 领域规则拼成五份数据集。
+ *
+ * 放在 ui/ 而不是 api/：分层规则里 api 不认识 domain，而这里必须用名次 / 性别 /
+ * 去重 / 上限这些纯规则。每个数据集自己抛错，外壳按数据集独立记失败。
+ */
+import { AppError } from "../../core/errors";
+import { capabilitiesOf } from "../../core/capabilities";
+import { discoveryTimeout } from "../../core/timeouts";
+import { addDays } from "../../domain/window";
+import { dedupeByCode } from "../../domain/dedupe";
+import { scenePassesGender } from "../../domain/gender";
+import { rankScenes } from "../../domain/rank";
+import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
+import {
+  performerScenes as boxPerformerScenes,
+  popularScenes as boxPopularScenes,
+  trendingPerformers,
+  trendingScenes,
+} from "../../api/box";
+import { createSourceContext, type SourceContext } from "../../api/context";
+import {
+  createMirrorData,
+  type Dataset,
+  type DiscoverData,
+  type DiscoverSource,
+  type RefreshOutcome,
+} from "../../api/mirror-data";
+import { runPluginOp } from "../../api/plugin-op";
+import {
+  assemble,
+  getSharedDb,
+  localInfo,
+  pull,
+  type Catalog,
+  type MirrorDeps,
+} from "../../store/mirror";
+
+/** 工作室镜像多久算旧（旧实现 6 小时） */
+export const STUDIO_REFRESH_MS = 6 * 60 * 60 * 1000;
+
+export interface SceneDataset {
+  host: string;
+  sourceName: string;
+  items: SceneItem[];
+  fetchedAt: number;
+  /** 源不提供这份数据（TPDB 没有热度榜 / 演员榜） */
+  degraded: boolean;
+}
+
+export interface PerformerItem {
+  id: string;
+  name: string;
+  gender: string;
+  sceneCount: number;
+  image: string;
+}
+
+export interface PerformerDataset {
+  items: PerformerItem[];
+  degraded: boolean;
+}
+
+export interface StudioGroup {
+  /** 分组键：studio id，缺失时退回名字 */
+  id: string;
+  name: string;
+  items: SceneItem[];
+}
+
+export interface StudioDataset {
+  groups: StudioGroup[];
+  generatedAt: number;
+}
+
+export interface GenderOptions {
+  genders: readonly string[];
+  /** 番号去重开关（设置 codeDedupe） */
+  codeDedupe: boolean;
+}
+
+export interface ViewData {
+  mirror: DiscoverData;
+  sources(): Promise<DiscoverSource[]>;
+  trending(host: string | null, options: GenderOptions): Promise<SceneDataset>;
+  popular(
+    host: string | null,
+    options: GenderOptions & { dateAfter?: string },
+  ): Promise<SceneDataset>;
+  performers(
+    host: string | null,
+    options: { genders: readonly string[] },
+  ): Promise<PerformerDataset>;
+  studios(
+    host: string | null,
+    options: { windowDays: number; force?: boolean },
+  ): Promise<StudioDataset>;
+  performerScenes(
+    host: string | null,
+    performerId: string,
+    options: { genders: readonly string[]; codeDedupe: boolean },
+  ): Promise<SceneItem[]>;
+}
+
+interface SyncFetchResult {
+  sources?: { ok?: boolean; error?: string; rows?: number }[];
+  skipped?: { host?: string; reason?: string }[];
+}
+
+function isTpdbHost(host: string): boolean {
+  return host.includes("theporndb");
+}
+
+function sceneKeyOf(code: string): string {
+  return String(code ?? "")
+    .trim()
+    .toLowerCase();
+}
+
+export function createViewData(): ViewData {
+  const mirror = createMirrorData();
+  const ctx: SourceContext = createSourceContext();
+  let deps: MirrorDeps | null = null;
+  let sources: DiscoverSource[] | null = null;
+
+  async function readSources(): Promise<DiscoverSource[]> {
+    if (sources === null) sources = await mirror.sources();
+    return sources;
+  }
+
+  async function boxOf(host: string | null): Promise<DiscoverSource> {
+    const list = await readSources();
+    const picked = host === null ? list[0] : list.find((source) => source.host === host);
+    if (picked === undefined) throw new AppError("source", "还没有可用的数据源");
+    if ((picked.apiKey ?? "") === "") throw new AppError("auth", "这个源没有配置 API Key");
+    return picked;
+  }
+
+  async function mirrorDeps(): Promise<MirrorDeps> {
+    if (deps === null) {
+      const db = await getSharedDb();
+      if (db === null) throw new AppError("unknown", "本机浏览器存储不可用（隐私模式？）");
+      deps = { db };
+    }
+    return deps;
+  }
+
+  function rankAndShape(
+    host: string,
+    rawScenes: Parameters<typeof fromSourceScene>[0][],
+    options: GenderOptions,
+  ): SceneItem[] {
+    const allowUnknown = isTpdbHost(host);
+    const ranked = rankScenes(rawScenes, {
+      keep: (scene) =>
+        scenePassesGender(
+          (scene.performers ?? []).map((entry) => ({ gender: entry.performer?.gender ?? "" })),
+          options.genders,
+          allowUnknown,
+        ),
+      ...(options.codeDedupe
+        ? { keyOf: (scene: Parameters<typeof fromSourceScene>[0]) => sceneKeyOf(scene.code ?? "") }
+        : {}),
+    });
+    return ranked.map(({ item, rank }) => {
+      const scene = fromSourceScene(item, host);
+      scene.rank = rank;
+      return scene;
+    });
+  }
+
+  async function sourceName(host: string): Promise<string> {
+    try {
+      const list = await readSources();
+      return list.find((source) => source.host === host)?.name ?? host;
+    } catch {
+      return host;
+    }
+  }
+
+  return {
+    mirror,
+    sources: readSources,
+
+    async trending(host, options) {
+      const box = await boxOf(host);
+      if (!capabilitiesOf(box.endpoint).trendingScenes) {
+        return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
+      }
+      const result = await trendingScenes(box, {
+        ctx,
+        timeoutMs: discoveryTimeout(),
+        perPage: 100,
+      });
+      const items = rankAndShape(box.host, result.scenes, options);
+      return {
+        host: box.host,
+        sourceName: box.name,
+        items,
+        fetchedAt: Date.now(),
+        degraded: result.degraded,
+      };
+    },
+
+    async popular(host, options) {
+      const box = await boxOf(host);
+      if (!capabilitiesOf(box.endpoint).trendingScenes) {
+        return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
+      }
+      const result = await boxPopularScenes(box, {
+        ctx,
+        timeoutMs: discoveryTimeout(),
+        perPage: 100,
+        ...(options.dateAfter === undefined ? {} : { dateAfter: options.dateAfter }),
+      });
+      const items = rankAndShape(box.host, result.scenes, options);
+      return {
+        host: box.host,
+        sourceName: box.name,
+        items,
+        fetchedAt: Date.now(),
+        degraded: result.degraded,
+      };
+    },
+
+    async performers(host, options) {
+      const box = await boxOf(host);
+      const result = await trendingPerformers(box, {
+        ctx,
+        timeoutMs: discoveryTimeout(),
+        perPage: 24,
+        genders: options.genders,
+      });
+      return {
+        items: result.performers.map((performer) => ({
+          id: performer.id,
+          name: performer.name,
+          gender: String(performer.gender ?? "").toUpperCase(),
+          sceneCount: performer.scene_count,
+          image: performer.images[0]?.url ?? "",
+        })),
+        degraded: result.degraded,
+      };
+    },
+
+    async studios(host, options) {
+      const box = await boxOf(host);
+      const local = await mirrorDeps();
+      const scope = "studios";
+      const catalog =
+        (
+          await runPluginOp<{ catalog?: Catalog | null }>({
+            mode: "chunk_get",
+            host: box.host,
+            scope,
+          })
+        ).catalog ?? null;
+      const info = await localInfo(local, box.host, scope);
+      const stale = info.generatedAt <= 0 || Date.now() - info.generatedAt > STUDIO_REFRESH_MS;
+
+      if (options.force === true || catalog === null || stale) {
+        const result = await runPluginOp<SyncFetchResult>({
+          mode: "sync_fetch",
+          host: box.host,
+          scope,
+          syncMode: catalog === null || options.force === true ? "full" : "incr",
+          windowDays: options.windowDays,
+        });
+        const row = result.sources?.[0];
+        if (row === undefined) {
+          const reason = String(result.skipped?.[0]?.reason ?? "");
+          // 没有收藏工作室不是错误：空列表 + 说明
+          if (reason === "no-favorite-studios") return { groups: [], generatedAt: 0 };
+          throw new AppError(
+            "source",
+            "这个源取不到工作室新发布（" + (reason || "原因未知") + "）",
+          );
+        }
+        if (row.ok === false) throw new AppError("source", String(row.error ?? "工作室取数失败"));
+        await pull(local, box.host, { scope, full: catalog === null || options.force === true });
+      }
+
+      const assembled = await assemble(local, box.host, scope);
+      const grouped = new Map<string, StudioGroup>();
+      for (const item of hydrateScenes(assembled, box.host)) {
+        const key = item.studio.trim().toLowerCase() || "unknown";
+        const group = grouped.get(key) ?? { id: key, name: item.studio || "—", items: [] };
+        group.items.push(item);
+        grouped.set(key, group);
+      }
+      const groups = [...grouped.values()];
+      for (const group of groups) {
+        group.items.sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : -1));
+      }
+      groups.sort((a, b) => {
+        const da = a.items[0]?.releaseDate ?? "";
+        const db = b.items[0]?.releaseDate ?? "";
+        if (da !== db) return da < db ? 1 : -1;
+        return a.name.localeCompare(b.name);
+      });
+      const now = await localInfo(local, box.host, scope);
+      return { groups, generatedAt: now.generatedAt };
+    },
+
+    async performerScenes(host, performerId, options) {
+      const box = await boxOf(host);
+      const page = await boxPerformerScenes(box, performerId, {
+        ctx,
+        timeoutMs: discoveryTimeout(true),
+        perPage: 100,
+      });
+      const deduped = dedupeByCode(page.scenes, (scene) => scene.code ?? "", options.codeDedupe);
+      return deduped.map((scene) => fromSourceScene(scene, box.host));
+    },
+  };
+}
+
+/** 累计热度的时间窗：天数 → 源站 date 条件的「严格大于」值 */
+export function popularDateAfter(days: number, today: string): string | undefined {
+  if (days <= 0) return undefined;
+  return addDays(today, -days - 1);
+}
+
+export type { Dataset, RefreshOutcome };

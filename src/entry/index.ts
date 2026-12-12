@@ -8,7 +8,6 @@
  *   4. 发现页：原生菜单项 + 导航入口 + 路由壳（受 enableDiscoverPage 总闸控制）
  */
 import { NAV_ID, seedNavOnce } from "../api/nav";
-import { createMirrorData } from "../api/mirror-data";
 import { getPluginApi, type PluginApi, type ReactLike } from "../api/plugin-api";
 import { readSettings } from "../api/settings";
 import { setLocale, tc } from "../core/i18n";
@@ -17,6 +16,7 @@ import { installThemeTokens } from "../core/theme";
 import { PREF_KEYS, readRaw, writeRaw } from "../store/prefs-local";
 import { ICONS } from "../ui/icons";
 import { mountShell } from "../ui/page/shell";
+import { createViewData } from "../ui/page/view-data";
 import { startPerformerTab } from "../ui/panel/performer";
 import { startStudioTab } from "../ui/panel/studio";
 
@@ -262,7 +262,7 @@ function createPage(react: ReactLike): () => unknown {
     react.useEffect(() => {
       const host = ref.current;
       if (!host) return undefined;
-      const shell = mountShell(host, { data: createMirrorData() });
+      const shell = mountShell(host, { data: createViewData() });
       return () => shell.destroy();
     }, []);
     return react.createElement("div", { ref, className: "ssd-dp-page" });
