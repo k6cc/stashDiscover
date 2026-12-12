@@ -1,0 +1,2 @@
+/* 样式源按区域拆文件，构建时由 build.mjs 按固定顺序拼接成 dist/stashDiscover.css。
+   P0 只留骨架，主题令牌与各区域样式从 P1 起填充。 */
