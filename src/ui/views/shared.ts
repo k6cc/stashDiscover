@@ -135,6 +135,8 @@ export interface PagedOptions {
   showRank?: boolean;
   /** 分页前的显示上限（如最新列表「同一演员最多 6 条」） */
   cap?: (items: SceneItem[]) => SceneItem[];
+  /** 子 tab 等标题行内容：与原版一样和分页条同一行（左 tab、右计数 + 页码） */
+  head?: HTMLElement;
 }
 
 function pageOf(
@@ -161,17 +163,27 @@ export function pagedScenes(
 ): HTMLElement {
   const { pageItems, page, pages } = pageOf(items, ctx, options);
   const wrap = el("div", "ssd-view-list");
+  const pager =
+    pages > 1 ? buildPager({ page, pages, total: items.length, onGo: ctx.onPage }) : null;
+  if (options.head !== undefined || pager !== null) {
+    const row = el("div", "ssd-dp-headrow");
+    if (options.head !== undefined) row.appendChild(options.head);
+    if (pager !== null) row.appendChild(pager);
+    wrap.appendChild(row);
+  }
   if (pageItems.length === 0) {
     wrap.appendChild(stateBox(tc("没有匹配的场景", "No matching scenes")));
     return wrap;
   }
-  if (pages > 1)
-    wrap.appendChild(buildPager({ page, pages, total: items.length, onGo: ctx.onPage }));
   wrap.appendChild(
     ctx.mode === "list"
       ? sceneRows(pageItems, ctx, options.showRank === true)
       : cardGrid(pageItems, ctx, options.showRank === true ? { showRank: true } : {}),
   );
+  // 原版网格下方还有一条不带计数的分页
+  if (pages > 1) {
+    wrap.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+  }
   return wrap;
 }
 

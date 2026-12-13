@@ -10,6 +10,8 @@ export interface PagerOptions {
   pages: number;
   /** 过滤后的总数：原版写「共 N 部」 */
   total?: number;
+  /** 底部那条分页不带计数（原版只在标题行显示「共 N 部」） */
+  count?: boolean;
   onGo(page: number): void;
 }
 
@@ -17,13 +19,15 @@ export function buildPager(options: PagerOptions): HTMLElement {
   const wrap = el("div", "ssd-pager");
   const { page, pages, onGo } = options;
 
-  const total = el("span", "ssd-pagecount");
-  const count = options.total ?? pages;
-  total.textContent =
-    options.total === undefined
-      ? tc("共 " + pages + " 页", pages + " pages")
-      : tc("共 " + count + " 部", count + " scenes");
-  wrap.appendChild(total);
+  if (options.count !== false) {
+    const total = el("span", "ssd-pagecount");
+    const count = options.total ?? pages;
+    total.textContent =
+      options.total === undefined
+        ? tc("共 " + pages + " 页", pages + " pages")
+        : tc("共 " + count + " 部", count + " scenes");
+    wrap.appendChild(total);
+  }
 
   const button = (
     label: string,

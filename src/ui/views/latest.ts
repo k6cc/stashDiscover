@@ -8,38 +8,44 @@ import { blockedBy, pagedScenes, subtabs } from "./shared";
 
 export function renderLatestView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-latest");
+  const all = ctx.latest;
+  const previews = (all ?? []).filter((item) => isPreview(item, ctx.today));
+  const published = (all ?? []).filter(
+    (item) =>
+      !isPreview(item, ctx.today) &&
+      (ctx.lookbackStart === null ||
+        item.releaseDate === "" ||
+        item.releaseDate >= ctx.lookbackStart),
+  );
+
   const tabs = subtabs<"published" | "preview">(
     [
-      { id: "published", label: tc("已发布", "Released") },
-      { id: "preview", label: tc("预告", "Preview") },
+      { id: "published", label: withCount(tc("已发布", "Released"), all, published.length) },
+      { id: "preview", label: withCount(tc("预告", "Preview"), all, previews.length) },
     ],
     ctx.latestTab,
     ctx.onLatestTab,
   );
-  wrap.appendChild(tabs);
 
   const blocked = blockedBy(ctx, "latest");
   if (blocked !== null) {
+    wrap.appendChild(tabs);
     wrap.appendChild(blocked);
     return wrap;
   }
 
-  const all = ctx.latest ?? [];
-  const items =
-    ctx.latestTab === "preview"
-      ? all.filter((item) => isPreview(item, ctx.today))
-      : all.filter(
-          (item) =>
-            !isPreview(item, ctx.today) &&
-            (ctx.lookbackStart === null ||
-              item.releaseDate === "" ||
-              item.releaseDate >= ctx.lookbackStart),
-        );
+  const items = ctx.latestTab === "preview" ? previews : published;
 
   wrap.appendChild(
     pagedScenes(items, ctx, {
+      head: tabs,
       cap: (rows) => capPerPerformer(rows, ctx.caps.latestCapPerActor),
     }),
   );
   return wrap;
+}
+
+/** 子 tab 文案带计数（原版「已发布 · 201」）；还没取到数据时不写 0 */
+function withCount(label: string, data: readonly unknown[] | null, count: number): string {
+  return data === null ? label : label + " · " + count;
 }

@@ -13,8 +13,10 @@ const RANGES = [
 
 export function renderTrendingView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-trending");
+  const popular = ctx.trendingTab === "popular";
 
-  wrap.appendChild(
+  const head = el("div", "ssd-dp-subhead");
+  head.appendChild(
     subtabs<"recent" | "popular">(
       [
         {
@@ -30,40 +32,34 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
       ctx.onTrendingTab,
     ),
   );
+  // 原版把「时间范围」下拉和当前范围文字放在子 tab 同一行
+  if (popular) head.append(rangeSelect(ctx), rangeLabel(ctx));
 
-  const popular = ctx.trendingTab === "popular";
   const key = popular ? "popular" : "trending";
   const blocked = blockedBy(ctx, key);
   if (blocked !== null) {
-    wrap.appendChild(blocked);
+    wrap.append(head, blocked);
     return wrap;
   }
 
   // TPDB 没有热度榜：数据层已经用全站最新顶上（带源站位次），这里只管展示
   if (!popular && ctx.degraded.trending && !ctx.tpdb) {
-    wrap.appendChild(stateBox(tc("这个源不提供热度榜", "This source has no trending list")));
+    wrap.append(head, stateBox(tc("这个源不提供热度榜", "This source has no trending list")));
     return wrap;
-  }
-
-  if (popular) {
-    wrap.appendChild(renderRangePicker(ctx));
   }
 
   const items = popular ? (ctx.popular ?? []) : (ctx.trending ?? []);
   if (items.length === 0) {
-    wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
+    wrap.append(head, stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
-  wrap.appendChild(pagedScenes(items, ctx, { showRank: true }));
+  wrap.appendChild(pagedScenes(items, ctx, { showRank: true, head }));
   return wrap;
 }
 
-function renderRangePicker(ctx: ViewContext): HTMLElement {
-  const row = el("div", "ssd-range-row");
-  const label = el("span", "ssd-range-label");
-  label.textContent = tc("发行时间", "Release window");
+function rangeSelect(ctx: ViewContext): HTMLElement {
   const select = document.createElement("select");
-  select.className = "ssd-range-select";
+  select.className = "ssd-dp-rangesel";
   select.setAttribute("aria-label", tc("累计热度的时间范围", "Window for all-time popularity"));
   for (const range of RANGES) {
     const option = document.createElement("option");
@@ -73,6 +69,12 @@ function renderRangePicker(ctx: ViewContext): HTMLElement {
     select.appendChild(option);
   }
   select.addEventListener("change", () => ctx.onPopRange(Number.parseInt(select.value, 10)));
-  row.append(label, select);
-  return row;
+  return select;
+}
+
+function rangeLabel(ctx: ViewContext): HTMLElement {
+  const label = el("span", "ssd-dp-subtime");
+  const range = RANGES.find((item) => item.days === ctx.popRange);
+  label.textContent = tc(range?.zh ?? "近一月", range?.en ?? "30 days");
+  return label;
 }
