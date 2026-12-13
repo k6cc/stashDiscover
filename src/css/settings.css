@@ -270,7 +270,12 @@
 .ssd-set-dialog {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 10px;
+}
+
+.ssd-set-dialog .ssd-modal-title {
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .ssd-set-dialog .ssd-set-box {
@@ -279,48 +284,9 @@
 
 .ssd-set-acts {
   display: flex;
-  gap: 0.5rem;
-  justify-content: flex-end;
-  margin-top: 0.35rem;
-}
-
-.ssd-lookback {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  min-width: min(78vw, 420px);
-}
-
-.ssd-lookback-line {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.55rem 0.65rem;
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 7px;
-}
-
-.ssd-lookback-input {
-  width: 6rem;
-  padding: 0.3rem 0.45rem;
-  font-size: 14px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 7%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ssd-lookback-range {
-  font-size: 12px;
-  color: var(--ssd-muted);
-  text-align: right;
-}
-
-.ssd-lookback-range.is-error {
-  color: #d9574c;
+  gap: 8px;
+  justify-content: flex-start;
+  margin-top: 2px;
 }
 
 /* ─── 页脚 ─────────────────────────────────────────────────────────────── */
@@ -360,18 +326,5 @@
 
   .ssd-set-acts .ssd-set-btn {
     flex: 1;
-  }
-
-  .ssd-lookback {
-    min-width: 0;
-  }
-
-  .ssd-lookback-line {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .ssd-lookback-range {
-    text-align: left;
   }
 }

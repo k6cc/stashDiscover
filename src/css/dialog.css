@@ -72,6 +72,85 @@
   pointer-events: none;
 }
 
+/* ─── 小弹窗（回看窗口 / 二次确认）：原版 420 宽、radius 14、18px 内边距 ── */
+
+.ssd-modal-sm {
+  max-width: 420px;
+  border: 0.667px solid var(--ssd-ui3);
+  border-radius: 14px;
+}
+
+.ssd-modal-sm .ssd-modal-body {
+  padding: 18px;
+}
+
+.ssd-modal-sm .ssd-modal-close {
+  display: none;
+}
+
+.ssd-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ssd-dlg-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ssd-tx);
+}
+
+.ssd-dlg-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ssd-dlg-num {
+  width: 88px;
+  height: 32px;
+  padding: 5px 8px;
+  font-size: 14px;
+  color: var(--ssd-tx);
+  background: var(--ssd-ui);
+  border: 0.667px solid var(--ssd-ui3);
+  border-radius: 8px;
+}
+
+.ssd-dlg-num:focus {
+  border-color: var(--ssd-acc);
+  outline: none;
+}
+
+.ssd-dlg-far {
+  font-size: 12px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-dlg-far.is-error {
+  color: var(--ssd-danger);
+}
+
+.ssd-dlg-hint {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-dlg-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ssd-dlg-acts .ssd-dp-btn {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
 /* ─── 场景详情 ─────────────────────────────────────────────────────────── */
 
 /* 原版版式：封面通栏 → 动作 section → 信息 section（均 16px 20px 内边距） */
@@ -303,5 +382,17 @@
 
   .ssd-meta-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 小弹窗在窄屏仍是居中卡片（原版 390 下 358.8 宽、14px 内边距） */
+  .ssd-modal-sm {
+    width: calc(100% - 32px);
+    height: auto;
+    max-height: calc(100dvh - 40px);
+    border-radius: 14px;
+  }
+
+  .ssd-modal-sm .ssd-modal-body {
+    padding: 14px;
   }
 }

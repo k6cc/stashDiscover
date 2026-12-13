@@ -216,26 +216,3 @@
   width: 12px;
   height: 12px;
 }
-
-/* ─── 全部已读确认 ─────────────────────────────────────────────────────── */
-
-.ssd-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 260px;
-  padding: 4px 2px;
-}
-
-.ssd-confirm-text {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ssd-fg);
-}
-
-.ssd-confirm-acts {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
