@@ -26,6 +26,19 @@ export interface PagePrefs {
   notifyPreviewScenes?: boolean;
   /** Whisparr 推送用的质量档案 id（空 = 自动：Any / 最小 id） */
   whisparrProfile?: string;
+  /** 发现页回看窗口（天；0 = 不限，默认 30）。与演员 tab 的 recentDays 分开 */
+  lookbackDays?: number;
+  /** 场景卡自定义角标位置：tl 左上 / bl 左下 */
+  badgePos?: string;
+  /** 五项显示上限（P11 设置页写入；旧 capPerActor/capPerStudio 只作读取兜底） */
+  overviewCapPerActor?: number;
+  overviewCoStarPerSource?: number;
+  overviewCapPerStudio?: number;
+  latestCapPerActor?: number;
+  studioListCapPerStudio?: number;
+  /** 总览模块开关与顺序（enabled 以 id 为键；order 是 id 数组） */
+  overviewModules?: Record<string, boolean>;
+  overviewOrder?: string[];
 }
 
 export function readPagePrefs(): PagePrefs {

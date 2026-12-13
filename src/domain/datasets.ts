@@ -6,7 +6,14 @@
  */
 export type DatasetKey = "latest" | "trending" | "popular" | "performers" | "studios";
 
-export type ViewKey = "overview" | "follow" | "latest" | "trending" | "performers" | "studios";
+export type ViewKey =
+  | "overview"
+  | "follow"
+  | "latest"
+  | "trending"
+  | "performers"
+  | "studios"
+  | "settings";
 
 export const VIEW_DATA: Record<ViewKey, readonly DatasetKey[]> = {
   overview: ["performers", "trending", "studios", "latest"],
@@ -16,6 +23,8 @@ export const VIEW_DATA: Record<ViewKey, readonly DatasetKey[]> = {
   trending: ["trending", "popular"],
   performers: ["performers"],
   studios: ["studios"],
+  // 设置页不拉任何数据集（避免重建后打开设置页又查一轮源站）
+  settings: [],
 };
 
 export function datasetsFor(view: string): readonly DatasetKey[] {

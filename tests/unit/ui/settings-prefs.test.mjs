@@ -1,0 +1,96 @@
+/** 设置页偏好：窗口归一化、五项上限、角标位置、总览模块顺序 */
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_CAPS,
+  capsFromPrefs,
+  enabledOverviewModules,
+  lookbackStart,
+  moveOverviewModule,
+  normalizeBadgePos,
+  normalizeLookbackDays,
+  overviewLayoutFromPrefs,
+  toggleOverviewModule,
+} from "../../../src/domain/settings-prefs";
+
+const TODAY = "2026-12-13";
+
+describe("回看窗口", () => {
+  it("留空 / 非法回落 30；0 不限；负数按 0；超上限夹住", () => {
+    expect(normalizeLookbackDays("")).toBe(30);
+    expect(normalizeLookbackDays("abc")).toBe(30);
+    expect(normalizeLookbackDays(0)).toBe(0);
+    expect(normalizeLookbackDays(-3)).toBe(0);
+    expect(normalizeLookbackDays("45")).toBe(45);
+    expect(normalizeLookbackDays(99999)).toBe(3650);
+  });
+
+  it("最远查询到的日期", () => {
+    expect(lookbackStart(45, TODAY)).toBe("2026-10-29");
+    expect(lookbackStart(30, TODAY)).toBe("2026-11-13");
+    expect(lookbackStart(0, TODAY)).toBeNull();
+  });
+});
+
+describe("五项上限", () => {
+  it("默认 2/2/2/6/6，并支持旧键兜底", () => {
+    expect(capsFromPrefs({})).toEqual(DEFAULT_CAPS);
+    expect(capsFromPrefs({ capPerActor: 3, capPerStudio: 4 })).toMatchObject({
+      overviewCapPerActor: 3,
+      overviewCapPerStudio: 4,
+      latestCapPerActor: 6,
+      studioListCapPerStudio: 6,
+    });
+  });
+
+  it("各自独立，且夹在 1–10", () => {
+    const caps = capsFromPrefs({
+      overviewCapPerActor: 1,
+      overviewCoStarPerSource: 9,
+      overviewCapPerStudio: 0,
+      latestCapPerActor: 99,
+      studioListCapPerStudio: "abc",
+    });
+    expect(caps).toEqual({
+      overviewCapPerActor: 1,
+      overviewCoStarPerSource: 9,
+      overviewCapPerStudio: 2,
+      latestCapPerActor: 10,
+      studioListCapPerStudio: 6,
+    });
+  });
+});
+
+describe("角标位置", () => {
+  it("只认左下，其余一律左上", () => {
+    expect(normalizeBadgePos("bl")).toBe("bl");
+    expect(normalizeBadgePos("tl")).toBe("tl");
+    expect(normalizeBadgePos("nope")).toBe("tl");
+    expect(normalizeBadgePos(undefined)).toBe("tl");
+  });
+});
+
+describe("总览模块布局", () => {
+  it("默认顺序 = 五个模块，全部启用", () => {
+    const layout = overviewLayoutFromPrefs({});
+    expect(layout.order).toEqual(["latest", "trending", "preview", "performers", "studios"]);
+    expect(enabledOverviewModules(layout)).toHaveLength(5);
+  });
+
+  it("自定义顺序去重、补缺、剔除非法值", () => {
+    const layout = overviewLayoutFromPrefs({
+      overviewOrder: ["studios", "latest", "studios", "nope", "preview"],
+    });
+    expect(layout.order).toEqual(["studios", "latest", "preview", "trending", "performers"]);
+  });
+
+  it("关闭的模块不参与渲染；上移下移越界不变", () => {
+    let layout = overviewLayoutFromPrefs({});
+    layout = toggleOverviewModule(layout, "trending", false);
+    expect(enabledOverviewModules(layout)).toEqual(["latest", "preview", "performers", "studios"]);
+
+    const moved = moveOverviewModule(layout, "studios", -1);
+    expect(moved.order).toEqual(["latest", "trending", "preview", "studios", "performers"]);
+    expect(moveOverviewModule(layout, "latest", -1)).toBe(layout);
+    expect(moveOverviewModule(layout, "studios", 1)).toBe(layout);
+  });
+});

@@ -49,10 +49,14 @@ export function windowStart(windowDays: number, today: string): string | null {
   return addDays(today, -days);
 }
 
-/** 「覆盖即够」：已有镜像的天数 >= 需要的天数（0 = 不限，永远够） */
+/** 「覆盖即够」：已有镜像的天数 >= 需要的天数 */
 export function windowCovers(cachedDays: number, wantedDays: number): boolean {
-  if (normalizeWindowDays(cachedDays, 0) === 0) return true;
-  return normalizeWindowDays(wantedDays) <= normalizeWindowDays(cachedDays, 0);
+  const cached = normalizeWindowDays(cachedDays, 0);
+  const wanted = normalizeWindowDays(wantedDays);
+  // 0 = 不限：已缓存不限才够；想要不限而缓存有限，永远不够
+  if (cached === 0) return true;
+  if (wanted === 0) return false;
+  return wanted <= cached;
 }
 
 /** 只有调大窗口才需要整份重取（服务端 sync_fetch full） */

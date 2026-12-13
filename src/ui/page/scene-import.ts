@@ -34,7 +34,7 @@ import {
 } from "../../domain/import-scene";
 import type { SceneItem } from "../../domain/scene";
 import { ignoreKey, isSceneIgnored, unignore } from "../../store/ignore";
-import type { ImportTriState } from "../../store/import-prefs";
+import { readSceneImportPrefs, type ImportTriState } from "../../store/import-prefs";
 
 export interface SceneImportPlan {
   draft: SceneImportDraft;
@@ -104,7 +104,12 @@ export async function planSceneImport(
     localStudioRows(),
   ]);
 
-  const performerPlan = planPerformers(endpoint, draft.performers, performers, "all");
+  const performerPlan = planPerformers(
+    endpoint,
+    draft.performers,
+    performers,
+    readSceneImportPrefs().performers,
+  );
   const studio = planStudio(draft.studio, studioIndex(studios), endpoint);
   return {
     draft,

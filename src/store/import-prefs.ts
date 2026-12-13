@@ -63,6 +63,6 @@ export function readSceneImportPrefs(): SceneImportPrefs {
   };
 }
 
-export function writeSceneImportPrefs(patch: Partial<SceneImportPrefs>): void {
-  writeJson(IMPORT_PREF_KEY, { ...readSceneImportPrefs(), ...patch });
+export function writeSceneImportPrefs(patch: Partial<SceneImportPrefs>): boolean {
+  return writeJson(IMPORT_PREF_KEY, { ...readSceneImportPrefs(), ...patch });
 }

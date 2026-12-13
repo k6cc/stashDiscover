@@ -52,8 +52,11 @@ describe("覆盖即够", () => {
 
   it("镜像不限天数时永远够；调大才 full", () => {
     expect(windowCovers(0, 3650)).toBe(true);
+    expect(windowCovers(30, 0)).toBe(false);
+    expect(windowCovers(0, 0)).toBe(true);
     expect(needsFullRefetch(30, 90)).toBe(true);
     expect(needsFullRefetch(90, 30)).toBe(false);
+    expect(needsFullRefetch(30, 0)).toBe(true);
   });
 });
 

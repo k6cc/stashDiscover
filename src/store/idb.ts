@@ -134,6 +134,36 @@ export async function openDb(
   };
 }
 
+/** 只查库是否存在（不打开、不创建）；浏览器不支持 databases() 时按存在处理 */
+export async function dbExists(name: string): Promise<boolean> {
+  if (typeof indexedDB === "undefined" || !indexedDB) return false;
+  const factory = indexedDB as IDBFactory & {
+    databases?: () => Promise<{ name?: string }[]>;
+  };
+  if (typeof factory.databases !== "function") return true;
+  try {
+    const list = await factory.databases();
+    return list.some((db) => db.name === name);
+  } catch {
+    return true;
+  }
+}
+
+/** 删除整库（初始化插件用）；连接仍开着时浏览器会等到页面关闭，调用方随后会重载 */
+export async function deleteDb(name: string): Promise<boolean> {
+  if (typeof indexedDB === "undefined" || !indexedDB) return false;
+  return new Promise<boolean>((resolve) => {
+    try {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+      req.onblocked = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 /** 测试用内存实现：语义与真 IDB 一致（按 key 覆盖、按 index 过滤） */
 export function memoryDb(): Db {
   const stores = new Map<string, Map<string, DbRecord>>();

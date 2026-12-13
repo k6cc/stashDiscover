@@ -56,7 +56,12 @@ export interface DiscoverData {
   /** 读本机镜像（不发任何请求）；没有镜像返回 null */
   load(host: string | null): Promise<Dataset | null>;
   /** 让服务端补一轮，再按指纹拉变化块 */
-  refresh(host: string | null, options?: { force?: boolean }): Promise<RefreshOutcome>;
+  refresh(
+    host: string | null,
+    options?: { force?: boolean; windowDays?: number },
+  ): Promise<RefreshOutcome>;
+  /** 重建本源镜像：服务端整份重取，成功后再整份重拉本机块 */
+  rebuild(host: string | null, windowDays: number): Promise<RefreshOutcome>;
 }
 
 interface BoxesQuery {
@@ -184,18 +189,26 @@ export function createMirrorData(): DiscoverData {
       inflightRefresh.set(target, task);
       return task;
     },
+
+    async rebuild(host, windowDays) {
+      const target = host ?? (await pickHost());
+      if (target === null) throw new AppError("source", "还没有可用的数据源");
+      // 先让服务端把整棵 sync 删掉，再按 full 重取；本机块此时一个都没动
+      await runPluginOp({ mode: "maintenance_reset", host: target });
+      return refreshTarget(target, { force: true, windowDays });
+    },
   };
 
   async function refreshTarget(
     target: string,
-    options: { force?: boolean },
+    options: { force?: boolean; windowDays?: number },
   ): Promise<RefreshOutcome> {
     const local = await mirrorDeps();
     const before = await assemble(local, target, "perf");
     const beforeRows = before?.scenes.length ?? 0;
 
     const catalog = await catalogOf(target);
-    const windowDays = DEFAULT_MIRROR_WINDOW_DAYS;
+    const windowDays = options.windowDays ?? DEFAULT_MIRROR_WINDOW_DAYS;
     const cachedDays = Number(catalog?.windowDays ?? 0);
     const mode =
       options.force === true || catalog === null || needsFullRefetch(cachedDays, windowDays)

@@ -1220,6 +1220,24 @@ def do_maintenance_reset(args, root=None):
     return {"host": host, "removedFiles": removed}
 
 
+def do_maintenance_init(args, root=None):
+    """初始化插件：删五份共享 meta + 整棵 sync/（本机清理在调用方）。"""
+    removed_meta = 0
+    meta_names = []
+    for name in META_NAMES:
+        path = meta_path(name, root)
+        if os.path.isfile(path):
+            try:
+                os.remove(path)
+                removed_meta += 1
+                meta_names.append(name)
+            except OSError:
+                pass
+    removed_sync = do_maintenance_reset({}, root).get("removedFiles", 0)
+    return {"ok": True, "metas": removed_meta, "metaNames": meta_names,
+            "syncFiles": removed_sync}
+
+
 def _norm_scope(value):
     v = str(value or "perf").strip().lower()
     return v if v in SYNC_SCOPES else "perf"
@@ -2323,6 +2341,7 @@ OP_HANDLERS = {
     "whisparr_status": do_whisparr_status,
     "whisparr_push": do_whisparr_push,
     "maintenance_reset": do_maintenance_reset,
+    "maintenance_init": do_maintenance_init,
 }
 
 

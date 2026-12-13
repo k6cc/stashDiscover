@@ -216,6 +216,18 @@ class MirrorTest(unittest.TestCase):
         self.assertGreaterEqual(removed["removedFiles"], 2)
         self.assertFalse(os.path.isdir(os.path.join(SD.plugin_data_dir(), "sync")))
 
+    def test_maintenance_init_removes_metas_and_sync(self):
+        for name in SD.META_NAMES:
+            SD.meta_save(name, 1, {"seed": name})
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full")
+
+        result = SD.do_maintenance_init({})
+        self.assertEqual(result["metas"], len(SD.META_NAMES))
+        self.assertGreaterEqual(result["syncFiles"], 2)
+        for name in SD.META_NAMES:
+            self.assertFalse(os.path.isfile(SD.meta_path(name)))
+        self.assertFalse(os.path.isdir(os.path.join(SD.plugin_data_dir(), "sync")))
+
 
 class SyncFetchTest(unittest.TestCase):
     def setUp(self):

@@ -89,7 +89,7 @@ describe("设置归一化", () => {
 });
 
 describe("视图与 ?view=", () => {
-  it("六个一级视图，顺序与旧实现一致", () => {
+  it("六个内容视图 + 设置，顺序与旧实现一致", () => {
     expect(VIEWS.map((view) => view.id)).toEqual([
       "overview",
       "follow",
@@ -97,8 +97,10 @@ describe("视图与 ?view=", () => {
       "trending",
       "performers",
       "studios",
+      "settings",
     ]);
-    expect(isViewId("settings")).toBe(false);
+    expect(isViewId("settings")).toBe(true);
+    expect(viewFromSearch("?view=settings")).toBe("settings");
   });
 
   it("只认白名单里的 view，其它值当没写", () => {
