@@ -1,34 +1,60 @@
-/* 移动端（340–480）：卡片两列、标题一行、多选勾放大、工具栏与弹窗更紧凑。 */
+/* 移动端（≤760 文字档，≤480 两列）：取值照原版的窄屏档。
+   标题一行、简介两行 11px、日期 11px、计数按钮 20px 高 10px 字。 */
+
+@media (max-width: 760px) {
+  .ssd-scene-card .card-section-title {
+    font-size: 12px;
+  }
+
+  .ssd-scene-card .card-section-title .TruncatedText {
+    -webkit-line-clamp: 1;
+  }
+
+  .ssd-scene-card .scene-card__description {
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.35;
+    -webkit-line-clamp: 2;
+  }
+
+  .ssd-scene-card .scene-card__date {
+    font-size: 11px;
+  }
+
+  .ssd-scene-card .scene-card__details {
+    margin-bottom: 4px;
+  }
+
+  .ssd-scene-card > hr {
+    margin: 4px 0;
+  }
+
+  .ssd-scene-card .card-popovers {
+    gap: 4px;
+    font-size: 10px;
+  }
+
+  .ssd-scene-card .card-popovers .btn {
+    height: 20px;
+    min-height: 0;
+    padding: 1px 5px;
+    font-size: 10px;
+  }
+
+  .ssd-card-badges > span {
+    padding: 1px 5px;
+  }
+}
 
 @media (max-width: 480px) {
   .ssd-card-grid {
     --ssd-card-min: 150px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.6rem;
+    gap: 10px 6px;
   }
 
   .ssd-card-grid[data-csize="2"] {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* 两列时标题只留一行：两行标题会把卡片高度拉开，同排卡片对不齐 */
-  .ssd-scene-card .card-section-title .TruncatedText,
-  .ssd-scene-card .scene-card__description {
-    -webkit-line-clamp: 1;
-  }
-
-  .ssd-scene-card .card-section {
-    padding: 0.4rem 0.45rem 0.3rem;
-  }
-
-  .ssd-scene-card .studio-overlay {
-    max-width: 62%;
-    font-size: 10px;
-  }
-
-  .ssd-card-badges > span {
-    font-size: 10px;
-    padding: 1px 6px;
   }
 
   .ssd-scene-card-check {
@@ -52,9 +78,5 @@
 @media (max-width: 360px) {
   .ssd-card-grid {
     --ssd-card-min: 130px;
-  }
-
-  .ssd-scene-card .card-popovers {
-    padding: 0.25rem 0.4rem 0.4rem;
   }
 }

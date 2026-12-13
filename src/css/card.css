@@ -3,7 +3,7 @@
 .ssd-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--ssd-card-min, 210px), 1fr));
-  gap: 0.9rem;
+  gap: 10px;
   align-items: start;
 }
 
@@ -63,21 +63,24 @@
   height: 32px;
 }
 
-/* ─── 角标：左上角一列，避免互相压住 ─────────────────────────────────── */
+/* ─── 角标：左上角一列，避免互相压住（原版 .ssd-badges 同款） ─────────── */
 
 .ssd-card-badges {
   position: absolute;
-  top: 0.6rem;
-  left: 0.6rem;
+  top: 6px;
+  left: 6px;
   z-index: 9;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+  max-width: calc(100% - 12px);
   pointer-events: none;
 }
 
 .ssd-card-badges > span {
+  position: static;
+  max-width: 100%;
   padding: 2px 7px;
   font-size: 10.5px;
   font-weight: 700;
@@ -91,7 +94,7 @@
 /* P11：自定义角标可切到左下（与右侧时长角标分居两角） */
 .ssd-card-grid[data-badge-pos="bl"] .ssd-card-badges {
   top: auto;
-  bottom: 0.6rem;
+  bottom: 6px;
   flex-direction: column-reverse;
 }
 
@@ -120,22 +123,21 @@
   background: rgba(12, 166, 120, 0.92);
 }
 
-/* 工作室（原生 .studio-overlay 在右上角） */
+/* 工作室（原生 .studio-overlay 在右上角；原版只改了位置与字号） */
 .ssd-scene-card .studio-overlay {
   position: absolute;
-  top: 0.6rem;
-  right: 0.6rem;
+  top: 6px;
+  right: 6px;
   z-index: 8;
-  max-width: 55%;
+  display: -webkit-box;
   overflow: hidden;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 75%);
+  font-size: 10.5px;
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .ssd-scene-card .studio-overlay a {
-  color: #fff;
   text-decoration: none;
 }
 
@@ -145,99 +147,40 @@
   position: absolute;
   top: auto !important;
   left: auto !important;
-  right: 0.6rem !important;
-  bottom: 0.6rem !important;
+  right: 6px !important;
+  bottom: 6px !important;
   z-index: 8;
-  font-size: 11px;
-  color: #fff;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 75%);
+  font-size: 10.5px;
+  line-height: 1.2;
 }
 
-/* ─── 文字区 ───────────────────────────────────────────────────────────── */
+/* ─── 文字区：全部交给原生 .card-section / .card-section-title / __details ──
+   原版在桌面上没有再覆盖这些（标题 17.5px/500、日期与简介 14px、计数按钮用
+   原生尺寸），只在窄屏再用原版的 11px 档。简介桌面上截三行。 */
 
-.ssd-scene-card .card-section {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0.5rem 0.55rem 0.35rem;
+.ssd-scene-card .card-section-title .TruncatedText {
+  color: var(--ssd-card-muted);
+  -webkit-line-clamp: 2;
 }
 
-.ssd-scene-card .card-section-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
+.ssd-scene-card .scene-card__details .scene-card__date,
+.ssd-scene-card .scene-card__details .scene-card__description {
+  color: var(--ssd-card-muted);
 }
 
-.ssd-scene-card .TruncatedText {
+.ssd-scene-card .scene-card__description {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 
-.ssd-scene-card .scene-card__details {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-height: 1.4em;
-  margin-bottom: 0;
-}
-
-/* 日期/简介用我们自己的 muted：Stash UI 等主题会给 .scene-card__date 换成
-   对比度更低的次级色，这里多一层 `.scene-card__details` 拿回令牌 */
-.ssd-scene-card .scene-card__details .scene-card__date {
-  font-size: 11px;
-  color: var(--ssd-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.ssd-scene-card .scene-card__details .scene-card__description {
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--ssd-muted);
-  -webkit-line-clamp: 2;
-}
-
-/* 标签数 / 演员数：与原生同排，靠原生 .card-popovers 的间距 */
+/* 分隔线：原版距标题区 21px、距计数行 5px */
 .ssd-scene-card > hr {
-  margin: 0.1rem 0.55rem 0;
-  border: 0;
-  border-top: 1px solid var(--ssd-border);
+  margin: 21px 0 5px;
 }
 
-.ssd-scene-card > .card-popovers {
-  display: flex;
-  gap: 6px;
-  padding: 0.3rem 0.55rem 0.5rem;
-}
-
-/* Sticky 的 .btn-primary 会把计数按钮染成半透明白（浅色主题下等于看不见），
-   这里用 .btn 提一档特异性把颜色拿回主题令牌 */
-.ssd-scene-card .card-popovers button.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  font-size: 11px;
-  color: var(--ssd-muted);
-  background: color-mix(in srgb, var(--ssd-fg) 8%, transparent);
-  border: 1px solid transparent;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.ssd-scene-card .card-popovers button:hover {
-  color: var(--ssd-fg);
-  border-color: var(--ssd-border);
-}
-
-.ssd-scene-card .card-popovers svg {
-  width: 11px;
-  height: 11px;
-}
-
-/* ─── 多选勾 ───────────────────────────────────────────────────────────── */
+/* 多选勾 */
 
 .ssd-scene-card-check {
   position: absolute;

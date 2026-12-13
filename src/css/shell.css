@@ -1,54 +1,127 @@
 /* 发现页外壳：页头 / 一级 tab 条 / 内容容器，以及详情页注入 tab 的最小样式。
    页头与筛选行的样式在 header.css / toolbar.css，行式列表在 list.css。 */
 
-.ssd-dp-page {
-  padding: 0.75rem 1rem 2rem;
-  color: var(--ssd-fg);
+.ssd-dp-page,
+.ssd-dp-page *,
+.ssd-dp-page *::before,
+.ssd-dp-page *::after {
+  box-sizing: border-box;
 }
 
-/* ─── 一级 tab 条 ──────────────────────────────────────────────────────── */
+.ssd-dp-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  max-width: 1600px;
+  min-height: 60vh;
+  margin: 0 auto;
+  padding: 0 1rem 4rem;
+  color: var(--ssd-tx);
+}
+
+/* ─── 一级 tab 条：分段胶囊，底条 --ssd-bar，选中片是主色 26% + --ssd-ui2 ─── */
 
 .ssd-dp-tabs {
   display: flex;
-  gap: 0.25rem;
-  margin-bottom: 0.75rem;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--ssd-border);
-  scrollbar-width: thin;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  background: var(--ssd-bar);
+  border: 1px solid var(--ssd-deep);
+  border-bottom-color: var(--ssd-ui2);
+  border-radius: 11px;
 }
 
 .ssd-dp-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.45rem 0.7rem;
-  font-size: 0.9rem;
+  gap: 0.4rem;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
-  color: var(--ssd-muted);
-  background: transparent;
+  color: var(--ssd-tx1b);
+  background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 7px;
   cursor: pointer;
+  transition:
+    color 0.15s,
+    background 0.15s;
 }
 
 .ssd-dp-tab svg {
-  width: 1rem;
-  height: 1rem;
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
-.ssd-dp-tab:hover {
-  color: var(--ssd-fg);
+/* 每个分页的图标各给一个色相（原版同款） */
+.ssd-dp-tab[data-view="overview"] svg {
+  color: color-mix(in srgb, #60a5fa 78%, var(--ssd-tx1b));
+}
+
+.ssd-dp-tab[data-view="follow"] svg {
+  color: color-mix(in srgb, #f472b6 78%, var(--ssd-tx1b));
+}
+
+.ssd-dp-tab[data-view="latest"] svg {
+  color: color-mix(in srgb, #34d399 78%, var(--ssd-tx1b));
+}
+
+.ssd-dp-tab[data-view="trending"] svg {
+  color: color-mix(in srgb, #fb923c 78%, var(--ssd-tx1b));
+}
+
+.ssd-dp-tab[data-view="performers"] svg {
+  color: color-mix(in srgb, #a78bfa 78%, var(--ssd-tx1b));
+}
+
+.ssd-dp-tab[data-view="studios"] svg {
+  color: color-mix(in srgb, #22d3ee 78%, var(--ssd-tx1b));
+}
+
+.ssd-dp-tab:hover,
+.ssd-dp-tab.on {
+  color: var(--ssd-hi);
+}
+
+.ssd-dp-tab:hover svg,
+.ssd-dp-tab.on svg {
+  filter: brightness(1.12) saturate(1.06);
 }
 
 .ssd-dp-tab.on {
-  color: var(--ssd-accent-text);
-  border-bottom-color: var(--ssd-accent);
-  font-weight: 600;
+  background: color-mix(in srgb, var(--ssd-acc) 26%, var(--ssd-ui2));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-.ssd-dp-tab svg {
-  width: 1rem;
-  height: 1rem;
+.ssd-dp-tab-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  background: var(--ssd-re);
+  border-radius: 50%;
+  box-shadow: 0 0 6px var(--ssd-re);
+}
+
+/* ─── 子 tab（已发布 / 预告、场景 / 演员）：同一套分段胶囊，等分铺开 ──── */
+
+.ssd-dp-tabs.ssd-dp-subtabs {
+  display: flex;
+  margin-bottom: 14px;
+}
+
+.ssd-dp-subtabs .ssd-dp-tab {
+  flex: 1 1 0;
+  justify-content: center;
 }
 
 /* ─── 内容 / 空态 ──────────────────────────────────────────────────────── */
@@ -69,7 +142,33 @@
 .ssd-dp-state {
   padding: 2.5rem 1rem;
   text-align: center;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx2);
+}
+
+/* ─── 窄屏：tab 条铺满，四列等宽；更窄时收起图标 ─────────────────────── */
+
+@media (max-width: 760px) {
+  .ssd-dp-page {
+    gap: 8px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .ssd-dp-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .ssd-dp-tab {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab > svg {
+    display: none;
+  }
 }
 
 /* ─── 详情页注入的「发现」tab ──────────────────────────────────────────── */

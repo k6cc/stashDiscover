@@ -1,32 +1,29 @@
-/* 页头：标题 + 计数 chips + 状态位 + 刷新按钮。
-   要领与旧实现一致（2026-10-27）：
-   · 状态文字吸在刷新按钮左侧（margin-left:auto），变长时只向左生长；
-   · 刷新按钮 flex:none，永远不换行、不被文字挤走；
-   · ≤480px 隐藏刷新按钮，标题与状态文字整块可点刷新。 */
+/* 页头：标题 + 计数 chips + 状态位 + 刷新按钮。取值照原版 2.10.1：
+   标题 1.6rem/700 --ssd-hi；chip 12px、--ssd-tx2 字、--ssd-ui 55% 底、--ssd-line2 描边；
+   状态文字 12px --ssd-tx3 吸右；刷新按钮是带顶部高光的渐变按钮。 */
 
 .ssd-dp-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.75rem;
-  padding-top: 0.35rem;
-  margin-bottom: 0.6rem;
+  padding-top: 0.5rem;
 }
 
 .ssd-dp-title {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.6rem;
   margin: 0;
-  font-size: 1.5rem;
+  font-size: 1.6rem;
   font-weight: 700;
-  color: var(--ssd-fg);
+  color: var(--ssd-hi);
 }
 
 .ssd-dp-title svg {
   width: 1.15em;
   height: 1.15em;
-  color: var(--ssd-accent-text);
+  color: var(--ssd-acc);
 }
 
 .ssd-dp-chips {
@@ -39,26 +36,26 @@
 .ssd-dp-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.35rem;
   padding: 3px 10px;
   font-size: 12px;
   white-space: nowrap;
-  color: var(--ssd-muted);
-  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
-  border: 1px solid var(--ssd-border);
+  color: var(--ssd-tx2);
+  background: color-mix(in srgb, var(--ssd-ui) 55%, transparent);
+  border: 1px solid var(--ssd-line2);
   border-radius: 999px;
 }
 
 .ssd-dp-chip b {
-  color: var(--ssd-fg);
+  color: var(--ssd-tx);
   font-weight: 600;
 }
 
-/* 状态文字：只向左生长，刷新按钮位置不动 */
+/* 状态文字：吸在刷新按钮左侧，只向左生长 */
 .ssd-dp-status {
   margin-left: auto;
   font-size: 12px;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx3);
   text-align: right;
   white-space: nowrap;
 }
@@ -68,7 +65,7 @@
 }
 
 .ssd-dp-status.is-soft {
-  color: color-mix(in srgb, var(--ssd-muted) 75%, transparent);
+  color: color-mix(in srgb, var(--ssd-tx3) 75%, transparent);
 }
 
 .ssd-dp-refresh {
@@ -79,10 +76,12 @@
   padding: 5px 12px;
   font-size: 12px;
   white-space: nowrap;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
+  color: var(--ssd-tx);
+  background: linear-gradient(180deg, var(--ssd-ui2), var(--ssd-ui));
+  border: 1px solid var(--ssd-line2);
+  border-top-color: var(--ssd-ui3);
   border-radius: 9px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   cursor: pointer;
   transition:
     color 0.15s,
@@ -90,12 +89,12 @@
 }
 
 .ssd-dp-refresh:hover:not(:disabled) {
-  color: var(--ssd-accent-text);
-  border-color: var(--ssd-accent);
+  color: var(--ssd-hi);
+  border-top-color: var(--ssd-edge);
 }
 
 .ssd-dp-refresh:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: default;
 }
 
@@ -105,7 +104,12 @@
   flex: none;
   width: 13px;
   height: 13px;
-  color: color-mix(in srgb, #38bdf8 80%, var(--ssd-fg));
+  color: color-mix(in srgb, #38bdf8 80%, var(--ssd-tx1b));
+  transition: filter 0.15s;
+}
+
+.ssd-dp-refresh:hover:not(:disabled) svg {
+  filter: brightness(1.15) saturate(1.08);
 }
 
 .ssd-dp-refresh svg.spinning,
@@ -130,9 +134,11 @@
 @media (max-width: 480px) {
   .ssd-dp-head {
     gap: 0.45rem;
+    padding-top: 0;
   }
 
   .ssd-dp-title {
+    min-height: 44px;
     font-size: 1.3rem;
     cursor: pointer;
   }

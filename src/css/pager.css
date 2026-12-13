@@ -1,39 +1,45 @@
-/* 分页条：首/末页 + 上下页 + 页码窗口 + 总页数（各视图共用）。 */
+/* 分页条：首/末页 + 上下页 + 页码窗口 + 总页数（各视图共用）。
+   取值照原版：按钮 30×28、--ssd-ui 底、--ssd-line2 描边；当前页是主色 24% +
+   --ssd-ui2；整行靠右（原版 .ssd-dp-pagerow.is-end）。 */
 
 .ssd-pager {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 14px;
+  justify-content: flex-end;
+  gap: 3px;
+  margin: 12px 0;
 }
 
 .ssd-pagebtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 30px;
-  height: 30px;
+  height: 28px;
   padding: 0 8px;
   font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
+  font-variant-numeric: tabular-nums;
+  color: var(--ssd-tx2);
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-line2);
   border-radius: 7px;
   cursor: pointer;
-  font-variant-numeric: tabular-nums;
 }
 
 .ssd-pagebtn:hover:not(:disabled) {
-  border-color: var(--ssd-accent);
+  color: var(--ssd-hi);
+  border-color: var(--ssd-edge);
 }
 
 .ssd-pagebtn.on {
-  color: var(--ssd-accent-ink);
-  background: var(--ssd-accent);
-  border-color: var(--ssd-accent);
+  color: var(--ssd-hi);
+  background: color-mix(in srgb, var(--ssd-acc) 24%, var(--ssd-ui2));
+  border-color: var(--ssd-acc);
 }
 
 .ssd-pagebtn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
 }
 
@@ -41,10 +47,19 @@
   opacity: 1;
 }
 
+.ssd-pg-sep {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  margin: 0 1px;
+  background: var(--ssd-line2);
+  pointer-events: none;
+}
+
 .ssd-pagecount {
-  margin-left: 6px;
-  font-size: 11px;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx3);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -53,10 +68,5 @@
     min-width: 28px;
     height: 28px;
     padding: 0 6px;
-  }
-
-  .ssd-pagecount {
-    flex-basis: 100%;
-    text-align: center;
   }
 }

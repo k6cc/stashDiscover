@@ -1,37 +1,10 @@
-/* 视图层：子 tab、模块标题行、演员卡、工作室分组、钻取头、累计热度范围、数据集错误框。 */
+/* 视图层：模块标题行、演员卡、工作室分组、钻取头、累计热度范围、数据集错误框。
+   子 tab 已改用一级 tab 的分段胶囊（见 shell.css 的 .ssd-dp-subtabs）。 */
 
 .ssd-view {
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
-}
-
-/* ─── 子 tab ───────────────────────────────────────────────────────────── */
-
-.ssd-subtabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ssd-subtab {
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--ssd-muted);
-  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.ssd-subtab:hover {
-  color: var(--ssd-fg);
-}
-
-.ssd-subtab.on {
-  color: var(--ssd-accent-ink);
-  background: var(--ssd-accent);
-  border-color: var(--ssd-accent);
 }
 
 /* ─── 模块标题行 ───────────────────────────────────────────────────────── */
