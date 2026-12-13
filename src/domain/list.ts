@@ -5,6 +5,7 @@
  * （P7 接上真实记录后传同一份），没注入时全部视为已读 —— 这时它的行为就是
  * 「同档内按发布日期倒序」，与旧实现在没有未读时的表现一致。
  */
+import type { OverviewModule } from "./datasets";
 import { filterByQuery } from "./search";
 import { performerCount, type SceneItem } from "./scene";
 import { isTagActive, tagMatches, type TagRules } from "./tags";
@@ -107,6 +108,36 @@ export function sortItems(
       out.sort((a, b) => -byDate(a, b));
       return out;
   }
+}
+
+/**
+ * 全局排序对总览模块的生效规则（原版 orderModuleItems 同口径）：
+ *   最新发布 / 工作室新发布 —— 跟随所选排序；
+ *   即将发布 —— 日期方向恒为「档期近的在前」，标题 / 演员数照选；选「未读」时
+ *              未读优先，档内仍按档期升序；
+ *   热门 / 有新发布的演员 / 发现演员 —— 不跟随（榜单序与演员维度没有场景字段可排）。
+ */
+export function sortOverviewItems(
+  module: OverviewModule,
+  items: readonly SceneItem[],
+  sort: SortKey,
+  isUnread: (item: SceneItem) => boolean = () => false,
+): SceneItem[] {
+  if (sort === "hot") return items.slice();
+  if (module === "latest" || module === "studios") return sortItems(items, sort, isUnread);
+  if (module === "preview") {
+    if (sort === "unread") {
+      return items.slice().sort((a, b) => {
+        const ua = isUnread(a) ? 0 : 1;
+        const ub = isUnread(b) ? 0 : 1;
+        if (ua !== ub) return ua - ub;
+        return a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0;
+      });
+    }
+    const key: SortKey = sort === "date-desc" || sort === "date-asc" ? "date-asc" : sort;
+    return sortItems(items, key, isUnread);
+  }
+  return items.slice();
 }
 
 export function filterBySource(items: readonly SceneItem[], host: string | null): SceneItem[] {

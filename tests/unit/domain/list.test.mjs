@@ -11,6 +11,7 @@ import {
   pageCount,
   selectItems,
   sortItems,
+  sortOverviewItems,
 } from "../../../src/domain/list";
 import { cycleTag, newTagRules } from "../../../src/domain/tags";
 
@@ -69,6 +70,78 @@ describe("排序", () => {
     const isUnread = (s) => s.id === "a" || s.id === "c";
     expect(sortItems(items, "unread", isUnread).map((s) => s.id)).toEqual(["a", "c", "b", "d"]);
     expect(sortItems(items, "unread").map((s) => s.id)).toEqual(["b", "d", "a", "c"]);
+  });
+});
+
+describe("总览模块排序", () => {
+  const items = [
+    scene("a", "2026-12-01"),
+    scene("b", "2026-12-11"),
+    scene("c", ""),
+    scene("d", "2026-12-05"),
+  ];
+  const isUnread = (s) => s.id === "a" || s.id === "c";
+
+  it("最新发布 / 工作室跟随所选排序", () => {
+    expect(sortOverviewItems("latest", items, "date-asc").map((s) => s.id)).toEqual([
+      "c",
+      "a",
+      "d",
+      "b",
+    ]);
+    expect(sortOverviewItems("studios", items, "date-desc").map((s) => s.id)).toEqual([
+      "b",
+      "d",
+      "a",
+      "c",
+    ]);
+  });
+
+  it("即将发布：日期档恒升序；「未读」未读优先且档内仍升序", () => {
+    expect(sortOverviewItems("preview", items, "date-desc").map((s) => s.id)).toEqual([
+      "c",
+      "a",
+      "d",
+      "b",
+    ]);
+    expect(sortOverviewItems("preview", items, "date-asc").map((s) => s.id)).toEqual([
+      "c",
+      "a",
+      "d",
+      "b",
+    ]);
+    expect(sortOverviewItems("preview", items, "unread", isUnread).map((s) => s.id)).toEqual([
+      "c",
+      "a",
+      "d",
+      "b",
+    ]);
+  });
+
+  it("热门 / 演员维度不跟随：保持传入顺序", () => {
+    for (const module of ["trending", "actors", "performers"]) {
+      expect(sortOverviewItems(module, items, "date-asc").map((s) => s.id)).toEqual([
+        "a",
+        "b",
+        "c",
+        "d",
+      ]);
+      expect(sortOverviewItems(module, items, "hot").map((s) => s.id)).toEqual([
+        "a",
+        "b",
+        "c",
+        "d",
+      ]);
+    }
+  });
+
+  it("原榜顺序（hot）对最新发布同样保持传入顺序", () => {
+    expect(sortOverviewItems("latest", items, "hot").map((s) => s.id)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
   });
 });
 

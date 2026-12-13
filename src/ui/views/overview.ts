@@ -8,6 +8,7 @@
 import { tc } from "../../core/i18n";
 import { capPerPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
+import { sortOverviewItems } from "../../domain/list";
 import type { PerformerSceneGroup } from "../../domain/performers";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
@@ -177,7 +178,12 @@ function latestBlock(ctx: ViewContext): HTMLElement {
   const items = blocked
     ? []
     : capPerPerformer(
-        filterScenes(ctx.latest ?? [], ctx).filter((item) => inLookback(item, ctx)),
+        sortOverviewItems(
+          "latest",
+          filterScenes(ctx.latest ?? [], ctx).filter((item) => inLookback(item, ctx)),
+          ctx.sort,
+          (item) => !ctx.isReadScene(item),
+        ),
         ctx.caps.overviewCapPerActor,
         MODULE_LIMIT,
       );
@@ -228,9 +234,12 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
 
 function previewBlock(ctx: ViewContext): HTMLElement {
   const items = capPerPerformer(
-    filterScenes(ctx.latest ?? [], ctx)
-      .filter((item) => isPreview(item, ctx.today))
-      .sort((a, b) => (a.releaseDate < b.releaseDate ? -1 : 1)),
+    sortOverviewItems(
+      "preview",
+      filterScenes(ctx.latest ?? [], ctx).filter((item) => isPreview(item, ctx.today)),
+      ctx.sort,
+      (item) => !ctx.isReadScene(item),
+    ),
     ctx.caps.overviewCapPerActor,
     MODULE_LIMIT,
   );
@@ -284,7 +293,18 @@ function performersBlock(ctx: ViewContext): HTMLElement {
 
 function studiosBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "studios");
-  const groups = blocked === null ? (ctx.studios ?? []).slice(0, 3) : [];
+  const groups =
+    blocked === null
+      ? (ctx.studios ?? []).slice(0, 3).map((group) => ({
+          ...group,
+          items: sortOverviewItems(
+            "studios",
+            group.items,
+            ctx.sort,
+            (item) => !ctx.isReadScene(item),
+          ),
+        }))
+      : [];
   const { section, body } = moduleShell(
     tc("工作室新发布", "Studio releases"),
     blocked === null ? tc(groups.length + " 个工作室", groups.length + " studios") : null,
