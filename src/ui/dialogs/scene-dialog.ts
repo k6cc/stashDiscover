@@ -1,9 +1,9 @@
 /**
  * 场景详情弹窗：封面 + 标题 + 元信息 + 演员 / 标签 / 简介 / 链接 + 底部动作区。
  *
- * 动作（想要 / 忽略 / 找资源 / 入库）由 P7–P9 注入回调；这一期没回调时按钮禁用并
- * 在 title 里说明，不做假动作。「在库 / 已忽略」这类可变状态一律从 `item` 读，
- * 不在 DOM 上打标记再反推（旧实现的坑）。
+ * 动作（想要 / 忽略 / 找资源 / 入库）由 P7–P9 注入回调；没接回调的动作不画按钮
+ * （旧实现里没有「想要」，别留一个点不动的占位）。「在库 / 已忽略」这类可变状态
+ * 一律从 `item` 读，不在 DOM 上打标记再反推（旧实现的坑）。
  */
 import { tc } from "../../core/i18n";
 import { formatDuration } from "../../domain/format";
@@ -62,16 +62,13 @@ function actionButton(
   zh: string,
   handler: (() => void) | undefined,
   tone = "",
-): HTMLButtonElement {
+): HTMLButtonElement | null {
+  // 没接回调就不画：旧实现没有这个动作，留一个点不动的占位只会让人以为坏了
+  if (handler === undefined) return null;
   const button = el("button", "ssd-dialog-act" + (tone === "" ? "" : " " + tone));
   button.type = "button";
   button.textContent = label;
-  if (handler === undefined) {
-    button.disabled = true;
-    button.title = tc(label + "：动作在后续版本接入", zh + ": wired up in a later build");
-  } else {
-    button.addEventListener("click", handler);
-  }
+  button.addEventListener("click", handler);
   return button;
 }
 
@@ -205,13 +202,15 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
 
   const actions = options.actions ?? {};
   const acts = el("div", "ssd-modal-acts");
-  acts.append(
+  for (const node of [
     actionButton(tc("想要", "Want"), "想要", actions.want, "primary"),
     options.ignoreNode ?? actionButton(tc("忽略", "Ignore"), "忽略", actions.ignore),
     actionButton(tc("找资源", "Find sources"), "找资源", actions.find),
     options.addNode ?? actionButton(tc("入库", "Add to library"), "入库", actions.add, "primary"),
-  );
-  body.appendChild(acts);
+  ]) {
+    if (node !== null) acts.appendChild(node);
+  }
+  if (acts.childElementCount > 0) body.appendChild(acts);
 
   return openDialog({
     label: tc("场景详情", "Scene details"),
