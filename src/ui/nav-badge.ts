@@ -19,7 +19,7 @@ interface UnreadCache {
 }
 
 /** 计数口径版本：口径变化时让缓存作废（旧实现 v3，这里沿用同一语义） */
-const UNREAD_VERSION = 1;
+export const UNREAD_VERSION = 1;
 
 function readCache(): UnreadCache | null {
   const raw = readRaw(UNREAD_KEY);
@@ -41,6 +41,14 @@ export function readCachedUnread(): number {
   const cache = readCache();
   if (cache === null || cache.v !== UNREAD_VERSION) return 0;
   return cache.n;
+}
+
+/**
+ * 缓存里记着的口径版本（0 = 没有可用缓存）。
+ * 轮询用它判断「换装后缓存口径已过期」——这时要绕开 6h 节流立刻重算。
+ */
+export function cachedUnreadVersion(): number {
+  return readCache()?.v ?? 0;
 }
 
 /** 写缓存 + 广播；发现页关注 tab 红点与导航角标都监听同一事件 */

@@ -15,7 +15,13 @@ import { loadFollow } from "../store/follow";
 import { readPagePrefs } from "../store/page-prefs";
 import { readPollState, writePollState } from "../store/poll";
 import { bootstrapRead, isRead } from "../store/read";
-import { notifyMuted, publishUnread, readCachedUnread } from "./nav-badge";
+import {
+  notifyMuted,
+  publishUnread,
+  readCachedUnread,
+  cachedUnreadVersion,
+  UNREAD_VERSION,
+} from "./nav-badge";
 
 const mirror = createMirrorData();
 let running: Promise<number> | null = null;
@@ -63,7 +69,10 @@ async function run(options: FollowPollOptions): Promise<number> {
   }
 
   const state = readPollState();
-  if (!pollDue(state, Date.now(), options.force === true)) {
+  // 缓存里的口径版本变了（换装/改口径）：跳过 6h 节流，立刻重算一次，
+  // 否则角标会顶着旧口径的数字（或版本不符时读出的 0）一直等到下次到点。
+  const outdated = cachedUnreadVersion() !== UNREAD_VERSION;
+  if (!pollDue(state, Date.now(), options.force === true || outdated)) {
     const cached = readCachedUnread();
     publishUnread(cached);
     return cached;
@@ -79,7 +88,11 @@ async function run(options: FollowPollOptions): Promise<number> {
 
   const prefs = readPagePrefs();
   const wanted = typeof prefs.source === "string" ? prefs.source.toLowerCase() : "";
-  const box = sources.find((source) => source.endpoint.toLowerCase() === wanted) ?? sources[0];
+  // 指定了源却匹配不上：整轮不发请求、不写 poll.v1、角标保持（旧实现同口径）。
+  // 回退到别的源会把角标算成另一个源的未读，并且锁 6 小时。
+  const matched =
+    wanted === "" ? sources[0] : sources.find((source) => source.endpoint.toLowerCase() === wanted);
+  const box = matched;
   if (box === undefined) return readCachedUnread();
 
   const today = todayIso();

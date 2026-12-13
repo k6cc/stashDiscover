@@ -367,6 +367,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     restored !== null && isViewId(restored.view) ? (restored.view as ViewId) : null;
   let pendingScroll = restored?.scrollTop ?? 0;
 
+  // 切源代次：换源时自增。在途的旧源请求回来直接丢弃 —— 否则会把上一个源的
+  // 片单写进新源（state.host 已被改掉，`??` 也不会纠正），还会挡住新源这一轮取数。
+  let dataEpoch = 0;
+  const loadEpoch = new Map<DatasetKey, number>();
+
   const state: ShellState = {
     view: options.initialView ?? restoredView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW,
     sources: [],
@@ -2034,14 +2039,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   async function loadDataset(key: DatasetKey, force = false): Promise<void> {
-    if (state.loading.has(key)) return;
+    if (loadEpoch.get(key) === dataEpoch && state.loading.has(key)) return;
     if (!force && isLoaded(key)) return;
+    const myEpoch = dataEpoch;
+    loadEpoch.set(key, myEpoch);
     state.loading.add(key);
     delete state.errors[key];
     // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头永远停在「加载中」
     const watchMs = isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS;
     watchdog.arm("data:" + key, watchMs, (waited) => {
-      if (!state.loading.has(key)) return;
+      if (loadEpoch.get(key) !== myEpoch || !state.loading.has(key)) return;
       state.loading.delete(key);
       state.errors[key] = tc(
         "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
@@ -2053,6 +2060,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     try {
       if (key === "latest") {
         const local = await data.mirror.load(state.host);
+        if (myEpoch !== dataEpoch) return;
         if (local !== null) {
           state.latest = {
             items: local.items,
@@ -2067,6 +2075,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
       } else if (key === "trending") {
         const result = await data.trending(state.host, genderOptions());
+        if (myEpoch !== dataEpoch) return;
         state.trending = result;
         state.degraded.trending = result.degraded;
       } else if (key === "popular") {
@@ -2078,10 +2087,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ...genderOptions(),
           ...(dateAfter === undefined ? {} : { dateAfter }),
         });
+        if (myEpoch !== dataEpoch) return;
         state.popular = result;
         state.degraded.popular = result.degraded;
       } else if (key === "performers") {
         const result = await data.performers(state.host, { genders: state.genders });
+        if (myEpoch !== dataEpoch) return;
         state.performers = result;
         state.degraded.performers = result.degraded;
       } else if (key === "studios") {
@@ -2089,14 +2100,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           windowDays: state.lookbackDays,
           genders: state.genders,
         });
+        if (myEpoch !== dataEpoch) return;
         state.studios = result;
       }
     } catch (error) {
-      state.errors[key] = error instanceof AppError ? error.message : describeError(error);
+      if (myEpoch === dataEpoch) {
+        state.errors[key] = error instanceof AppError ? error.message : describeError(error);
+      }
     } finally {
       watchdog.disarm("data:" + key);
-      state.loading.delete(key);
-      render();
+      if (loadEpoch.get(key) === myEpoch) {
+        loadEpoch.delete(key);
+        state.loading.delete(key);
+        render();
+      }
     }
   }
 
@@ -3172,6 +3189,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   async function doRefresh(options: { silent?: boolean } = {}): Promise<void> {
     if (data === null || state.refreshing) return;
+    const myEpoch = dataEpoch;
     host.classList.remove("is-refresh-fail");
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       state.note = {
@@ -3202,6 +3220,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const outcome = await data.mirror.refresh(state.host, {
         windowDays: state.lookbackDays,
       });
+      if (myEpoch !== dataEpoch) {
+        // 刷新期间换了源：这一轮结果属于旧源，丢弃；刷新态收尾后重绘
+        state.refreshing = false;
+        watchdog.disarm("refresh");
+        render();
+        return;
+      }
       state.refreshing = false;
       watchdog.disarm("refresh");
       state.stale = false;
@@ -3233,6 +3258,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     } catch (error) {
       watchdog.disarm("refresh");
       state.refreshing = false;
+      if (myEpoch !== dataEpoch) {
+        // 旧源的失败不该写进新源的页头
+        render();
+        return;
+      }
       state.refreshDone = 1;
       const kind = classifyError(error);
       const message = error instanceof AppError ? error.message : describeError(error);
@@ -3339,6 +3369,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   async function switchSource(nextHost: string): Promise<void> {
+    // 代次自增：上一源在途的取数回来会被 loadDataset 丢弃；
+    // 同时清空在途标记，让新源这一轮不必等旧请求跑完。
+    dataEpoch += 1;
+    loadEpoch.clear();
+    state.loading.clear();
+    // 旧源的刷新也属于上一代：收回刷新态，别挡住新源的补拉
+    state.refreshing = false;
+    watchdog.disarm("refresh");
     state.latest = null;
     state.trending = null;
     state.popular = null;
