@@ -4,17 +4,11 @@
  * 放在 ui/ 而不是 api/：分层规则里 api 不认识 domain，而这里必须用名次 / 性别 /
  * 去重 / 上限这些纯规则。每个数据集自己抛错，外壳按数据集独立记失败。
  */
-import { AppError } from "../../core/errors";
-import { capabilitiesOf } from "../../core/capabilities";
-import { discoveryTimeout } from "../../core/timeouts";
-import { addDays } from "../../domain/window";
-import { dedupeByCode } from "../../domain/dedupe";
-import { scenePassesGender } from "../../domain/gender";
-import { rankScenes } from "../../domain/rank";
-import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
+
 import {
   performerScenes as boxPerformerScenes,
   popularScenes as boxPopularScenes,
+  performerPortraits,
   sceneList,
   trendingPerformers,
   trendingScenes,
@@ -28,13 +22,22 @@ import {
   type RefreshOutcome,
 } from "../../api/mirror-data";
 import { runPluginOp } from "../../api/plugin-op";
+import { localPerformerRows } from "../../api/stash";
+import { capabilitiesOf } from "../../core/capabilities";
+import { AppError } from "../../core/errors";
+import { discoveryTimeout } from "../../core/timeouts";
+import { dedupeByCode } from "../../domain/dedupe";
+import { scenePassesGender } from "../../domain/gender";
+import { rankScenes } from "../../domain/rank";
+import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
+import { addDays } from "../../domain/window";
 import {
   assemble,
+  type Catalog,
   getSharedDb,
   localInfo,
-  pull,
-  type Catalog,
   type MirrorDeps,
+  pull,
 } from "../../store/mirror";
 
 /** 工作室镜像多久算旧（旧实现 6 小时） */
@@ -101,6 +104,13 @@ export interface ViewData {
     performerId: string,
     options: { genders: readonly string[]; codeDedupe: boolean },
   ): Promise<SceneItem[]>;
+  /**
+   * 当前源上「库内已关联」的演员 id：本地有更新 / 共同出演的分组锚点。
+   * 只读一次库内演员表（findPerformers），按源的 endpoint 取 stash_id。
+   */
+  libraryPerformers(host: string | null): Promise<Set<string>>;
+  /** 批量补演员头像（镜像里没有头像字段） */
+  performerImages(host: string | null, ids: readonly string[]): Promise<Record<string, string>>;
 }
 
 interface SyncFetchResult {
@@ -333,6 +343,24 @@ export function createViewData(): ViewData {
       });
       const deduped = dedupeByCode(page.scenes, (scene) => scene.code ?? "", options.codeDedupe);
       return deduped.map((scene) => fromSourceScene(scene, box.host));
+    },
+
+    async libraryPerformers(host) {
+      const box = await boxOf(host);
+      const endpoint = box.endpoint.trim().toLowerCase();
+      const rows = await localPerformerRows();
+      const ids = new Set<string>();
+      for (const row of rows) {
+        for (const link of row.stashIds) {
+          if (link.endpoint.trim().toLowerCase() === endpoint) ids.add(link.stashId);
+        }
+      }
+      return ids;
+    },
+
+    async performerImages(host, ids) {
+      const box = await boxOf(host);
+      return performerPortraits(box, ids, { ctx, timeoutMs: discoveryTimeout(true) });
     },
   };
 }

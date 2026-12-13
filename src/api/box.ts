@@ -472,6 +472,44 @@ export async function trendingPerformers(
   return { performers: interleaveByGender(perGender.flat(), perPage), degraded: true };
 }
 
+/**
+ * 批量补演员头像：`findPerformer(id){images{url}}` 别名拼接，一条查询装 96 位。
+ * 共同出演 / 本地有更新的镜像里只有 id + 名字 + 性别，头像要按需补；
+ * 失败的那一批直接跳过（头像缺失不影响列表），TPDB 没有 findPerformer 也不发。
+ */
+export async function performerPortraits(
+  box: SourceBox,
+  ids: readonly string[],
+  options: SideCallOptions,
+): Promise<Record<string, string>> {
+  const unique = [...new Set(ids.filter((id) => id !== ""))];
+  if (unique.length === 0 || isTpdb(box)) return {};
+
+  const out: Record<string, string> = {};
+  const chunkSize = 96;
+  for (let start = 0; start < unique.length; start += chunkSize) {
+    const chunk = unique.slice(start, start + chunkSize);
+    const parts = chunk.map(
+      (id, index) => `p${index}:findPerformer(id:${JSON.stringify(id)}){id images{url}}`,
+    );
+    try {
+      const data = await callBoxGql<Record<string, { images?: { url?: string }[] } | null>>(
+        box,
+        `query{${parts.join(" ")}}`,
+        undefined,
+        options,
+      );
+      chunk.forEach((id, index) => {
+        const url = data[`p${index}`]?.images?.[0]?.url ?? "";
+        if (url !== "") out[id] = url;
+      });
+    } catch (error) {
+      warn(`补演员头像失败（${chunk.length} 位）:`, error);
+    }
+  }
+  return out;
+}
+
 /** 编号解析不出 stash_id 时按名字找演员（同一份 stash-box 里 name 可能重名，先取精确匹配） */
 export async function findPerformer(
   box: SourceBox,
