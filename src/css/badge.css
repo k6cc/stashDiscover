@@ -1,30 +1,54 @@
 /* 提醒角标：导航数字、关注 tab 红点、卡片未读红框。 */
 
-.ssd-nav-label {
+/* 导航项数字角标（原版 .ssd-navdot）：绝对定位在导航项左上角，15px 胶囊，
+   数字走 ::after + attr(data-n) —— 元素本身没有文字，主题算导航页名时不会把
+   数字混进去；类名刻意不带 badge，避免主题按 [class*="badge"] 补 right 定位
+   把 15px 的胶囊拉成横杠。 */
+.ssd-nav-item {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
-.ssd-nav-badge {
+.ssd-nav-item .ssd-navdot {
   position: absolute;
-  top: -10px;
-  right: -14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
+  top: 2px;
+  left: 2px;
+  right: auto;
+  z-index: 2;
+  width: max-content;
+  min-width: 15px;
+  height: 15px;
   padding: 0 4px;
   font-size: 10px;
   font-weight: 700;
-  line-height: 1;
+  line-height: 15px;
   color: #fff;
-  background: #e11d48;
+  text-align: center;
+  background: var(--ssd-re);
   border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--ssd-bg, #141414);
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
   pointer-events: none;
+}
+
+.ssd-nav-item .ssd-navdot::after {
+  content: attr(data-n);
+}
+
+/* 导航项被主题接管（sticky 的 .sticky-tab 底栏 / .sticky-more 面板）时，
+   位置、字号、transform 交给主题，我们只保留尺寸下限；三个方向都要放行，
+   否则 width:max-content 会把主题的 right 压掉。 */
+.ssd-nav-item .ssd-navdot[data-nav] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  left: auto;
+  right: auto;
+  width: auto;
+  line-height: 1;
+}
+
+/* 字体基线让数字仍低约 0.6px；只在主题接管分支上移，默认主题不动 */
+.ssd-nav-item .ssd-navdot[data-nav]::after {
+  transform: translateY(-0.6px);
 }
 
 /* 关注 tab 的红点（数字在关注页顶部，不给 tab 塞字） */

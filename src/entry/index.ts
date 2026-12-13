@@ -255,44 +255,69 @@ function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) 
     }, []);
     void tick;
 
+    // 角标定位：主题接管导航（sticky 的 .sticky-tab 底栏 / .sticky-more 面板）时
+    // 把定位交回主题，用 data-nav 标记；关掉主题包裹节点消失，自动退回左上角。
+    const [navHost, setNavHost] = react.useState("");
+    react.useEffect(() => {
+      const sync = (): void => {
+        const node = document.querySelector(".ssd-nav-item");
+        setNavHost(
+          node?.closest(".sticky-tab") ? "tab" : node?.closest(".sticky-more") ? "more" : "",
+        );
+      };
+      sync();
+      const nav = document.querySelector("nav.top-nav");
+      const observer = new MutationObserver(sync);
+      if (nav !== null) {
+        try {
+          observer.observe(nav, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["class"],
+          });
+        } catch {
+          // 观察失败不影响默认主题的左上角定位
+        }
+      }
+      window.addEventListener("resize", sync);
+      const late = window.setTimeout(sync, 800); // 主题常在首帧之后才重排导航
+      return () => {
+        observer.disconnect();
+        window.removeEventListener("resize", sync);
+        window.clearTimeout(late);
+      };
+    }, []);
+
     if (hidden) return null;
     const showBadge = !muted && unread > 0;
+    // 有未读时点导航直达关注视图（原版同款）
+    const to = NAV_PATH + (showBadge ? "?view=follow" : "");
     return react.createElement(
       navLinkWrapper,
       { as: "div", eventKey: NAV_PATH, className: "col-4 col-sm-3 col-md-2 col-lg-auto" },
       react.createElement(
         routeLink,
         {
-          to: NAV_PATH,
+          to,
           exact: true,
           activeClassName: "active",
           className:
             "btn minimal p-4 p-xl-2 d-flex d-xl-inline-block flex-column justify-content-between align-items-center ssd-nav-item",
-          ...(showBadge
-            ? {
-                title: tc(
-                  unread + " 部关注中的未读新作",
-                  unread + " unread from followed performers",
-                ),
-              }
-            : {}),
         },
         react.createElement("span", {
           className: "fa-icon nav-menu-icon d-block d-xl-inline mb-2 mb-xl-0",
           dangerouslySetInnerHTML: { __html: ICONS.satellite },
         }),
-        react.createElement(
-          "span",
-          { className: "ssd-nav-label" },
-          tc("发现", "Discover"),
-          showBadge
-            ? react.createElement(
-                "span",
-                { className: "ssd-nav-badge", "aria-label": String(unread) },
-                badgeText(unread),
-              )
-            : null,
-        ),
+        react.createElement("span", null, tc("发现", "Discover")),
+        showBadge
+          ? react.createElement("b", {
+              className: "ssd-navdot",
+              "data-n": badgeText(unread),
+              "data-nav": navHost === "" ? undefined : navHost,
+              "aria-label": String(unread),
+            })
+          : null,
       ),
     );
   }
