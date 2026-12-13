@@ -1,6 +1,8 @@
 /**
- * 场景详情弹窗：封面 + 标题 + 元信息 + 演员 / 标签 / 简介 / 链接 + 底部动作区。
+ * 场景详情弹窗：封面 + 动作区 + 标题 / 元信息 / 演员 / 标签 / 简介 / 链接。
  *
+ * 版式照原版 2.10.1：封面通栏（3:2、纯黑底），下面第一条 section 是动作行，
+ * 第二条 section（16px 20px）才是标题 / 6 列元信息 / 面板 / 链接。
  * 动作（想要 / 忽略 / 找资源 / 入库）由 P7–P9 注入回调；没接回调的动作不画按钮
  * （旧实现里没有「想要」，别留一个点不动的占位）。「在库 / 已忽略」这类可变状态
  * 一律从 `item` 读，不在 DOM 上打标记再反推（旧实现的坑）。
@@ -10,7 +12,16 @@ import { formatDuration } from "../../domain/format";
 import { dedupeLinks } from "../../domain/links";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
+import { ICONS } from "../icons";
 import { type DialogHandle, openDialog } from "./base";
+
+const PLUS_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+  'stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const SEARCH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/>' +
+  '<path d="M16.5 16.5L21 21"/></svg>';
 
 export interface SceneDialogActions {
   want?: () => void;
@@ -24,7 +35,7 @@ export interface SceneDialogOptions {
   onPerformer?: (performer: PerformerRef) => void;
   /** 关闭后回调（已读标记的重绘放在这里，避免打开时把卡片 DOM 换掉） */
   onClose?: () => void;
-  /** 已接线好的动作节点（入库 / 忽略）；不传就用禁用占位按钮 */
+  /** 已接线好的动作节点（入库 / 忽略）；不传就不画 */
   addNode?: HTMLElement;
   ignoreNode?: HTMLElement;
 }
@@ -57,25 +68,43 @@ function genderClass(gender: string): string {
   return "pf-u";
 }
 
+/** 动作按钮：带图标 + 文案，样式走原版 `.ssd-dp-btn`（primary / solid / banbtn） */
 function actionButton(
   label: string,
-  zh: string,
   handler: (() => void) | undefined,
-  tone = "",
+  options: { icon?: string; className?: string } = {},
 ): HTMLButtonElement | null {
   // 没接回调就不画：旧实现没有这个动作，留一个点不动的占位只会让人以为坏了
   if (handler === undefined) return null;
-  const button = el("button", "ssd-dialog-act" + (tone === "" ? "" : " " + tone));
+  const button = el(
+    "button",
+    "ssd-dp-btn" + (options.className === undefined ? "" : " " + options.className),
+  );
   button.type = "button";
-  button.textContent = label;
+  button.innerHTML =
+    (options.icon === undefined ? "" : `<span class="ssd-dp-bico">${options.icon}</span>`) +
+    '<span class="ssd-dp-btxt"></span>';
+  const text = button.querySelector(".ssd-dp-btxt");
+  if (text) text.textContent = label;
   button.addEventListener("click", handler);
   return button;
+}
+
+/** 把外部接线的按钮（导入 / 忽略）换成原版按钮外观，保留原有文案与事件 */
+function adoptButton(node: HTMLElement, className: string, icon: string): HTMLElement {
+  const label = node.textContent ?? "";
+  node.className = "ssd-dp-btn " + className;
+  node.innerHTML = `<span class="ssd-dp-bico">${icon}</span><span class="ssd-dp-btxt"></span>`;
+  const text = node.querySelector(".ssd-dp-btxt");
+  if (text) text.textContent = label;
+  return node;
 }
 
 export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {}): DialogHandle {
   const body = el("div", "ssd-scene-details");
 
   const cover = item.images[0];
+  let coverNode: HTMLElement | null = null;
   if (cover !== undefined && cover !== "") {
     const wrap = el("div", "ssd-modal-cover");
     const img = document.createElement("img");
@@ -85,12 +114,11 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     img.src = cover;
     img.addEventListener("error", () => wrap.remove());
     wrap.appendChild(img);
-    body.appendChild(wrap);
+    coverNode = wrap;
   }
 
   const title = el("h3", "ssd-modal-title");
   title.textContent = item.title || item.code || tc("无标题", "Untitled");
-  body.appendChild(title);
 
   const meta = el("div", "ssd-meta-grid");
   if (item.code !== "") {
@@ -119,7 +147,6 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   if (item.director !== "") meta.appendChild(metaItem(tc("导演", "Director"), item.director));
   if (item.studio !== "") meta.appendChild(metaItem(tc("工作室", "Studio"), item.studio));
   meta.appendChild(metaItem(tc("来源", "Source"), item.host));
-  body.appendChild(meta);
 
   const panel = el("div", "ssd-dg-panel");
 
@@ -180,7 +207,9 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     });
   }
 
-  if (panel.childElementCount > 0) body.appendChild(panel);
+  const info = el("div", "ssd-modal-section");
+  info.append(title, meta);
+  if (panel.childElementCount > 0) info.appendChild(panel);
 
   const links = dedupeLinks(item.urls);
   if (links.length > 0) {
@@ -197,20 +226,36 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
       wrap.appendChild(anchor);
     }
     groupNode.appendChild(wrap);
-    body.appendChild(groupNode);
+    info.appendChild(groupNode);
   }
 
   const actions = options.actions ?? {};
   const acts = el("div", "ssd-modal-acts");
-  for (const node of [
-    actionButton(tc("想要", "Want"), "想要", actions.want, "primary"),
-    options.ignoreNode ?? actionButton(tc("忽略", "Ignore"), "忽略", actions.ignore),
-    actionButton(tc("找资源", "Find sources"), "找资源", actions.find),
-    options.addNode ?? actionButton(tc("入库", "Add to library"), "入库", actions.add, "primary"),
-  ]) {
+  const addNode =
+    options.addNode === undefined
+      ? actionButton(tc("入库", "Add to library"), actions.add, {
+          icon: PLUS_ICON,
+          className: "primary",
+        })
+      : adoptButton(options.addNode, "primary", PLUS_ICON);
+  const findNode = actionButton(tc("找资源", "Find sources"), actions.find, { icon: SEARCH_ICON });
+  const ignoreNode =
+    options.ignoreNode === undefined
+      ? actionButton(tc("忽略", "Ignore"), actions.ignore, {
+          icon: ICONS.ban,
+          className: "solid ssd-dp-banbtn",
+        })
+      : adoptButton(options.ignoreNode, "solid ssd-dp-banbtn", ICONS.ban);
+  const wantNode = actionButton(tc("想要", "Want"), actions.want, { icon: ICONS.heartFill });
+  for (const node of [addNode, findNode, wantNode, ignoreNode]) {
     if (node !== null) acts.appendChild(node);
   }
-  if (acts.childElementCount > 0) body.appendChild(acts);
+  const actsSection = el("div", "ssd-modal-section");
+  if (acts.childElementCount > 0) actsSection.appendChild(acts);
+
+  if (coverNode !== null) body.appendChild(coverNode);
+  if (acts.childElementCount > 0) body.appendChild(actsSection);
+  body.appendChild(info);
 
   return openDialog({
     label: tc("场景详情", "Scene details"),

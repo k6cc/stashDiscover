@@ -5,62 +5,63 @@
  * 成败；总览只做组合。壳子本身不做取数规则（在 page/view-data.ts），也不画卡片
  * （在 ui/views/*）。多选、弹窗、返回原位沿用 P5。
  */
-import { tc } from "../../core/i18n";
-import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
-import { appUrl } from "../../core/url";
-import { readSettings } from "../../api/settings";
+
 import { initPlugin } from "../../api/maintenance";
-import { ownedSceneKeys } from "../../api/stash";
 import { metaQuery } from "../../api/meta";
-import { datasetsFor, type DatasetKey } from "../../domain/datasets";
+import { readSettings } from "../../api/settings";
+import { ownedSceneKeys } from "../../api/stash";
+import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
+import { tc } from "../../core/i18n";
+import { POLL_EVENT } from "../../core/poll";
+import { appUrl } from "../../core/url";
+import { type StorageLike, saveReturn, takeReturn } from "../../domain/back-stack";
+import { capPerPerformer } from "../../domain/caps";
+import { type DatasetKey, datasetsFor } from "../../domain/datasets";
+import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
 import {
+  type CardSize,
+  clampPage,
   normalizeCardSize,
   normalizeMode,
   normalizePerPage,
   normalizeSort,
-  type CardSize,
+  pageCount,
   type SortKey,
   type ViewMode,
 } from "../../domain/list";
-import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
-import { capPerPerformer } from "../../domain/caps";
-import { uniquePerformerCount, type PerformerRef, type SceneItem } from "../../domain/scene";
-import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
-import { windowStart } from "../../domain/window";
+import { type PerformerRef, type SceneItem, uniquePerformerCount } from "../../domain/scene";
+import { matchesQuery } from "../../domain/search";
 import {
+  type BadgePos,
+  type Caps,
   capsFromPrefs,
   normalizeBadgePos,
   normalizeLookbackDays,
-  overviewLayoutFromPrefs,
-  type BadgePos,
-  type Caps,
   type OverviewLayout,
+  overviewLayoutFromPrefs,
 } from "../../domain/settings-prefs";
-import { getSharedDb, stats, DB_NAME as MIRROR_DB_NAME } from "../../store/mirror";
-import { dbExists } from "../../store/idb";
+import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
 import {
+  type FollowGroup,
   followUnreadKeys,
   groupFollowedScenes,
   sceneIsPreview,
   totalUnread,
-  type FollowGroup,
 } from "../../domain/unread";
-import { saveReturn, takeReturn, type StorageLike } from "../../domain/back-stack";
-import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
+import { windowStart } from "../../domain/window";
 import {
   emptyFollow,
+  type FollowSync,
   importFollowing,
   loadFollow,
   toggleFollow,
-  type FollowSync,
 } from "../../store/follow";
-import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
-import { readPollState } from "../../store/poll";
+import { dbExists } from "../../store/idb";
 import {
-  IGNORE_CHANGED,
   bootstrapIgnore,
   exportIgnoreKeys,
   flushIgnore,
+  IGNORE_CHANGED,
   ignoreCount,
   ignoreKey,
   ignorePerformer,
@@ -71,52 +72,69 @@ import {
   sceneIgnoreRecord,
   unignore,
 } from "../../store/ignore";
-import { POLL_EVENT } from "../../core/poll";
-import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
-import { setDiscoverActive } from "../follow-poll";
+import { getSharedDb, DB_NAME as MIRROR_DB_NAME, stats } from "../../store/mirror";
+import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
+import { readPollState } from "../../store/poll";
+import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
+import { createSelection, type SelectionStore, sceneKey } from "../cards/selection";
 import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
-import { openSceneImportConfirm } from "../dialogs/import-confirm";
+import { buildPager } from "../components/pager";
 import { openFindDialog } from "../dialogs/find-dialog";
-import { showToast } from "../toast";
-import type { IgnoredRow } from "../views/context";
-import { renderIgnoredView } from "../views/ignored";
-import { planSceneImport, submitSceneImport } from "./scene-import";
-import { clear, el } from "../dom";
-import { ICONS } from "../icons";
-import { createSelection, sceneKey, type SelectionStore } from "../cards/selection";
+import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { openSceneDialog } from "../dialogs/scene-dialog";
-import { mountHeader } from "./header";
-import { REFRESH_NOTE_MS, staleAgeLabel, type RefreshNote } from "./status";
-import { createWatchdog } from "./watchdog";
-import { renderLatestView } from "../views/latest";
+import { clear, el } from "../dom";
+import { setDiscoverActive } from "../follow-poll";
+import { ICONS } from "../icons";
+import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
+import { renderSettingsView } from "../settings/sections";
+import { showToast } from "../toast";
+import { mountToolbar } from "../toolbar/toolbar";
+import type {
+  DegradedFlags,
+  IgnoredRow,
+  MirrorInfo,
+  SettingsPatch,
+  ViewContext,
+} from "../views/context";
 import { renderFollowView } from "../views/follow";
+import { renderIgnoredView } from "../views/ignored";
+import { renderLatestView } from "../views/latest";
 import { renderOverviewView } from "../views/overview";
 import { renderPerformersView } from "../views/performers";
-import { computePaged, errorBox, loadingBox, pagedScenes } from "../views/shared";
+import {
+  cardGrid,
+  computePaged,
+  errorBox,
+  filterScenes,
+  loadingBox,
+  pagedScenes,
+  sceneRows,
+  stateBox,
+} from "../views/shared";
 import { renderStudiosView } from "../views/studios";
 import { renderTrendingView } from "../views/trending";
-import type { DegradedFlags, MirrorInfo, SettingsPatch, ViewContext } from "../views/context";
-import { matchesQuery } from "../../domain/search";
-import {
-  DEFAULT_VIEW,
-  VIEWS,
-  isViewId,
-  viewLabel,
-  renderView,
-  type ViewDef,
-  type ViewId,
-} from "./views";
-import { mountToolbar } from "../toolbar/toolbar";
-import { renderSettingsView } from "../settings/sections";
+import { mountHeader } from "./header";
+import { planSceneImport, submitSceneImport } from "./scene-import";
+import { REFRESH_NOTE_MS, type RefreshNote, staleAgeLabel } from "./status";
 import {
   createViewData,
-  popularDateAfter,
   type PerformerDataset,
+  popularDateAfter,
   type SceneDataset,
   type StudioDataset,
   type ViewData,
 } from "./view-data";
+import {
+  DEFAULT_VIEW,
+  isViewId,
+  renderView,
+  VIEWS,
+  type ViewDef,
+  type ViewId,
+  viewLabel,
+} from "./views";
+import { createWatchdog } from "./watchdog";
 
 const VIEW_PARAM = /[?&]view=([a-z]+)/i;
 const LOCATION_POLL_MS = 300;
@@ -155,7 +173,7 @@ function defaultSort(view: ViewId, persisted: SortKey): SortKey {
 }
 
 type Drill =
-  | { kind: "studio"; name: string; items: SceneItem[] }
+  | { kind: "studio"; id: string; name: string; items: SceneItem[] }
   | {
       kind: "performer";
       id: string;
@@ -599,7 +617,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       },
       onNavigate: (next) => setView(next),
       onOpenStudio: (group) => {
-        state.drill = { kind: "studio", name: group.name, items: group.items };
+        state.drill = { kind: "studio", id: group.id, name: group.name, items: group.items };
         state.pageByView[view] = 1;
         renderContent();
         scrollTop();
@@ -1179,14 +1197,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   /** 展开某位演员后把组头顶到视口上方（手风琴单开，页面高度骤减时不跑偏） */
   function stickGroupTop(stashId: string): void {
     let node: HTMLElement | null = null;
-    for (const candidate of content.querySelectorAll<HTMLElement>(".ssd-follow-group")) {
+    for (const candidate of content.querySelectorAll<HTMLElement>(".ssd-dp-fgrp")) {
       if (candidate.dataset.stashId === stashId) {
         node = candidate;
         break;
       }
     }
     if (node === null) return;
-    const head = node.querySelector<HTMLElement>(".ssd-follow-head") ?? node;
+    const head = node.querySelector<HTMLElement>(".ssd-dp-fgrp-head") ?? node;
     const rect = head.getBoundingClientRect();
     const y = Math.max(0, (window.scrollY || 0) + rect.top - 8);
     window.scrollTo(0, y);
@@ -1384,6 +1402,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   function renderDrill(drill: Drill): HTMLElement {
+    if (drill.kind === "studio") return renderStudioDrill(drill);
     const wrap = el("div", "ssd-drill");
     const bar = el("div", "ssd-drill-head");
     const back = el("button", "ssd-drill-back", "← " + tc("返回", "Back"));
@@ -1398,7 +1417,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     bar.append(back, title);
     wrap.appendChild(bar);
 
-    if (drill.kind === "performer" && drill.items === null) {
+    if (drill.items === null) {
       wrap.appendChild(
         drill.error === null
           ? loadingBox()
@@ -1406,8 +1425,86 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       );
       return wrap;
     }
-    const items = drill.kind === "studio" ? drill.items : (drill.items ?? []);
-    wrap.appendChild(pagedScenes(items, viewContext()));
+    wrap.appendChild(pagedScenes(drill.items, viewContext()));
+    return wrap;
+  }
+
+  /** 工作室钻取：原版是 pfhead 卡（封面 136 + 名称 + 状态行）+ 操作行（主页 + 计数分页）+ 网格 + 分页 */
+  function renderStudioDrill(drill: Extract<Drill, { kind: "studio" }>): HTMLElement {
+    const wrap = el("div", "ssd-drill ssd-dp-studio-drill");
+    const head = el("div", "ssd-dp-pfhead has-back");
+
+    const pic = el("div", "ssd-dp-studiopic");
+    // 只有本地 Stash 的数字 studio id 才有封面 / 站内主页；源站 id（UUID）会 404
+    const local = /^\d+$/.test(drill.id);
+    if (local) {
+      const img = document.createElement("img");
+      img.className = "ssd-dp-pfavatar ssd-dp-pfavatar--studio";
+      img.loading = "lazy";
+      img.alt = drill.name;
+      img.src = appUrl("/studio/" + drill.id + "/image");
+      img.addEventListener("error", () => img.remove());
+      pic.appendChild(img);
+    }
+
+    const info = el("div", "ssd-dp-pfinfo");
+    const name = el("div", "ssd-dp-pfname");
+    name.textContent = drill.name;
+    const meta = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
+    const seg = el("span", "ssd-dp-statseg");
+    seg.textContent = tc(drill.items.length + " 部场景", drill.items.length + " scenes");
+    meta.appendChild(seg);
+    info.append(name, meta);
+
+    const back = el("button", "ssd-dp-extbtn");
+    back.type = "button";
+    back.title = tc("返回工作室列表", "Back to studios");
+    back.setAttribute("aria-label", back.title);
+    back.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>';
+    back.addEventListener("click", () => {
+      state.drill = null;
+      state.pageByView[state.view] = 1;
+      renderContent();
+    });
+    head.append(pic, info, back);
+    wrap.appendChild(head);
+
+    const ctx = viewContext();
+    const items = filterScenes(drill.items, ctx);
+    const pages = pageCount(items.length, ctx.perPage);
+    const page = clampPage(ctx.page, pages);
+    const start = (page - 1) * ctx.perPage;
+    const pageItems = items.slice(start, start + ctx.perPage);
+
+    const acts = el("div", "ssd-dp-pfactions");
+    if (local) {
+      const home = el("a", "ssd-dp-btn");
+      home.href = appUrl("/studios/" + drill.id);
+      home.target = "_blank";
+      home.rel = "noreferrer noopener";
+      home.textContent = tc("工作室主页", "Studio page");
+      acts.appendChild(home);
+    }
+    if (pages > 1) {
+      const row = el("div", "ssd-dp-headrow-pager");
+      row.appendChild(buildPager({ page, pages, total: items.length, onGo: ctx.onPage }));
+      acts.appendChild(row);
+    }
+    wrap.appendChild(acts);
+
+    wrap.appendChild(
+      pageItems.length === 0
+        ? stateBox(tc("没有匹配的场景", "No matching scenes"))
+        : ctx.mode === "list"
+          ? sceneRows(pageItems, ctx)
+          : cardGrid(pageItems, ctx),
+    );
+    if (pages > 1) {
+      wrap.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+    }
     return wrap;
   }
 

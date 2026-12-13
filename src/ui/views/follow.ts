@@ -9,11 +9,12 @@
  */
 import { tc } from "../../core/i18n";
 import { appUrl } from "../../core/url";
-import type { FollowGroup } from "../../domain/unread";
 import type { SceneItem } from "../../domain/scene";
+import type { FollowGroup } from "../../domain/unread";
 import { createFollowBtn } from "../components/follow-btn";
 import { openDialog } from "../dialogs/base";
 import { el } from "../dom";
+import { ICONS } from "../icons";
 import type { ViewContext } from "./context";
 import { blockedBy, cardGrid, filterScenes, sceneRows, stateBox } from "./shared";
 
@@ -23,7 +24,7 @@ function initial(name: string): string {
 }
 
 function avatarNode(group: FollowGroup): HTMLElement {
-  const wrap = el("div", "ssd-follow-avatar");
+  const wrap = el("div", "ssd-dp-fgrp-ava");
   const src = group.performer.image ?? "";
   if (src === "") {
     wrap.textContent = initial(group.performer.name);
@@ -108,13 +109,13 @@ function confirmMarkAll(ctx: ViewContext): void {
 }
 
 function importButton(ctx: ViewContext, compact: boolean): HTMLButtonElement {
-  const button = el("button", "ssd-follow-import");
+  const button = el("button", "ssd-dp-btn ghost ssd-follow-import");
   button.type = "button";
   const label = compact
     ? tc("从收藏导入", "Import favorites")
     : tc("从收藏导入关注", "Follow favorites");
-  button.innerHTML = '<span class="ssd-follow-import-icon">♥</span><span></span>';
-  const text = button.querySelector("span:last-child");
+  button.innerHTML = ICONS.heartFill + "<span></span>";
+  const text = button.querySelector("span");
   if (text) text.textContent = ctx.follow.busy ? tc("导入中…", "Importing…") : label;
   button.disabled = ctx.follow.busy;
   button.title = tc(
@@ -126,27 +127,27 @@ function importButton(ctx: ViewContext, compact: boolean): HTMLButtonElement {
 }
 
 function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
-  const wrap = el("section", "ssd-follow-group");
+  const wrap = el("section", "ssd-dp-fgrp");
   wrap.dataset.stashId = group.performer.stashId;
   const open = ctx.follow.openKey === group.performer.stashId;
   wrap.classList.toggle("is-open", open);
   wrap.classList.toggle("has-unread", group.unread > 0);
 
-  const head = el("div", "ssd-follow-head");
+  const head = el("div", "ssd-dp-fgrp-head");
   head.appendChild(avatarNode(group));
 
-  const info = el("div", "ssd-follow-info");
-  const name = el("div", "ssd-follow-name");
+  const info = el("div", "ssd-dp-fgrp-info");
+  const name = el("div", "ssd-dp-mini-name");
   name.textContent = group.performer.name || tc("未知演员", "Unknown");
-  const sub = el("div", "ssd-follow-sub");
+  const sub = el("div", "ssd-dp-mini-sub");
   sub.textContent = subText(group, ctx.follow.previewCounted);
   if (group.unread > 0) sub.classList.add("has-unread");
   info.append(name, sub);
   head.appendChild(info);
 
-  const acts = el("div", "ssd-follow-acts");
+  const acts = el("div", "ssd-dp-fgrp-acts");
   if (group.items.length > 0) {
-    const caret = el("button", "ssd-follow-caret" + (open ? " open" : ""));
+    const caret = el("button", "ssd-dp-fgrp-caret" + (open ? " open" : ""));
     caret.type = "button";
     caret.title = tc("展开 / 收起", "Expand / collapse");
     caret.setAttribute("aria-expanded", open ? "true" : "false");
@@ -160,18 +161,12 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
     acts.appendChild(caret);
   }
 
-  const details = el("button", "ssd-follow-details");
+  const details = el("button", "ssd-dp-btn tonal");
   details.type = "button";
   details.textContent = tc("详情", "Details");
   details.addEventListener("click", (event) => {
     event.stopPropagation();
-    ctx.onOpenPerformer({
-      id: group.performer.stashId,
-      name: group.performer.name,
-      gender: "",
-      sceneCount: group.items.length,
-      image: group.performer.image ?? "",
-    });
+    openPerformer(group, ctx);
   });
   acts.appendChild(details);
 
@@ -180,7 +175,7 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
     iconOnly: true,
     onToggle: () => ctx.onFollowUnfollow(group.performer.stashId),
   });
-  unfollow.el.classList.add("ssd-follow-unfollow");
+  unfollow.el.classList.add("ssd-dp-btn", "tonal", "danger", "icon-only");
   acts.appendChild(unfollow.el);
   head.appendChild(acts);
 
@@ -192,7 +187,7 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
 
   if (!open || group.items.length === 0) return wrap;
 
-  const body = el("div", "ssd-follow-body");
+  const body = el("div", "ssd-dp-fgrp-body");
   const items = groupItems(group, ctx);
   if (items.length === 0) {
     body.appendChild(
@@ -204,31 +199,20 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
     return wrap;
   }
 
-  const limit = ctx.perPage;
-  const page = items.slice(0, limit);
+  const page = items.slice(0, ctx.perPage);
   body.appendChild(ctx.mode === "list" ? sceneRows(page, ctx) : cardGrid(page, ctx));
-  if (items.length > limit) {
-    const rest = items.length - limit;
-    const more = el("button", "ssd-follow-more");
-    more.type = "button";
-    more.textContent = tc(
-      "仅显示前 " + limit + " 部，还有 " + rest + " 部 · 查看全部 →",
-      "Showing " + limit + " of " + items.length + " · View all →",
-    );
-    more.addEventListener("click", (event) => {
-      event.stopPropagation();
-      ctx.onOpenPerformer({
-        id: group.performer.stashId,
-        name: group.performer.name,
-        gender: "",
-        sceneCount: group.items.length,
-        image: group.performer.image ?? "",
-      });
-    });
-    body.appendChild(more);
-  }
   wrap.appendChild(body);
   return wrap;
+}
+
+function openPerformer(group: FollowGroup, ctx: ViewContext): void {
+  ctx.onOpenPerformer({
+    id: group.performer.stashId,
+    name: group.performer.name,
+    gender: "",
+    sceneCount: group.items.length,
+    image: group.performer.image ?? "",
+  });
 }
 
 export function renderFollowView(ctx: ViewContext): HTMLElement {
@@ -239,8 +223,8 @@ export function renderFollowView(ctx: ViewContext): HTMLElement {
     return wrap;
   }
 
-  const bar = el("div", "ssd-follow-bar");
-  const count = el("span", "ssd-follow-count");
+  const bar = el("div", "ssd-dp-followbar");
+  const count = el("span", "ssd-dp-pcount");
   count.textContent = tc(
     ctx.follow.groups.length + " 位关注 · " + ctx.follow.unread + " 部未读",
     ctx.follow.groups.length + " followed · " + ctx.follow.unread + " unread",
@@ -253,21 +237,16 @@ export function renderFollowView(ctx: ViewContext): HTMLElement {
     bar.appendChild(note);
   }
 
-  const acts = el("div", "ssd-follow-bar-acts");
+  const acts = el("div", "ssd-dp-followbar-acts");
   if (ctx.follow.unread > 0) {
-    const all = el("button", "ssd-follow-allread");
+    const all = el("button", "ssd-dp-btn primary icon-only ssd-dp-allread");
     all.type = "button";
-    all.textContent = tc("全部已读", "Mark all read");
-    all.title = tc("把关注页里的新作品全部标记为已读", "Mark every new scene as read");
+    all.innerHTML = ICONS.check;
+    all.title = tc("全部标记为已读", "Mark all as read");
+    all.setAttribute("aria-label", tc("全部标记为已读", "Mark all as read"));
     all.addEventListener("click", () => confirmMarkAll(ctx));
     acts.appendChild(all);
   }
-  const ignored = el("button", "ssd-follow-ignored");
-  ignored.type = "button";
-  ignored.textContent = tc("已忽略 " + ctx.ignoredCount, ctx.ignoredCount + " ignored");
-  ignored.title = tc("管理已忽略的场景 / 演员", "Manage ignored scenes and performers");
-  ignored.addEventListener("click", () => ctx.onOpenIgnored());
-  acts.appendChild(ignored);
   acts.appendChild(importButton(ctx, true));
   bar.appendChild(acts);
   wrap.appendChild(bar);

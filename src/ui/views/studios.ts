@@ -1,10 +1,13 @@
-/** 工作室：收藏工作室的合并列表（每组最多 6 条硬上限），组头可钻取 */
+/** 工作室：收藏工作室的筛选 chip 条 + 合并网格（每组最多 6 条硬上限），chip 可钻取 */
+
 import { tc } from "../../core/i18n";
-import type { StudioGroup } from "../page/view-data";
+import type { SceneItem } from "../../domain/scene";
 import { el } from "../dom";
+import type { StudioGroup } from "../page/view-data";
 import type { ViewContext } from "./context";
 import { blockedBy, cardGrid, filterScenes, sectionHead, stateBox } from "./shared";
 
+/** 总览模块用：单个工作室一行（组头 + 最多 limit 张卡），不是本页的合并网格 */
 export function studioSection(group: StudioGroup, ctx: ViewContext, limit: number): HTMLElement {
   const section = el("section", "ssd-studio-group");
   const items = filterScenes(group.items, ctx).slice(0, limit);
@@ -19,6 +22,26 @@ export function studioSection(group: StudioGroup, ctx: ViewContext, limit: numbe
       : cardGrid(items, ctx),
   );
   return section;
+}
+
+function chipNode(group: StudioGroup, ctx: ViewContext): HTMLElement {
+  const unread = group.items.filter((item) => ctx.isFollowUnread(item));
+  const chip = el("button", "ssd-dp-grpchip" + (unread.length > 0 ? " has-unread" : ""));
+  chip.type = "button";
+  const namewrap = el("span", "ssd-dp-grpchip-namewrap");
+  const name = el("span", "ssd-dp-grpchip-name");
+  name.textContent = group.name + " · " + group.items.length;
+  namewrap.appendChild(name);
+  chip.append(namewrap, el("span", "ssd-dp-grpchip-count"), el("span", "ssd-dp-grpchip-dot"));
+  if (unread.length > 0) {
+    chip.title = unread
+      .slice(0, 4)
+      .map((item) => item.title)
+      .filter((text) => text !== "")
+      .join(" ");
+  }
+  chip.addEventListener("click", () => ctx.onOpenStudio(group));
+  return chip;
 }
 
 export function renderStudiosView(ctx: ViewContext): HTMLElement {
@@ -40,8 +63,20 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
     );
     return wrap;
   }
+
+  const strip = el("div", "ssd-dp-grpstrip");
+  const merged: SceneItem[] = [];
   for (const group of groups) {
-    wrap.appendChild(studioSection(group, ctx, ctx.caps.studioListCapPerStudio));
+    strip.appendChild(chipNode(group, ctx));
+    merged.push(...filterScenes(group.items, ctx).slice(0, ctx.caps.studioListCapPerStudio));
   }
+  const head = el("div", "ssd-dp-headrow");
+  head.appendChild(strip);
+  wrap.appendChild(head);
+  wrap.appendChild(
+    merged.length === 0
+      ? stateBox(tc("没有匹配的场景", "No matching scenes"))
+      : cardGrid(merged, ctx),
+  );
   return wrap;
 }
