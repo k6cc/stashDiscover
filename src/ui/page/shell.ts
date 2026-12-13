@@ -14,7 +14,7 @@ import { readSettings } from "../../api/settings";
 import { ownedSceneKeys, performerCreate } from "../../api/stash";
 import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
-import { tc } from "../../core/i18n";
+import { isZh, tc } from "../../core/i18n";
 import { POLL_EVENT } from "../../core/poll";
 import { appUrl } from "../../core/url";
 import { type StorageLike, saveReturn, takeReturn } from "../../domain/back-stack";
@@ -1997,11 +1997,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       latest === null
         ? null
         : latest.items.filter((item) => !isOwnedItem(item) && !isIgnoredItem(item));
-    const sourceName =
-      latest?.sourceName ??
-      state.sources.find((source) => source.host === state.host)?.name ??
-      state.host ??
-      "—";
+    // 页头源名与原版一致：显示品牌名（JAVStash / TPDB），不是配置里填的 box 名
+    const activeSource = state.sources.find((source) => source.host === state.host);
+    const sourceEp = activeSource?.endpoint ?? latest?.host ?? state.host ?? "";
+    const sourceName = sourceEp === "" ? "—" : boxBrandName(sourceEp, activeSource?.name ?? "");
     header.update({
       counts: {
         scenes: visible === null ? null : visible.length,
@@ -2862,6 +2861,51 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return VIEWS.find((view) => view.id === state.view) ?? (VIEWS[0] as ViewDef);
   }
 
+  /** 多选计数用：本页可选项键集（卡片与列表行都带 data-key，原版 pageSelItems 同口径） */
+  function pageSelectKeys(): Set<string> {
+    const keys = new Set<string>();
+    for (const node of document.querySelectorAll<HTMLElement>(
+      ".ssd-dp-page .scene-card, .ssd-dp-page .ssd-dp-row",
+    )) {
+      const key = node.dataset.key ?? "";
+      if (key !== "") keys.add(key);
+    }
+    if (state.view === "performers") {
+      const endpoint = currentEndpoint();
+      for (const node of document.querySelectorAll<HTMLElement>(
+        ".ssd-perf-grid .ssd-dp-mini[data-perf-id]",
+      )) {
+        const id = node.dataset.perfId ?? "";
+        if (id !== "") keys.add(performerKey(endpoint, id));
+      }
+    }
+    return keys;
+  }
+
+  /** 原版同款计数：已选 N · 本页 M 项 / 其中 X 项不在列表里 / 场景 X · 演员 Y */
+  function renderSelCount(): void {
+    const count = picker.size();
+    const pageKeys = pageSelectKeys();
+    let onList = 0;
+    for (const key of picker.keys()) if (pageKeys.has(key)) onList += 1;
+    const offList = Math.max(0, count - onList);
+    const sceneN = selectedScenes.size;
+    const perfN = selectedPerfs.size;
+    const label = el("span", "ssd-dp-selcount-lb");
+    label.textContent = tc("已选", "Selected");
+    const strong = el("b");
+    strong.textContent = String(count);
+    const mix = el("i");
+    mix.textContent =
+      sceneN > 0 && perfN > 0
+        ? "· " +
+          tc("场景 " + sceneN + " · 演员 " + perfN, sceneN + " scenes · " + perfN + " performers")
+        : offList > 0
+          ? "· " + tc("其中 " + offList + " 项不在列表里", offList + " not in this list")
+          : "· " + tc("本页 " + pageKeys.size + " 项", pageKeys.size + " on page");
+    selCount.replaceChildren(...(isZh() ? [label, strong, mix] : [strong, label, mix]));
+  }
+
   function render(): void {
     for (const [id, button] of tabButtons) {
       const active = id === state.view;
@@ -2888,8 +2932,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (selectedScenes.size > 0) selectedScenes.clear();
     }
     if (selecting) {
-      const count = picker.size();
-      selCount.textContent = tc("已选 " + count + " 项", count + " selected");
       selAll.textContent = tc("全选本页", "Select page");
       selExit.textContent = tc("退出多选（Esc）", "Exit selection (Esc)");
       // 演员动作按子源分流：本地有更新只关注；共同出演 / 热门榜只入库
@@ -2923,6 +2965,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     scheduleNoteExpiry();
     renderHeaderAndToolbar();
     renderContent();
+    // 计数依赖本页实际渲染出的卡（本页 N 项），必须在 renderContent 之后算
+    if (selecting) renderSelCount();
   }
 
   // ── 刷新（镜像 + 当前视图的源站数据集）──────────────────────────────────

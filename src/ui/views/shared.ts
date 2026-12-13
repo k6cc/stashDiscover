@@ -67,6 +67,7 @@ export function sceneRows(
   rows.dataset.csize = String(ctx.csize);
   for (const item of items) {
     const row = el("article", "ssd-dp-row");
+    row.dataset.key = `${item.host}:${item.id}`;
     const selected = ctx.isSelected(item);
     row.classList.toggle("is-selecting", ctx.selecting);
     row.classList.toggle("is-selected", selected);

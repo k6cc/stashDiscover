@@ -43,12 +43,15 @@ export function boxPerformerUrl(endpoint: string, performerId: string): string {
   return boxWebBase(endpoint) + "/performers/" + performerId;
 }
 
-/** 源站品牌名：javstash.org → JAVStash；未知主机回裸主机 */
-export function boxBrandName(endpoint: string): string {
+/**
+ * 源站品牌名：javstash.org → JAVStash；未知主机回 fallback（原版 brandNameForEndpoint
+ * 第二参同口径，box 的自定义名优先于裸主机），fallback 为空再回裸主机。
+ */
+export function boxBrandName(endpoint: string, fallback = ""): string {
   const host = hostOf(endpoint)
     .replace(/^www\./i, "")
     .toLowerCase();
-  return BOX_BRANDS[host] ?? host;
+  return BOX_BRANDS[host] ?? (fallback.trim() !== "" ? fallback : host);
 }
 
 /**

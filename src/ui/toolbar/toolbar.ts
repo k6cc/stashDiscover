@@ -5,6 +5,7 @@
  * 宽度判定沿用旧实现：先量控件组的自然宽度，装不下就收成「搜索 + 标签 + 更多」，
  * 点「更多」把控件组落到第二行；点面板外或按 Esc 收回。
  */
+import { boxBrandName } from "../../core/endpoints";
 import { tc } from "../../core/i18n";
 import {
   type CardSize,
@@ -276,9 +277,9 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       sourceSelect.replaceChildren();
       for (const source of sources) {
         const option = document.createElement("option");
-        // 值一律用 endpoint（与设置面板同一口径），显示品牌名
+        // 值一律用 endpoint（与设置面板同一口径），显示品牌名（原版同口径）
         option.value = source.endpoint;
-        option.textContent = source.name || source.host;
+        option.textContent = boxBrandName(source.endpoint, source.name) || source.host;
         sourceSelect.appendChild(option);
       }
     }

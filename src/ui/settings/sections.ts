@@ -5,6 +5,7 @@
  * 所有写入都通过外壳的 `onSettings`（或入库偏好自己保存），写完后不刷新页面即可生效。
  */
 
+import { boxBrandName } from "../../core/endpoints";
 import { describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import type { OverviewModule } from "../../domain/datasets";
@@ -62,7 +63,7 @@ const CAP_LABELS: { key: keyof Caps; zh: string; en: string }[] = [
   { key: "latestCapPerActor", zh: "最新列表单个演员场景数", en: "Latest scenes per performer" },
   {
     key: "studioListCapPerStudio",
-    zh: "工作室列表单个工作室场景数",
+    zh: "工作室列表工作室场景数",
     en: "Studio-list scenes per studio",
   },
 ];
@@ -231,7 +232,7 @@ function appendGeneralRows(box: HTMLElement, ctx: ViewContext): void {
 
 /** 通用第一行：查询源 */
 function appendSourceRow(box: HTMLElement, ctx: ViewContext): void {
-  const row = settingRow(tc("当前源", "Current source"));
+  const row = settingRow(tc("查询源", "Data source"));
   if (ctx.settings.sources.length === 0) {
     const empty = el("span", "ssd-set-hint");
     empty.textContent = tc("还没有配置 stash-box 源", "No stash-box source configured yet");
@@ -242,7 +243,10 @@ function appendSourceRow(box: HTMLElement, ctx: ViewContext): void {
       ctx.settings.sources[0];
     row.control.appendChild(
       selectControl(
-        ctx.settings.sources.map((source) => ({ value: source.endpoint, label: source.name })),
+        ctx.settings.sources.map((source) => ({
+          value: source.endpoint,
+          label: boxBrandName(source.endpoint, source.name),
+        })),
         current?.endpoint ?? "",
         (endpoint) => {
           const picked = ctx.settings.sources.find((source) => source.endpoint === endpoint);
@@ -257,7 +261,7 @@ function appendSourceRow(box: HTMLElement, ctx: ViewContext): void {
 
 /** 通用第二行：镜像占用 + 重建（含说明） */
 function appendMirrorRows(box: HTMLElement, ctx: ViewContext): void {
-  const row = settingRow(tc("镜像占用", "Mirror usage"));
+  const row = settingRow(tc("本地镜像", "Local mirror"));
   const info = el("span", "ssd-set-mirrorinfo", tc("读取中…", "Loading…"));
   row.control.appendChild(info);
 
@@ -268,8 +272,8 @@ function appendMirrorRows(box: HTMLElement, ctx: ViewContext): void {
     icon: ICONS.rebuild,
     danger: true,
     title: tc(
-      "清掉服务端这份源的镜像，再回源站整份重取；本机块在成功前不动",
-      "Drop the server mirror for this source and refetch everything; local blocks stay until it succeeds",
+      "清掉本浏览器的镜像，再让服务端回源站整份重取（网络慢时可能要几十秒）",
+      "Drop this browser's mirror and have the server refetch everything from the source (can take a while)",
     ),
     onConfirm: async () => {
       try {
@@ -297,7 +301,7 @@ function appendMirrorRows(box: HTMLElement, ctx: ViewContext): void {
   box.appendChild(
     hint(
       tc(
-        "平时只补变化的块。清过浏览器数据或换设备，是把服务端那份整份读回本地（不查源站）。",
+        "平时只补变化的块。清过浏览器数据或换了设备，是把服务端那份整份读回本地（不查源站）。",
         "Normally only changed blocks are fetched. Clearing site data or switching devices pulls the server copy in full (no source queries).",
       ),
     ),
