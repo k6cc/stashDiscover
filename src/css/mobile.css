@@ -62,6 +62,34 @@
     height: 108px;
   }
 
+  /* 钻取头：内边距 / 间距收一档，信息列基准宽收小，名字仍留在头像右侧 */
+  .ssd-dp-pfhead {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .ssd-dp-pfinfo {
+    flex-basis: 140px;
+  }
+
+  .ssd-dp-pfflag {
+    left: 4px;
+    bottom: 4px;
+    padding: 0 2px;
+  }
+
+  .ssd-dp-pfflag img {
+    width: 16px;
+    height: 11px;
+  }
+
+  /* 动作行放不下时：顶部分页整行落到按钮下方并靠右 */
+  .ssd-dp-pfactions > .ssd-dp-headrow-pager {
+    flex-basis: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+
   /* 关注分组：头像 44、组头 10px 内边距、按钮小一档（原版窄屏档） */
   .ssd-dp-fgrp-head {
     gap: 10px;

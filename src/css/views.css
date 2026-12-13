@@ -332,7 +332,9 @@
 /* ─── 工作室钻取（原版 .ssd-dp-pfhead / .ssd-dp-pfactions） ─────────────── */
 
 .ssd-dp-pfhead {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding: 16px;
@@ -366,6 +368,7 @@
 }
 
 .ssd-dp-pfpic {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -386,8 +389,40 @@
   object-fit: cover;
 }
 
+/* 国旗徽标：叠在头像左下角（无底色，靠 text-shadow 描边 + 图片柔影） */
+.ssd-dp-pfflag {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  letter-spacing: 0.5px;
+  text-shadow:
+    -0.5px -0.5px 0 rgb(0 0 0 / 90%),
+    0.5px -0.5px 0 rgb(0 0 0 / 90%),
+    -0.5px 0.5px 0 rgb(0 0 0 / 90%),
+    0.5px 0.5px 0 rgb(0 0 0 / 90%),
+    0 0 2px rgb(0 0 0 / 70%),
+    0 0 4px rgb(0 0 0 / 45%);
+  border-radius: 3px;
+}
+
+.ssd-dp-pfflag img {
+  display: block;
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
+}
+
 .ssd-dp-pfinfo {
-  flex: 1 1 auto;
+  flex: 1 1 240px;
   min-width: 0;
 }
 
@@ -405,7 +440,67 @@
 .ssd-dp-pfmeta {
   margin-top: 4px;
   font-size: 13px;
+  color: var(--ssd-tx2);
+}
+
+/* 三行可空：没数据整行不占位（别留空尾巴） */
+.ssd-dp-pfalias:empty,
+.ssd-dp-pfgender:empty,
+.ssd-dp-pfstat:empty {
+  display: none;
+}
+
+.ssd-dp-pfalias {
   color: var(--ssd-tx3);
+}
+
+/* 性别符号贴紧文字：符号上色后不再靠「 · 」分隔 */
+.ssd-dp-pfsex {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ssd-dp-pfsex .ssd-dp-gm {
+  font-size: 13px;
+}
+
+.ssd-dp-gm {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.ssd-dp-gm svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+
+.ssd-dp-gm.gm-f {
+  color: #e2649e;
+}
+
+.ssd-dp-gm.gm-m {
+  color: #4d9fe0;
+}
+
+.ssd-dp-gm.gm-x {
+  color: #a173d8;
+}
+
+/* 别名多的 +N 徽标（原版 .ssd-find-badge 同款描边小框） */
+.ssd-dp-pfmore {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 15px;
+  vertical-align: 1px;
+  border: 1px solid rgb(128 128 128 / 45%);
+  border-radius: 3px;
 }
 
 .ssd-dp-statseg {
@@ -417,7 +512,14 @@
   vertical-align: bottom;
 }
 
+.ssd-dp-pfstat {
+  color: var(--ssd-tx3);
+}
+
 .ssd-dp-extbtn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
   display: flex;
   flex: none;
   align-items: center;
@@ -425,6 +527,7 @@
   width: 32px;
   height: 32px;
   padding: 0;
+  font-family: inherit;
   color: var(--ssd-tx2);
   background: var(--ssd-panel2);
   border: 0;
@@ -451,6 +554,84 @@
 
 .ssd-dp-pfactions .ssd-pager {
   margin: 0;
+}
+
+/* 演员 / 工作室钻取：动作按钮与顶部分页同一行，分页靠右 */
+.ssd-dp-pfactions > .ssd-dp-headrow-pager {
+  margin-left: auto;
+}
+
+/* 关注按钮：爱心比正文放大一号 + 白里透粉；已关注整颗转粉实心 */
+.ssd-dp-heart {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  line-height: 1;
+  color: color-mix(in srgb, #fff 78%, var(--ssd-ma));
+}
+
+.ssd-dp-heart svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.ssd-dp-btn.loved {
+  color: color-mix(in srgb, #fff 90%, var(--ssd-ma));
+  background: var(--ssd-ma);
+  border-color: var(--ssd-ma);
+}
+
+.ssd-dp-btn.loved:hover:not(:disabled) {
+  color: #fff;
+  background: var(--ssd-ma);
+  border-color: var(--ssd-ma);
+}
+
+.ssd-dp-btn.loved .ssd-dp-heart {
+  color: color-mix(in srgb, #fff 92%, var(--ssd-ma));
+}
+
+/* 实心中性按钮（忽略 / 设置页动作）：与描边档靠明度区分 */
+.ssd-dp-btn.solid {
+  color: var(--ssd-hi);
+  background: var(--ssd-ui3);
+  border-color: var(--ssd-ui3);
+}
+
+.ssd-dp-btn.solid:hover:not(:disabled) {
+  color: var(--ssd-hi);
+  filter: brightness(1.16);
+}
+
+/* 忽略演员：禁止图案深红，hover / 二次确认态整颗转红 */
+.ssd-dp-banbtn .ssd-dp-banico {
+  display: inline-flex;
+  color: var(--ssd-re-d);
+}
+
+.ssd-dp-banbtn .ssd-dp-banico svg {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+}
+
+.ssd-dp-banbtn:hover:not(.danger) {
+  color: var(--ssd-hi);
+  border-color: var(--ssd-re);
+}
+
+.ssd-dp-btn.solid.danger {
+  color: #fff;
+  background: var(--ssd-re);
+  border-color: var(--ssd-re);
+}
+
+.ssd-dp-btn.solid.danger .ssd-dp-banico {
+  color: #fff;
 }
 
 .ssd-dp-headrow-pager {
@@ -501,7 +682,7 @@
   text-decoration: none;
   white-space: nowrap;
   background: var(--ssd-ui);
-  border: 0.667px solid transparent;
+  border: 0.667px solid var(--ssd-ui3);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -511,6 +692,7 @@
   flex: none;
   width: 14px;
   height: 14px;
+  margin: 0;
 }
 
 /* 图标槽：前导图标 / 尾随图标（「在源站打开」的箭头在文字右侧） */
@@ -521,6 +703,8 @@
 }
 
 .ssd-dp-btn:hover:not(:disabled) {
+  color: var(--ssd-hi);
+  border-color: var(--ssd-edge);
   filter: brightness(1.07);
 }
 
