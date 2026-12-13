@@ -8,7 +8,12 @@
 import { describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import type { OverviewModule } from "../../domain/datasets";
-import type { BadgePos, Caps } from "../../domain/settings-prefs";
+import {
+  type BadgePos,
+  type Caps,
+  moveOverviewPair,
+  setOverviewMerge,
+} from "../../domain/settings-prefs";
 import {
   type ImportTriState,
   readSceneImportPrefs,
@@ -63,45 +68,76 @@ function overviewSection(ctx: ViewContext): HTMLElement[] {
   const box = settingBox();
   const layout = ctx.settings.overview;
 
+  // 并排开关（原版默认开）：打开时先把热门 / 即将发布挪成相邻
+  const mergeRow = settingRow(tc("热门与即将发布并排一行", "Trending and Upcoming side by side"));
+  mergeRow.control.appendChild(
+    switchToggle(
+      layout.merge,
+      (on) => {
+        ctx.onSettings({ overview: setOverviewMerge(layout, on) });
+      },
+      tc("并排显示", "Side by side"),
+    ),
+  );
+  box.appendChild(mergeRow.row);
+
+  // 并排开启时「即将发布」并入热门那一行：一个开关 / 一对上下移
+  const paired = layout.merge;
   layout.order.forEach((id, index) => {
+    if (paired && id === "preview") return;
+    const isPair = paired && id === "trending";
     const meta = MODULE_META[id];
-    const row = settingRow(tc(meta.zh, meta.en), "ssd-set-mod");
+    const label = isPair ? tc("热门与即将发布", "Trending & Upcoming") : tc(meta.zh, meta.en);
+    const row = settingRow(label, "ssd-set-mod");
     row.row.dataset.mod = id;
     row.name.innerHTML = "";
     const icon = el("span", "ssd-set-modico", meta.icon);
-    row.name.append(icon, document.createTextNode(tc(meta.zh, meta.en)));
-    row.setOff(layout.enabled[id] === false);
+    row.name.append(icon, document.createTextNode(label));
+    const on = isPair
+      ? layout.enabled.trending !== false && layout.enabled.preview !== false
+      : layout.enabled[id] !== false;
+    row.setOff(!on);
 
     const up = el("button", "ssd-set-move", "↑");
     up.type = "button";
     up.title = tc("上移", "Move up");
-    up.setAttribute("aria-label", tc("上移 " + tc(meta.zh, meta.en), "Move up " + meta.en));
-    up.disabled = index === 0;
-    up.addEventListener("click", () => {
-      ctx.onSettings({ overview: move(ctx, id, -1) });
-    });
-
+    up.setAttribute("aria-label", tc("上移 " + label, "Move up " + label));
     const down = el("button", "ssd-set-move", "↓");
     down.type = "button";
     down.title = tc("下移", "Move down");
-    down.setAttribute("aria-label", tc("下移 " + tc(meta.zh, meta.en), "Move down " + meta.en));
-    down.disabled = index === layout.order.length - 1;
-    down.addEventListener("click", () => {
-      ctx.onSettings({ overview: move(ctx, id, 1) });
-    });
+    down.setAttribute("aria-label", tc("下移 " + label, "Move down " + label));
+    if (isPair) {
+      const lo = Math.min(layout.order.indexOf("trending"), layout.order.indexOf("preview"));
+      const hi = Math.max(layout.order.indexOf("trending"), layout.order.indexOf("preview"));
+      up.disabled = lo <= 0;
+      down.disabled = hi < 0 || hi >= layout.order.length - 1;
+      up.addEventListener("click", () => {
+        ctx.onSettings({ overview: moveOverviewPair(layout, "trending", "preview", -1) });
+      });
+      down.addEventListener("click", () => {
+        ctx.onSettings({ overview: moveOverviewPair(layout, "trending", "preview", 1) });
+      });
+    } else {
+      up.disabled = index === 0;
+      down.disabled = index === layout.order.length - 1;
+      up.addEventListener("click", () => {
+        ctx.onSettings({ overview: move(ctx, id, -1) });
+      });
+      down.addEventListener("click", () => {
+        ctx.onSettings({ overview: move(ctx, id, 1) });
+      });
+    }
 
     row.control.append(
       switchToggle(
-        layout.enabled[id] !== false,
-        (on) => {
-          ctx.onSettings({
-            overview: {
-              order: layout.order.slice(),
-              enabled: { ...layout.enabled, [id]: on },
-            },
-          });
+        on,
+        (next) => {
+          const enabled = isPair
+            ? { ...layout.enabled, trending: next, preview: next }
+            : { ...layout.enabled, [id]: next };
+          ctx.onSettings({ overview: { ...layout, order: layout.order.slice(), enabled } });
         },
-        tc(meta.zh, meta.en),
+        label,
       ),
       up,
       down,
@@ -129,7 +165,7 @@ function move(ctx: ViewContext, id: OverviewModule, delta: number) {
   if (index < 0 || target < 0 || target >= order.length) return layout;
   order.splice(index, 1);
   order.splice(target, 0, id);
-  return { order, enabled: { ...layout.enabled } };
+  return { ...layout, order, enabled: { ...layout.enabled } };
 }
 
 function generalSection(ctx: ViewContext): HTMLElement[] {

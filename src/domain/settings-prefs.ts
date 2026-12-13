@@ -75,6 +75,8 @@ export function normalizeBadgePos(value: unknown): BadgePos {
 export interface OverviewLayout {
   order: OverviewModule[];
   enabled: Record<OverviewModule, boolean>;
+  /** 热门 ∥ 即将发布相邻时并排一行（原版 mergeTrendPreview，默认开） */
+  merge: boolean;
 }
 
 function isModule(value: unknown): value is OverviewModule {
@@ -119,6 +121,7 @@ function normalizeOrder(value: unknown): OverviewModule[] {
 export function overviewLayoutFromPrefs(prefs: {
   overviewOrder?: unknown;
   overviewModules?: unknown;
+  mergeTrendPreview?: unknown;
 }): OverviewLayout {
   const enabled = Object.fromEntries(OVERVIEW_MODULES.map((id) => [id, true])) as Record<
     OverviewModule,
@@ -130,7 +133,11 @@ export function overviewLayoutFromPrefs(prefs: {
       if (typeof raw[id] === "boolean") enabled[id] = raw[id];
     }
   }
-  return { order: normalizeOrder(prefs.overviewOrder), enabled };
+  return {
+    order: normalizeOrder(prefs.overviewOrder),
+    enabled,
+    merge: prefs.mergeTrendPreview !== false,
+  };
 }
 
 export function toggleOverviewModule(
@@ -138,7 +145,61 @@ export function toggleOverviewModule(
   id: OverviewModule,
   on: boolean,
 ): OverviewLayout {
-  return { order: layout.order.slice(), enabled: { ...layout.enabled, [id]: on } };
+  return { ...layout, order: layout.order.slice(), enabled: { ...layout.enabled, [id]: on } };
+}
+
+/** 把两个模块挪成相邻（保留它们原有的先后），顺序里缺一个就原样返回 */
+function pairAdjacent(
+  order: readonly OverviewModule[],
+  a: OverviewModule,
+  b: OverviewModule,
+): OverviewModule[] {
+  const out = order.slice();
+  const ia = out.indexOf(a);
+  const ib = out.indexOf(b);
+  if (ia < 0 || ib < 0 || Math.abs(ia - ib) === 1) return out;
+  const first = ia < ib ? a : b;
+  const second = first === a ? b : a;
+  out.splice(out.indexOf(second), 1);
+  out.splice(out.indexOf(first) + 1, 0, second);
+  return out;
+}
+
+/** 并排开关：打开时先把热门 / 即将发布挪成相邻（原版同口径） */
+export function setOverviewMerge(layout: OverviewLayout, on: boolean): OverviewLayout {
+  return {
+    ...layout,
+    order: on ? pairAdjacent(layout.order, "trending", "preview") : layout.order.slice(),
+    enabled: { ...layout.enabled },
+    merge: on,
+  };
+}
+
+/** 并排时「上移 / 下移」整对一起动，越界原样返回 */
+export function moveOverviewPair(
+  layout: OverviewLayout,
+  a: OverviewModule,
+  b: OverviewModule,
+  delta: number,
+): OverviewLayout {
+  const order = pairAdjacent(layout.order, a, b);
+  const ia = order.indexOf(a);
+  const ib = order.indexOf(b);
+  if (ia < 0 || ib < 0) return layout;
+  const start = Math.min(ia, ib);
+  const end = Math.max(ia, ib);
+  const target = delta < 0 ? start - 1 : end + 1;
+  if (target < 0 || target >= order.length) return layout;
+  if (delta < 0) {
+    const prev = order.splice(start - 1, 1)[0];
+    if (prev === undefined) return layout;
+    order.splice(end, 0, prev);
+  } else {
+    const next = order.splice(end + 1, 1)[0];
+    if (next === undefined) return layout;
+    order.splice(start, 0, next);
+  }
+  return { ...layout, order, enabled: { ...layout.enabled } };
 }
 
 /** 上移 / 下移一位；越界原样返回 */
@@ -154,7 +215,7 @@ export function moveOverviewModule(
   if (target < 0 || target >= order.length) return layout;
   order.splice(index, 1);
   order.splice(target, 0, id);
-  return { order, enabled: { ...layout.enabled } };
+  return { ...layout, order, enabled: { ...layout.enabled } };
 }
 
 /** 只保留启用模块，按用户顺序 */

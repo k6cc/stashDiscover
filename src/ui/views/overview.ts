@@ -21,6 +21,46 @@ import { studioSection } from "./studios";
 
 const MODULE_LIMIT = 12;
 
+/** 每个模块默认展示几行（原版 DEFAULT_ROWS：有新发布的演员 1 / 最新发布 2 / 其余 1） */
+const MODULE_ROWS: Record<OverviewModule, number> = {
+  actors: 1,
+  latest: 2,
+  trending: 1,
+  preview: 1,
+  studios: 1,
+  performers: 1,
+};
+
+type TrimJob = { grid: HTMLElement; rows: number };
+const trimQueue: TrimJob[] = [];
+
+/** 行数裁剪要等真实布局（列数由 CSS 决定），挂在下一帧统一做 */
+function queueTrim(grid: HTMLElement, rows: number): void {
+  trimQueue.push({ grid, rows });
+}
+
+/** 按实际列数把网格裁到 N 行（原版 trimRows 同口径） */
+function trimGridRows(grid: HTMLElement, rows: number): void {
+  const kids = [...grid.children] as HTMLElement[];
+  if (kids.length === 0) return;
+  const top = kids[0]?.offsetTop ?? 0;
+  let cols = 0;
+  for (const kid of kids) {
+    if (kid.offsetTop !== top) break;
+    cols += 1;
+  }
+  const keep = Math.max(1, cols) * Math.max(1, rows);
+  for (const kid of kids.slice(keep)) kid.remove();
+}
+
+function flushTrims(): void {
+  if (trimQueue.length === 0) return;
+  const jobs = trimQueue.splice(0);
+  requestAnimationFrame(() => {
+    for (const job of jobs) trimGridRows(job.grid, job.rows);
+  });
+}
+
 function moduleShell(
   title: string,
   note: string | null,
@@ -122,6 +162,7 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
     .slice(0, MODULE_LIMIT)
     .filter((group: PerformerSceneGroup) => group.id !== "")
     .map((group) => group.id);
+  queueTrim(grid, MODULE_ROWS.actors);
   void ctx.performerImages(ids).then((map) => {
     for (const group of groups.slice(0, MODULE_LIMIT)) {
       const url = map[group.id];
@@ -151,10 +192,12 @@ function latestBlock(ctx: ViewContext): HTMLElement {
     ctx.onNavigate("latest"),
   );
   if (blocked !== null) body.appendChild(blocked);
-  else
-    body.appendChild(
-      items.length === 0 ? stateBox(tc("还没有数据", "No data yet")) : cardGrid(items, ctx),
-    );
+  else if (items.length === 0) body.appendChild(stateBox(tc("还没有数据", "No data yet")));
+  else {
+    const grid = cardGrid(items, ctx);
+    body.appendChild(grid);
+    queueTrim(grid, MODULE_ROWS.latest);
+  }
   return section;
 }
 
@@ -173,12 +216,13 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
   if (blocked !== null) body.appendChild(blocked);
   else if (skip)
     body.appendChild(stateBox(tc("这个源不提供热度榜", "No trending list on this source")));
-  else
-    body.appendChild(
-      items.length === 0
-        ? stateBox(tc("这个列表还是空的", "This list is empty"))
-        : cardGrid(items, ctx, { showRank: true }),
-    );
+  else if (items.length === 0)
+    body.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
+  else {
+    const grid = cardGrid(items, ctx, { showRank: true });
+    body.appendChild(grid);
+    queueTrim(grid, MODULE_ROWS.trending);
+  }
   return section;
 }
 
@@ -196,9 +240,12 @@ function previewBlock(ctx: ViewContext): HTMLElement {
     ICONS.calendar,
     () => ctx.onNavigate("latest"),
   );
-  body.appendChild(
-    items.length === 0 ? stateBox(tc("暂无预告", "No upcoming releases")) : cardGrid(items, ctx),
-  );
+  if (items.length === 0) body.appendChild(stateBox(tc("暂无预告", "No upcoming releases")));
+  else {
+    const grid = cardGrid(items, ctx);
+    body.appendChild(grid);
+    queueTrim(grid, MODULE_ROWS.preview);
+  }
   return section;
 }
 
@@ -230,6 +277,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     const grid = el("div", "ssd-perf-grid mini");
     for (const performer of list) grid.appendChild(performerCard(performer, ctx, { module: true }));
     body.appendChild(grid);
+    queueTrim(grid, MODULE_ROWS.performers);
   }
   return section;
 }
@@ -263,9 +311,27 @@ const BLOCKS: Record<OverviewModule, (ctx: ViewContext) => HTMLElement> = {
 
 export function renderOverviewView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-overview");
-  for (const id of ctx.overview.order) {
-    if (ctx.overview.enabled[id] === false) continue;
+  const ids = ctx.overview.order.filter((id) => ctx.overview.enabled[id] !== false);
+  let index = 0;
+  while (index < ids.length) {
+    const id = ids[index];
+    const next = ids[index + 1];
+    if (id === undefined) break;
+    // 热门 ∥ 即将发布相邻时并排（关掉并排或被排序拆开就各自全宽）
+    const paired =
+      ctx.overview.merge &&
+      next !== undefined &&
+      ((id === "trending" && next === "preview") || (id === "preview" && next === "trending"));
+    if (paired && next !== undefined) {
+      const duo = el("div", "ssd-dp-duo");
+      duo.appendChild(BLOCKS[id](ctx));
+      duo.appendChild(BLOCKS[next](ctx));
+      wrap.appendChild(duo);
+      index += 2;
+      continue;
+    }
     wrap.appendChild(BLOCKS[id](ctx));
+    index += 1;
   }
   if (wrap.childElementCount === 0) {
     wrap.appendChild(
@@ -277,6 +343,7 @@ export function renderOverviewView(ctx: ViewContext): HTMLElement {
       ),
     );
   }
+  flushTrims();
   return wrap;
 }
 

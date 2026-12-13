@@ -6,9 +6,11 @@ import {
   enabledOverviewModules,
   lookbackStart,
   moveOverviewModule,
+  moveOverviewPair,
   normalizeBadgePos,
   normalizeLookbackDays,
   overviewLayoutFromPrefs,
+  setOverviewMerge,
   toggleOverviewModule,
 } from "../../../src/domain/settings-prefs";
 
@@ -133,5 +135,54 @@ describe("总览模块布局", () => {
     ]);
     expect(moveOverviewModule(layout, "actors", -1)).toBe(layout);
     expect(moveOverviewModule(layout, "performers", 1)).toBe(layout);
+  });
+
+  it("并排默认开；打开时热门与即将发布挪成相邻", () => {
+    expect(overviewLayoutFromPrefs({}).merge).toBe(true);
+    expect(overviewLayoutFromPrefs({ mergeTrendPreview: false }).merge).toBe(false);
+
+    const split = overviewLayoutFromPrefs({
+      overviewOrder: ["actors", "latest", "studios", "trending", "performers", "preview"],
+    });
+    const merged = setOverviewMerge(split, true);
+    expect(merged.order).toEqual([
+      "actors",
+      "latest",
+      "studios",
+      "trending",
+      "preview",
+      "performers",
+    ]);
+    expect(merged.merge).toBe(true);
+    expect(setOverviewMerge(merged, false).merge).toBe(false);
+  });
+
+  it("并排时整对上下移，越界原样返回", () => {
+    const layout = overviewLayoutFromPrefs({});
+    expect(moveOverviewPair(layout, "trending", "preview", 1).order).toEqual([
+      "actors",
+      "latest",
+      "studios",
+      "trending",
+      "preview",
+      "performers",
+    ]);
+    expect(moveOverviewPair(layout, "trending", "preview", -1).order).toEqual([
+      "actors",
+      "trending",
+      "preview",
+      "latest",
+      "studios",
+      "performers",
+    ]);
+    const top = moveOverviewPair(
+      overviewLayoutFromPrefs({
+        overviewOrder: ["trending", "preview", "actors", "latest", "studios", "performers"],
+      }),
+      "trending",
+      "preview",
+      -1,
+    );
+    expect(top.order).toEqual(["trending", "preview", "actors", "latest", "studios", "performers"]);
   });
 });

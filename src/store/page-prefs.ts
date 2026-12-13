@@ -40,6 +40,8 @@ export interface PagePrefs {
   /** 总览模块开关与顺序（enabled 以 id 为键；order 是 id 数组） */
   overviewModules?: Record<string, boolean>;
   overviewOrder?: string[];
+  /** 热门 ∥ 即将发布相邻时并排一行（默认开；旧实现同名键） */
+  mergeTrendPreview?: boolean;
 }
 
 export function readPagePrefs(): PagePrefs {

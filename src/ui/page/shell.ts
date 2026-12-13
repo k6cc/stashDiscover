@@ -902,6 +902,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         !persistPrefs({
           overviewOrder: patch.overview.order,
           overviewModules: patch.overview.enabled,
+          mergeTrendPreview: patch.overview.merge,
         })
       ) {
         return;
