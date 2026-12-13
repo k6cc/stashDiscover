@@ -94,6 +94,11 @@
     gap: 10px;
   }
 
+  /* 发现演员：窄屏在子 tab 右侧补一套顶部分页（宽屏只留底部） */
+  .ssd-dp-headrow-pager.is-narrow-only {
+    display: flex;
+  }
+
   /* 模块统计说明在窄屏独占一行（原版 390 下标题行 38.6 高） */
   .ssd-sec-count {
     flex: 1 1 100%;

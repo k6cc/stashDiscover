@@ -80,51 +80,97 @@
 
 .ssd-perf-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 10px;
 }
 
 .ssd-perf-grid.mini {
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
 }
 
 .ssd-dp-mini {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px;
-  overflow: hidden;
-  background: var(--ssd-ui);
-  border-radius: 10px;
-  cursor: pointer;
   outline: none;
+  cursor: pointer;
+  /* 卡底走变量：爱心的背景圈要跟卡同色，已关注染色时不用维护第二处 */
+  --ssd-mini-bg: var(--ssd-ui);
+  background: var(--ssd-mini-bg);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 10px;
+  /* 角标凸出到卡外右上角，不能裁剪 */
+  overflow: visible;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s,
+    border-color 0.15s,
+    background 0.15s;
 }
 
 .ssd-dp-mini:hover,
 .ssd-dp-mini:focus-visible {
-  background: color-mix(in srgb, var(--ssd-hi) 5%, var(--ssd-ui));
+  border-color: var(--ssd-edge);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  transform: translateY(-2px);
+}
+
+/* 已关注：底色按主色轻染 10%，描边同色加深（原版同款） */
+.ssd-dp-mini.is-followed {
+  --ssd-mini-bg: color-mix(in srgb, var(--ssd-acc) 10%, var(--ssd-ui));
+  border-color: color-mix(in srgb, var(--ssd-acc) 35%, var(--ssd-ui3));
+}
+
+.ssd-dp-mini.is-followed:hover,
+.ssd-dp-mini.is-followed:focus-visible {
+  border-color: color-mix(in srgb, var(--ssd-acc) 62%, var(--ssd-ui3));
 }
 
 .ssd-dp-mini-ava {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
   width: 44px;
   height: 44px;
-  overflow: hidden;
   font-size: 16px;
   font-weight: 700;
   color: var(--ssd-tx2);
-  background: var(--ssd-panel2);
+  background: var(--ssd-ui2);
   border-radius: 50%;
 }
 
 .ssd-dp-mini-ava img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: 50%;
+}
+
+/* 已关注爱心：骑在头像左下角，背景圈与描边取卡片底色变量 */
+.ssd-mini-heart {
+  position: absolute;
+  left: -6px;
+  bottom: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--ssd-ma);
+  background: var(--ssd-mini-bg, var(--ssd-ui));
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ssd-mini-bg, var(--ssd-ui));
+  pointer-events: none;
+}
+
+.ssd-mini-heart svg {
+  width: 13px;
+  height: 13px;
 }
 
 .ssd-dp-mini-body {
@@ -145,12 +191,52 @@
 }
 
 .ssd-dp-mini-sub {
+  margin-top: 2px;
   overflow: hidden;
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--ssd-tx2);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 不可断行的片段（日期等）：只允许在外层空格处折行 */
+.ssd-dp-nw {
+  white-space: nowrap;
+}
+
+/* 角标：骑在卡片右上角外沿（橙底白字 = 新作；co / hot 分别为蓝 / 橙半透明） */
+.ssd-dp-mini-badge {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  z-index: 15;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  background: var(--ssd-or);
+  border-radius: 999px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+  transform: translateY(-50%);
+}
+
+.ssd-dp-mini-badge.co {
+  color: var(--ssd-bl-tx);
+  background: color-mix(in srgb, var(--ssd-bl) 18%, transparent);
+}
+
+.ssd-dp-mini-badge.hot {
+  color: var(--ssd-or-tx);
+  background: color-mix(in srgb, var(--ssd-or) 18%, transparent);
+}
+
+/* 新作但都读过：中性底，仍能读出数字，不再抢眼 */
+.ssd-dp-mini-badge.is-read {
+  color: var(--ssd-tx2);
+  background: var(--ssd-ui2);
+  box-shadow: inset 0 0 0 1px var(--ssd-line2);
 }
 
 /* ─── 工作室分组 ───────────────────────────────────────────────────────── */
@@ -372,6 +458,11 @@
   align-items: center;
   gap: 10px;
   margin-left: auto;
+}
+
+/* 发现演员：桌面只留底部翻页，窄屏在子 tab 右侧再补一套 */
+.ssd-dp-headrow-pager.is-narrow-only {
+  display: none;
 }
 
 /* ─── 累计热度范围（子 tab 同一行，原版 .ssd-range-dp） ─────────────────── */
