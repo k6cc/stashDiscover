@@ -20,9 +20,11 @@
   color: var(--ssd-hi);
 }
 
+/* 品牌图标 1.15em（原版 25.8px）：FontAwesome 运行时会往 .svg-inline--fa 上写
+   内联 `width/height: 1em`，普通声明盖不过，只能 !important。 */
 .ssd-dp-title svg {
-  width: 1.15em;
-  height: 1.15em;
+  width: 1.15em !important;
+  height: 1.15em !important;
   color: var(--ssd-acc);
 }
 

@@ -31,6 +31,16 @@
   margin-left: auto;
 }
 
+/* 全部已读：原版是 32×30 的主色图标按钮（比通用 icon-only 高一档） */
+.ssd-dp-btn.icon-only.ssd-dp-allread {
+  padding: 7px 8px;
+}
+
+.ssd-dp-allread svg {
+  width: 15px;
+  height: 15px;
+}
+
 /* ─── 空态 ─────────────────────────────────────────────────────────────── */
 
 .ssd-follow-empty {

@@ -43,6 +43,13 @@
   cursor: default;
 }
 
+/* 首页按钮里的双箭头图标（原版同款） */
+.ssd-pagebtn svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
 .ssd-pagebtn.on:disabled {
   opacity: 1;
 }
