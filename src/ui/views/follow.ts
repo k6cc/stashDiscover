@@ -77,29 +77,30 @@ function groupItems(group: FollowGroup, ctx: ViewContext): SceneItem[] {
 }
 
 function confirmMarkAll(ctx: ViewContext): void {
-  const body = el("div", "ssd-confirm");
+  const body = el("div", "ssd-dlg");
+  const title = el("div", "ssd-dlg-title", tc("全部标记为已读", "Mark all as read"));
   const text = el(
-    "p",
-    "ssd-confirm-text",
+    "div",
+    "ssd-dlg-hint",
     tc(
       "把关注页里所有新作品标记为已读？此操作会同步到其他设备。",
       "Mark every new scene on the follow page as read? This syncs to your other devices.",
     ),
   );
-  const acts = el("div", "ssd-confirm-acts");
-  const cancel = el("button", "ssd-dialog-act");
-  cancel.type = "button";
-  cancel.textContent = tc("取消", "Cancel");
-  const ok = el("button", "ssd-dialog-act primary");
+  const acts = el("div", "ssd-dlg-acts");
+  const ok = el("button", "ssd-dp-btn primary");
   ok.type = "button";
   ok.textContent = tc("全部已读", "Mark all read");
-  acts.append(cancel, ok);
-  body.append(text, acts);
+  const cancel = el("button", "ssd-dp-btn ghost");
+  cancel.type = "button";
+  cancel.textContent = tc("取消", "Cancel");
+  acts.append(ok, cancel);
+  body.append(title, text, acts);
 
   const dialog = openDialog({
     label: tc("全部标记为已读", "Mark all as read"),
     body,
-    className: "ssd-confirm-dialog",
+    className: "ssd-modal-sm ssd-confirm-dialog",
   });
   cancel.addEventListener("click", () => dialog.close());
   ok.addEventListener("click", () => {

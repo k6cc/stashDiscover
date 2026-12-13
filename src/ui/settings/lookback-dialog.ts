@@ -6,8 +6,8 @@
  */
 import { tc } from "../../core/i18n";
 import { lookbackStart } from "../../domain/settings-prefs";
+import { type DialogHandle, openDialog } from "../dialogs/base";
 import { el } from "../dom";
-import { openDialog, type DialogHandle } from "../dialogs/base";
 
 export interface LookbackDialogOptions {
   days: number;
@@ -36,29 +36,29 @@ function rangeText(days: number | null, today: string): string {
 }
 
 export function openLookbackDialog(options: LookbackDialogOptions): DialogHandle {
-  const body = el("div", "ssd-lookback");
+  const body = el("div", "ssd-dlg");
 
-  const title = el("h3", "ssd-modal-title");
-  title.textContent = tc("回看窗口（天）", "Lookback window (days)");
-  const sub = el("p", "ssd-set-hint");
-  sub.textContent = tc(
-    "只影响发现页。0 = 不限；演员 / 工作室「发现」tab 用设置里的 Recent Window。调大会让服务端回源站取更早的历史。",
-    "Discover page only. 0 = unlimited; performer/studio Discover tabs use Recent Window in settings. Increasing it makes the server fetch older history.",
+  const title = el("div", "ssd-dlg-title");
+  title.textContent = tc("回看窗口", "Lookback window");
+  const hint = el("div", "ssd-dlg-hint");
+  hint.textContent = tc(
+    "改大要向源站重取更早的历史，耗时随天数增长；改小只收窄显示，不重取。",
+    "Raising it makes the server fetch older history (slower); lowering it only narrows the view.",
   );
 
-  const line = el("div", "ssd-lookback-line");
   const input = document.createElement("input");
   input.type = "number";
-  input.className = "ssd-lookback-input";
+  input.className = "ssd-dlg-num";
   input.min = "0";
   input.max = String(MAX_DAYS);
   input.step = "1";
   input.value = String(options.days);
   input.setAttribute("aria-label", tc("回看窗口天数", "Lookback window days"));
 
-  const preview = el("div", "ssd-lookback-range");
-  line.append(input, preview);
-  body.append(title, sub, line);
+  const preview = el("div", "ssd-dlg-far");
+  const row = el("div", "ssd-dlg-row");
+  row.append(input, preview);
+  body.append(title, row, hint);
 
   let parsed = parseDays(input.value);
   const paint = (): void => {
@@ -90,20 +90,20 @@ export function openLookbackDialog(options: LookbackDialogOptions): DialogHandle
     setDays(current + (event.key === "ArrowUp" ? 1 : -1));
   });
 
-  const acts = el("div", "ssd-set-acts");
-  const cancel = el("button", "ssd-set-btn");
-  cancel.type = "button";
-  cancel.textContent = tc("取消", "Cancel");
-  const ok = el("button", "ssd-set-btn is-primary");
+  const acts = el("div", "ssd-dlg-acts");
+  const ok = el("button", "ssd-dp-btn primary");
   ok.type = "button";
   ok.textContent = tc("确认", "Confirm");
-  acts.append(cancel, ok);
+  const cancel = el("button", "ssd-dp-btn ghost");
+  cancel.type = "button";
+  cancel.textContent = tc("取消", "Cancel");
+  acts.append(ok, cancel);
   body.appendChild(acts);
 
   const dialog = openDialog({
     label: tc("回看窗口", "Lookback window"),
     body,
-    className: "ssd-lookback-dialog",
+    className: "ssd-modal-sm ssd-lookback-dialog",
   });
 
   cancel.addEventListener("click", () => dialog.close());
@@ -112,6 +112,12 @@ export function openLookbackDialog(options: LookbackDialogOptions): DialogHandle
     if (days === null) return;
     dialog.close();
     options.onConfirm(days);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      ok.click();
+    }
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {

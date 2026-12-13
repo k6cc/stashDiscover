@@ -4,20 +4,21 @@
  *
  * 所有写入都通过外壳的 `onSettings`（或入库偏好自己保存），写完后不刷新页面即可生效。
  */
-import { tc } from "../../core/i18n";
+
 import { describeError } from "../../core/errors";
+import { tc } from "../../core/i18n";
 import type { OverviewModule } from "../../domain/datasets";
 import type { BadgePos, Caps } from "../../domain/settings-prefs";
 import {
-  readSceneImportPrefs,
-  writeSceneImportPrefs,
   type ImportTriState,
+  readSceneImportPrefs,
   type SceneImportPrefs,
+  writeSceneImportPrefs,
 } from "../../store/import-prefs";
-import { ICONS } from "../icons";
 import { openDialog } from "../dialogs/base";
-import { showToast } from "../toast";
 import { el } from "../dom";
+import { ICONS } from "../icons";
+import { showToast } from "../toast";
 import type { ViewContext } from "../views/context";
 import {
   actionButton,
@@ -541,30 +542,29 @@ function footSection(ctx: ViewContext): HTMLElement {
 }
 
 function openInitConfirm(ctx: ViewContext): void {
-  const body = el("div", "ssd-set-dialog");
-  const title = el("h3", "ssd-modal-title");
-  title.textContent = tc("初始化插件？", "Reset the plugin?");
-  const text = el("p", "ssd-set-hint");
+  const body = el("div", "ssd-dlg");
+  const title = el("div", "ssd-dlg-title", tc("初始化插件？", "Reset the plugin?"));
+  const text = el("div", "ssd-dlg-hint");
   text.textContent = tc(
     "会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。完成后停在设置页，不会发起源站查询。",
     "This deletes all local SSD:* preferences and both browser databases, plus the five server metas (follow / ignore / gender / read / prefs) and the whole mirror directory. It reloads on Settings and makes no source queries.",
   );
   body.append(title, text);
 
-  const acts = el("div", "ssd-set-acts");
-  const cancel = el("button", "ssd-set-btn");
-  cancel.type = "button";
-  cancel.textContent = tc("取消", "Cancel");
-  const ok = el("button", "ssd-set-btn is-danger");
+  const acts = el("div", "ssd-dlg-acts");
+  const ok = el("button", "ssd-dp-btn primary");
   ok.type = "button";
   ok.textContent = tc("初始化", "Reset");
-  acts.append(cancel, ok);
+  const cancel = el("button", "ssd-dp-btn ghost");
+  cancel.type = "button";
+  cancel.textContent = tc("取消", "Cancel");
+  acts.append(ok, cancel);
   body.appendChild(acts);
 
   const dialog = openDialog({
     label: tc("初始化插件", "Reset plugin"),
     body,
-    className: "ssd-set-dialog-box",
+    className: "ssd-modal-sm ssd-set-dialog-box",
   });
   cancel.addEventListener("click", () => dialog.close());
   ok.addEventListener("click", () => {
