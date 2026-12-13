@@ -106,6 +106,17 @@
     height: 11px;
   }
 
+  /* 头像翻页：窄屏箭头收窄、张数徽标贴 4px（与国旗同一中心线） */
+  .ssd-dp-avnav {
+    width: 12px;
+    height: 26px;
+    font-size: 9px;
+  }
+
+  .ssd-dp-avcount {
+    bottom: 4px;
+  }
+
   /* 动作行放不下时：顶部分页整行落到按钮下方并靠右 */
   .ssd-dp-pfactions > .ssd-dp-headrow-pager {
     flex-basis: 100%;

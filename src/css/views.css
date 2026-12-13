@@ -442,6 +442,112 @@
   box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
 }
 
+/* ─── 头像翻页（演员详情弹窗）：箭头贴头像左右外侧，张数徽标右下角 ────── */
+
+.ssd-dp-avnav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 30px;
+  padding: 0;
+  font-size: 10px;
+  line-height: 1;
+  color: #fff;
+  cursor: pointer;
+  background: rgb(0 0 0 / 55%);
+  border: none;
+  border-radius: 4px;
+  opacity: 0.7;
+  transform: translateY(-50%);
+}
+
+.ssd-dp-avnav.prev {
+  left: -12px;
+}
+
+.ssd-dp-avnav.next {
+  right: -12px;
+}
+
+.ssd-dp-avnav:hover:not(:disabled) {
+  background: rgb(0 0 0 / 80%);
+  opacity: 1;
+}
+
+.ssd-dp-avnav:disabled {
+  cursor: default;
+  opacity: 0.25;
+}
+
+.ssd-dp-avcount {
+  position: absolute;
+  right: 4px;
+  bottom: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow:
+    -0.5px -0.5px 0 rgb(0 0 0 / 90%),
+    0.5px -0.5px 0 rgb(0 0 0 / 90%),
+    -0.5px 0.5px 0 rgb(0 0 0 / 90%),
+    0.5px 0.5px 0 rgb(0 0 0 / 90%),
+    0 0 2px rgb(0 0 0 / 70%),
+    0 0 4px rgb(0 0 0 / 45%);
+}
+
+.ssd-dp-avload {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 8px;
+}
+
+.ssd-dp-avload::before {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  content: "";
+  background: rgb(255 255 255 / 28%);
+}
+
+.ssd-dp-avload.on {
+  display: block;
+}
+
+.ssd-dp-avload > i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  height: 2px;
+  background: var(--ssd-acc);
+  animation: ssd-avload 0.9s ease-in-out infinite;
+}
+
+@keyframes ssd-avload {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(350%);
+  }
+}
+
 .ssd-dp-pfinfo {
   flex: 1 1 240px;
   min-width: 0;

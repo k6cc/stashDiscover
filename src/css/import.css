@@ -246,6 +246,51 @@
   filter: none;
 }
 
+/* 演员入库用小面板（原版 .ssd-imp-sm = 480 宽） */
+.ssd-imp-sm {
+  width: min(480px, 100%);
+}
+
+/* 判定状态条：已在库（绿）/ 将关联已有（橙）/ 重名提示（默认底） */
+.ssd-imp-state {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  border-radius: 6px;
+  background: var(--ssd-ui2);
+}
+
+.ssd-imp-state.is-ok {
+  color: #34d399;
+  background: color-mix(in srgb, #34d399 18%, transparent);
+}
+
+.ssd-imp-state.is-link {
+  color: var(--ssd-accent-text);
+  background: color-mix(in srgb, var(--ssd-accent) 16%, transparent);
+}
+
+.ssd-imp-nameid {
+  min-width: 0;
+}
+
+.ssd-imp-nameid-main {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ssd-tx);
+  overflow-wrap: anywhere;
+}
+
+.ssd-imp-nameid-sub {
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ssd-tx2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 /* ─── 卡片上的入库按钮 ─────────────────────────────────────────────────── */
 
 .ssd-import-btn {
