@@ -101,7 +101,7 @@ import { renderFollowView } from "../views/follow";
 import { renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
 import { renderOverviewView } from "../views/overview";
-import { renderPerformersView } from "../views/performers";
+import { genderLabel, renderPerformersView } from "../views/performers";
 import {
   cardGrid,
   computePaged,
@@ -178,6 +178,9 @@ type Drill =
       kind: "performer";
       id: string;
       name: string;
+      image: string;
+      gender: string;
+      sceneCount: number;
       items: SceneItem[] | null;
       error: string | null;
     };
@@ -627,6 +630,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           kind: "performer",
           id: performer.id,
           name: performer.name,
+          image: performer.image,
+          gender: performer.gender,
+          sceneCount: performer.sceneCount,
           items: null,
           error: null,
         };
@@ -1403,19 +1409,63 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function renderDrill(drill: Drill): HTMLElement {
     if (drill.kind === "studio") return renderStudioDrill(drill);
-    const wrap = el("div", "ssd-drill");
-    const bar = el("div", "ssd-drill-head");
-    const back = el("button", "ssd-drill-back", "← " + tc("返回", "Back"));
+    return renderPerformerDrill(drill);
+  }
+
+  function drillBackButton(): HTMLButtonElement {
+    const back = el("button", "ssd-dp-extbtn");
     back.type = "button";
+    back.title = tc("返回", "Back");
+    back.setAttribute("aria-label", tc("返回", "Back"));
+    back.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>';
     back.addEventListener("click", () => {
       state.drill = null;
       state.pageByView[state.view] = 1;
       renderContent();
     });
-    const title = el("h3", "ssd-drill-title");
-    title.textContent = drill.name;
-    bar.append(back, title);
-    wrap.appendChild(bar);
+    return back;
+  }
+
+  /** 演员钻取：pfhead（竖版头像 108×162 / 名称 / 性别 · 部数）+ 计数分页 + 网格 */
+  function renderPerformerDrill(drill: Extract<Drill, { kind: "performer" }>): HTMLElement {
+    const wrap = el("div", "ssd-drill ssd-dp-performer-drill");
+    const head = el("div", "ssd-dp-pfhead has-back");
+
+    const fav = el("div", "ssd-dp-pfav");
+    const pic = el("div", "ssd-dp-pfpic");
+    if (drill.image !== "") {
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.alt = drill.name;
+      img.src = drill.image;
+      img.addEventListener("error", () => {
+        img.remove();
+        pic.textContent = (drill.name || "?").slice(0, 1);
+      });
+      pic.appendChild(img);
+    } else {
+      pic.textContent = (drill.name || "?").slice(0, 1);
+    }
+    fav.appendChild(pic);
+
+    const info = el("div", "ssd-dp-pfinfo");
+    const name = el("div", "ssd-dp-pfname");
+    name.textContent = drill.name;
+    const meta = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
+    meta.textContent = [
+      genderLabel(drill.gender),
+      drill.sceneCount > 0 ? tc(drill.sceneCount + " 部", drill.sceneCount + " scenes") : "",
+    ]
+      .filter((text) => text !== "")
+      .join(" · ");
+    info.append(name, meta);
+
+    head.append(fav, info, drillBackButton());
+    wrap.appendChild(head);
 
     if (drill.items === null) {
       wrap.appendChild(
@@ -1425,7 +1475,34 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       );
       return wrap;
     }
-    wrap.appendChild(pagedScenes(drill.items, viewContext()));
+
+    const ctx = viewContext();
+    const items = filterScenes(drill.items, ctx);
+    const pages = pageCount(items.length, ctx.perPage);
+    const page = clampPage(ctx.page, pages);
+    const start = (page - 1) * ctx.perPage;
+    const pageItems = items.slice(start, start + ctx.perPage);
+
+    if (pages > 1) {
+      const acts = el("div", "ssd-dp-pfactions");
+      const row = el("div", "ssd-dp-headrow-pager");
+      row.appendChild(
+        buildPager({ page, pages, total: items.length, onGo: (next) => ctx.onPage(next) }),
+      );
+      acts.appendChild(row);
+      wrap.appendChild(acts);
+    }
+
+    wrap.appendChild(
+      pageItems.length === 0
+        ? stateBox(tc("没有匹配的场景", "No matching scenes"))
+        : ctx.mode === "list"
+          ? sceneRows(pageItems, ctx)
+          : cardGrid(pageItems, ctx),
+    );
+    if (pages > 1) {
+      wrap.appendChild(buildPager({ page, pages, count: false, onGo: (next) => ctx.onPage(next) }));
+    }
     return wrap;
   }
 

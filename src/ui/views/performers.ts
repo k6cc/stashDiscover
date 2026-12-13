@@ -3,11 +3,11 @@ import { tc } from "../../core/i18n";
 import { clampPage, pageCount } from "../../domain/list";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
+import type { PerformerItem } from "../page/view-data";
 import type { ViewContext } from "./context";
 import { blockedBy, stateBox } from "./shared";
-import type { PerformerItem } from "../page/view-data";
 
-function genderLabel(gender: string): string {
+export function genderLabel(gender: string): string {
   switch (gender.toUpperCase()) {
     case "FEMALE":
       return tc("女", "F");
@@ -29,12 +29,12 @@ export function performerCard(
   ctx: ViewContext,
   mini = false,
 ): HTMLElement {
-  const card = el("div", "ssd-perf-card" + (mini ? " mini" : ""));
+  const card = el("div", "ssd-dp-mini" + (mini ? " is-module" : ""));
   card.tabIndex = 0;
   card.setAttribute("role", "button");
   card.setAttribute("aria-label", performer.name);
 
-  const avatar = el("div", "ssd-perf-card-avatar");
+  const avatar = el("div", "ssd-dp-mini-ava");
   if (performer.image !== "") {
     const img = document.createElement("img");
     img.loading = "lazy";
@@ -50,10 +50,10 @@ export function performerCard(
     avatar.textContent = (performer.name || "?").slice(0, 1);
   }
 
-  const body = el("div", "ssd-perf-card-body");
-  const name = el("div", "ssd-perf-card-name");
+  const body = el("div", "ssd-dp-mini-body");
+  const name = el("div", "ssd-dp-mini-name");
   name.textContent = performer.name || "—";
-  const meta = el("div", "ssd-perf-card-meta");
+  const meta = el("div", "ssd-dp-mini-sub");
   meta.textContent = [
     genderLabel(performer.gender),
     performer.sceneCount > 0

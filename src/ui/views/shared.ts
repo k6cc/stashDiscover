@@ -240,16 +240,27 @@ export function blockedBy(ctx: ViewContext, key: DatasetKey): HTMLElement | null
 export function sectionHead(
   title: string,
   count: number | null,
-  options: { onMore?: () => void; moreLabel?: string } = {},
+  options: { onMore?: () => void; moreLabel?: string; icon?: string; note?: string } = {},
 ): HTMLElement {
   const head = el("div", "ssd-sec-head");
   const name = el("h3", "ssd-sec-title");
-  name.textContent = title;
+  if (options.icon === undefined) name.textContent = title;
+  else {
+    const icon = el("span", "ssd-sec-ico", options.icon);
+    const text = el("span");
+    text.textContent = title;
+    name.append(icon, text);
+  }
   head.appendChild(name);
   if (count !== null) {
     const badge = el("span", "ssd-sec-count");
     badge.textContent = String(count);
     head.appendChild(badge);
+  }
+  if (options.note !== undefined) {
+    const note = el("span", "ssd-sec-count");
+    note.textContent = options.note;
+    head.appendChild(note);
   }
   if (options.onMore !== undefined) {
     const more = el("button", "ssd-sec-more");
