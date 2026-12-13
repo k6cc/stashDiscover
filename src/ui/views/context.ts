@@ -60,18 +60,34 @@ export interface IgnoredRow {
   studio?: string;
   date?: string;
   p?: string[];
+  /** 演员总数（p 只存前 4 个） */
+  pn?: number;
+  cover?: string;
   name?: string;
   alias_list?: string[];
+  /** 别名总数（alias_list 最多 12 个） */
+  an?: number;
+  image?: string;
+  birthdate?: string;
+  country?: string;
+  gender?: string;
 }
 
 export interface IgnoredViewState {
   kind: "scenes" | "performers";
   q: string;
+  /** 当前页所在的 96 行块（分块读；view 按 page 切片） */
   rows: IgnoredRow[];
   total: number;
   trimmed: number;
   loading: boolean;
   error: string | null;
+  /** 两个 tab 的计数（本机 id 集，与原版同口径） */
+  counts: { scenes: number; performers: number };
+  page: number;
+  perPage: number;
+  /** 已取到的块号；-1 = 还没取 */
+  chunk: number;
 }
 
 /** 关注页状态：分组 / 展开态 / 未读合计 / 导入中 / 上一次导入结果 */
@@ -194,7 +210,9 @@ export interface ViewContext {
   onBack(): void;
   onIgnoredTab(kind: "scenes" | "performers"): void;
   onIgnoredSearch(q: string): void;
-  onIgnoredMore(): void;
+  onIgnoredPage(page: number): void;
+  onIgnoredPageSize(perPage: number): void;
+  onIgnoredRestoreAll(kind: "scenes" | "performers"): void;
   onIgnoredRestore(kind: "scenes" | "performers", key: string): void;
   onIgnoredExport(): void;
   onIgnoredImportFile(file: File): void;

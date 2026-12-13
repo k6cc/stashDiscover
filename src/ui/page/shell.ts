@@ -73,7 +73,9 @@ import {
   exportIgnoreKeys,
   flushIgnore,
   IGNORE_CHANGED,
+  type IgnoreRecord,
   ignoreCount,
+  ignoreCountByKind,
   ignoreKey,
   ignorePerformer,
   ignoreScene,
@@ -83,6 +85,7 @@ import {
   performerIgnoreRecord,
   sceneIgnoreRecord,
   unignore,
+  unignoreAll,
 } from "../../store/ignore";
 import { getSharedDb, DB_NAME as MIRROR_DB_NAME, stats } from "../../store/mirror";
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
@@ -112,7 +115,7 @@ import type {
   ViewContext,
 } from "../views/context";
 import { renderFollowView } from "../views/follow";
-import { renderIgnoredView } from "../views/ignored";
+import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
 import { renderOverviewView } from "../views/overview";
 import { genderIcon, genderLabel, renderPerformersView } from "../views/performers";
@@ -281,6 +284,8 @@ interface ShellState {
   ignoredTrimmed: number;
   ignoredLoading: boolean;
   ignoredError: string | null;
+  /** 已取到的 96 行块号（-1 = 还没取；换 tab / 搜索词时重置） */
+  ignoredChunk: number;
   ignoredReturnView: ViewId;
 }
 
@@ -384,6 +389,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     ignoredTrimmed: 0,
     ignoredLoading: false,
     ignoredError: null,
+    ignoredChunk: -1,
     ignoredReturnView: "follow",
   };
   state.sortByView[state.view] = defaultSort(state.view, prefs.sort);
@@ -668,6 +674,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         trimmed: state.ignoredTrimmed,
         loading: state.ignoredLoading,
         error: state.ignoredError,
+        counts: ignoreCountByKind(),
+        page: state.pageByView.ignored ?? 1,
+        perPage: state.perPage,
+        chunk: state.ignoredChunk,
       },
       ignoredCount: ignoreCount(),
       lookbackDays: state.lookbackDays,
@@ -831,18 +841,30 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onIgnoredTab: (kind) => {
         if (state.ignoredKind === kind) return;
         state.ignoredKind = kind;
-        void loadIgnored(true);
+        resetIgnored(true);
       },
       onIgnoredSearch: (q) => {
         state.ignoredQ = q;
         if (ignoredSearchTimer !== 0) window.clearTimeout(ignoredSearchTimer);
         ignoredSearchTimer = window.setTimeout(() => {
           ignoredSearchTimer = 0;
-          void loadIgnored(true);
+          resetIgnored(true);
         }, 300);
       },
-      onIgnoredMore: () => void loadIgnored(false),
-      onIgnoredRestore: restoreIgnored,
+      onIgnoredPage: (page) => {
+        state.pageByView.ignored = Math.max(1, page);
+        state.ignoredError = null;
+        renderContent();
+      },
+      onIgnoredPageSize: (perPage) => {
+        const next = normalizePerPage(perPage);
+        state.perPage = next;
+        state.pageByView.ignored = 1;
+        writePagePrefs({ perPage: next });
+        render();
+      },
+      onIgnoredRestoreAll: (kind) => void restoreAllIgnored(kind),
+      onIgnoredRestore: (kind, key) => void restoreIgnored(kind, key),
       onIgnoredExport: exportIgnored,
       onIgnoredImportFile: (file) => void importIgnoredFile(file),
     };
@@ -1195,54 +1217,86 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return cut > 0 ? [key.slice(0, cut), key.slice(cut + 1)] : ["", key];
   }
 
+  /** 撤销「恢复」：把整份快照原样写回（含封面 / 别名计数这些新字段） */
   function reignoreRow(kind: "scenes" | "performers", row: IgnoredRow): void {
     const [endpoint, id] = splitIgnoreKey(row.key);
     if (endpoint === "" || id === "") return;
-    const record = {
+    const record: IgnoreRecord = {
       at: row.at ?? Date.now(),
       ...(row.title === undefined ? {} : { title: row.title }),
       ...(row.code === undefined ? {} : { code: row.code }),
       ...(row.studio === undefined ? {} : { studio: row.studio }),
       ...(row.date === undefined ? {} : { date: row.date }),
       ...(row.p === undefined ? {} : { p: row.p }),
+      ...(row.pn === undefined ? {} : { pn: row.pn }),
+      ...(row.cover === undefined ? {} : { cover: row.cover }),
       ...(row.name === undefined ? {} : { name: row.name }),
       ...(row.alias_list === undefined ? {} : { alias_list: row.alias_list }),
+      ...(row.an === undefined ? {} : { an: row.an }),
+      ...(row.image === undefined ? {} : { image: row.image }),
+      ...(row.birthdate === undefined ? {} : { birthdate: row.birthdate }),
+      ...(row.country === undefined ? {} : { country: row.country }),
+      ...(row.gender === undefined ? {} : { gender: row.gender }),
     };
     if (kind === "scenes") ignoreScene(endpoint, id, record);
     else ignorePerformer(endpoint, id, record);
-    void flushIgnore();
   }
 
-  function restoreIgnored(kind: "scenes" | "performers", key: string): void {
+  async function restoreIgnored(kind: "scenes" | "performers", key: string): Promise<void> {
     const row = state.ignoredRows.find((entry) => entry.key === key);
     unignore(kind, key);
-    void flushIgnore();
-    state.ignoredRows = state.ignoredRows.filter((entry) => entry.key !== key);
-    state.ignoredTotal = Math.max(0, state.ignoredTotal - 1);
-    renderContent();
+    await flushIgnore();
+    reloadIgnoredChunk();
     showToast({
       text: tc("已恢复", "Restored"),
       actionText: tc("撤销", "Undo"),
       onAction: () => {
-        if (row !== undefined) reignoreRow(kind, row);
+        if (row === undefined) return;
+        reignoreRow(kind, row);
+        void flushIgnore().then(() => reloadIgnoredChunk());
       },
     });
   }
 
-  async function loadIgnored(reset: boolean): Promise<void> {
+  function ignoredChunkOf(page: number): number {
+    return Math.max(0, Math.floor(((page - 1) * state.perPage) / IGNORED_CHUNK));
+  }
+
+  /** 当前页落在哪一块就取哪一块；同块内翻页 / 换页大小零请求 */
+  function ensureIgnoredChunk(): void {
+    if (state.ignoredLoading || state.ignoredError !== null) return;
+    const chunk = ignoredChunkOf(state.pageByView.ignored ?? 1);
+    if (state.ignoredChunk === chunk) return;
+    void loadIgnoredChunk(chunk);
+  }
+
+  /** 换 tab / 换搜索词 / 恢复后作废旧缓存，按需重取第 0 块 */
+  function resetIgnored(load: boolean): void {
+    ignoredSeq += 1;
+    state.pageByView.ignored = 1;
+    state.ignoredChunk = -1;
+    state.ignoredRows = [];
+    state.ignoredTotal = 0;
+    state.ignoredError = null;
+    state.ignoredLoading = false;
+    if (load) void loadIgnoredChunk(0);
+  }
+
+  function reloadIgnoredChunk(): void {
+    state.ignoredChunk = -1;
+    void loadIgnoredChunk(ignoredChunkOf(state.pageByView.ignored ?? 1));
+  }
+
+  async function loadIgnoredChunk(chunk: number): Promise<void> {
     const seq = ++ignoredSeq;
     state.ignoredLoading = true;
-    if (reset) {
-      state.ignoredRows = [];
-      state.ignoredError = null;
-    }
     renderContent();
     try {
       const result = await metaQuery({
         kind: state.ignoredKind,
         q: state.ignoredQ,
-        offset: reset ? 0 : state.ignoredRows.length,
-        limit: 96,
+        offset: chunk * IGNORED_CHUNK,
+        limit: IGNORED_CHUNK,
       });
       if (seq !== ignoredSeq) return;
       if (result.ok !== true) {
@@ -1250,9 +1304,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           result.error ?? tc("读取忽略名单失败", "Could not read the ignore list");
       } else {
         const rows = (result.rows ?? []) as unknown as IgnoredRow[];
-        state.ignoredRows = reset ? rows : [...state.ignoredRows, ...rows];
-        state.ignoredTotal = Number(result.total ?? state.ignoredRows.length) || 0;
+        state.ignoredRows = rows;
+        state.ignoredTotal = Number(result.total ?? rows.length) || 0;
         state.ignoredTrimmed = Number(result.trimmed ?? 0) || 0;
+        state.ignoredChunk = chunk;
+        // 页数变小（换搜索词 / 恢复）：回到第 1 页重绘
+        const pages = Math.max(1, Math.ceil(state.ignoredTotal / state.perPage));
+        if ((state.pageByView.ignored ?? 1) > pages) state.pageByView.ignored = 1;
       }
     } catch (error) {
       if (seq === ignoredSeq) {
@@ -1266,19 +1324,28 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
+  async function restoreAllIgnored(kind: "scenes" | "performers"): Promise<void> {
+    const count = unignoreAll(kind);
+    await flushIgnore();
+    resetIgnored(false);
+    await loadIgnoredChunk(0);
+    showToast({
+      text: tc("已恢复 " + count + " 条", count + " record(s) restored"),
+    });
+  }
+
   function openIgnored(): void {
     if (state.view !== "ignored") state.ignoredReturnView = state.view;
     state.ignoredKind = "scenes";
     state.ignoredQ = "";
-    state.ignoredRows = [];
-    state.ignoredError = null;
     state.drill = null;
+    resetIgnored(false);
     if (state.view === "ignored") {
       render();
-      void loadIgnored(true);
+      void loadIgnoredChunk(0);
     } else {
       setView("ignored");
-      void loadIgnored(true);
+      void loadIgnoredChunk(0);
     }
   }
 
@@ -1321,7 +1388,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             ? tc("已导入 " + added + " 条", "Imported " + added)
             : tc("没有新的忽略记录", "Nothing new to import"),
       });
-      await loadIgnored(true);
+      resetIgnored(true);
     } catch {
       showToast({
         text: tc("导入失败：文件不是有效的 JSON", "Import failed: not valid JSON"),
@@ -1641,6 +1708,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         content.appendChild(renderStudiosView(ctx));
         break;
       case "ignored":
+        ensureIgnoredChunk();
         content.appendChild(renderIgnoredView(ctx));
         break;
       case "settings":
@@ -1794,7 +1862,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   /** 忽略演员：两次点击确认（原版 ssdBanButton 同款），确认后由 after 关掉当前容器 */
   function performerIgnoreButton(
-    target: { id: string; name: string; aliases: readonly string[] },
+    target: {
+      id: string;
+      name: string;
+      aliases: readonly string[];
+      image?: string;
+      birthdate?: string;
+      country?: string;
+      gender?: string;
+    },
     after: () => void,
   ): HTMLButtonElement {
     const label = tc("忽略", "Ignore");
@@ -1833,7 +1909,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       ignorePerformer(
         endpoint,
         target.id,
-        performerIgnoreRecord({ name: target.name, aliases: target.aliases }),
+        performerIgnoreRecord({
+          name: target.name,
+          aliases: target.aliases,
+          ...(target.image === undefined ? {} : { image: target.image }),
+          ...(target.birthdate === undefined ? {} : { birthdate: target.birthdate }),
+          ...(target.country === undefined ? {} : { country: target.country }),
+          ...(target.gender === undefined ? {} : { gender: target.gender }),
+        }),
       );
       void flushIgnore();
       after();
@@ -1852,7 +1935,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function drillIgnoreButton(drill: Extract<Drill, { kind: "performer" }>): HTMLButtonElement {
     return performerIgnoreButton(
-      { id: drill.id, name: drill.name, aliases: drill.local?.aliases ?? [] },
+      {
+        id: drill.id,
+        name: drill.name,
+        aliases: drill.local?.aliases ?? [],
+        ...(drill.image === "" ? {} : { image: drill.image }),
+        ...(drill.local?.birthdate === undefined ? {} : { birthdate: drill.local.birthdate }),
+        ...(drill.local?.country === undefined ? {} : { country: drill.local.country }),
+        gender: drill.local?.gender || drill.gender,
+      },
       () => {
         state.drill = null;
         state.pageByView[state.view] = 1;
@@ -1996,7 +2087,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (boxText !== null) boxText.textContent = boxBrandName(endpoint);
     acts.appendChild(boxBtn);
     acts.appendChild(
-      performerIgnoreButton({ id: performer.id, name: performer.name, aliases: [] }, close),
+      performerIgnoreButton(
+        {
+          id: performer.id,
+          name: performer.name,
+          aliases: [],
+          ...(performer.image === "" ? {} : { image: performer.image }),
+          gender: performer.gender,
+        },
+        close,
+      ),
     );
     body.appendChild(acts);
 

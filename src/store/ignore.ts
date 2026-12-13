@@ -28,8 +28,19 @@ export interface IgnoreRecord {
   date?: string;
   /** 前几位演员名（服务端搜索用） */
   p?: string[];
+  /** 演员总数：卡片 / 弹窗的「+N」用它算（p 只存前 4 个） */
+  pn?: number;
+  /** 封面快照（管理页卡片 / 弹窗直接显示，不再回源站） */
+  cover?: string;
   name?: string;
   alias_list?: string[];
+  /** 别名总数（alias_list 最多存 12 个） */
+  an?: number;
+  /** 演员头像快照 */
+  image?: string;
+  birthdate?: string;
+  country?: string;
+  gender?: string;
 }
 
 interface IgnoreState {
@@ -78,6 +89,7 @@ export function sceneIgnoreRecord(scene: {
   studio: string;
   releaseDate: string;
   performers: readonly { name: string }[];
+  images?: readonly string[];
 }): IgnoreRecord {
   return {
     at: Date.now(),
@@ -89,20 +101,32 @@ export function sceneIgnoreRecord(scene: {
       .map((performer) => clip(performer.name, 120))
       .filter((name) => name !== "")
       .slice(0, 4),
+    pn: scene.performers.length,
+    cover: clip(scene.images?.[0] ?? "", 300),
   };
 }
 
 export function performerIgnoreRecord(performer: {
   name: string;
   aliases?: readonly string[];
+  image?: string;
+  birthdate?: string;
+  country?: string;
+  gender?: string;
 }): IgnoreRecord {
+  const aliases = performer.aliases ?? [];
   return {
     at: Date.now(),
     name: clip(performer.name, 120),
-    alias_list: (performer.aliases ?? [])
+    alias_list: aliases
       .map((alias) => clip(alias, 60))
       .filter((alias) => alias !== "")
       .slice(0, 12),
+    an: aliases.length,
+    image: clip(performer.image ?? "", 300),
+    birthdate: clip(performer.birthdate ?? "", 20),
+    country: clip(performer.country ?? "", 40),
+    gender: clip(performer.gender ?? "", 20),
   };
 }
 
@@ -197,6 +221,30 @@ export function ignoredSceneKeys(): Record<string, 1> {
 export function ignoreCount(): number {
   const state = ignoreState();
   return Object.keys(state.scenes).length + Object.keys(state.performers).length;
+}
+
+/** 管理页两个 tab 的计数（本机 id 集，与原版同口径） */
+export function ignoreCountByKind(): { scenes: number; performers: number } {
+  const state = ignoreState();
+  return {
+    scenes: Object.keys(state.scenes).length,
+    performers: Object.keys(state.performers).length,
+  };
+}
+
+/** 恢复某类全部：本地一次删完、服务端一次批量删（逐条 unignore 会写 N 次本地） */
+export function unignoreAll(kind: IgnoreKind): number {
+  const state = ignoreState();
+  const keys = Object.keys(state[kind]);
+  if (keys.length === 0) return 0;
+  for (const key of keys) {
+    delete state[kind][key];
+    markDel(kind, key);
+  }
+  saveLocal();
+  emitChanged();
+  scheduleFlush();
+  return keys.length;
 }
 
 /** 导出：只带键（`endpoint:id`），换设备导入即可恢复忽略状态 */

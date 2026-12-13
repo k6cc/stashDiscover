@@ -38,4 +38,47 @@ describe("忽略本机 id 集", () => {
     expect(mod.ignoreCount()).toBe(2);
     await mod.flushIgnore();
   });
+
+  it("分类计数与「还原全部」一次清空某一类", async () => {
+    const mod = await import("../../../src/store/ignore");
+    expect(mod.ignoreCountByKind()).toEqual({ scenes: 1, performers: 1 });
+    expect(mod.unignoreAll("scenes")).toBe(1);
+    expect(mod.ignoreCountByKind()).toEqual({ scenes: 0, performers: 1 });
+    expect(mod.unignoreAll("scenes")).toBe(0);
+    expect(mod.ignoreCount()).toBe(1);
+    await mod.flushIgnore();
+  });
+
+  it("快照记录带上封面 / 演员总数 / 头像与身份字段", async () => {
+    const mod = await import("../../../src/store/ignore");
+    const scene = mod.sceneIgnoreRecord({
+      title: "T",
+      code: "C-1",
+      studio: "S",
+      releaseDate: "2026-01-02",
+      performers: [{ name: "a" }, { name: "b" }, { name: "c" }, { name: "d" }, { name: "e" }],
+      images: ["https://img/1.jpg", "https://img/2.jpg"],
+    });
+    expect(scene.cover).toBe("https://img/1.jpg");
+    expect(scene.pn).toBe(5);
+    expect(scene.p).toHaveLength(4);
+
+    const aliases = Array.from({ length: 14 }, (_, index) => "alias" + index);
+    const performer = mod.performerIgnoreRecord({
+      name: "P",
+      aliases,
+      image: "https://img/p.jpg",
+      birthdate: "1995-01-19",
+      country: "JP",
+      gender: "FEMALE",
+    });
+    expect(performer.alias_list).toHaveLength(12);
+    expect(performer.an).toBe(14);
+    expect(performer).toMatchObject({
+      image: "https://img/p.jpg",
+      birthdate: "1995-01-19",
+      country: "JP",
+      gender: "FEMALE",
+    });
+  });
 });
