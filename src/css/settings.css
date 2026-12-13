@@ -6,7 +6,9 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  width: 100%;
   max-width: 860px;
+  margin: 0 auto;
   padding: 0;
   color: var(--ssd-tx);
 }
@@ -85,24 +87,29 @@
   height: 100%;
 }
 
+/* 模块图标配色与原版 [data-mod] 那套一致：粉 / 绿 / 橙 / 蓝 / 青 / 紫 */
+.ssd-set-row[data-mod="actors"] .ssd-set-modico {
+  color: #f472b6;
+}
+
 .ssd-set-row[data-mod="latest"] .ssd-set-modico {
-  color: #3b82f6;
+  color: #34d399;
 }
 
 .ssd-set-row[data-mod="trending"] .ssd-set-modico {
-  color: #f59e0b;
+  color: #fb923c;
 }
 
 .ssd-set-row[data-mod="preview"] .ssd-set-modico {
-  color: #a855f7;
-}
-
-.ssd-set-row[data-mod="performers"] .ssd-set-modico {
-  color: #ec4899;
+  color: #60a5fa;
 }
 
 .ssd-set-row[data-mod="studios"] .ssd-set-modico {
-  color: #10b981;
+  color: #22d3ee;
+}
+
+.ssd-set-row[data-mod="performers"] .ssd-set-modico {
+  color: #a78bfa;
 }
 
 /* ─── 开关 ─────────────────────────────────────────────────────────────── */
