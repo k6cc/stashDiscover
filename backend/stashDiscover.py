@@ -1163,7 +1163,11 @@ def do_meta_put(args, root=None):
 
 
 def do_meta_patch(args, root=None):
-    """只给 read 用：浏览器只传本批新增，服务端读旧文件按最大时间戳合并。"""
+    """只给 read 用：浏览器只传本批新增，服务端读旧文件按最大时间戳合并。
+
+    `cut`（毫秒截止）非 0 时顺手裁掉更早的已读记录 —— 与本地 `readTtlMs()` 同口径。
+    没有这一步，已读文件会只增不减，且本地裁剪会被服务端整份接管覆盖回去。
+    """
     name = _norm_meta(_arg(args, "name", ""))
     if name != "read":
         raise ValueError("meta_patch only supports read")
@@ -1171,6 +1175,12 @@ def do_meta_patch(args, root=None):
     patch = _arg(args, "data", None)
     if not isinstance(patch, dict):
         raise ValueError("meta_patch data must be an object")
+    if len(patch) > 5000:
+        raise ValueError("meta_patch batch exceeds 5000 marks")
+    try:
+        cut = int(_arg(args, "cut", 0) or 0)
+    except (TypeError, ValueError):
+        cut = 0
     current = meta_load(name, root)
     current_rev = int(current.get("rev") or 0)
     if rev != current_rev:
@@ -1178,16 +1188,32 @@ def do_meta_patch(args, root=None):
                 "updatedAt": int(current.get("updatedAt") or 0),
                 "ids": _meta_ids(current.get("data"))}
     merged = dict(current.get("data") or {}) if isinstance(current.get("data"), dict) else {}
+    added = 0
     for key, at in patch.items():
         try:
             stamp = int(at)
         except (TypeError, ValueError):
             continue
-        if stamp >= int(merged.get(key) or 0):
+        if stamp > int(merged.get(key) or 0):
             merged[key] = stamp
+            added += 1
+    pruned = 0
+    if cut > 0:
+        for key in list(merged.keys()):
+            if int(merged.get(key) or 0) < cut:
+                del merged[key]
+                pruned += 1
+    if not added and not pruned:
+        # 整批都是已知标记、也没有过期项：不写盘（重复 flush 很常见）
+        return {"name": name, "ok": True, "rev": current_rev, "updatedAt":
+                int(current.get("updatedAt") or 0), "ids": len(merged),
+                "added": 0, "pruned": 0}
+    blob = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
+    if len(blob.encode("utf-8")) > META_MAX_BYTES:
+        raise ValueError("read marks exceed %d MB" % (META_MAX_BYTES // 1048576))
     doc = meta_save(name, current_rev + 1, merged, root)
     return {"name": name, "ok": True, "rev": doc["rev"], "updatedAt": doc["updatedAt"],
-            "ids": len(merged)}
+            "ids": len(merged), "added": added, "pruned": pruned}
 
 
 def do_meta_reset(args, root=None):

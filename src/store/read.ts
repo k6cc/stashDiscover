@@ -9,6 +9,8 @@
  * `meta_patch` 合并；失败静默、保留本机记录，等下一次触发再发（不弹提示）。
  */
 import { metaGet, metaPatch, metaPut } from "../api/meta";
+import { normalizeLookbackDays } from "../domain/settings-prefs";
+import { readPagePrefs } from "./page-prefs";
 import { readJson, readRaw, writeJson, writeRaw } from "./prefs-local";
 
 export const READ_KEY = "SSD:dp:read.v1";
@@ -108,16 +110,28 @@ export function markReadAll(pairs: ReadonlyArray<readonly [string, string]>): vo
   void flushRead();
 }
 
-async function submitRead(snapshot: Record<string, number>, allowStale: boolean): Promise<boolean> {
+/** 当前回看窗口（天）：已读记录 TTL 与轮询/页面共用同一份本机偏好 */
+function currentWindowDays(): number {
+  return normalizeLookbackDays(readPagePrefs().lookbackDays);
+}
+
+async function submitRead(
+  snapshot: Record<string, number>,
+  allowStale: boolean,
+  cut: number,
+  windowDays: number,
+): Promise<boolean> {
   try {
-    const result = await metaPatch("read", rev, snapshot);
+    const result = await metaPatch("read", rev, snapshot, cut > 0 ? cut : undefined);
     if (result.ok) {
       rev = Number(result.rev ?? rev + 1);
-      // 服务端已收下这一批：把快照并回本机（bootstrap 可能刚用服务端版本覆盖过缓存）
+      // 服务端已收下这一批：把快照并回本机（bootstrap 可能刚用服务端版本覆盖过缓存），
+      // 顺手裁掉过期项，别让服务端整份接管把本地 TTL 又顶回去
       const store = readMarksStore();
       for (const [key, at] of Object.entries(snapshot)) {
         if ((store.marks[key] ?? 0) < at) store.marks[key] = at;
       }
+      pruneReadMarks(store, windowDays);
       writeMarks(store);
       return true;
     }
@@ -130,7 +144,7 @@ async function submitRead(snapshot: Record<string, number>, allowStale: boolean)
       }
       rev = server.rev;
       writeMarks({ marks: merged });
-      return submitRead(snapshot, false);
+      return submitRead(snapshot, false, cut, windowDays);
     }
     return false;
   } catch {
@@ -140,13 +154,15 @@ async function submitRead(snapshot: Record<string, number>, allowStale: boolean)
 
 async function submit(): Promise<void> {
   if (!dirty) return;
-  await bootstrapRead(READ_DEFAULT_WINDOW_DAYS);
+  const windowDays = currentWindowDays();
+  await bootstrapRead(windowDays);
   if (!dirty) return;
   const snapshot = batch;
   batch = {};
   dirty = false;
   if (Object.keys(snapshot).length === 0) return;
-  const ok = await submitRead(snapshot, true);
+  const cut = Date.now() - readTtlMs(windowDays);
+  const ok = await submitRead(snapshot, true, cut, windowDays);
   if (!ok) {
     // 失败：本机记录保留，本批放回去等下一次触发；不自动重试、不弹提示
     batch = { ...snapshot, ...batch };
@@ -187,6 +203,9 @@ export function bootstrapRead(windowDays = READ_DEFAULT_WINDOW_DAYS): Promise<vo
       const server = await metaGet<{ marks?: Record<string, number> }>("read");
       rev = server.rev;
       const serverMarks = marksOf(server.data);
+      // 服务端还没裁过的旧记录不能原样接管：先按当前窗口 TTL 裁一遍，
+      // 否则本地刚裁掉的过期项会被这份整份写回，TTL 等于失效。
+      pruneReadMarks({ marks: serverMarks }, windowDays);
       const localKeys = Object.keys(local.marks);
       if (
         Object.keys(serverMarks).length === 0 &&

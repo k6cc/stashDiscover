@@ -35,9 +35,21 @@ export async function metaPut<T>(name: MetaName, rev: number, data: T): Promise<
   return runPluginOp<MetaWriteResult>({ mode: "meta_put", name, rev, data });
 }
 
-/** 合并写（已读记录）：服务端按「值更大者胜」合并，批量小请求用它 */
-export async function metaPatch<T>(name: MetaName, rev: number, data: T): Promise<MetaWriteResult> {
-  return runPluginOp<MetaWriteResult>({ mode: "meta_patch", name, rev, data });
+/** 合并写（已读记录）：服务端按「值更大者胜」合并，批量小请求用它。
+    `cut`（毫秒）非空时服务端顺手裁掉更早的记录，与本地 TTL 同口径。 */
+export async function metaPatch<T>(
+  name: MetaName,
+  rev: number,
+  data: T,
+  cut?: number,
+): Promise<MetaWriteResult> {
+  return runPluginOp<MetaWriteResult>({
+    mode: "meta_patch",
+    name,
+    rev,
+    data,
+    ...(cut === undefined ? {} : { cut }),
+  });
 }
 
 /** 忽略名单的 id 集：按源分组（服务端 `_ignore_ids` 的形状） */
