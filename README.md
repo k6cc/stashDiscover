@@ -14,7 +14,7 @@ core/domain/api/store/ui 分层，并配一套测试兜底。
 
 ## 状态
 
-**P0（工程基座）到 P11（设置页与维护入口）已完成**：
+**P0（工程基座）到 P12（收口与差分验收）已完成**：
 `pnpm build` 产出可安装的四件套，`pnpm test` 卡住 lint/format/typecheck/build/单测/python，
 `pnpm dev:install` 能装进本地 Stash 并校验版本。
 界面上导航入口、发现页外壳、演员页 / 工作室页的「发现」tab、中英双语都已就位；
@@ -34,6 +34,10 @@ stash-box id 判重）或忽略（即时生效、可撤销，已忽略管理页�
 已拥有与已忽略的条目会从发现列表里自动摘掉；「找资源」弹窗按番号 / 片商+演员 / 日期+演员 / 标题
 自动推断搜索词，结果按匹配度重排并折叠低匹配，可复制磁力、推送 qBittorrent / Motrix 或
 （仅 stashdb 源）Whisparr，所有源站与下载器请求都走后端。
+P12 收口：TPDB 的「热门」兜底改为全站最新并保留源站位次，工作室按 `studio id` 分组；
+弱网首屏（Fast 3G）8.9s 出首卡、插件只发 1 个 js + 1 个 css；离线刷新给 toast 且不动画面，
+手动刷新失败保留卡片 + 降暗 + 页头红字；限流文案带 `Retry-After` 秒数；
+`tools/diff-parity.mjs` 可自动换装对拍，也能用 `--new-snap/--old-snap` 复用人工快照（见 `docs/dev/p12-diff.json`）。
 
 ## 命令
 
