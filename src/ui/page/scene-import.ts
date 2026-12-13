@@ -71,6 +71,24 @@ export interface PlanOptions {
   codeDedupe: boolean;
   /** 已知在库的键（`endpoint:id`）：命中就省掉一次判重查询 */
   ownedKeys?: ReadonlySet<string>;
+  /** 批量入库时预先读好的本地索引（省掉每条场景各查一次） */
+  indexes?: PlanIndexes;
+}
+
+/** 本地索引：演员 / 工作室 / 标签（批量入库读一次，逐条 plan 复用） */
+export interface PlanIndexes {
+  performers: LocalPerformerRow[];
+  studios: LocalStudioRow[];
+  tags: Record<string, string>;
+}
+
+export async function loadPlanIndexes(): Promise<PlanIndexes> {
+  const [performers, tags, studios] = await Promise.all([
+    localPerformerRows(),
+    localTagIndex(),
+    localStudioRows(),
+  ]);
+  return { performers, studios, tags };
 }
 
 export async function planSceneImport(
@@ -98,11 +116,10 @@ export async function planSceneImport(
   const existingId = await findExistingScene(endpoint, item.id, draft.code, options.codeDedupe);
   if (existingId !== null) return { ...empty, existingId };
 
-  const [performers, tagIndex, studios] = await Promise.all([
-    localPerformerRows(),
-    localTagIndex(),
-    localStudioRows(),
-  ]);
+  const [performers, tagIndex, studios] =
+    options.indexes === undefined
+      ? await Promise.all([localPerformerRows(), localTagIndex(), localStudioRows()])
+      : [options.indexes.performers, options.indexes.tags, options.indexes.studios];
 
   const performerPlan = planPerformers(
     endpoint,
@@ -123,6 +140,28 @@ export async function planSceneImport(
   };
 }
 
+/**
+ * 批量入库用的字段选择：与原版同口径，直接按设置页默认值拼一份 pick，不弹预览。
+ * 番号在「番号判重」开着时强制写（判重靠它），关着时看设置。
+ */
+export function pickFromPrefs(plan: SceneImportPlan, codeDedupe: boolean): SceneImportPick {
+  const prefs = readSceneImportPrefs();
+  const draft = plan.draft;
+  return {
+    code: codeDedupe || prefs.code ? draft.code : "",
+    title: prefs.title ? draft.title : "",
+    date: prefs.date ? draft.date : "",
+    details: prefs.details ? draft.details : "",
+    director: prefs.director ? draft.director : "",
+    urlsWeb: prefs.urlsWeb,
+    urlsSrc: prefs.urlsSrc,
+    performers: prefs.performers,
+    tags: prefs.tags,
+    studio: prefs.studio,
+    cover: prefs.cover,
+  };
+}
+
 function studioIndex(rows: readonly LocalStudioRow[]): {
   byStashId: Record<string, string>;
   byName: Record<string, string>;
@@ -138,13 +177,21 @@ function studioIndex(rows: readonly LocalStudioRow[]): {
   return { byStashId, byName };
 }
 
+export interface SubmitOptions {
+  /** 批量路径：plan 已经判过重，省掉提交前的重复查询 */
+  skipDedupe?: boolean;
+}
+
 export async function submitSceneImport(
   plan: SceneImportPlan,
   pick: SceneImportPick,
+  options: SubmitOptions = {},
 ): Promise<SceneImportResult> {
   const { draft } = plan;
-  const existing = await findExistingScene(draft.endpoint, draft.sceneId, draft.code, false);
-  if (existing !== null) return { id: existing, existed: true };
+  if (options.skipDedupe !== true) {
+    const existing = await findExistingScene(draft.endpoint, draft.sceneId, draft.code, false);
+    if (existing !== null) return { id: existing, existed: true };
+  }
 
   const performerIds: string[] = [];
   if (pick.performers !== "none") {

@@ -11,7 +11,7 @@ import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
-import { ownedSceneKeys, performerCreate } from "../../api/stash";
+import { localSceneCodes, ownedSceneKeys, performerCreate } from "../../api/stash";
 import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { isZh, tc } from "../../core/i18n";
@@ -140,7 +140,13 @@ import {
 import { renderStudiosView } from "../views/studios";
 import { renderTrendingView } from "../views/trending";
 import { mountHeader } from "./header";
-import { planSceneImport, submitSceneImport } from "./scene-import";
+import {
+  loadPlanIndexes,
+  pickFromPrefs,
+  type PlanIndexes,
+  planSceneImport,
+  submitSceneImport,
+} from "./scene-import";
 import { REFRESH_NOTE_MS, type RefreshNote, staleAgeLabel } from "./status";
 import {
   createViewData,
@@ -555,9 +561,36 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   });
   selFollow.addEventListener("click", () => void batchFollowSelected());
   selRead.addEventListener("click", () => batchReadSelected());
-  selImport.addEventListener("click", () => void batchImportSelected());
+  selImport.addEventListener("click", () => {
+    if (state.view === "performers") void batchImportSelected();
+    else void batchImportScenes();
+  });
   selIgnore.addEventListener("click", () => batchIgnoreSelected());
   selExit.addEventListener("click", () => picker.setOn(false));
+
+  // 批量入库进度：显示期间替换「已选 N」并禁用动作按钮（原版同款）
+  let importBusy = false;
+  let importProg = "";
+
+  function setImportProgress(text: string): void {
+    importProg = text;
+    renderSelCount();
+  }
+
+  /** 抢占批量入库：已经在跑就不重入 */
+  function beginImport(): boolean {
+    if (importBusy) return false;
+    importBusy = true;
+    importProg = tc("准备中…", "Preparing…");
+    for (const button of [selFollow, selRead, selImport, selIgnore]) button.disabled = true;
+    renderSelCount();
+    return true;
+  }
+
+  function endImport(): void {
+    importBusy = false;
+    importProg = "";
+  }
 
   const content = el("div", "ssd-dp-content");
   toolbar.mountSelbar(selbar);
@@ -693,6 +726,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (endpoint === "") return;
     const items = [...selectedPerfs.values()];
     if (items.length === 0) return;
+    if (!beginImport()) return;
     let linked: Set<string>;
     try {
       linked = await data.libraryPerformers(state.host);
@@ -706,9 +740,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     for (let index = 0; index < items.length; index += 1) {
       const item = items[index];
       if (item === undefined) continue;
-      selCount.textContent = tc(
-        "入库 " + (index + 1) + "/" + items.length,
-        "Adding " + (index + 1) + "/" + items.length,
+      setImportProgress(
+        tc(
+          "入库 " + (index + 1) + "/" + items.length,
+          "Adding " + (index + 1) + "/" + items.length,
+        ),
       );
       if (known.has(item.id.toLowerCase())) {
         exist += 1;
@@ -740,6 +776,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     }
     // 库内锚点变了：下次渲染重读，本地有更新 / 共同出演按新锚点重算
+    endImport();
     state.perfLibIds = null;
     ensurePerformerLibrary();
     const parts = [tc("入库 " + ok + " 位", ok + " added")];
@@ -747,6 +784,110 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (failed > 0) parts.push(tc(failed + " 位失败", failed + " failed"));
     showToast({ text: parts.join(" · ") });
     picker.setOn(false);
+  }
+
+  /**
+   * 批量入库（场景）：与原版同口径 —— 不弹预览，按设置页默认字段写。
+   * 番号重复先跳过（库内番号一次取回）；stash_id 判重交给 plan；成功即标已读、
+   * 从选中集移除，失败留在选中集里可原地重试。
+   */
+  async function batchImportScenes(): Promise<void> {
+    const seen = new Set<string>();
+    const items: SceneItem[] = [];
+    for (const item of selectedScenes.values()) {
+      const key = sceneKey(item);
+      if (item.id === "" || endpointFor(item.host) === "" || seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
+    }
+    if (items.length === 0) return;
+    if (!beginImport()) return;
+
+    let indexes: PlanIndexes;
+    try {
+      indexes = await loadPlanIndexes();
+    } catch (error) {
+      endImport();
+      showToast({
+        text: tc("入库失败：", "Import failed: ") + describeError(error),
+        duration: 7000,
+      });
+      render();
+      return;
+    }
+    let codes = new Set<string>();
+    try {
+      codes = await localSceneCodes();
+    } catch {
+      // 拉不到就只按 stash_id 判重，不挡入库（原版同口径）
+    }
+
+    let ok = 0;
+    let skip = 0;
+    const failed: SceneItem[] = [];
+    const doneKeys: string[] = [];
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (item === undefined) continue;
+      setImportProgress(
+        tc(
+          index + 1 + "/" + items.length + " 入库中…",
+          "importing " + (index + 1) + "/" + items.length + "…",
+        ),
+      );
+      const endpoint = endpointFor(item.host);
+      const key = sceneKey(item);
+      const code = item.code.trim().toLowerCase();
+      if (code !== "" && codes.has(code)) {
+        skip += 1;
+        selectedScenes.delete(key);
+        doneKeys.push(key);
+        continue;
+      }
+      try {
+        const plan = await planSceneImport(item, endpoint, {
+          codeDedupe: state.codeDedupe,
+          ownedKeys: state.owned,
+          indexes,
+        });
+        let existingId = plan.existingId;
+        if (existingId === null) {
+          const result = await submitSceneImport(plan, pickFromPrefs(plan, state.codeDedupe), {
+            skipDedupe: true,
+          });
+          if (result.existed) skip += 1;
+          else ok += 1;
+          existingId = result.id;
+        } else {
+          skip += 1;
+        }
+        state.owned.add(ignoreKey(endpoint, item.id));
+        if (existingId !== "") item.inLib = { id: existingId };
+        // 入库成功即视为已读（原版同口径）
+        markRead(endpoint, item.id);
+        selectedScenes.delete(key);
+        doneKeys.push(key);
+      } catch (error) {
+        console.warn("[SSD] batch import failed:", item.id, error);
+        failed.push(item);
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 150));
+    }
+
+    endImport();
+    void flushRead();
+    rebuildFollow();
+    if (failed.length === 0) {
+      picker.setOn(false);
+    } else {
+      // 失败项留在选中集里：原地重试比重新翻页找片现实
+      picker.unselectAll(doneKeys);
+      render();
+    }
+    const parts = [tc("入库 " + ok + " 部", ok + " added")];
+    if (skip > 0) parts.push(tc("跳过 " + skip + " 部已在库", skip + " already linked"));
+    if (failed.length > 0) parts.push(tc(failed.length + " 部失败", failed.length + " failed"));
+    showToast({ text: parts.join(" · "), duration: failed.length > 0 ? 8000 : 5000 });
   }
 
   /** 批量标记已读：只处理选中的场景；预告不计入统计时跳过（与角标同口径） */
@@ -2909,6 +3050,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   /** 原版同款计数：已选 N · 本页 M 项 / 其中 X 项不在列表里 / 场景 X · 演员 Y */
   function renderSelCount(): void {
+    // 入库进行中：计数位改成进度，别再往外报「已选 N」（原版同款）
+    if (importBusy) {
+      const prog = el("b", "ssd-dp-selprog");
+      prog.textContent = importProg;
+      selCount.replaceChildren(prog);
+      return;
+    }
     const count = picker.size();
     const pageKeys = pageSelectKeys();
     let onList = 0;
@@ -2975,18 +3123,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const localTab = state.perfSrc === "local";
       const sceneCount = selectedScenes.size;
       const perfCount = selectedPerfs.size;
+      // 关注：演员视图按子源分流；场景视图保留（第二十二轮需求）
       selFollow.hidden = perfView && !localTab;
-      selImport.hidden = !(perfView && !localTab);
+      // 入库：演员视图只在共同出演 / 热门榜给；场景视图一律给（原版同口径，批量入库场景）
+      selImport.hidden = perfView && localTab;
       // 场景批量已读：总览是模块拼盘，不给「已读」入口（原版同口径）
       selRead.hidden = perfView || state.view === "overview";
       selIgnore.hidden = sceneCount + perfCount === 0;
-      selFollow.disabled = perfView ? perfCount === 0 : sceneCount === 0;
-      selImport.disabled = perfCount === 0;
-      selRead.disabled = sceneCount === 0;
-      selIgnore.disabled = sceneCount + perfCount === 0;
+      selFollow.disabled = importBusy || (perfView ? perfCount === 0 : sceneCount === 0);
+      selImport.disabled = importBusy || (perfView ? perfCount === 0 : sceneCount === 0);
+      selRead.disabled = importBusy || sceneCount === 0;
+      selIgnore.disabled = importBusy || sceneCount + perfCount === 0;
       selFollow.title = tc("关注选中的演员", "Follow the selected performers");
       selRead.title = tc("标记选中的场景为已读", "Mark the selected scenes as read");
-      selImport.title = tc("把选中的演员加入库", "Add the selected performers to the library");
+      selImport.title = perfView
+        ? tc("把选中的演员加入库", "Add the selected performers to the library")
+        : tc("把选中的场景加入库", "Add the selected scenes to the library");
       selIgnore.title = tc("忽略选中的场景 / 演员", "Ignore the selected scenes / performers");
     } else {
       selFollow.hidden = true;

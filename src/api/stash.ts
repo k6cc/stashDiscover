@@ -225,6 +225,24 @@ export interface LocalStudioRow {
   stashIds: { endpoint: string; stashId: string }[];
 }
 
+interface SceneCodesQuery {
+  findScenes?: { scenes?: { code?: string | null }[] };
+}
+
+/**
+ * 库内全部番号（小写去空）。
+ * 批量入库先取一次，命中就直接跳过 —— 逐条用 q= 查会把 N 次往返变成更慢的模糊匹配。
+ */
+export async function localSceneCodes(): Promise<Set<string>> {
+  const data = await gql<SceneCodesQuery>("query{findScenes(filter:{per_page:-1}){scenes{code}}}");
+  const out = new Set<string>();
+  for (const row of data.findScenes?.scenes ?? []) {
+    const code = typeof row.code === "string" ? row.code.trim().toLowerCase() : "";
+    if (code !== "") out.add(code);
+  }
+  return out;
+}
+
 interface StudioRowsQuery {
   findStudios?: {
     studios?: {
