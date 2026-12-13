@@ -423,6 +423,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   picker.subscribe(() => render());
   /** 选中演员的完整信息（键 → 演员）：批量关注 / 入库要用名字和头像 */
   const selectedPerfs = new Map<string, PerformerItem>();
+  /** 选中场景的完整信息（键 → 场景）：批量忽略 / 已读要用快照与源编号 */
+  const selectedScenes = new Map<string, SceneItem>();
 
   let noteTimer = 0;
   let noteExpiryAt = 0;
@@ -510,23 +512,31 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const selCount = el("span", "ssd-dp-selcount");
   const selAll = el("button", "ssd-dp-selact");
   const selFollow = el("button", "ssd-dp-selact");
+  const selRead = el("button", "ssd-dp-selact");
   const selImport = el("button", "ssd-dp-selact");
+  const selIgnore = el("button", "ssd-dp-selact");
   const selExit = el("button", "ssd-dp-selact");
   selAll.type = "button";
   selFollow.type = "button";
+  selRead.type = "button";
   selImport.type = "button";
+  selIgnore.type = "button";
   selExit.type = "button";
-  selbar.append(selCount, selAll, selFollow, selImport, selExit);
+  selbar.append(selCount, selAll, selFollow, selRead, selImport, selIgnore, selExit);
   selbar.hidden = true;
   selAll.addEventListener("click", () => {
     if (state.view === "performers") {
       selectAllPerformers();
       return;
     }
-    picker.selectAll(currentPageItems().map((item) => sceneKey(item)));
+    const items = currentPageItems();
+    for (const item of items) selectedScenes.set(sceneKey(item), item);
+    picker.selectAll(items.map((item) => sceneKey(item)));
   });
   selFollow.addEventListener("click", () => void batchFollowSelected());
+  selRead.addEventListener("click", () => batchReadSelected());
   selImport.addEventListener("click", () => void batchImportSelected());
+  selIgnore.addEventListener("click", () => batchIgnoreSelected());
   selExit.addEventListener("click", () => picker.setOn(false));
 
   const content = el("div", "ssd-dp-content");
@@ -695,6 +705,99 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     picker.setOn(false);
   }
 
+  /** 批量标记已读：只处理选中的场景；预告不计入统计时跳过（与角标同口径） */
+  function batchReadSelected(): void {
+    const pairs: [string, string][] = [];
+    const seen = new Set<string>();
+    for (const item of selectedScenes.values()) {
+      if (!state.previewCounted && sceneIsPreview(item, todayIso())) continue;
+      const key = sceneKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const endpoint = endpointFor(item.host);
+      if (endpoint === "" || item.id === "") continue;
+      pairs.push([endpoint, item.id]);
+    }
+    picker.setOn(false);
+    if (pairs.length === 0) {
+      showToast({ text: tc("没有可标记的场景", "No scenes to mark as read") });
+      return;
+    }
+    markReadAll(pairs);
+    void flushRead();
+    rebuildFollow(true);
+    render();
+    showToast({
+      text: tc(
+        "已标记 " + pairs.length + " 部为已读",
+        "Marked " + pairs.length + " scene(s) as read",
+      ),
+    });
+  }
+
+  /** 批量忽略：场景与演员分流写本地快照，再排队合并到服务端；toast 可撤销 */
+  function batchIgnoreSelected(): void {
+    const sceneUndo: string[] = [];
+    const perfUndo: string[] = [];
+    let already = 0;
+    for (const item of selectedScenes.values()) {
+      const endpoint = endpointFor(item.host);
+      if (endpoint === "" || item.id === "") continue;
+      if (isSceneIgnored(endpoint, item.id)) {
+        already += 1;
+        continue;
+      }
+      ignoreScene(endpoint, item.id, sceneIgnoreRecord(item));
+      sceneUndo.push(ignoreKey(endpoint, item.id));
+    }
+    for (const item of selectedPerfs.values()) {
+      const endpoint = currentEndpoint();
+      if (endpoint === "") continue;
+      if (isPerformerIgnored(endpoint, item.id)) {
+        already += 1;
+        continue;
+      }
+      ignorePerformer(
+        endpoint,
+        item.id,
+        performerIgnoreRecord({
+          name: item.name,
+          aliases: [],
+          ...(item.image === "" ? {} : { image: item.image }),
+          gender: item.gender,
+        }),
+      );
+      perfUndo.push(ignoreKey(endpoint, item.id));
+    }
+    picker.setOn(false);
+    if (sceneUndo.length === 0 && perfUndo.length === 0) {
+      showToast({
+        text:
+          already > 0
+            ? tc("选中的都已在忽略列表里", "Selected items are already ignored")
+            : tc("没有可忽略的项", "Nothing to ignore"),
+      });
+      return;
+    }
+    void flushIgnore();
+    const parts: string[] = [];
+    if (sceneUndo.length > 0)
+      parts.push(tc(sceneUndo.length + " 部场景", sceneUndo.length + " scenes"));
+    if (perfUndo.length > 0) {
+      parts.push(tc(perfUndo.length + " 位演员", perfUndo.length + " performers"));
+    }
+    showToast({
+      text: tc("已忽略 ", "Ignored ") + parts.join(tc("、", " / ")),
+      actionText: tc("撤销", "Undo"),
+      duration: 6000,
+      onAction: () => {
+        for (const key of sceneUndo) unignore("scenes", key);
+        for (const key of perfUndo) unignore("performers", key);
+        void flushIgnore();
+      },
+    });
+  }
+
   // ── 发现演员：库内锚点与头像 ─────────────────────────────────────────────
   let perfLibTask: Promise<void> | null = null;
   /** 演员钻取头的本地档案缓存：`host|stashId` → 档案或 null（库里没这条关联） */
@@ -821,6 +924,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selecting: picker.isOn(),
       isSelected: (item) => picker.has(sceneKey(item)),
       isSelectedPerformer: (item) => picker.has(performerKey(currentEndpoint(), item.id)),
+      onToggleSelect: (item) => {
+        const key = sceneKey(item);
+        // 与演员同理：先维护快照表，toggle 会同步触发 render
+        if (picker.has(key)) selectedScenes.delete(key);
+        else selectedScenes.set(key, item);
+        picker.toggle(key);
+      },
       onToggleSelectPerformer: (item) => {
         const key = performerKey(currentEndpoint(), item.id);
         // 先更新信息表再 toggle：toggle 会同步触发 render，晚一步按钮会短暂为灰
@@ -936,7 +1046,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         const performer = item.performers.find((entry) => entry.id === performerId);
         if (performer !== undefined) jumpPerformer(performer);
       },
-      onToggleSelect: (item) => picker.toggle(sceneKey(item)),
       onPage: (page) => {
         state.pageByView[view] = page;
         renderContent();
@@ -2750,26 +2859,42 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
     toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
-    if (!selecting && selectedPerfs.size > 0) selectedPerfs.clear();
+    if (!selecting) {
+      if (selectedPerfs.size > 0) selectedPerfs.clear();
+      if (selectedScenes.size > 0) selectedScenes.clear();
+    }
     if (selecting) {
       const count = picker.size();
       selCount.textContent = tc("已选 " + count + " 项", count + " selected");
       selAll.textContent = tc("全选本页", "Select page");
       selExit.textContent = tc("退出多选（Esc）", "Exit selection (Esc)");
-      // 演员多选的动作按子源分流：本地有更新只关注；共同出演 / 热门榜只入库
+      // 演员动作按子源分流：本地有更新只关注；共同出演 / 热门榜只入库
       const perfView = state.view === "performers";
       const localTab = state.perfSrc === "local";
+      const sceneCount = selectedScenes.size;
+      const perfCount = selectedPerfs.size;
       selFollow.hidden = !(perfView && localTab);
       selImport.hidden = !(perfView && !localTab);
-      selFollow.disabled = selectedPerfs.size === 0;
-      selImport.disabled = selectedPerfs.size === 0;
+      // 场景批量已读：总览是模块拼盘，不给「已读」入口（原版同口径）
+      selRead.hidden = perfView || state.view === "overview";
+      selIgnore.hidden = sceneCount + perfCount === 0;
+      selFollow.disabled = perfCount === 0;
+      selImport.disabled = perfCount === 0;
+      selRead.disabled = sceneCount === 0;
+      selIgnore.disabled = sceneCount + perfCount === 0;
       selFollow.textContent = tc("关注", "Follow");
+      selRead.textContent = tc("已读", "Read");
       selImport.textContent = tc("加入库", "Add to library");
+      selIgnore.textContent = tc("忽略", "Ignore");
       selFollow.title = tc("关注选中的演员", "Follow the selected performers");
+      selRead.title = tc("标记选中的场景为已读", "Mark the selected scenes as read");
       selImport.title = tc("把选中的演员加入库", "Add the selected performers to the library");
+      selIgnore.title = tc("忽略选中的场景 / 演员", "Ignore the selected scenes / performers");
     } else {
       selFollow.hidden = true;
+      selRead.hidden = true;
       selImport.hidden = true;
+      selIgnore.hidden = true;
     }
     scheduleNoteExpiry();
     renderHeaderAndToolbar();
