@@ -20,17 +20,8 @@ import { applyCardImage, latestSub, performerCard } from "./performers";
 import { blockedBy, cardGrid, filterScenes, loadingBox, sectionHead, stateBox } from "./shared";
 import { studioSection } from "./studios";
 
-const MODULE_LIMIT = 12;
-
-/** 每个模块默认展示几行（原版 DEFAULT_ROWS：有新发布的演员 1 / 最新发布 2 / 其余 1） */
-const MODULE_ROWS: Record<OverviewModule, number> = {
-  actors: 1,
-  latest: 2,
-  trending: 1,
-  preview: 1,
-  studios: 1,
-  performers: 1,
-};
+/** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
+const ROW_CAP = 12;
 
 type TrimJob = { grid: HTMLElement; rows: number };
 const trimQueue: TrimJob[] = [];
@@ -134,7 +125,7 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
 
   const grid = el("div", "ssd-perf-grid mini");
   const cards = new Map<string, HTMLElement>();
-  for (const group of groups.slice(0, MODULE_LIMIT)) {
+  for (const group of groups.slice(0, ctx.overview.rows.actors * ROW_CAP)) {
     const performer: PerformerItem = {
       id: group.id,
       name: group.name,
@@ -159,13 +150,14 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
   }
   body.appendChild(grid);
 
+  const cap = ctx.overview.rows.actors * ROW_CAP;
   const ids = groups
-    .slice(0, MODULE_LIMIT)
+    .slice(0, cap)
     .filter((group: PerformerSceneGroup) => group.id !== "")
     .map((group) => group.id);
-  queueTrim(grid, MODULE_ROWS.actors);
+  queueTrim(grid, ctx.overview.rows.actors);
   void ctx.performerImages(ids).then((map) => {
-    for (const group of groups.slice(0, MODULE_LIMIT)) {
+    for (const group of groups.slice(0, cap)) {
       const url = map[group.id];
       if (url !== undefined && url !== "") applyCardImage(cards.get(group.id), group.name, url);
     }
@@ -185,7 +177,7 @@ function latestBlock(ctx: ViewContext): HTMLElement {
           (item) => !ctx.isReadScene(item),
         ),
         ctx.caps.overviewCapPerActor,
-        MODULE_LIMIT,
+        ctx.overview.rows.latest * ROW_CAP,
       );
   const note =
     blocked === null
@@ -202,7 +194,7 @@ function latestBlock(ctx: ViewContext): HTMLElement {
   else {
     const grid = cardGrid(items, ctx);
     body.appendChild(grid);
-    queueTrim(grid, MODULE_ROWS.latest);
+    queueTrim(grid, ctx.overview.rows.latest);
   }
   return section;
 }
@@ -213,7 +205,9 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "trending");
   const skip = degraded && !ctx.tpdb;
   const items =
-    blocked === null && !skip ? filterScenes(ctx.trending ?? [], ctx).slice(0, MODULE_LIMIT) : [];
+    blocked === null && !skip
+      ? filterScenes(ctx.trending ?? [], ctx).slice(0, ctx.overview.rows.trending * ROW_CAP)
+      : [];
   const note =
     blocked === null && !skip ? tc(items.length + " 部", items.length + " scenes") : null;
   const { section, body } = moduleShell(title, note, ICONS.trending, () =>
@@ -227,7 +221,7 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
   else {
     const grid = cardGrid(items, ctx, { showRank: true });
     body.appendChild(grid);
-    queueTrim(grid, MODULE_ROWS.trending);
+    queueTrim(grid, ctx.overview.rows.trending);
   }
   return section;
 }
@@ -241,7 +235,7 @@ function previewBlock(ctx: ViewContext): HTMLElement {
       (item) => !ctx.isReadScene(item),
     ),
     ctx.caps.overviewCapPerActor,
-    MODULE_LIMIT,
+    ctx.overview.rows.preview * ROW_CAP,
   );
   const { section, body } = moduleShell(
     tc("即将发布", "Coming soon"),
@@ -253,7 +247,7 @@ function previewBlock(ctx: ViewContext): HTMLElement {
   else {
     const grid = cardGrid(items, ctx);
     body.appendChild(grid);
-    queueTrim(grid, MODULE_ROWS.preview);
+    queueTrim(grid, ctx.overview.rows.preview);
   }
   return section;
 }
@@ -268,7 +262,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
             (performer) =>
               needle === "" || matchesQuery({ ...emptyScene(), title: performer.name }, ctx.search),
           )
-          .slice(0, MODULE_LIMIT)
+          .slice(0, ctx.overview.rows.performers * ROW_CAP)
       : [];
   const note =
     blocked === null && !ctx.degraded.performers
@@ -286,7 +280,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     const grid = el("div", "ssd-perf-grid mini");
     for (const performer of list) grid.appendChild(performerCard(performer, ctx, { module: true }));
     body.appendChild(grid);
-    queueTrim(grid, MODULE_ROWS.performers);
+    queueTrim(grid, ctx.overview.rows.performers);
   }
   return section;
 }

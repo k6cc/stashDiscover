@@ -13,6 +13,7 @@ import {
   type Caps,
   moveOverviewPair,
   setOverviewMerge,
+  setOverviewRows,
 } from "../../domain/settings-prefs";
 import {
   type ImportTriState,
@@ -63,8 +64,7 @@ const CAP_LABELS: { key: keyof Caps; zh: string; en: string }[] = [
   },
 ];
 
-function overviewSection(ctx: ViewContext): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("总览", "Overview"))];
+function overviewBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
   const layout = ctx.settings.overview;
 
@@ -128,6 +128,20 @@ function overviewSection(ctx: ViewContext): HTMLElement[] {
       });
     }
 
+    // 行数（原版默认：演员 1 / 最新 2 / 其余 1）；并排时两块共享
+    const rowsLabel = el("span", "ssd-set-rowlabel", tc("行数", "Rows"));
+    const rowsSelect = numberSelect(
+      1,
+      3,
+      layout.rows[id] ?? 1,
+      (value) => {
+        const next = isPair ? { trending: value, preview: value } : { [id]: value };
+        ctx.onSettings({ overview: setOverviewRows(layout, next) });
+      },
+      tc(label + " 行数", label + " rows"),
+    );
+    rowsSelect.classList.add("ssd-set-rows");
+
     row.control.append(
       switchToggle(
         on,
@@ -139,6 +153,8 @@ function overviewSection(ctx: ViewContext): HTMLElement[] {
         },
         label,
       ),
+      rowsLabel,
+      rowsSelect,
       up,
       down,
     );
@@ -153,8 +169,7 @@ function overviewSection(ctx: ViewContext): HTMLElement[] {
       ),
     ),
   );
-  out.push(box);
-  return out;
+  return box;
 }
 
 function move(ctx: ViewContext, id: OverviewModule, delta: number) {
@@ -168,10 +183,8 @@ function move(ctx: ViewContext, id: OverviewModule, delta: number) {
   return { ...layout, order, enabled: { ...layout.enabled } };
 }
 
-function generalSection(ctx: ViewContext): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("通用", "General"))];
-  const box = settingBox();
-
+/** 通用：关注提醒 / 预告统计 / 从收藏导入关注（查询源、镜像、回看在它之前拼进同一盒子） */
+function appendGeneralRows(box: HTMLElement, ctx: ViewContext): void {
   const notify = settingRow(
     tc("关注的演员新发布提醒（导航角标）", "New-release alerts (nav badge)"),
   );
@@ -201,13 +214,20 @@ function generalSection(ctx: ViewContext): HTMLElement[] {
       ),
     ),
   );
-  out.push(box);
-  return out;
+
+  const follow = settingRow("");
+  follow.control.appendChild(
+    actionButton({
+      label: tc("从收藏导入关注", "Import follows from favorites"),
+      icon: ICONS.follow,
+      onClick: () => ctx.onImportFollow(),
+    }),
+  );
+  box.appendChild(follow.row);
 }
 
-function sourceSection(ctx: ViewContext): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("查询源", "Data source"))];
-  const box = settingBox();
+/** 通用第一行：查询源 */
+function appendSourceRow(box: HTMLElement, ctx: ViewContext): void {
   const row = settingRow(tc("当前源", "Current source"));
   if (ctx.settings.sources.length === 0) {
     const empty = el("span", "ssd-set-hint");
@@ -230,21 +250,10 @@ function sourceSection(ctx: ViewContext): HTMLElement[] {
     );
   }
   box.appendChild(row.row);
-  box.appendChild(
-    hint(
-      tc(
-        "与工具栏的源下拉是同一个值；切源只换这一轮的数据，不改设置里的源。",
-        "Same value as the toolbar source picker; switching only changes this round's data.",
-      ),
-    ),
-  );
-  out.push(box);
-  return out;
 }
 
-function mirrorSection(ctx: ViewContext): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("本地镜像", "Local mirror"))];
-  const box = settingBox();
+/** 通用第二行：镜像占用 + 重建（含说明） */
+function appendMirrorRows(box: HTMLElement, ctx: ViewContext): void {
   const row = settingRow(tc("镜像占用", "Mirror usage"));
   const info = el("span", "ssd-set-mirrorinfo", tc("读取中…", "Loading…"));
   row.control.appendChild(info);
@@ -314,13 +323,10 @@ function mirrorSection(ctx: ViewContext): HTMLElement[] {
       });
   }
   fillMirrorInfo();
-  out.push(box);
-  return out;
 }
 
-function lookbackSection(ctx: ViewContext): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("回看窗口", "Lookback"))];
-  const box = settingBox();
+/** 通用第三行：回看窗口 */
+function appendLookbackRows(box: HTMLElement, ctx: ViewContext): void {
   const row = settingRow(tc("回看窗口（天）", "Lookback window (days)"));
   const button = el("button", "ssd-set-valbtn");
   button.type = "button";
@@ -350,8 +356,6 @@ function lookbackSection(ctx: ViewContext): HTMLElement[] {
       ),
     ),
   );
-  out.push(box);
-  return out;
 }
 
 function saveImport(patch: Partial<SceneImportPrefs>): void {
@@ -467,10 +471,10 @@ function openActorDefaults(): void {
   });
 }
 
-function importSection(): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("入库默认字段", "Default import fields"))];
+/** 顶部摘要：入库默认字段（原版同样是一行按钮，不带小标题） */
+function importBox(): HTMLElement {
   const box = settingBox();
-  const row = settingRow(tc("默认字段", "Default fields"));
+  const row = settingRow(tc("入库默认字段", "Default import fields"));
   row.control.append(
     actionButton({
       label: tc("场景", "Scenes"),
@@ -484,20 +488,11 @@ function importSection(): HTMLElement[] {
     }),
   );
   box.appendChild(row.row);
-  box.appendChild(
-    hint(
-      tc(
-        "场景字段与演员策略分别保存；入库弹窗里的临时改动不回写默认。",
-        "Scene fields and performer policy save separately; temporary changes in the import dialog don't write back.",
-      ),
-    ),
-  );
-  out.push(box);
-  return out;
+  return box;
 }
 
-function ignoredSection(ctx: ViewContext): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("已忽略管理", "Ignored items"))];
+/** 顶部摘要：已忽略条数 + 管理入口（原版没有小标题） */
+function ignoredBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
   const row = settingRow(
     tc(
@@ -521,12 +516,11 @@ function ignoredSection(ctx: ViewContext): HTMLElement[] {
     }),
   );
   box.appendChild(row.row);
-  out.push(box);
-  return out;
+  return box;
 }
 
-function badgeCapsSection(ctx: ViewContext): HTMLElement[] {
-  const out: HTMLElement[] = [sectionTitle(tc("角标与上限", "Badges and limits"))];
+/** 场景卡角标：默认位置（原版另有工作室 / 时长角标两行，新实现暂未提供开关） */
+function badgeBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
   const badge = settingRow(tc("默认角标位置", "Default badge position"));
   badge.control.appendChild(
@@ -541,7 +535,20 @@ function badgeCapsSection(ctx: ViewContext): HTMLElement[] {
     ),
   );
   box.appendChild(badge.row);
+  box.appendChild(
+    hint(
+      tc(
+        "只影响发现页场景卡；演员详情「发现」标签的卡片不变。",
+        "Discover page scene cards only; the performer detail Discover tab keeps its own layout.",
+      ),
+    ),
+  );
+  return box;
+}
 
+/** 总览与列表上限 */
+function capsBox(ctx: ViewContext): HTMLElement {
+  const box = settingBox();
   for (const item of CAP_LABELS) {
     const row = settingRow(tc(item.zh, item.en));
     row.control.appendChild(
@@ -563,8 +570,7 @@ function badgeCapsSection(ctx: ViewContext): HTMLElement[] {
       ),
     ),
   );
-  out.push(box);
-  return out;
+  return box;
 }
 
 function footSection(ctx: ViewContext): HTMLElement {
@@ -627,14 +633,27 @@ function openInitConfirm(ctx: ViewContext): void {
 
 export function renderSettingsView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-set");
-  for (const node of overviewSection(ctx)) wrap.appendChild(node);
-  for (const node of generalSection(ctx)) wrap.appendChild(node);
-  for (const node of sourceSection(ctx)) wrap.appendChild(node);
-  for (const node of mirrorSection(ctx)) wrap.appendChild(node);
-  for (const node of lookbackSection(ctx)) wrap.appendChild(node);
-  for (const node of importSection()) wrap.appendChild(node);
-  for (const node of ignoredSection(ctx)) wrap.appendChild(node);
-  for (const node of badgeCapsSection(ctx)) wrap.appendChild(node);
+  // 顶部三段摘要（原版同样不带小标题）：已忽略 / 入库默认字段
+  wrap.appendChild(ignoredBox(ctx));
+  wrap.appendChild(importBox());
+
+  wrap.appendChild(sectionTitle(tc("通用", "General")));
+  const general = settingBox();
+  appendSourceRow(general, ctx);
+  appendMirrorRows(general, ctx);
+  appendLookbackRows(general, ctx);
+  appendGeneralRows(general, ctx);
+  wrap.appendChild(general);
+
+  wrap.appendChild(sectionTitle(tc("场景卡角标", "Scene card badges")));
+  wrap.appendChild(badgeBox(ctx));
+
+  wrap.appendChild(sectionTitle(tc("总览与列表上限", "Overview and list limits")));
+  wrap.appendChild(capsBox(ctx));
+
+  wrap.appendChild(sectionTitle(tc("总览模块", "Overview modules")));
+  wrap.appendChild(overviewBox(ctx));
+
   wrap.appendChild(footSection(ctx));
   return wrap;
 }

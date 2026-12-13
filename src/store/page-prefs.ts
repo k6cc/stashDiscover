@@ -42,6 +42,8 @@ export interface PagePrefs {
   overviewOrder?: string[];
   /** 热门 ∥ 即将发布相邻时并排一行（默认开；旧实现同名键） */
   mergeTrendPreview?: boolean;
+  /** 总览每个模块展示几行（1–3；旧实现同名键） */
+  overviewRows?: Record<string, number>;
 }
 
 export function readPagePrefs(): PagePrefs {

@@ -11,6 +11,7 @@ import {
   normalizeLookbackDays,
   overviewLayoutFromPrefs,
   setOverviewMerge,
+  setOverviewRows,
   toggleOverviewModule,
 } from "../../../src/domain/settings-prefs";
 
@@ -184,5 +185,32 @@ describe("总览模块布局", () => {
       -1,
     );
     expect(top.order).toEqual(["trending", "preview", "actors", "latest", "studios", "performers"]);
+  });
+
+  it("行数默认按原版 DEFAULT_ROWS，非法值回落，并排时两块对齐", () => {
+    const layout = overviewLayoutFromPrefs({});
+    expect(layout.rows).toEqual({
+      actors: 1,
+      latest: 2,
+      trending: 1,
+      preview: 1,
+      studios: 1,
+      performers: 1,
+    });
+    const parsed = overviewLayoutFromPrefs({
+      overviewRows: { latest: 3, actors: 9, trending: "2", nope: 2 },
+    });
+    expect(parsed.rows.latest).toBe(3);
+    expect(parsed.rows.actors).toBe(1);
+    expect(parsed.rows.trending).toBe(2);
+
+    const changed = setOverviewRows(parsed, { trending: 3, preview: 3 });
+    expect(changed.rows.trending).toBe(3);
+    expect(changed.rows.preview).toBe(3);
+
+    const merged = setOverviewMerge(changed, true);
+    expect(merged.rows.preview).toBe(merged.rows.trending);
+    expect(setOverviewRows(parsed, { latest: 0 }).rows.latest).toBe(1);
+    expect(setOverviewRows(parsed, { latest: 99 }).rows.latest).toBe(3);
   });
 });

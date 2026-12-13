@@ -903,6 +903,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           overviewOrder: patch.overview.order,
           overviewModules: patch.overview.enabled,
           mergeTrendPreview: patch.overview.merge,
+          overviewRows: patch.overview.rows,
         })
       ) {
         return;

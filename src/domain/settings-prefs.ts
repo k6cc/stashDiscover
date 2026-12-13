@@ -77,6 +77,29 @@ export interface OverviewLayout {
   enabled: Record<OverviewModule, boolean>;
   /** 热门 ∥ 即将发布相邻时并排一行（原版 mergeTrendPreview，默认开） */
   merge: boolean;
+  /** 每个模块展示几行（原版 DEFAULT_ROWS，1–3） */
+  rows: Record<OverviewModule, number>;
+}
+
+/** 原版 DEFAULT_ROWS：有新发布的演员 1 / 最新发布 2 / 其余 1 */
+export const DEFAULT_OVERVIEW_ROWS: Record<OverviewModule, number> = {
+  actors: 1,
+  latest: 2,
+  trending: 1,
+  preview: 1,
+  studios: 1,
+  performers: 1,
+};
+
+function normalizeRows(value: unknown): Record<OverviewModule, number> {
+  const rows = { ...DEFAULT_OVERVIEW_ROWS };
+  if (typeof value !== "object" || value === null) return rows;
+  const raw = value as Record<string, unknown>;
+  for (const id of OVERVIEW_MODULES) {
+    const n = Number.parseInt(String(raw[id] ?? ""), 10);
+    if (n >= 1 && n <= 3) rows[id] = n;
+  }
+  return rows;
 }
 
 function isModule(value: unknown): value is OverviewModule {
@@ -122,6 +145,7 @@ export function overviewLayoutFromPrefs(prefs: {
   overviewOrder?: unknown;
   overviewModules?: unknown;
   mergeTrendPreview?: unknown;
+  overviewRows?: unknown;
 }): OverviewLayout {
   const enabled = Object.fromEntries(OVERVIEW_MODULES.map((id) => [id, true])) as Record<
     OverviewModule,
@@ -137,7 +161,21 @@ export function overviewLayoutFromPrefs(prefs: {
     order: normalizeOrder(prefs.overviewOrder),
     enabled,
     merge: prefs.mergeTrendPreview !== false,
+    rows: normalizeRows(prefs.overviewRows),
   };
+}
+
+/** 改一个模块的行数（1–3）；并排的「即将发布」由调用方一起改 */
+export function setOverviewRows(
+  layout: OverviewLayout,
+  rows: Partial<Record<OverviewModule, number>>,
+): OverviewLayout {
+  const next = { ...layout.rows };
+  for (const [id, n] of Object.entries(rows)) {
+    if (!isModule(id) || typeof n !== "number" || !Number.isFinite(n)) continue;
+    next[id] = Math.min(3, Math.max(1, Math.trunc(n)));
+  }
+  return { ...layout, rows: next, order: layout.order.slice(), enabled: { ...layout.enabled } };
 }
 
 export function toggleOverviewModule(
@@ -165,12 +203,15 @@ function pairAdjacent(
   return out;
 }
 
-/** 并排开关：打开时先把热门 / 即将发布挪成相邻（原版同口径） */
+/** 并排开关：打开时先把热门 / 即将发布挪成相邻，并让两块行数一致（原版同口径） */
 export function setOverviewMerge(layout: OverviewLayout, on: boolean): OverviewLayout {
+  const rows = { ...layout.rows };
+  if (on) rows.preview = rows.trending;
   return {
     ...layout,
     order: on ? pairAdjacent(layout.order, "trending", "preview") : layout.order.slice(),
     enabled: { ...layout.enabled },
+    rows,
     merge: on,
   };
 }
