@@ -68,6 +68,24 @@
     padding: 12px;
   }
 
+  /* 演员详情弹窗：铺满可用宽度，内边距收一档（原版 overlay 10 / body 14 / head 12） */
+  .ssd-dp-modal-overlay {
+    padding: 10px;
+  }
+
+  .ssd-dp-modal-body {
+    padding: 14px;
+  }
+
+  .ssd-dp-modal-head {
+    padding: 12px;
+  }
+
+  .ssd-dp-modal-close {
+    top: 10px;
+    right: 13px;
+  }
+
   .ssd-dp-pfinfo {
     flex-basis: 140px;
   }
