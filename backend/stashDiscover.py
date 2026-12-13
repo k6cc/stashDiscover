@@ -7,12 +7,14 @@ TPDB REST 的取数。语义与前端 `src/api/box.ts` / `src/core/ratelimit.ts`
 """
 import base64
 import datetime
+import functools
 import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -457,6 +459,25 @@ SYNC_SPLIT_BUCKETS = 4
 SYNC_SCOPES = ("perf", "studios")
 
 
+# 同一份文件的读改写要串行：meta_put / meta_patch / meta_merge 都是
+# 「读 rev → 校验 → 写」，两个请求同时通过校验会互相覆盖；ingest 的 catalog
+# 更新同理。插件操作在 Stash 进程内可能并发调用，线程锁足够（跨进程不支持）。
+_META_LOCK = threading.RLock()
+_SYNC_LOCK = threading.RLock()
+
+
+def _serialized(lock):
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            with lock:
+                return fn(*args, **kwargs)
+
+        return inner
+
+    return wrap
+
+
 def _safe_host(host):
     return re.sub(r"[^a-z0-9.\-]", "_", str(host or "unknown").lower()) or "unknown"
 
@@ -707,6 +728,7 @@ def _parts_for(base, raw_scenes):
     return parts
 
 
+@_serialized(_SYNC_LOCK)
 def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
            scope="perf", extra=None, root=None):
     """把一批原始场景写进某个源（某个口径）的块目录。sync_put 与 sync_fetch 共用。"""
@@ -936,6 +958,7 @@ def _ignore_ids(data):
     return out
 
 
+@_serialized(_META_LOCK)
 def do_meta_merge(args, root=None):
     """增量合并忽略名单：只收这批新增 / 删除，服务端读旧文件合并后写回。
 
@@ -1142,6 +1165,7 @@ def do_meta_get(args, root=None):
             "data": doc["data"], "ids": _meta_ids(doc["data"])}
 
 
+@_serialized(_META_LOCK)
 def do_meta_put(args, root=None):
     name = _norm_meta(_arg(args, "name", ""))
     rev = int(_arg(args, "rev", 0) or 0)
@@ -1162,6 +1186,7 @@ def do_meta_put(args, root=None):
             "ids": _meta_ids(data)}
 
 
+@_serialized(_META_LOCK)
 def do_meta_patch(args, root=None):
     """只给 read 用：浏览器只传本批新增，服务端读旧文件按最大时间戳合并。
 
@@ -1216,6 +1241,7 @@ def do_meta_patch(args, root=None):
             "ids": len(merged), "added": added, "pruned": pruned}
 
 
+@_serialized(_META_LOCK)
 def do_meta_reset(args, root=None):
     name = _norm_meta(_arg(args, "name", ""))
     current = meta_load(name, root)
