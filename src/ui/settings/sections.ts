@@ -11,9 +11,11 @@ import type { OverviewModule } from "../../domain/datasets";
 import {
   type BadgePos,
   type Caps,
+  type DurationBadge,
   moveOverviewPair,
   setOverviewMerge,
   setOverviewRows,
+  type StudioBadge,
 } from "../../domain/settings-prefs";
 import {
   type ImportTriState,
@@ -26,6 +28,7 @@ import { el } from "../dom";
 import { ICONS } from "../icons";
 import { showToast } from "../toast";
 import type { ViewContext } from "../views/context";
+import { genderIcon } from "../views/performers";
 import {
   actionButton,
   confirmButton,
@@ -519,7 +522,57 @@ function ignoredBox(ctx: ViewContext): HTMLElement {
   return box;
 }
 
-/** 场景卡角标：默认位置（原版另有工作室 / 时长角标两行，新实现暂未提供开关） */
+/** 性别偏好：五档性别按钮，至少保留一项（原版同款交互） */
+const GENDER_OPTS: { value: string; zh: string; en: string }[] = [
+  { value: "FEMALE", zh: "女性", en: "Female" },
+  { value: "MALE", zh: "男性", en: "Male" },
+  { value: "TRANSGENDER_FEMALE", zh: "跨性别女性", en: "Trans female" },
+  { value: "TRANSGENDER_MALE", zh: "跨性别男性", en: "Trans male" },
+  { value: "NON_BINARY", zh: "非二元", en: "Non-binary" },
+];
+
+function genderBox(ctx: ViewContext): HTMLElement {
+  const box = settingBox();
+  const row = settingRow(tc("性别偏好", "Gender preference"));
+  const set = el("div", "ssd-set-gset");
+  for (const option of GENDER_OPTS) {
+    const on = ctx.settings.genders.includes(option.value);
+    const last = on && ctx.settings.genders.length === 1;
+    const button = el("button", "ssd-set-gbtn" + (on ? " is-on" : ""));
+    button.type = "button";
+    button.dataset.g = option.value;
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    button.setAttribute("aria-label", tc(option.zh, option.en));
+    button.title = last
+      ? tc(option.zh + "：至少保留一项", option.en + ": keep at least one")
+      : tc(option.zh, option.en);
+    // 只剩这一项时不能取消：按钮禁用，title 说清原因
+    button.disabled = last;
+    button.innerHTML = genderIcon(option.value)?.innerHTML ?? "";
+    button.addEventListener("click", () => {
+      if (button.disabled) return;
+      const next = on
+        ? ctx.settings.genders.filter((gender) => gender !== option.value)
+        : [...ctx.settings.genders, option.value];
+      if (next.length === 0) return;
+      ctx.onSettings({ genders: next });
+    });
+    set.appendChild(button);
+  }
+  row.control.appendChild(set);
+  box.appendChild(row.row);
+  box.appendChild(
+    hint(
+      tc(
+        "同时控制近期热门、累计热门、共同出演、热门演员榜、工作室场景，以及场景入库时写入哪些演员。",
+        "Also controls Trending, All-time, Co-starred, Trending performers and Studio scenes, plus which performers get written when adding a scene.",
+      ),
+    ),
+  );
+  return box;
+}
+
+/** 场景卡角标：默认位置 / 工作室角标 / 时长角标（原版三行） */
 function badgeBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
   const badge = settingRow(tc("默认角标位置", "Default badge position"));
@@ -535,11 +588,43 @@ function badgeBox(ctx: ViewContext): HTMLElement {
     ),
   );
   box.appendChild(badge.row);
+
+  const studio = settingRow(tc("显示工作室角标", "Show studio badge"));
+  studio.control.appendChild(
+    selectControl(
+      [
+        { value: "none", label: tc("隐藏", "Hidden") },
+        { value: "tr", label: tc("右上", "Top right") },
+        { value: "tl", label: tc("左上", "Top left") },
+        { value: "bl", label: tc("左下", "Bottom left") },
+      ],
+      ctx.settings.studioBadge,
+      (value) => ctx.onSettings({ studioBadge: value as StudioBadge }),
+      tc("显示工作室角标", "Show studio badge"),
+    ),
+  );
+  box.appendChild(studio.row);
+
+  const duration = settingRow(tc("显示时长角标", "Show duration badge"));
+  duration.control.appendChild(
+    selectControl(
+      [
+        { value: "none", label: tc("隐藏", "Hidden") },
+        { value: "text", label: tc("文字", "Text") },
+        { value: "badge", label: tc("徽章", "Badge") },
+      ],
+      ctx.settings.durationBadge,
+      (value) => ctx.onSettings({ durationBadge: value as DurationBadge }),
+      tc("显示时长角标", "Show duration badge"),
+    ),
+  );
+  box.appendChild(duration.row);
+
   box.appendChild(
     hint(
       tc(
-        "只影响发现页场景卡；演员详情「发现」标签的卡片不变。",
-        "Discover page scene cards only; the performer detail Discover tab keeps its own layout.",
+        "只影响发现页和演员弹层的场景卡，演员详情「发现」标签不变。",
+        "Affects Discover scene cards and performer overlays; the performer detail Discover tab keeps its own layout.",
       ),
     ),
   );
@@ -633,8 +718,9 @@ function openInitConfirm(ctx: ViewContext): void {
 
 export function renderSettingsView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-set");
-  // 顶部三段摘要（原版同样不带小标题）：已忽略 / 入库默认字段
+  // 顶部三段摘要（原版同样不带小标题）：已忽略 / 性别偏好 / 入库默认字段
   wrap.appendChild(ignoredBox(ctx));
+  wrap.appendChild(genderBox(ctx));
   wrap.appendChild(importBox());
 
   wrap.appendChild(sectionTitle(tc("通用", "General")));

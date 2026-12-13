@@ -31,6 +31,10 @@ export interface PagePrefs {
   lookbackDays?: number;
   /** 场景卡自定义角标位置：tl 左上 / bl 左下 */
   badgePos?: string;
+  /** 显示工作室角标：none / tr（默认）/ tl / bl */
+  studioBadge?: string;
+  /** 显示时长角标：none / text（默认）/ badge */
+  durationBadge?: string;
   /** 五项显示上限（P11 设置页写入；旧 capPerActor/capPerStudio 只作读取兜底） */
   overviewCapPerActor?: number;
   overviewCoStarPerSource?: number;

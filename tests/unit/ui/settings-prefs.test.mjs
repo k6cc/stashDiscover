@@ -8,7 +8,9 @@ import {
   moveOverviewModule,
   moveOverviewPair,
   normalizeBadgePos,
+  normalizeDurationBadge,
   normalizeLookbackDays,
+  normalizeStudioBadge,
   overviewLayoutFromPrefs,
   setOverviewMerge,
   setOverviewRows,
@@ -69,6 +71,23 @@ describe("角标位置", () => {
     expect(normalizeBadgePos("tl")).toBe("tl");
     expect(normalizeBadgePos("nope")).toBe("tl");
     expect(normalizeBadgePos(undefined)).toBe("tl");
+  });
+
+  it("工作室角标：none / tl / bl，其余回右上", () => {
+    expect(normalizeStudioBadge("none")).toBe("none");
+    expect(normalizeStudioBadge("tl")).toBe("tl");
+    expect(normalizeStudioBadge("bl")).toBe("bl");
+    expect(normalizeStudioBadge("tr")).toBe("tr");
+    expect(normalizeStudioBadge("nope")).toBe("tr");
+    expect(normalizeStudioBadge(undefined)).toBe("tr");
+  });
+
+  it("时长角标：none / badge，其余回文字", () => {
+    expect(normalizeDurationBadge("none")).toBe("none");
+    expect(normalizeDurationBadge("badge")).toBe("badge");
+    expect(normalizeDurationBadge("text")).toBe("text");
+    expect(normalizeDurationBadge("nope")).toBe("text");
+    expect(normalizeDurationBadge(undefined)).toBe("text");
   });
 });
 

@@ -97,7 +97,7 @@ export interface ViewData {
   ): Promise<PerformerDataset>;
   studios(
     host: string | null,
-    options: { windowDays: number; force?: boolean },
+    options: { windowDays: number; genders: readonly string[]; force?: boolean },
   ): Promise<StudioDataset>;
   performerScenes(
     host: string | null,
@@ -324,6 +324,8 @@ export function createViewData(): ViewData {
       const assembled = await assemble(local, box.host, scope);
       const grouped = new Map<string, StudioGroup>();
       for (const item of hydrateScenes(assembled, box.host)) {
+        // 性别偏好按场景剪（与原版 buildStudio 同一处）：全无演员的条目不拦
+        if (!scenePassesGender(item.performers, options.genders)) continue;
         // 按 studio id 分组：TPDB 的「母厂牌」下挂一堆子站，按名字分会把一个工作室拆成几十组
         const key = item.studioId ?? item.studio.trim().toLowerCase() ?? "";
         const group = grouped.get(key) ?? {

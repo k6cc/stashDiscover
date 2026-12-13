@@ -35,6 +35,8 @@ export function cardGrid(
   const grid = el("div", "ssd-card-grid");
   grid.dataset.csize = String(options.csize ?? ctx.csize);
   grid.dataset.badgePos = ctx.badgePos;
+  grid.dataset.studioBadge = ctx.studioBadge;
+  grid.dataset.durBadge = ctx.durationBadge;
   for (const item of items) {
     grid.appendChild(
       buildSceneCard({

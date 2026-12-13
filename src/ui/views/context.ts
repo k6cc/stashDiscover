@@ -6,7 +6,13 @@ import type { DatasetKey } from "../../domain/datasets";
 import type { CardSize, SortKey, ViewMode } from "../../domain/list";
 import type { CoStarGroup, PerformerSceneGroup, PerformerTab } from "../../domain/performers";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
-import type { BadgePos, Caps, OverviewLayout } from "../../domain/settings-prefs";
+import type {
+  BadgePos,
+  Caps,
+  DurationBadge,
+  OverviewLayout,
+  StudioBadge,
+} from "../../domain/settings-prefs";
 import type { TagRules } from "../../domain/tags";
 import type { FollowGroup } from "../../domain/unread";
 import type { PerformerItem, StudioGroup } from "../page/view-data";
@@ -23,6 +29,9 @@ export interface SettingsViewState {
   host: string | null;
   lookbackDays: number;
   badgePos: BadgePos;
+  studioBadge: StudioBadge;
+  durationBadge: DurationBadge;
+  genders: readonly string[];
   caps: Caps;
   overview: OverviewLayout;
   notifyOn: boolean;
@@ -33,6 +42,9 @@ export interface SettingsViewState {
 export interface SettingsPatch {
   lookbackDays?: number;
   badgePos?: BadgePos;
+  studioBadge?: StudioBadge;
+  durationBadge?: DurationBadge;
+  genders?: string[];
   caps?: Partial<Caps>;
   overview?: OverviewLayout;
   notifyOn?: boolean;
@@ -165,6 +177,11 @@ export interface ViewContext {
   lookbackDays: number;
   lookbackStart: string | null;
   badgePos: BadgePos;
+  /** 场景卡工作室角标位置 / 时长角标样式 */
+  studioBadge: StudioBadge;
+  durationBadge: DurationBadge;
+  /** 性别偏好（至少一项）：数据层按它取数与过滤 */
+  genders: readonly string[];
   caps: Caps;
   /** 总览模块顺序 + 开关 */
   overview: OverviewLayout;

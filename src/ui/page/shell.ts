@@ -46,10 +46,14 @@ import {
   type BadgePos,
   type Caps,
   capsFromPrefs,
+  type DurationBadge,
   normalizeBadgePos,
+  normalizeDurationBadge,
   normalizeLookbackDays,
+  normalizeStudioBadge,
   type OverviewLayout,
   overviewLayoutFromPrefs,
+  type StudioBadge,
 } from "../../domain/settings-prefs";
 import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
 import {
@@ -241,6 +245,8 @@ interface ShellState {
   perfLibEndpoint: string;
   lookbackDays: number;
   badgePos: BadgePos;
+  studioBadge: StudioBadge;
+  durationBadge: DurationBadge;
   caps: Caps;
   overview: OverviewLayout;
   pageByView: Record<string, number>;
@@ -301,6 +307,8 @@ function prefsNow(): {
   previewCounted: boolean;
   lookbackDays: number;
   badgePos: BadgePos;
+  studioBadge: StudioBadge;
+  durationBadge: DurationBadge;
   caps: Caps;
   overview: OverviewLayout;
 } {
@@ -317,6 +325,8 @@ function prefsNow(): {
     previewCounted: prefs.notifyPreviewScenes === true,
     lookbackDays: normalizeLookbackDays(prefs.lookbackDays),
     badgePos: normalizeBadgePos(prefs.badgePos),
+    studioBadge: normalizeStudioBadge(prefs.studioBadge),
+    durationBadge: normalizeDurationBadge(prefs.durationBadge),
     caps: capsFromPrefs(prefs as Record<string, unknown>),
     overview: overviewLayoutFromPrefs(prefs),
   };
@@ -346,6 +356,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     perfLibEndpoint: "",
     lookbackDays: prefs.lookbackDays,
     badgePos: prefs.badgePos,
+    studioBadge: prefs.studioBadge,
+    durationBadge: prefs.durationBadge,
     caps: prefs.caps,
     overview: prefs.overview,
     pageByView: {},
@@ -683,6 +695,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       lookbackDays: state.lookbackDays,
       lookbackStart: windowStart(state.lookbackDays, todayIso()),
       badgePos: state.badgePos,
+      studioBadge: state.studioBadge,
+      durationBadge: state.durationBadge,
+      genders: state.genders,
       caps: state.caps,
       overview: state.overview,
       settings: {
@@ -690,6 +705,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         host: state.host,
         lookbackDays: state.lookbackDays,
         badgePos: state.badgePos,
+        studioBadge: state.studioBadge,
+        durationBadge: state.durationBadge,
+        genders: state.genders,
         caps: state.caps,
         overview: state.overview,
         notifyOn: state.notifyOn,
@@ -917,6 +935,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (!persistPrefs({ badgePos: patch.badgePos })) return;
       state.badgePos = patch.badgePos;
     }
+    if (patch.studioBadge !== undefined) {
+      if (!persistPrefs({ studioBadge: patch.studioBadge })) return;
+      state.studioBadge = patch.studioBadge;
+    }
+    if (patch.durationBadge !== undefined) {
+      if (!persistPrefs({ durationBadge: patch.durationBadge })) return;
+      state.durationBadge = patch.durationBadge;
+    }
+    if (patch.genders !== undefined) {
+      if (!persistPrefs({ genderFilter: patch.genders })) return;
+      applyGenders(patch.genders);
+      return;
+    }
     if (patch.caps !== undefined) {
       if (!persistPrefs(patch.caps)) return;
       state.caps = { ...state.caps, ...patch.caps };
@@ -939,6 +970,28 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       void applyLookback(patch.lookbackDays);
       return;
     }
+    render();
+  }
+
+  /**
+   * 性别偏好：热门 / 累计 / 演员榜 / 工作室要按新偏好重取，共同出演每次渲染现算。
+   * 最新与关注来自库里已关联的演员，不受性别偏好影响。
+   */
+  function applyGenders(next: string[]): void {
+    state.genders = next;
+    state.trending = null;
+    state.popular = null;
+    state.performers = null;
+    state.studios = null;
+    delete state.errors.trending;
+    delete state.errors.popular;
+    delete state.errors.performers;
+    delete state.errors.studios;
+    state.degraded.trending = false;
+    state.degraded.popular = false;
+    state.degraded.performers = false;
+    state.pageByView[state.view] = 1;
+    ensureDatasets();
     render();
   }
 
@@ -1581,7 +1634,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.performers = result;
         state.degraded.performers = result.degraded;
       } else if (key === "studios") {
-        const result = await data.studios(state.host, { windowDays: state.lookbackDays });
+        const result = await data.studios(state.host, {
+          windowDays: state.lookbackDays,
+          genders: state.genders,
+        });
         state.studios = result;
       }
     } catch (error) {

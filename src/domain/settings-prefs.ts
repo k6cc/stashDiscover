@@ -72,6 +72,20 @@ export function normalizeBadgePos(value: unknown): BadgePos {
   return value === "bl" ? "bl" : "tl";
 }
 
+/** 工作室角标：隐藏 / 右上（默认）/ 左上 / 左下 */
+export type StudioBadge = "none" | "tr" | "tl" | "bl";
+
+export function normalizeStudioBadge(value: unknown): StudioBadge {
+  return value === "none" || value === "tl" || value === "bl" ? value : "tr";
+}
+
+/** 时长角标：隐藏 / 文字（默认）/ 徽章 */
+export type DurationBadge = "none" | "text" | "badge";
+
+export function normalizeDurationBadge(value: unknown): DurationBadge {
+  return value === "none" || value === "badge" ? value : "text";
+}
+
 export interface OverviewLayout {
   order: OverviewModule[];
   enabled: Record<OverviewModule, boolean>;
