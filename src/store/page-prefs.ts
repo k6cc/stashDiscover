@@ -16,7 +16,6 @@ export interface PagePrefs {
   csize?: number;
   /** 选中的源：存 endpoint（换 box 名字不影响选择） */
   source?: string;
-  askTags?: boolean;
   tagButton?: boolean;
   /** 累计热度的发行时间范围（天；0 = 不限） */
   popRange?: number;

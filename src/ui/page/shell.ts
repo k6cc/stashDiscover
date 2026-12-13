@@ -206,7 +206,6 @@ interface ShellState {
   perPage: number;
   mode: ViewMode;
   csize: CardSize;
-  askTags: boolean;
   lookbackDays: number;
   badgePos: BadgePos;
   caps: Caps;
@@ -261,7 +260,6 @@ function prefsNow(): {
   mode: ViewMode;
   csize: CardSize;
   source: string;
-  askTags: boolean;
   popRange: number;
   genders: string[];
   previewCounted: boolean;
@@ -277,7 +275,6 @@ function prefsNow(): {
     mode: normalizeMode(prefs.mode),
     csize: normalizeCardSize(prefs.csize),
     source: typeof prefs.source === "string" ? prefs.source : "",
-    askTags: prefs.askTags === true,
     popRange: Number.isFinite(Number(prefs.popRange)) ? Number(prefs.popRange) : 30,
     genders: normalizeGenders(prefs.genderFilter),
     previewCounted: prefs.notifyPreviewScenes === true,
@@ -307,7 +304,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     perPage: prefs.perPage,
     mode: prefs.mode,
     csize: prefs.csize,
-    askTags: prefs.askTags,
     lookbackDays: prefs.lookbackDays,
     badgePos: prefs.badgePos,
     caps: prefs.caps,
@@ -440,11 +436,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     onTags: (rules) => {
       state.tags = rules;
       state.pageByView[state.view] = 1;
-      render();
-    },
-    onAskTags: (on) => {
-      state.askTags = on;
-      writePagePrefs({ askTags: on });
       render();
     },
     onSelect: (on) => picker.setOn(on),
@@ -1361,7 +1352,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         searched.map((item) => item.tags),
         state.tags,
       ),
-      askTags: state.askTags,
       showTags: sortable,
       selecting: picker.isOn(),
       sortDisabled: !sortable,

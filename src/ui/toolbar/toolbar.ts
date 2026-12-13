@@ -7,13 +7,13 @@
  */
 import { tc } from "../../core/i18n";
 import {
+  type CardSize,
   DEFAULT_CARD_SIZE,
   DEFAULT_MODE,
   DEFAULT_PER_PAGE,
   DEFAULT_SORT,
   PER_PAGE_OPTIONS,
   SORT_KEYS,
-  type CardSize,
   type SortKey,
   type ViewMode,
 } from "../../domain/list";
@@ -39,7 +39,6 @@ export interface ToolbarState {
   host: string | null;
   tags: TagRules;
   tagOptions: TagOption[];
-  askTags: boolean;
   /** 当前视图是否吃标签规则（总览不吃） */
   showTags: boolean;
   /** 多选态：排序 / 每页 / 卡片大小 / 源 / 搜索都要禁用（它们会换掉这一屏） */
@@ -56,7 +55,6 @@ export interface ToolbarEvents {
   onCardSize(size: CardSize): void;
   onSource(host: string): void;
   onTags(rules: TagRules): void;
-  onAskTags(on: boolean): void;
   onSelect(on: boolean): void;
 }
 
@@ -134,7 +132,6 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   // ── 标签筛选 ────────────────────────────────────────────────────────────
   const tagFilter: TagFilterHandle = mountTagFilter({
     onRules: (rules) => events.onTags(rules),
-    onAskTags: (on) => events.onAskTags(on),
   });
   bar.appendChild(tagFilter.el);
 
@@ -376,7 +373,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       more.disabled = next.selecting;
       tagFilter.setDisabled(next.selecting);
       tagFilter.el.hidden = !next.showTags;
-      tagFilter.update({ rules: next.tags, options: next.tagOptions, askTags: next.askTags });
+      tagFilter.update({ rules: next.tags, options: next.tagOptions });
       if (sourceSelect !== null) sourceSelect.disabled = next.selecting;
       syncSourceSelect();
       syncCollapse();

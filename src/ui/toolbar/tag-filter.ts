@@ -2,23 +2,19 @@
  * 标签筛选按钮 + 面板（发现页工具栏）。
  *
  * 规则本身在 `domain/tags.ts`：这里只画三态行、把点击翻译成 `cycleTag`。
- * 面板里还有「带标签问源站」的开关位（旧实现 K4）：它只写设备偏好，
- * 真正的「按标签重问源站」在 P6/P10 的取数里。
  */
 import { tc } from "../../core/i18n";
-import { cycleTag, setTagsAll, clearTags, type TagOption, type TagRules } from "../../domain/tags";
+import { clearTags, cycleTag, setTagsAll, type TagOption, type TagRules } from "../../domain/tags";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 
 export interface TagFilterState {
   rules: TagRules;
   options: TagOption[];
-  askTags: boolean;
 }
 
 export interface TagFilterEvents {
   onRules(rules: TagRules): void;
-  onAskTags(on: boolean): void;
 }
 
 export interface TagFilterHandle {
@@ -69,32 +65,34 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
   panel.appendChild(list);
 
   const foot = el("div", "ssd-tagf-foot");
-  const askRow = el("label", "ssd-tagf-ask");
-  const askBox = document.createElement("input");
-  askBox.type = "checkbox";
-  const askTrack = el("span", "ssd-tagf-switch");
-  const askText = el("span", "ssd-tagf-asklabel");
-  askRow.append(askBox, askTrack, askText);
+  const hint = el("div", "ssd-tagf-hint");
   const clear = el("button", "ssd-tagf-clear");
   clear.type = "button";
-  foot.append(askRow, clear);
+  foot.append(hint, clear);
   panel.appendChild(foot);
-
-  const hint = el("div", "ssd-tagf-hint");
-  panel.appendChild(hint);
   wrap.appendChild(panel);
 
   let state: TagFilterState = {
     rules: { inc: {}, exc: {}, all: false },
     options: [],
-    askTags: false,
   };
+
+  /** 窄屏：面板定宽 200，并左移让右缘贴住视口（原版同样在 JS 里挪 left） */
+  function placePanel(): void {
+    const viewport = document.documentElement.clientWidth || window.innerWidth;
+    const narrow = viewport <= 560;
+    panel.style.width = narrow ? "200px" : "";
+    panel.style.left = narrow
+      ? Math.round(Math.min(0, viewport - 8 - 200 - button.getBoundingClientRect().left)) + "px"
+      : "";
+  }
 
   function setOpen(open: boolean): void {
     panel.hidden = !open;
     button.setAttribute("aria-expanded", open ? "true" : "false");
     button.classList.toggle("on", open);
     if (open) {
+      placePanel();
       paintRows();
       window.setTimeout(() => query.focus(), 0);
     }
@@ -131,6 +129,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     for (const option of rows) {
       const row = el("button", "ssd-tagf-row" + (option.state === "" ? "" : " is-" + option.state));
       row.type = "button";
+      row.setAttribute("aria-pressed", option.state === "" ? "false" : "true");
       const mark = el("span", "ssd-tagf-mark");
       mark.textContent = option.state === "inc" ? "✓" : option.state === "exc" ? "✕" : "";
       const name = el("span", "ssd-tagf-name");
@@ -184,15 +183,8 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       "关：具备任一个「必须有」的标签即可；开：要全部具备",
       "Off: one must-have tag is enough. On: a scene needs every must-have tag",
     );
-    askText.textContent = tc(
-      "把「必须有」的标签交给源站筛选",
-      "Ask the source for the must-have tags",
-    );
-    clear.textContent = tc("清空标签", "Clear tags");
-    hint.textContent = tc(
-      "点一下「必须有」，再点「排除」，第三次取消。开着上面的开关时，会带标签重问源站（P6 起生效）。",
-      "Click for must-have, again to exclude, again to clear. With the switch on, the source is re-queried with the tags (from P6).",
-    );
+    clear.textContent = tc("清除", "Clear");
+    hint.textContent = tc("点击标签切换", "Click a tag to cycle");
     paintButton();
     paintRows();
   }
@@ -208,9 +200,6 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
   modeBox.addEventListener("change", () => {
     events.onRules(setTagsAll(state.rules, modeBox.checked));
   });
-  askBox.addEventListener("change", () => {
-    events.onAskTags(askBox.checked);
-  });
   clear.addEventListener("click", () => {
     events.onRules(clearTags(state.rules));
   });
@@ -222,7 +211,6 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     update(next) {
       state = next;
       modeBox.checked = next.rules.all;
-      askBox.checked = next.askTags;
       paintButton();
       if (!panel.hidden) paintRows();
     },
