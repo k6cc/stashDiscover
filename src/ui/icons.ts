@@ -52,6 +52,9 @@ export const ICONS = {
   userFilled:
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 448 512" fill="currentColor" aria-hidden="true"><path d="M224 248a120 120 0 1 0 0-240 120 120 0 1 0 0 240zm-29.7 56C95.8 304 16 383.8 16 482.3 16 498.7 29.3 512 45.7 512l356.6 0c16.4 0 29.7-13.3 29.7-29.7 0-98.5-79.8-178.3-178.3-178.3l-59.4 0z"/></svg>',
   check: svg('<path d="M20 6L9 17l-5-5"/>'),
+  /** 排序方向：向下 = 降序，CSS 旋转 180° 表示升序（与旧实现同一颗 caret） */
+  caretDown:
+    '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 320 512" fill="currentColor" aria-hidden="true"><path d="M140.3 376.8c12.6 10.2 31.1 9.5 42.8-2.2l128-128c9.2-9.2 11.9-22.9 6.9-34.9S301.4 192 288.5 192l-256 0c-12.9 0-24.6 7.8-29.6 19.8S.7 237.5 9.9 246.6l128 128 2.4 2.2z"/></svg>',
   /** 外链：方框 + 右上角箭头（「在源站打开」按钮尾随图标） */
   external: svg(
     '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',

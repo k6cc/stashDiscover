@@ -70,7 +70,10 @@ export interface PanelResult {
   id: string;
   name: string;
   today: string;
+  /** 这一轮实际用的窗口（可能被 tab 的「发行时间」临时改过） */
   window: PanelWindow;
+  /** 设置里的默认窗口：tab 的「默认」范围按它描文案，恢复时也回到它 */
+  defaultWindow: PanelWindow;
   sources: PanelSourceState[];
   /** 多源合并、按番号去重后的全部条目（含预告） */
   items: SceneItem[];
@@ -79,6 +82,11 @@ export interface PanelResult {
   stopped: PanelStop | null;
   /** 已配置的源里没有一条本地关联 */
   unlinked: boolean;
+}
+
+/** 取数选项：窗口覆盖（「发现」tab 的发行时间范围） */
+export interface PanelLoadOptions {
+  window?: PanelWindow;
 }
 
 export interface PanelLoadHooks {
@@ -360,6 +368,7 @@ export async function loadPanel(
   id: string,
   hooks: PanelLoadHooks = {},
   tags: PanelTagOptions | null = null,
+  options: PanelLoadOptions = {},
 ): Promise<PanelResult> {
   const today = todayIso();
   const [entity, sources, settings, ownedKeys] = await Promise.all([
@@ -372,7 +381,8 @@ export async function loadPanel(
     ),
     ownedSceneKeys().catch(() => new Set<string>()),
   ]);
-  const window = panelWindowFromSettings(settings, today);
+  const defaultWindow = panelWindowFromSettings(settings, today);
+  const window = options.window ?? defaultWindow;
   const owned = buildOwnedIndex(ownedKeys);
   const deadline = Date.now() + SCAN_TOTAL_BUDGET_MS;
 
@@ -445,6 +455,7 @@ export async function loadPanel(
     name: entity.name,
     today,
     window,
+    defaultWindow,
     sources: states,
     items: mergedItems(states),
     links: entity.stashIds,

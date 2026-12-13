@@ -6,8 +6,8 @@
  */
 import { AppError, describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
-import { panelWindowLabel } from "../../domain/panel-window";
-import { isPreview, type SceneItem } from "../../domain/scene";
+import { panelWindowLabel, type PanelWindow } from "../../domain/panel-window";
+import type { SceneItem } from "../../domain/scene";
 import { SCAN_MAX_PAGES } from "../../domain/scan-budget";
 import {
   collectTags,
@@ -19,10 +19,11 @@ import {
 import { readPagePrefs } from "../../store/page-prefs";
 import { panelCardGrid } from "../components/tab-cards";
 import { openDialog } from "../dialogs/base";
+import { ICONS } from "../icons";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
 import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
-import { errorBox, loadingBox, sectionHead, stateBox } from "../views/shared";
+import { errorBox, loadingBox, stateBox } from "../views/shared";
 import {
   findPerformerCandidates,
   linkPerformerToSource,
@@ -72,6 +73,19 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   let progress: { done: number; total: number } | null = null;
   let hostFilter = "";
 
+  // 工具栏状态（原版 .filtered-list-toolbar 同口径）：搜索 / 排序 / 每页 / 发行时间范围 / 分页
+  let search = "";
+  let searchTimer = 0;
+  let page = 1;
+  let perPage = 40;
+  type SortField = "DATE" | "TITLE" | "DURATION" | "PERFORMERS";
+  let sortField: SortField = "DATE";
+  let sortDir: "ASC" | "DESC" = "DESC";
+  let rangeKey: "default" | "all" | "custom" = "default";
+  let rangeSince = "";
+  /** 设置里的默认窗口：第一次成功取数后记下，范围切换不再依赖「当前结果」 */
+  let baseWindow: PanelWindow | null = null;
+
   // 标签筛选：按钮显示与「交源站」都读发现页同一份设备偏好（设置页写法在这一页之外）
   const prefs = readPagePrefs();
   const tagButtonOn = prefs.tagButton !== false;
@@ -88,10 +102,23 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   const status = el("div", "ssd-panel-status");
   const bar = el("div", "ssd-panel-bar ssd-panel-toolbar");
   const sourceSlot = el("span", "ssd-panel-srcslot");
+
+  // ── 搜索：只筛已拉到的场景（与发现页搜索同一层，不回源） ───────────────
+  const searchWrap = el("span", "ssd-panel-search");
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "ssd-panel-input";
+  const searchClear = el("button", "ssd-clear-x", ICONS.close);
+  searchClear.type = "button";
+  searchClear.tabIndex = -1;
+  searchWrap.append(searchInput, searchClear);
+  bar.appendChild(searchWrap);
+
   const tagFilter: TagFilterHandle | null = tagButtonOn
     ? mountTagFilter({
         onRules: (next) => {
           rules = next;
+          page = 1;
           renderToolbar();
           renderBody();
           scheduleTagReload();
@@ -99,11 +126,134 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       })
     : null;
   if (tagFilter !== null) bar.appendChild(tagFilter.el);
+
+  // ── 发行时间范围：默认窗口 / 不限 / 自某日起（只影响这个 tab，会话内有效） ──
+  const rangeWrap = el("span", "ssd-panel-range");
+  const rangeSelect = document.createElement("select");
+  rangeSelect.className = "ssd-panel-select";
+  for (const key of ["default", "all", "custom"] as const) {
+    const option = document.createElement("option");
+    option.value = key;
+    rangeSelect.appendChild(option);
+  }
+  const rangeDate = document.createElement("input");
+  rangeDate.type = "date";
+  rangeDate.className = "ssd-panel-date";
+  rangeDate.min = "1900-01-01";
+  rangeDate.hidden = true;
+  rangeWrap.append(rangeSelect, rangeDate);
+  bar.appendChild(rangeWrap);
+
+  // ── 排序：字段 + 方向（与原版同一组四个字段；热度需要源端数据，本实现没有） ──
+  const SORT_FIELDS: { value: SortField; zh: string; en: string }[] = [
+    { value: "DATE", zh: "日期", en: "Date" },
+    { value: "TITLE", zh: "标题", en: "Title" },
+    { value: "DURATION", zh: "时长", en: "Duration" },
+    { value: "PERFORMERS", zh: "演员数", en: "Performers" },
+  ];
+  const sortWrap = el("span", "ssd-panel-sort");
+  const sortSelect = document.createElement("select");
+  sortSelect.className = "ssd-panel-select";
+  for (const field of SORT_FIELDS) {
+    const option = document.createElement("option");
+    option.value = field.value;
+    sortSelect.appendChild(option);
+  }
+  const dirBtn = el("button", "ssd-panel-dir", ICONS.caretDown);
+  dirBtn.type = "button";
+  sortWrap.append(sortSelect, dirBtn);
+  bar.appendChild(sortWrap);
+
+  // ── 每页：原版 20 / 40 / 80 ────────────────────────────────────────────
+  const perPageWrap = el("span", "ssd-panel-perpage");
+  const perPageSelect = document.createElement("select");
+  perPageSelect.className = "ssd-panel-select";
+  for (const value of [20, 40, 80]) {
+    const option = document.createElement("option");
+    option.value = String(value);
+    option.textContent = String(value);
+    perPageSelect.appendChild(option);
+  }
+  perPageWrap.appendChild(perPageSelect);
+  bar.appendChild(perPageWrap);
+
   bar.appendChild(sourceSlot);
   const body = el("div", "ssd-panel-body");
   root.append(status, bar, body);
   clear(pane);
   pane.appendChild(root);
+
+  const stopSearchTimer = (): void => {
+    window.clearTimeout(searchTimer);
+    searchTimer = 0;
+  };
+  const applySearch = (): void => {
+    stopSearchTimer();
+    search = searchInput.value;
+    page = 1;
+    renderBody();
+  };
+  searchInput.addEventListener("input", (event) => {
+    if ((event as InputEvent).isComposing === true) return;
+    stopSearchTimer();
+    searchTimer = window.setTimeout(applySearch, 250);
+  });
+  searchInput.addEventListener("compositionend", () => {
+    stopSearchTimer();
+    searchTimer = window.setTimeout(applySearch, 0);
+  });
+  searchClear.addEventListener("click", () => {
+    searchInput.value = "";
+    applySearch();
+    searchInput.focus();
+  });
+
+  rangeSelect.addEventListener("change", () => {
+    rangeKey = rangeSelect.value as typeof rangeKey;
+    if (rangeKey === "custom") {
+      if (rangeSince === "" && result !== null) rangeSince = result.defaultWindow.since ?? "";
+      renderToolbar();
+      if (rangeSince === "") {
+        rangeDate.focus();
+        return;
+      }
+    }
+    page = 1;
+    void load(true);
+  });
+  rangeDate.addEventListener("change", () => {
+    const value = rangeDate.value;
+    if (value === "" || value < "1900-01-01") {
+      renderToolbar();
+      return;
+    }
+    rangeSince = value;
+    rangeKey = "custom";
+    page = 1;
+    void load(true);
+  });
+
+  sortSelect.addEventListener("change", () => {
+    const next = sortSelect.value as SortField;
+    if (next === sortField) return;
+    sortField = next;
+    // 选「演员数」的动机多是找单人场景：换过去时默认少→多（原版同款）
+    if (next === "PERFORMERS" && sortDir !== "ASC") sortDir = "ASC";
+    page = 1;
+    renderToolbar();
+    renderBody();
+  });
+  dirBtn.addEventListener("click", () => {
+    sortDir = sortDir === "ASC" ? "DESC" : "ASC";
+    page = 1;
+    renderToolbar();
+    renderBody();
+  });
+  perPageSelect.addEventListener("change", () => {
+    perPage = Number.parseInt(perPageSelect.value, 10) || 40;
+    page = 1;
+    renderBody();
+  });
 
   function renderStatus(): void {
     clear(status);
@@ -187,6 +337,51 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       current === null
         ? []
         : current.sources.filter((source) => source.ids.length > 0 && !source.unsupported);
+    // 原版只在「有卡片可筛」或「筛完为空」时显示工具栏；未关联 / 无源时整行收起
+    bar.hidden = current === null || current.unlinked || linkedSources.length === 0;
+
+    searchInput.placeholder = tc("搜索…", "Search…");
+    searchInput.setAttribute("aria-label", tc("搜索场景", "Search scenes"));
+    searchClear.title = tc("清除搜索", "Clear search");
+    searchClear.setAttribute("aria-label", searchClear.title);
+    searchClear.classList.toggle("on", searchInput.value !== "");
+
+    const defaultDays = current?.defaultWindow.recentDays ?? baseWindow?.recentDays ?? 0;
+    const rangeLabels = [
+      defaultDays > 0
+        ? tc("近 " + defaultDays + " 天", "Past " + defaultDays + " days")
+        : tc("不限时间（默认）", "All time (default)"),
+      tc("不限时间", "All time"),
+      rangeSince !== ""
+        ? tc("自 " + rangeSince + " 起", "Since " + rangeSince)
+        : tc("自某日起…", "Since…"),
+    ];
+    rangeLabels.forEach((label, index) => {
+      const option = rangeSelect.options[index];
+      if (option !== undefined) option.textContent = label;
+    });
+    rangeSelect.title = tc("发行时间范围", "Release-date range");
+    rangeSelect.setAttribute("aria-label", rangeSelect.title);
+    rangeSelect.value = rangeKey;
+    rangeDate.hidden = rangeKey !== "custom";
+    if (rangeKey === "custom" && rangeDate.value !== rangeSince) rangeDate.value = rangeSince;
+
+    SORT_FIELDS.forEach((field, index) => {
+      const option = sortSelect.options[index];
+      if (option !== undefined) option.textContent = tc(field.zh, field.en);
+    });
+    sortSelect.title = tc("排序字段", "Sort field");
+    sortSelect.setAttribute("aria-label", sortSelect.title);
+    sortSelect.value = sortField;
+    const ascending = sortDir === "ASC";
+    dirBtn.classList.toggle("is-asc", ascending);
+    dirBtn.title = ascending ? tc("升序", "Ascending") : tc("降序", "Descending");
+    dirBtn.setAttribute("aria-label", dirBtn.title);
+
+    perPageSelect.title = tc("每页数量", "Per page");
+    perPageSelect.setAttribute("aria-label", perPageSelect.title);
+    perPageSelect.value = String(perPage);
+
     if (current !== null && linkedSources.length > 1) {
       sourceSlot.appendChild(sourceFilterControl(linkedSources));
     }
@@ -199,7 +394,6 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         ),
       });
     }
-    bar.hidden = sourceSlot.childElementCount === 0 && tagFilter === null;
   }
 
   function sourceStates(sources: readonly PanelSourceState[]): HTMLElement {
@@ -273,10 +467,126 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     select.value = hostFilter;
     select.addEventListener("change", () => {
       hostFilter = select.value;
+      page = 1;
       renderBody();
     });
     label.append(text, select);
     return label;
+  }
+
+  /** 搜索：标题 / 番号 / 简介 / 工作室 / 导演 / 演员 / 标签 / 源名（原版同口径） */
+  function matchesPanelQuery(
+    item: SceneItem,
+    needle: string,
+    sources: readonly PanelSourceState[],
+  ): boolean {
+    const boxName = sources.find((source) => source.host === item.host)?.name ?? "";
+    const haystack = [
+      item.title,
+      item.code,
+      item.details,
+      item.studio,
+      item.director,
+      item.performers.map((performer) => performer.name).join(" "),
+      item.tags.join(" "),
+      boxName,
+    ]
+      .filter((value) => value !== "")
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  }
+
+  /** 本地排序（与原版 sortCachedMissing 同口径：空值恒沉底，与方向无关） */
+  function sortPanelScenes(list: readonly SceneItem[]): SceneItem[] {
+    const sign = sortDir === "ASC" ? 1 : -1;
+    const keyOf = (item: SceneItem): string | number =>
+      sortField === "TITLE"
+        ? item.title || item.code
+        : sortField === "DURATION"
+          ? item.duration
+          : sortField === "PERFORMERS"
+            ? item.performers.length
+            : item.releaseDate;
+    return list.slice().sort((a, b) => {
+      const ka = keyOf(a);
+      const kb = keyOf(b);
+      const ea = ka === "" || ka === 0;
+      const eb = kb === "" || kb === 0;
+      if (ea && eb) return 0;
+      if (ea) return 1;
+      if (eb) return -1;
+      if (typeof ka === "number" && typeof kb === "number") return (ka - kb) * sign;
+      return String(ka).localeCompare(String(kb)) * sign;
+    });
+  }
+
+  /** 搜索把缓存筛空：给一条能自救的空态（清除搜索） */
+  function filteredEmptyBlock(text: string): HTMLElement {
+    const wrap = el("div", "ssd-panel-empty");
+    wrap.appendChild(stateBox(text));
+    const clearSearch = el("button", "ssd-panel-link");
+    clearSearch.type = "button";
+    clearSearch.textContent = tc("清除搜索", "Clear search");
+    clearSearch.addEventListener("click", () => {
+      searchInput.value = "";
+      applySearch();
+    });
+    wrap.appendChild(clearSearch);
+    return wrap;
+  }
+
+  function goPage(next: number, pages: number): void {
+    page = Math.max(1, Math.min(next, pages));
+    renderBody();
+  }
+
+  /** 底部翻页：上一页 / 页号窗口 / 下一页（原版 .pagination 同结构） */
+  function panelPager(pages: number): HTMLElement {
+    const wrap = el("div", "ssd-pager ssd-panel-pager");
+    const prev = el("button", "ssd-pagebtn", "‹");
+    prev.type = "button";
+    prev.title = tc("上一页", "Previous");
+    prev.setAttribute("aria-label", prev.title);
+    prev.disabled = page <= 1;
+    prev.addEventListener("click", () => goPage(page - 1, pages));
+    wrap.appendChild(prev);
+
+    const start = Math.max(1, Math.min(page - 2, pages - 4));
+    const end = Math.min(pages, start + 4);
+    for (let index = start; index <= end; index += 1) {
+      const button = el("button", "ssd-pagebtn" + (index === page ? " on" : ""));
+      button.type = "button";
+      button.textContent = String(index);
+      button.title = tc("第 " + index + " 页", "Page " + index);
+      button.setAttribute("aria-label", button.title);
+      if (index === page) {
+        button.setAttribute("aria-current", "page");
+        button.disabled = true;
+      } else {
+        button.addEventListener("click", () => goPage(index, pages));
+      }
+      wrap.appendChild(button);
+    }
+
+    const next = el("button", "ssd-pagebtn", "›");
+    next.type = "button";
+    next.title = tc("下一页", "Next");
+    next.setAttribute("aria-label", next.title);
+    next.disabled = page >= pages;
+    next.addEventListener("click", () => goPage(page + 1, pages));
+    wrap.appendChild(next);
+    return wrap;
+  }
+
+  /** 这一轮要用的窗口：默认返回 undefined（沿用设置里的默认窗口） */
+  function rangeWindow(): PanelWindow | undefined {
+    if (baseWindow === null || rangeKey === "default") return undefined;
+    if (rangeKey === "all") return { ...baseWindow, since: null, recentDays: 0 };
+    if (rangeKey === "custom" && rangeSince !== "") {
+      return { ...baseWindow, since: rangeSince, recentDays: 0 };
+    }
+    return undefined;
   }
 
   function renderBody(): void {
@@ -295,7 +605,11 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const current = result;
     const windowLabel = panelWindowLabel(current.window);
     const info = el("div", "ssd-panel-window");
-    info.textContent = tc(windowLabel.zh, windowLabel.en);
+    const customSince = rangeKey === "custom" && rangeSince !== "";
+    info.textContent = tc(
+      customSince ? windowLabel.zh.replace("全部时间", "自 " + rangeSince + " 起") : windowLabel.zh,
+      customSince ? windowLabel.en.replace("all time", "since " + rangeSince) : windowLabel.en,
+    );
     body.appendChild(info);
 
     const linkedSources = current.sources.filter(
@@ -342,15 +656,30 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
     const wanted = hostFiltered();
     const tagOn = tagFiltering();
-    const shown = tagOn ? wanted.filter((item) => tagMatches(item.tags, rules)) : wanted;
+    const needle = search.trim().toLowerCase();
+    const searched =
+      needle === ""
+        ? wanted
+        : wanted.filter((item) => matchesPanelQuery(item, needle, current.sources));
+    const shown = sortPanelScenes(
+      tagOn ? searched.filter((item) => tagMatches(item.tags, rules)) : searched,
+    );
 
-    const published = shown.filter((item) => !isPreview(item, current.today));
-    const previews = shown.filter((item) => isPreview(item, current.today));
-
-    if (published.length === 0 && previews.length === 0) {
+    if (shown.length === 0) {
       if (tagOn && wanted.length > 0) {
         body.appendChild(
           stateBox(tc("没有符合标签筛选的新作品", "No new scenes match the tag filter")),
+        );
+        return;
+      }
+      if (needle !== "") {
+        body.appendChild(
+          filteredEmptyBlock(
+            tc(
+              "没有匹配「" + search.trim() + "」的场景",
+              'No scenes match "' + search.trim() + '"',
+            ),
+          ),
         );
         return;
       }
@@ -371,24 +700,55 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       return;
     }
 
+    const pages = Math.max(1, Math.ceil(shown.length / perPage));
+    if (page > pages) page = pages;
+    const start = (page - 1) * perPage;
+    const pageItems = shown.slice(start, start + perPage);
+
+    // 计数行：与原版一致 —— 有搜索 / 标签时写「匹配 N / M 个」
+    const countInfo = el("div", "ssd-panel-count");
+    countInfo.textContent =
+      needle !== "" || tagOn
+        ? tc(
+            "第 " +
+              page +
+              " / " +
+              pages +
+              " 页 · 匹配 " +
+              shown.length +
+              " / " +
+              wanted.length +
+              " 个",
+            "Page " +
+              page +
+              " of " +
+              pages +
+              " · " +
+              shown.length +
+              " matched / " +
+              wanted.length +
+              " found",
+          )
+        : tc(
+            "第 " + page + " / " + pages + " 页 · 共 " + shown.length + " 个",
+            "Page " + page + " of " + pages + " · " + shown.length + " total",
+          );
+    body.appendChild(countInfo);
+
     const nameOf =
       linkedSources.length > 1
         ? (host: string): string =>
             current.sources.find((source) => source.host === host)?.name ?? host
         : undefined;
     const gridOptions = nameOf === undefined ? {} : { sourceNameOf: nameOf };
-
-    if (published.length > 0) {
-      body.appendChild(panelCardGrid(published, current.today, gridOptions));
-    }
-    if (previews.length > 0) {
-      body.appendChild(sectionHead(tc("预告", "Previews"), previews.length));
-      body.appendChild(panelCardGrid(previews, current.today, gridOptions));
-    }
+    body.appendChild(panelCardGrid(pageItems, current.today, gridOptions));
+    if (pages > 1) body.appendChild(panelPager(pages));
   }
 
   async function load(keepHost = false): Promise<void> {
     const current = ++seq;
+    // 窗口范围要按「上一轮结果」算：下面会把 result 清空
+    const windowOverride = rangeWindow();
     loading = true;
     error = null;
     result = null;
@@ -409,9 +769,11 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           },
         },
         tagFilter === null ? null : { rules, askTags: askTagsOn },
+        windowOverride === undefined ? {} : { window: windowOverride },
       );
       if (current !== seq || destroyed) return;
       result = next;
+      baseWindow = next.defaultWindow;
       loading = false;
       loadedSig = includeSig();
     } catch (cause) {
@@ -582,6 +944,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     destroyed = true;
     seq += 1;
     window.clearTimeout(reloadTimer);
+    window.clearTimeout(searchTimer);
     window.removeEventListener("ssd:locale-changed", relabel);
     tagFilter?.destroy();
     clear(pane);
