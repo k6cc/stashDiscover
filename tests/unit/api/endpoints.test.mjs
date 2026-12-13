@@ -1,6 +1,12 @@
 /** 端点归一化：四种旧实现处理过的写法 + 本机/内网不动 */
 import { describe, expect, it } from "vitest";
-import { equivalentEndpoints, hostOf, isLocalHost } from "../../../src/core/endpoints";
+import {
+  boxBrandName,
+  boxSceneUrl,
+  equivalentEndpoints,
+  hostOf,
+  isLocalHost,
+} from "../../../src/core/endpoints";
 
 describe("端点等价写法", () => {
   it("只填了 host → 补 /graphql 并升 https", () => {
@@ -38,5 +44,26 @@ describe("端点等价写法", () => {
   it("hostOf 取 host（失败时原样返回）", () => {
     expect(hostOf("https://stashdb.org/graphql")).toBe("stashdb.org");
     expect(hostOf("not a url")).toBe("not a url");
+  });
+});
+
+describe("源站网页地址与品牌名", () => {
+  it("场景页 = origin + /scenes/<id>", () => {
+    expect(boxSceneUrl("https://javstash.org/graphql", "abc")).toBe(
+      "https://javstash.org/scenes/abc",
+    );
+    expect(boxSceneUrl("https://theporndb.net/graphql", "x1")).toBe(
+      "https://theporndb.net/scenes/x1",
+    );
+  });
+
+  it("端点没写规范也能拼", () => {
+    expect(boxSceneUrl("javstash.org/graphql", "abc")).toBe("javstash.org/scenes/abc");
+  });
+
+  it("品牌名带 www / 大小写都命中，未知主机回裸主机", () => {
+    expect(boxBrandName("https://javstash.org/graphql")).toBe("JAVStash");
+    expect(boxBrandName("https://www.stashdb.org/graphql")).toBe("StashDB");
+    expect(boxBrandName("https://example.com/graphql")).toBe("example.com");
   });
 });

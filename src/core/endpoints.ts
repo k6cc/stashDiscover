@@ -14,6 +14,38 @@ export function hostOf(endpoint: string): string {
   }
 }
 
+const BOX_BRANDS: Record<string, string> = {
+  "javstash.org": "JAVStash",
+  "stashdb.org": "StashDB",
+  "theporndb.net": "TPDB",
+  "pmvstash.org": "PMVStash",
+  "fansdb.cc": "FansDB",
+};
+
+/** 源站网页根：取 origin；解析失败退回去掉 /graphql 的写法 */
+export function boxWebBase(endpoint: string): string {
+  try {
+    return new URL(endpoint).origin;
+  } catch {
+    return String(endpoint ?? "")
+      .replace(/\/graphql\/?$/i, "")
+      .replace(/\/+$/, "");
+  }
+}
+
+/** 场景在源站网页上的地址（原版 boxSceneUrl 同口径） */
+export function boxSceneUrl(endpoint: string, sceneId: string): string {
+  return boxWebBase(endpoint) + "/scenes/" + sceneId;
+}
+
+/** 源站品牌名：javstash.org → JAVStash；未知主机回裸主机 */
+export function boxBrandName(endpoint: string): string {
+  const host = hostOf(endpoint)
+    .replace(/^www\./i, "")
+    .toLowerCase();
+  return BOX_BRANDS[host] ?? host;
+}
+
 /**
  * 端点比对用的裸键：小写、去协议/路径。
  * Stash 里有的人把端点写成 `javstash`，源配置里是 `https://javstash.org/graphql`，

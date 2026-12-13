@@ -22,6 +22,11 @@ const SEARCH_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
   'stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/>' +
   '<path d="M16.5 16.5L21 21"/></svg>';
+const EXTERNAL_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>' +
+  '<polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
 
 export interface SceneDialogActions {
   want?: () => void;
@@ -39,6 +44,10 @@ export interface SceneDialogOptions {
   /** 已接线好的动作节点（入库 / 忽略）；不传就不画 */
   addNode?: HTMLElement;
   ignoreNode?: HTMLElement;
+  /** 源站场景页：有就画「在源站打开」（按钮文案用品牌名） */
+  source?: { url: string; label: string };
+  /** 已接线的 Whisparr 动作按钮（stashdb 且配置好时传） */
+  whisperNode?: HTMLElement;
 }
 
 function group(label: string): HTMLElement {
@@ -252,6 +261,24 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
         },
     { icon: SEARCH_ICON },
   );
+  const source = options.source;
+  const openNode =
+    source === undefined
+      ? null
+      : (() => {
+          const button = el("button", "ssd-dp-btn");
+          button.type = "button";
+          button.title = tc("在源站打开这条场景", "Open this scene on the source");
+          button.innerHTML =
+            '<span class="ssd-dp-btxt"></span>' +
+            `<span class="ssd-dp-bico ssd-dp-bico-trail">${EXTERNAL_ICON}</span>`;
+          const text = button.querySelector(".ssd-dp-btxt");
+          if (text) text.textContent = source.label;
+          button.addEventListener("click", () => {
+            window.open(source.url, "_blank", "noopener,noreferrer");
+          });
+          return button;
+        })();
   const ignoreNode =
     options.ignoreNode === undefined
       ? actionButton(tc("忽略", "Ignore"), actions.ignore, {
@@ -260,9 +287,18 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
         })
       : adoptButton(options.ignoreNode, "solid ssd-dp-banbtn", ICONS.ban);
   const wantNode = actionButton(tc("想要", "Want"), actions.want, { icon: ICONS.heartFill });
-  for (const node of [addNode, findNode, wantNode, ignoreNode]) {
+  for (const node of [
+    addNode,
+    openNode,
+    findNode,
+    wantNode,
+    options.whisperNode ?? null,
+    ignoreNode,
+  ]) {
     if (node !== null) acts.appendChild(node);
   }
+  // 窄屏几列由按钮数决定（原版 data-n=5 时改 3+2 排布）
+  acts.dataset.n = String(acts.childElementCount);
   const actsSection = el("div", "ssd-modal-section");
   if (acts.childElementCount > 0) actsSection.appendChild(acts);
 

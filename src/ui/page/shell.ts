@@ -8,8 +8,10 @@
 
 import { initPlugin } from "../../api/maintenance";
 import { metaQuery } from "../../api/meta";
+import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
 import { ownedSceneKeys } from "../../api/stash";
+import { boxBrandName, boxSceneUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import { POLL_EVENT } from "../../core/poll";
@@ -95,6 +97,7 @@ import { clear, el } from "../dom";
 import { setDiscoverActive } from "../follow-poll";
 import { ICONS } from "../icons";
 import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
+import { readWhisparrProfile } from "../settings/push-profile";
 import { renderSettingsView } from "../settings/sections";
 import { showToast } from "../toast";
 import { mountToolbar } from "../toolbar/toolbar";
@@ -150,6 +153,11 @@ const CLOCK_TICK_MS = 60_000;
 const BOOT_WATCH_MS = 60_000;
 const REFRESH_WATCH_MS = 75_000;
 const TPDB_WATCH_MS = 180_000;
+
+const SEND_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>';
 
 export function viewFromSearch(search: string): ViewId | null {
   const id = VIEW_PARAM.exec(search)?.[1]?.toLowerCase();
@@ -674,7 +682,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onOpen: (item) => {
         // 点开即记已读（关注与否都记；红框只在关注演员的未读上画）。
         // 不在这里重绘：会换掉正在点击的卡片、丢掉弹窗关闭后的焦点归还。
-        markRead(endpointFor(item.host), item.id);
+        const endpoint = endpointFor(item.host);
+        markRead(endpoint, item.id);
         rebuildFollow();
         let dialog: ReturnType<typeof openSceneDialog> | null = null;
         const ignoreNode = createIgnoreBtn({
@@ -696,13 +705,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             });
           },
         });
+        const whisperNode = createWhisparrAction(item, endpoint);
         dialog = openSceneDialog(item, {
           onPerformer: (performer) => jumpPerformer(performer),
           ignoreNode,
           addNode: importNode,
+          source: { url: boxSceneUrl(endpoint, item.id), label: boxBrandName(endpoint) },
+          ...(whisperNode === null ? {} : { whisperNode }),
           actions: {
-            find: (host) =>
-              mountFindSection(host, { scene: item, endpoint: endpointFor(item.host) }),
+            find: (host) => mountFindSection(host, { scene: item, endpoint }),
           },
           onClose: () => {
             rebuildFollow();
@@ -1287,6 +1298,81 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         duration: 6000,
       });
     }
+  }
+
+  /**
+   * Whisparr 动作按钮（原版只在 stashdb 源出现）：配置齐全才显示，
+   * 未配置 / 已经存在时自己隐藏或禁用。查询失败不影响手动推送。
+   */
+  function createWhisparrAction(item: SceneItem, endpoint: string): HTMLButtonElement | null {
+    if (!/stashdb\.org/i.test(endpoint)) return null;
+    const button = el("button", "ssd-dp-btn");
+    button.type = "button";
+    button.title = tc(
+      "让 Whisparr 搜索并下载这条场景",
+      "Let Whisparr search for and download this scene",
+    );
+    button.innerHTML = `<span class="ssd-dp-bico">${SEND_ICON}</span><span class="ssd-dp-btxt">Whisparr</span>`;
+    const setLabel = (text: string): void => {
+      const label = button.querySelector(".ssd-dp-btxt");
+      if (label) label.textContent = text;
+    };
+    let ready = false;
+
+    void (async () => {
+      try {
+        const settings = await readSettings();
+        if (settings.whisparrUrl.trim() === "" || settings.whisparrApiKey.trim() === "") {
+          button.remove();
+          return;
+        }
+        const status = await whisparrStatus(settings.whisparrUrl, settings.whisparrApiKey, item.id);
+        if (status.configured !== true) {
+          button.remove();
+          return;
+        }
+        if (status.exists === true) {
+          button.disabled = true;
+          setLabel(tc("已发送", "Sent"));
+        }
+        ready = true;
+      } catch {
+        ready = true;
+      }
+    })();
+
+    button.addEventListener("click", () => {
+      if (!ready || button.disabled) return;
+      button.disabled = true;
+      void (async () => {
+        const settings = await readSettings();
+        if (settings.whisparrUrl.trim() === "" || settings.whisparrApiKey.trim() === "") {
+          button.disabled = false;
+          return;
+        }
+        setLabel(tc("发送中…", "Sending…"));
+        try {
+          const outcome = await whisparrPush({
+            whisparrUrl: settings.whisparrUrl,
+            whisparrApiKey: settings.whisparrApiKey,
+            stashId: item.id,
+            title: item.title || item.code || item.id,
+            year: item.releaseDate.slice(0, 4),
+            profile: readWhisparrProfile(),
+          });
+          setLabel(tc("已发送", "Sent"));
+          showToast({ text: outcome.message });
+        } catch (error) {
+          button.disabled = false;
+          setLabel("Whisparr");
+          showToast({
+            text: tc("Whisparr 发送失败：", "Whisparr failed: ") + describeError(error),
+            duration: 7000,
+          });
+        }
+      })();
+    });
+    return button;
   }
 
   async function startSceneImport(item: SceneItem, onImported?: () => void): Promise<void> {
