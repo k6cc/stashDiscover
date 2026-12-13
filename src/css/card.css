@@ -65,7 +65,7 @@
 
 /* ─── 角标：左上角一列，避免互相压住（原版 .ssd-badges 同款） ─────────── */
 
-.ssd-card-badges {
+.ssd-badges {
   position: absolute;
   top: 6px;
   left: 6px;
@@ -78,7 +78,7 @@
   pointer-events: none;
 }
 
-.ssd-card-badges > span {
+.ssd-badges > * {
   position: static;
   max-width: 100%;
   padding: 2px 7px;
@@ -92,7 +92,7 @@
 }
 
 /* P11：自定义角标可切到左下（与右侧时长角标分居两角） */
-.ssd-card-grid[data-badge-pos="bl"] .ssd-card-badges {
+.ssd-card-grid[data-badge-pos="bl"] .ssd-badges {
   top: auto;
   bottom: 6px;
   flex-direction: column-reverse;

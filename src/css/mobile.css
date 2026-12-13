@@ -46,7 +46,7 @@
     font-size: 10px;
   }
 
-  .ssd-card-badges > span {
+  .ssd-badges > * {
     padding: 1px 5px;
   }
 

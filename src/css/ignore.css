@@ -32,29 +32,6 @@
   padding: 0;
 }
 
-/* 卡片右上角：压一层深色底，主题卡上也能看清 */
-.ssd-card-ignore {
-  position: absolute;
-  top: 0.6rem;
-  right: 0.6rem;
-  z-index: 10;
-  color: #fff;
-  background: rgb(0 0 0 / 55%);
-  border-color: rgb(255 255 255 / 28%);
-  opacity: 0.85;
-}
-
-.ssd-scene-card:hover .ssd-card-ignore,
-.ssd-card-ignore:focus-visible {
-  opacity: 1;
-}
-
-.ssd-card-ignore:hover {
-  color: #fff;
-  background: #dc2626;
-  border-color: #dc2626;
-}
-
 /* ─── 轻提示 ───────────────────────────────────────────────────────────── */
 
 .ssd-toast-wrap {
