@@ -295,20 +295,59 @@
 }
 
 /* ─── 多选 ─────────────────────────────────────────────────────────────── */
-
+/* 原版同款：多选不新增浮层，工具栏原地变身。多选条平时不占位；
+   搜索框与标签按钮照常可用，排序 / 每页 / 数据源 / 卡片大小收起。 */
 .ssd-dp-selbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 0.6rem;
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--ssd-accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ssd-accent) 40%, transparent);
-  border-radius: 8px;
+  display: none;
 }
 
-.ssd-dp-selbar[hidden] {
+.ssd-dp-toolbar.is-selecting {
+  justify-content: center;
+  border-color: color-mix(in srgb, var(--ssd-accent) 55%, var(--ssd-line2));
+  position: sticky;
+  top: var(--ssd-stick-top, 0px);
+  z-index: 90;
+}
+
+/* 搜索框与多选组算一块、整组居中 */
+.ssd-dp-toolbar.is-selecting > .ssd-dp-searchwrap {
+  flex: 0 1 240px;
+  min-width: 120px;
+}
+
+/* 桌面不需要「更多」：控件已收掉，点开也是空的（窄屏在下面的媒体查询恢复） */
+.ssd-dp-toolbar.is-selecting .ssd-dp-more {
   display: none;
+}
+
+.ssd-dp-toolbar.is-selecting .ssd-dp-selbar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* 只留视图切换：网格 / 列表只改渲染形态，集合与顺序不变 */
+.ssd-dp-toolbar.is-selecting:not(.is-open) .ssd-dp-tools > * {
+  display: none;
+}
+
+.ssd-dp-toolbar.is-selecting:not(.is-open) .ssd-dp-tools > .ssd-dp-viewtoggle {
+  display: inline-flex;
+}
+
+/* 视图切换抽离文档流靠右挂：留在 flex 里会把操作组整体推偏 */
+@media (min-width: 561px) {
+  .ssd-dp-toolbar.is-selecting .ssd-dp-tools {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    flex: 0 0 auto;
+  }
 }
 
 .ssd-dp-selcount {
@@ -332,18 +371,68 @@
   opacity: 0.65;
 }
 
-.ssd-dp-selact {
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 6px;
+/* 图标按钮（× / 全选）：与常态工具栏控件同高 34 */
+.ssd-dp-selicon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  border: 1px solid var(--ssd-ui3);
+  background: var(--ssd-ui);
+  color: var(--ssd-tx2);
   cursor: pointer;
 }
 
-.ssd-dp-selact:hover {
-  border-color: var(--ssd-accent);
+.ssd-dp-selicon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ssd-dp-selicon:hover:not(:disabled) {
+  color: var(--ssd-hi);
+  border-color: var(--ssd-edge);
+}
+
+.ssd-dp-selicon:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ssd-dp-selact {
+  height: 34px;
+  padding: 0 12px;
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  color: var(--ssd-tx);
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.ssd-dp-selact:hover:not(:disabled) {
+  color: var(--ssd-hi);
+  border-color: var(--ssd-edge);
+}
+
+.ssd-dp-selact.primary {
+  color: var(--ssd-acc-tx);
+  background: var(--ssd-acc);
+  border-color: var(--ssd-acc);
+}
+
+.ssd-dp-selact.primary:hover:not(:disabled) {
+  color: var(--ssd-acc-tx);
+  filter: brightness(1.08);
+}
+
+.ssd-dp-selact:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ssd-dp-selbtn {
@@ -377,12 +466,44 @@
   height: 15px;
 }
 
-/* 多选态下被禁用的控件统一降透明，别让用户以为点了没反应 */
-.ssd-dp-toolbar.is-selecting .ssd-dp-searchwrap,
-.ssd-dp-toolbar.is-selecting select,
-.ssd-dp-toolbar.is-selecting .ssd-dp-csize,
-.ssd-dp-toolbar.is-selecting .ssd-tagf {
-  opacity: 0.5;
+/* 窄屏多选：沿用收起态那一行（搜索 + 标签 + 更多），多选条落到下一行；
+   点开「更多」时，会换掉这一屏的控件照常显示但不可用（原版同款） */
+@media (max-width: 560px) {
+  .ssd-dp-toolbar.is-selecting {
+    flex-wrap: wrap;
+    padding: 6px 10px;
+  }
+
+  .ssd-dp-toolbar.is-selecting > .ssd-dp-searchwrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ssd-dp-toolbar.is-selecting .ssd-dp-more {
+    display: inline-flex;
+  }
+
+  .ssd-dp-toolbar.is-selecting .ssd-dp-selbar:not([hidden]) {
+    flex: 1 1 100%;
+    order: 9;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .ssd-dp-toolbar.is-selecting .ssd-dp-tools {
+    display: none;
+  }
+
+  .ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools {
+    display: flex;
+  }
+}
+
+.ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools > select,
+.ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools > .ssd-dp-srcwrap,
+.ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools > .ssd-dp-csize {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 /* ─── 标签筛选 ─────────────────────────────────────────────────────────── */

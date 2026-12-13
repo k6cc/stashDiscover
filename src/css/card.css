@@ -291,6 +291,12 @@
   border-color: var(--ssd-accent);
 }
 
+/* 多选态不翻页（原版同款）：选中集跨页累积，这时翻页会让「已选 N 项」指向另一批 */
+.ssd-dp-page.is-selecting .ssd-dp-headrow,
+.ssd-dp-page.is-selecting .ssd-pager {
+  display: none;
+}
+
 /* 演员浮窗：只列名字 + 性别色点（镜像里没有头像，P10 接库内映射） */
 .ssd-perf-pop {
   position: fixed;
