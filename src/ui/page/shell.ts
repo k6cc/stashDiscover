@@ -11,7 +11,7 @@ import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
-import { localSceneCodes, ownedSceneKeys, performerCreate } from "../../api/stash";
+import { ownedSceneKeys, performerCreate } from "../../api/stash";
 import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { isZh, tc } from "../../core/i18n";
@@ -140,13 +140,8 @@ import {
 import { renderStudiosView } from "../views/studios";
 import { renderTrendingView } from "../views/trending";
 import { mountHeader } from "./header";
-import {
-  loadPlanIndexes,
-  pickFromPrefs,
-  type PlanIndexes,
-  planSceneImport,
-  submitSceneImport,
-} from "./scene-import";
+import { type BatchSceneImportResult, importScenesBatch } from "./batch-import";
+import { planSceneImport, submitSceneImport } from "./scene-import";
 import { REFRESH_NOTE_MS, type RefreshNote, staleAgeLabel } from "./status";
 import {
   createViewData,
@@ -803,9 +798,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (items.length === 0) return;
     if (!beginImport()) return;
 
-    let indexes: PlanIndexes;
+    let batch: BatchSceneImportResult;
     try {
-      indexes = await loadPlanIndexes();
+      batch = await importScenesBatch(items, (item) => endpointFor(item.host), {
+        codeDedupe: state.codeDedupe,
+        ownedKeys: state.owned,
+        onProgress: (done, total) =>
+          setImportProgress(
+            tc(done + "/" + total + " 入库中…", "importing " + done + "/" + total + "…"),
+          ),
+        onImported: (item, localId) => {
+          const endpoint = endpointFor(item.host);
+          state.owned.add(ignoreKey(endpoint, item.id));
+          if (localId !== "") item.inLib = { id: localId };
+          // 入库成功即视为已读（原版同口径）
+          markRead(endpoint, item.id);
+          selectedScenes.delete(sceneKey(item));
+        },
+      });
     } catch (error) {
       endImport();
       showToast({
@@ -815,79 +825,26 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       render();
       return;
     }
-    let codes = new Set<string>();
-    try {
-      codes = await localSceneCodes();
-    } catch {
-      // 拉不到就只按 stash_id 判重，不挡入库（原版同口径）
-    }
-
-    let ok = 0;
-    let skip = 0;
-    const failed: SceneItem[] = [];
-    const doneKeys: string[] = [];
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (item === undefined) continue;
-      setImportProgress(
-        tc(
-          index + 1 + "/" + items.length + " 入库中…",
-          "importing " + (index + 1) + "/" + items.length + "…",
-        ),
-      );
-      const endpoint = endpointFor(item.host);
-      const key = sceneKey(item);
-      const code = item.code.trim().toLowerCase();
-      if (code !== "" && codes.has(code)) {
-        skip += 1;
-        selectedScenes.delete(key);
-        doneKeys.push(key);
-        continue;
-      }
-      try {
-        const plan = await planSceneImport(item, endpoint, {
-          codeDedupe: state.codeDedupe,
-          ownedKeys: state.owned,
-          indexes,
-        });
-        let existingId = plan.existingId;
-        if (existingId === null) {
-          const result = await submitSceneImport(plan, pickFromPrefs(plan, state.codeDedupe), {
-            skipDedupe: true,
-          });
-          if (result.existed) skip += 1;
-          else ok += 1;
-          existingId = result.id;
-        } else {
-          skip += 1;
-        }
-        state.owned.add(ignoreKey(endpoint, item.id));
-        if (existingId !== "") item.inLib = { id: existingId };
-        // 入库成功即视为已读（原版同口径）
-        markRead(endpoint, item.id);
-        selectedScenes.delete(key);
-        doneKeys.push(key);
-      } catch (error) {
-        console.warn("[SSD] batch import failed:", item.id, error);
-        failed.push(item);
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, 150));
-    }
+    const doneKeys = batch.done.map((item) => sceneKey(item));
 
     endImport();
     void flushRead();
     rebuildFollow();
-    if (failed.length === 0) {
+    if (batch.failed.length === 0) {
       picker.setOn(false);
     } else {
       // 失败项留在选中集里：原地重试比重新翻页找片现实
       picker.unselectAll(doneKeys);
       render();
     }
-    const parts = [tc("入库 " + ok + " 部", ok + " added")];
-    if (skip > 0) parts.push(tc("跳过 " + skip + " 部已在库", skip + " already linked"));
-    if (failed.length > 0) parts.push(tc(failed.length + " 部失败", failed.length + " failed"));
-    showToast({ text: parts.join(" · "), duration: failed.length > 0 ? 8000 : 5000 });
+    const parts = [tc("入库 " + batch.ok + " 部", batch.ok + " added")];
+    if (batch.skip > 0) {
+      parts.push(tc("跳过 " + batch.skip + " 部已在库", batch.skip + " already linked"));
+    }
+    if (batch.failed.length > 0) {
+      parts.push(tc(batch.failed.length + " 部失败", batch.failed.length + " failed"));
+    }
+    showToast({ text: parts.join(" · "), duration: batch.failed.length > 0 ? 8000 : 5000 });
   }
 
   /** 批量标记已读：只处理选中的场景；预告不计入统计时跳过（与角标同口径） */

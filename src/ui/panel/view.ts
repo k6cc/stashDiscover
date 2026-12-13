@@ -16,13 +16,22 @@ import {
   type TagRules,
   tagMatches,
 } from "../../domain/tags";
+import { readSettings } from "../../api/settings";
 import { readPagePrefs } from "../../store/page-prefs";
-import { panelCardGrid } from "../components/tab-cards";
+import {
+  ignoreKey,
+  ignoreScene,
+  isSceneIgnored,
+  sceneIgnoreRecord,
+  unignore,
+} from "../../store/ignore";
+import { panelCardGrid, panelSceneRows } from "../components/tab-cards";
 import { openDialog } from "../dialogs/base";
 import { ICONS } from "../icons";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
 import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
+import { type BatchSceneImportResult, importScenesBatch } from "../page/batch-import";
 import { errorBox, loadingBox, stateBox } from "../views/shared";
 import {
   findPerformerCandidates,
@@ -85,6 +94,21 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   let rangeSince = "";
   /** 设置里的默认窗口：第一次成功取数后记下，范围切换不再依赖「当前结果」 */
   let baseWindow: PanelWindow | null = null;
+
+  // 多选 / 视图 / 缩放（原版 tab 工具栏的后半段）
+  let tabSelOn = false;
+  let tabSelBusy = false;
+  let tabSelProg = "";
+  const tabSelKeys = new Set<string>();
+  let displayMode: "grid" | "list" = "grid";
+  try {
+    displayMode = localStorage.getItem("ssdDisplayMode") === "list" ? "list" : "grid";
+  } catch {
+    displayMode = "grid";
+  }
+  let zoom = 1;
+  /** 本次渲染出的本页条目：「全选本页」与 Esc 用 */
+  let lastPageItems: SceneItem[] = [];
 
   // 标签筛选：按钮显示与「交源站」都读发现页同一份设备偏好（设置页写法在这一页之外）
   const prefs = readPagePrefs();
@@ -177,6 +201,53 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   perPageWrap.appendChild(perPageSelect);
   bar.appendChild(perPageWrap);
 
+  // ── 多选入口 + 多选操作组（原版操作组在 toolbar 内、进入多选替换控件） ──
+  const selBtn = el("button", "ssd-dp-selbtn ssd-panel-selbtn", ICONS.check);
+  selBtn.type = "button";
+  bar.appendChild(selBtn);
+
+  const selbar = el("div", "ssd-dp-selbar ssd-panel-selbar");
+  const selCore = el("div", "ssd-panel-selcore");
+  const selExit = el("button", "ssd-dp-selicon", ICONS.close);
+  const selCount = el("span", "ssd-dp-selcount");
+  const selAll = el("button", "ssd-dp-selicon", ICONS.check);
+  selExit.type = "button";
+  selAll.type = "button";
+  selCore.append(selExit, selCount, selAll);
+  const selIgnoreBtn = el("button", "ssd-dp-selact");
+  const selImportBtn = el("button", "ssd-dp-selact primary");
+  selIgnoreBtn.type = "button";
+  selImportBtn.type = "button";
+  selbar.append(selCore, selIgnoreBtn, selImportBtn);
+  selbar.hidden = true;
+  bar.appendChild(selbar);
+
+  // ── 网格 / 列表（本地持久化，原版同一把键） ─────────────────────────────
+  const displayGroup = el("div", "ssd-dp-viewtoggle ssd-panel-display");
+  const gridBtn = el("button", "", ICONS.grid);
+  const listBtn = el("button", "", ICONS.list);
+  gridBtn.type = "button";
+  listBtn.type = "button";
+  displayGroup.append(gridBtn, listBtn);
+  bar.appendChild(displayGroup);
+
+  // ── 刷新：清掉搜索与标签，重新问源站 ───────────────────────────────────
+  const refreshBtn = el("button", "ssd-dp-selbtn ssd-panel-refresh", ICONS.refresh);
+  refreshBtn.type = "button";
+  bar.appendChild(refreshBtn);
+
+  // ── 缩放：0-3，列表模式隐藏（原版同款） ────────────────────────────────
+  const zoomWrap = el("div", "ssd-panel-zoom");
+  const zoomInput = document.createElement("input");
+  zoomInput.type = "range";
+  zoomInput.className = "ssd-panel-zoom-range";
+  zoomInput.min = "0";
+  zoomInput.max = "3";
+  zoomInput.step = "1";
+  zoomInput.value = String(zoom);
+  zoomWrap.appendChild(zoomInput);
+  bar.appendChild(zoomWrap);
+
   bar.appendChild(sourceSlot);
   const body = el("div", "ssd-panel-body");
   root.append(status, bar, body);
@@ -255,6 +326,195 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     renderBody();
   });
 
+  // ── 多选 / 视图 / 刷新 / 缩放 ──────────────────────────────────────────
+  function panelKey(item: SceneItem): string {
+    return `${item.host}:${item.id}`;
+  }
+
+  function endpointOf(host: string): string {
+    return result?.sources.find((source) => source.host === host)?.endpoint ?? "";
+  }
+
+  function selectedPanelItems(): SceneItem[] {
+    if (result === null) return [];
+    return result.items.filter((item) => tabSelKeys.has(panelKey(item)));
+  }
+
+  function togglePanelSel(item: SceneItem): void {
+    const key = panelKey(item);
+    if (tabSelKeys.has(key)) tabSelKeys.delete(key);
+    else tabSelKeys.add(key);
+    renderBody();
+  }
+
+  function exitTabSel(): void {
+    if (!tabSelOn || tabSelBusy) return;
+    tabSelOn = false;
+    tabSelKeys.clear();
+    tabSelProg = "";
+    renderToolbar();
+    renderBody();
+  }
+
+  function enterTabSel(): void {
+    if (tabSelOn) return;
+    tabSelOn = true;
+    renderToolbar();
+    renderBody();
+  }
+
+  function selectAllPage(): void {
+    if (lastPageItems.length === 0) return;
+    const keys = lastPageItems.map((item) => panelKey(item));
+    if (keys.every((key) => tabSelKeys.has(key))) {
+      for (const key of keys) tabSelKeys.delete(key);
+    } else {
+      for (const key of keys) tabSelKeys.add(key);
+    }
+    renderBody();
+  }
+
+  async function importSelectedPanel(): Promise<void> {
+    if (tabSelBusy) return;
+    const items = selectedPanelItems();
+    if (items.length === 0) return;
+    tabSelBusy = true;
+    tabSelProg = tc("准备中…", "Preparing…");
+    renderToolbar();
+    const codeDedupe = await readSettings()
+      .then((settings) => settings.codeDedupe)
+      .catch(() => false);
+    let batch: BatchSceneImportResult;
+    try {
+      batch = await importScenesBatch(items, (item) => endpointOf(item.host), {
+        codeDedupe,
+        ownedKeys: new Set<string>(),
+        onProgress: (done, total) => {
+          tabSelProg = tc(done + "/" + total + " 入库中…", "importing " + done + "/" + total + "…");
+          renderToolbar();
+        },
+        onImported: (item, localId) => {
+          item.inLib = localId === "" ? {} : { id: localId };
+        },
+      });
+    } catch (cause) {
+      tabSelBusy = false;
+      tabSelProg = "";
+      renderToolbar();
+      showToast({
+        text:
+          tc("入库失败：", "Import failed: ") +
+          (cause instanceof AppError ? cause.message : describeError(cause)),
+        duration: 7000,
+      });
+      return;
+    }
+    tabSelBusy = false;
+    tabSelProg = "";
+    tabSelKeys.clear();
+    for (const item of batch.failed) tabSelKeys.add(panelKey(item));
+    tabSelOn = batch.failed.length > 0;
+    renderToolbar();
+    renderBody();
+    const parts = [tc("入库 " + batch.ok + " 部", batch.ok + " added")];
+    if (batch.skip > 0) {
+      parts.push(tc("跳过 " + batch.skip + " 部已在库", batch.skip + " already linked"));
+    }
+    if (batch.failed.length > 0) {
+      parts.push(tc(batch.failed.length + " 部失败", batch.failed.length + " failed"));
+    }
+    showToast({ text: parts.join(" · "), duration: batch.failed.length > 0 ? 8000 : 5000 });
+  }
+
+  function ignoreSelectedPanel(): void {
+    if (tabSelBusy) return;
+    const keys: string[] = [];
+    let already = 0;
+    for (const item of selectedPanelItems()) {
+      const endpoint = endpointOf(item.host);
+      if (endpoint === "" || item.id === "") continue;
+      if (isSceneIgnored(endpoint, item.id)) {
+        already += 1;
+        continue;
+      }
+      ignoreScene(endpoint, item.id, sceneIgnoreRecord(item));
+      keys.push(ignoreKey(endpoint, item.id));
+    }
+    tabSelOn = false;
+    tabSelKeys.clear();
+    renderToolbar();
+    renderBody();
+    if (keys.length === 0) {
+      showToast({
+        text:
+          already > 0
+            ? tc(
+                "选中的 " + already + " 部都已在忽略列表里",
+                "Selected " + already + " scenes are already ignored",
+              )
+            : tc("没有可忽略的场景", "No scenes to ignore"),
+      });
+      return;
+    }
+    showToast({
+      text:
+        tc("已忽略 " + keys.length + " 部场景", keys.length + " scenes ignored") +
+        (already > 0
+          ? tc(" · " + already + " 部已在列表，跳过", " · " + already + " already ignored")
+          : ""),
+      actionText: tc("撤销", "Undo"),
+      duration: 6000,
+      onAction: () => {
+        for (const key of keys) unignore("scenes", key);
+        renderBody();
+      },
+    });
+  }
+
+  function setDisplayMode(mode: "grid" | "list"): void {
+    if (displayMode === mode) return;
+    displayMode = mode;
+    try {
+      localStorage.setItem("ssdDisplayMode", mode);
+    } catch {
+      // 隐私模式写不进就只在本次会话生效
+    }
+    renderToolbar();
+    renderBody();
+  }
+
+  function refreshPanel(): void {
+    stopSearchTimer();
+    searchInput.value = "";
+    search = "";
+    page = 1;
+    rules = newTagRules();
+    tagFilter?.close();
+    void load(true);
+  }
+
+  selBtn.addEventListener("click", () => (tabSelOn ? exitTabSel() : enterTabSel()));
+  selExit.addEventListener("click", exitTabSel);
+  selAll.addEventListener("click", selectAllPage);
+  selIgnoreBtn.addEventListener("click", ignoreSelectedPanel);
+  selImportBtn.addEventListener("click", () => void importSelectedPanel());
+  gridBtn.addEventListener("click", () => setDisplayMode("grid"));
+  listBtn.addEventListener("click", () => setDisplayMode("list"));
+  refreshBtn.addEventListener("click", refreshPanel);
+  zoomInput.addEventListener("input", () => {
+    zoom = Number.parseInt(zoomInput.value, 10) || 0;
+    const grid = body.querySelector<HTMLElement>(".ssd-panel-grid");
+    if (grid !== null) grid.dataset.zoom = String(zoom);
+  });
+  const onTabKey = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || !tabSelOn) return;
+    // 场景弹窗在最上面：Esc 先关它，别把下层多选一起退掉
+    if (document.querySelector(".ssd-modal") !== null) return;
+    event.preventDefault();
+    exitTabSel();
+  };
+  document.addEventListener("keydown", onTabKey);
+
   function renderStatus(): void {
     clear(status);
     if (loading) {
@@ -308,9 +568,11 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   /** 当前源过滤之后的场景（标签筛选之前，标签面板的计数取这一层） */
   function hostFiltered(): SceneItem[] {
     if (result === null) return [];
-    return hostFilter === ""
-      ? result.items
-      : result.items.filter((item) => item.host === hostFilter);
+    // 已入库（含刚批量入库）与已忽略的不再出现（原版 getSearchFilteredMissing 同口径）
+    const base = result.items.filter(
+      (item) => item.inLib === undefined && !isSceneIgnored(endpointOf(item.host), item.id),
+    );
+    return hostFilter === "" ? base : base.filter((item) => item.host === hostFilter);
   }
 
   function tagFiltering(): boolean {
@@ -381,6 +643,56 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     perPageSelect.title = tc("每页数量", "Per page");
     perPageSelect.setAttribute("aria-label", perPageSelect.title);
     perPageSelect.value = String(perPage);
+
+    // 多选态：整行原地变身（原版同款）——搜索 / 范围 / 排序 / 每页 / 源过滤 /
+    // 刷新 / 缩放 / 多选入口收起，只留标签、操作组与网格·列表。
+    bar.classList.toggle("is-selecting", tabSelOn);
+    searchWrap.hidden = tabSelOn;
+    rangeWrap.hidden = tabSelOn;
+    sortWrap.hidden = tabSelOn;
+    perPageWrap.hidden = tabSelOn;
+    sourceSlot.hidden = tabSelOn;
+    refreshBtn.hidden = tabSelOn;
+    zoomWrap.hidden = tabSelOn || displayMode === "list";
+    selBtn.hidden = tabSelOn;
+    selBtn.classList.toggle("on", tabSelOn);
+    selbar.hidden = !tabSelOn;
+
+    selExit.title = tc("退出多选（Esc）", "Exit selection (Esc)");
+    selExit.setAttribute("aria-label", selExit.title);
+    if (tabSelBusy) {
+      selCount.textContent = tabSelProg;
+    } else {
+      const strong = el("b");
+      strong.textContent = String(tabSelKeys.size);
+      selCount.replaceChildren(strong);
+    }
+    const pageKeys = lastPageItems.map((item) => panelKey(item));
+    const allOn = pageKeys.length > 0 && pageKeys.every((key) => tabSelKeys.has(key));
+    selAll.title = allOn
+      ? tc("取消全选", "Deselect this page")
+      : tc("全选本页", "Select this page");
+    selAll.setAttribute("aria-label", selAll.title);
+    selIgnoreBtn.textContent = tc("忽略", "Ignore");
+    selIgnoreBtn.disabled = tabSelBusy || tabSelKeys.size === 0;
+    selImportBtn.textContent = tc("入库", "Add");
+    selImportBtn.disabled = tabSelBusy || tabSelKeys.size === 0;
+    selBtn.title = tabSelOn ? tc("退出多选（Esc）", "Exit selection (Esc)") : tc("多选", "Select");
+    selBtn.setAttribute("aria-label", selBtn.title);
+
+    gridBtn.classList.toggle("on", displayMode === "grid");
+    listBtn.classList.toggle("on", displayMode === "list");
+    gridBtn.setAttribute("aria-pressed", displayMode === "grid" ? "true" : "false");
+    listBtn.setAttribute("aria-pressed", displayMode === "list" ? "true" : "false");
+    gridBtn.title = tc("网格显示", "Grid view");
+    gridBtn.setAttribute("aria-label", gridBtn.title);
+    listBtn.title = tc("列表显示", "List view");
+    listBtn.setAttribute("aria-label", listBtn.title);
+    refreshBtn.title = tc("重新查询 stash-box", "Re-query stash-box");
+    refreshBtn.setAttribute("aria-label", tc("刷新", "Refresh"));
+    zoomInput.value = String(zoom);
+    zoomInput.title = tc("卡片大小", "Card size");
+    zoomInput.setAttribute("aria-label", zoomInput.title);
 
     if (current !== null && linkedSources.length > 1) {
       sourceSlot.appendChild(sourceFilterControl(linkedSources));
@@ -591,7 +903,10 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
   function renderBody(): void {
     clear(body);
+    pane.classList.toggle("is-selecting", tabSelOn);
+    // 先画工具栏（「全选本页」的标题要读上一屏的本页条目），再清空本页缓存
     renderToolbar();
+    lastPageItems = [];
 
     if (loading) {
       body.appendChild(loadingBox(tc("正在扫描源站…", "Scanning the sources…")));
@@ -704,6 +1019,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     if (page > pages) page = pages;
     const start = (page - 1) * perPage;
     const pageItems = shown.slice(start, start + perPage);
+    lastPageItems = pageItems;
 
     // 计数行：与原版一致 —— 有搜索 / 标签时写「匹配 N / M 个」
     const countInfo = el("div", "ssd-panel-count");
@@ -740,8 +1056,22 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         ? (host: string): string =>
             current.sources.find((source) => source.host === host)?.name ?? host
         : undefined;
-    const gridOptions = nameOf === undefined ? {} : { sourceNameOf: nameOf };
-    body.appendChild(panelCardGrid(pageItems, current.today, gridOptions));
+    const selectionOptions = {
+      selecting: tabSelOn,
+      isSelected: (item: SceneItem) => tabSelKeys.has(panelKey(item)),
+      onToggleSelect: togglePanelSel,
+    };
+    if (displayMode === "list") {
+      body.appendChild(panelSceneRows(pageItems, current.today, selectionOptions));
+    } else {
+      body.appendChild(
+        panelCardGrid(pageItems, current.today, {
+          ...selectionOptions,
+          zoom,
+          ...(nameOf === undefined ? {} : { sourceNameOf: nameOf }),
+        }),
+      );
+    }
     if (pages > 1) body.appendChild(panelPager(pages));
   }
 
@@ -946,6 +1276,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     window.clearTimeout(reloadTimer);
     window.clearTimeout(searchTimer);
     window.removeEventListener("ssd:locale-changed", relabel);
+    document.removeEventListener("keydown", onTabKey);
     tagFilter?.destroy();
     clear(pane);
   };
