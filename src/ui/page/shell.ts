@@ -7,6 +7,7 @@
  */
 
 import { initPlugin } from "../../api/maintenance";
+import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
@@ -101,6 +102,7 @@ import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
 import { mountFindSection } from "../dialogs/find-dialog";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
+import { openPerformerImport } from "../dialogs/performer-import";
 import { openSceneDialog } from "../dialogs/scene-dialog";
 import { clear, el } from "../dom";
 import { setDiscoverActive } from "../follow-poll";
@@ -2073,6 +2075,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const pic = el("div", "ssd-dp-pfpic");
     const flag = el("span", "ssd-dp-pfflag");
     flag.style.display = "none";
+    const loadBar = el("span", "ssd-dp-avload");
+    loadBar.appendChild(document.createElement("i"));
+    let avatarUrls: string[] = [];
+    let avatarIdx = 0;
+    let avatarCount: HTMLElement | null = null;
+    let avatarPrev: HTMLButtonElement | null = null;
+    let avatarNext: HTMLButtonElement | null = null;
+
     const paintImage = (url: string): void => {
       pic.replaceChildren();
       if (url === "") {
@@ -2080,19 +2090,62 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         return;
       }
       const img = document.createElement("img");
+      img.className = "ssd-dp-pfavatar";
       img.loading = "lazy";
       img.decoding = "async";
       img.alt = performer.name;
       img.src = url;
+      img.addEventListener("load", () => loadBar.classList.remove("on"));
       img.addEventListener("error", () => {
+        loadBar.classList.remove("on");
         img.remove();
         pic.textContent = (performer.name || "?").slice(0, 1);
       });
       pic.appendChild(img);
     };
-    paintImage(performer.image);
-    pic.appendChild(flag);
+    const paintAvatar = (url: string): void => {
+      paintImage(url);
+      pic.appendChild(flag);
+    };
+    paintAvatar(performer.image);
     fav.appendChild(pic);
+
+    /** 头像翻页：stash-box 演员常有多张，箭头挂在头像左右外侧（原版同款） */
+    const showAvatar = (index: number): void => {
+      if (avatarUrls.length === 0) return;
+      const next = Math.max(0, Math.min(avatarUrls.length - 1, index));
+      if (next !== avatarIdx) loadBar.classList.add("on");
+      avatarIdx = next;
+      paintAvatar(avatarUrls[next] ?? "");
+      if (avatarPrev !== null) avatarPrev.disabled = next === 0;
+      if (avatarNext !== null) avatarNext.disabled = next === avatarUrls.length - 1;
+      if (avatarCount !== null) avatarCount.textContent = next + 1 + "/" + avatarUrls.length;
+    };
+    const attachAvatarPager = (images: readonly { url: string }[]): void => {
+      const urls: string[] = [];
+      for (const image of images) {
+        if (image.url !== "" && !urls.includes(image.url)) urls.push(image.url);
+      }
+      if (urls.length === 0) return;
+      avatarUrls = urls;
+      avatarIdx = -1;
+      if (urls.length > 1) {
+        avatarPrev = el("button", "ssd-dp-avnav prev", "❮");
+        avatarNext = el("button", "ssd-dp-avnav next", "❯");
+        avatarPrev.type = "button";
+        avatarNext.type = "button";
+        avatarPrev.title = tc("上一张头像", "Previous avatar");
+        avatarNext.title = tc("下一张头像", "Next avatar");
+        avatarPrev.setAttribute("aria-label", avatarPrev.title);
+        avatarNext.setAttribute("aria-label", avatarNext.title);
+        avatarPrev.addEventListener("click", () => showAvatar(avatarIdx - 1));
+        avatarNext.addEventListener("click", () => showAvatar(avatarIdx + 1));
+        avatarCount = el("span", "ssd-dp-avcount");
+        fav.append(avatarPrev, avatarNext, avatarCount);
+      }
+      fav.appendChild(loadBar);
+      showAvatar(0);
+    };
 
     const info = el("div", "ssd-dp-pfinfo");
     const name = el("div", "ssd-dp-pfname");
@@ -2115,20 +2168,72 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     head.append(fav, info);
     body.appendChild(head);
 
+    // 详情补全（别名 / 生日 / 国籍 / 多张头像）：与「加入库」预览共用同一次查询
+    let detailPromise: Promise<SourcePerformerDetail | null> | null = null;
+    const loadDetail = (): Promise<SourcePerformerDetail | null> => {
+      if (detailPromise === null) {
+        detailPromise = data.performerDetail(state.host, performer.id).catch(() => null);
+      }
+      return detailPromise;
+    };
+    void loadDetail().then((detail) => {
+      if (detail === null || !modal.isConnected) return;
+      if (detail.aliases.length > 0) fillAliasLine(aliasLine, detail.aliases);
+      fillGenderLine(genderLine, detail.gender || performer.gender, detail.birth_date);
+      if (detail.country !== "") fillFlag(flag, detail.country);
+      attachAvatarPager(detail.images);
+    });
+
     // 头像没随卡片带过来（热门榜 / 总览）时按 id 补一张
     if (performer.image === "") {
       void performerImagesFor([performer.id]).then((map) => {
         const url = map[performer.id];
         if (url === undefined || url === "" || !pic.isConnected) return;
-        paintImage(url);
-        pic.appendChild(flag);
+        if (avatarUrls.length === 0) paintAvatar(url);
       });
     }
 
-    // 动作行：关注 / 源站 / 忽略（原版首钮是「加入库」，演员入库预览尚未实现）
+    // 动作行：加入库 / 关注 / 源站 / 忽略（原版首钮是「＋ 加入库」）
     const acts = el("div", "ssd-dp-pfactions");
+    const addBtn = el("button", "ssd-dp-btn primary");
+    addBtn.type = "button";
+    addBtn.textContent = tc("＋ 加入库", "＋ Add to library");
+    const markAdded = (): void => {
+      addBtn.disabled = true;
+      addBtn.textContent = tc("在库中", "In Library");
+      addBtn.classList.remove("primary");
+      addBtn.classList.add("ok");
+    };
+    addBtn.addEventListener("click", () => {
+      if (addBtn.disabled) return;
+      openPerformerImport({
+        endpoint,
+        stashId: performer.id,
+        name: performer.name,
+        image: avatarUrls[avatarIdx] ?? performer.image,
+        loadDetail,
+        onDone: (_id, mode) => {
+          markAdded();
+          state.latest = null;
+          state.studios = null;
+          if (mode === "link") {
+            showToast({ text: tc("已关联到本地已有档案", "Linked to the existing record") });
+          }
+          void ensureDatasets();
+          render();
+        },
+      });
+    });
+    acts.appendChild(addBtn);
+    void data
+      .libraryPerformers(state.host)
+      .then((ids) => {
+        if (ids.has(performer.id) && addBtn.isConnected && !addBtn.disabled) markAdded();
+      })
+      .catch(() => {});
+
     const followed = state.follow?.store.performers[performer.id] !== undefined;
-    const heartBtn = el("button", "ssd-dp-btn" + (followed ? " loved" : " primary"));
+    const heartBtn = el("button", "ssd-dp-btn" + (followed ? " loved" : ""));
     heartBtn.type = "button";
     heartBtn.innerHTML = heartLabel(followed);
     heartBtn.addEventListener("click", () => {
@@ -2144,7 +2249,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         if (!heartBtn.isConnected) return;
         const on = state.follow?.store.performers[performer.id] !== undefined;
         heartBtn.disabled = false;
-        heartBtn.className = "ssd-dp-btn" + (on ? " loved" : " primary");
+        heartBtn.className = "ssd-dp-btn" + (on ? " loved" : "");
         heartBtn.innerHTML = heartLabel(on);
       });
     });

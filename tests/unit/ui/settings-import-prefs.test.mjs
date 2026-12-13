@@ -37,4 +37,22 @@ describe("入库默认字段", () => {
       performers: "none",
     });
   });
+
+  it("演员默认字段独立保存，场景写入不会把它冲掉", async () => {
+    const mod = await import("../../../src/store/import-prefs");
+    mod.writePerformerImportPrefs({ aliases: false, image: false });
+    expect(mod.readPerformerImportPrefs()).toMatchObject({
+      aliases: false,
+      image: false,
+      gender: true,
+    });
+
+    mod.writeSceneImportPrefs({ title: false });
+    expect(mod.readPerformerImportPrefs()).toMatchObject({ aliases: false, image: false });
+    expect(mod.readSceneImportPrefs().title).toBe(false);
+
+    mod.writePerformerImportPrefs({ aliases: true });
+    expect(mod.readSceneImportPrefs().title).toBe(false);
+    expect(mod.readPerformerImportPrefs().aliases).toBe(true);
+  });
 });

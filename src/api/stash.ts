@@ -319,6 +319,87 @@ export async function findPerformerById(id: string): Promise<LocalPerformerDetai
   };
 }
 
+/** 入库关联时的本地全字段（只补空字段，所以本地有哪些值都要读回来） */
+export interface LocalPerformerFull {
+  id: string;
+  name: string;
+  gender: string;
+  birthdate: string;
+  death_date: string;
+  country: string;
+  ethnicity: string;
+  hair_color: string;
+  eye_color: string;
+  height_cm: number | null;
+  measurements: string;
+  career_length: string;
+  tattoos: string;
+  piercings: string;
+  aliases: string[];
+  urls: string[];
+  image_path: string;
+  stashIds: LocalEntityStashId[];
+}
+
+interface PerformerFullQuery {
+  findPerformer?: {
+    id?: string;
+    name?: string;
+    gender?: string | null;
+    birthdate?: string | null;
+    death_date?: string | null;
+    country?: string | null;
+    ethnicity?: string | null;
+    hair_color?: string | null;
+    eye_color?: string | null;
+    height_cm?: number | string | null;
+    measurements?: string | null;
+    career_length?: string | null;
+    tattoos?: string | null;
+    piercings?: string | null;
+    alias_list?: string[] | null;
+    urls?: string[] | null;
+    image_path?: string | null;
+    stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+  } | null;
+}
+
+export async function findPerformerFull(id: string): Promise<LocalPerformerFull | null> {
+  const data = await gql<PerformerFullQuery>(
+    "query($id:ID!){findPerformer(id:$id){id name gender birthdate death_date country " +
+      "ethnicity hair_color eye_color height_cm measurements career_length tattoos piercings " +
+      "alias_list urls image_path stash_ids{endpoint stash_id}}}",
+    { id },
+  );
+  const row = data.findPerformer;
+  if (!row || typeof row.id !== "string" || row.id === "") return null;
+  const str = (value: unknown): string => (typeof value === "string" ? value : "");
+  const height =
+    row.height_cm === null || row.height_cm === undefined
+      ? null
+      : Number.parseFloat(String(row.height_cm));
+  return {
+    id: row.id,
+    name: str(row.name),
+    gender: str(row.gender),
+    birthdate: str(row.birthdate),
+    death_date: str(row.death_date),
+    country: str(row.country),
+    ethnicity: str(row.ethnicity),
+    hair_color: str(row.hair_color),
+    eye_color: str(row.eye_color),
+    height_cm: height !== null && Number.isFinite(height) ? height : null,
+    measurements: str(row.measurements),
+    career_length: str(row.career_length),
+    tattoos: str(row.tattoos),
+    piercings: str(row.piercings),
+    aliases: Array.isArray(row.alias_list) ? row.alias_list : [],
+    urls: Array.isArray(row.urls) ? row.urls.filter((url) => typeof url === "string") : [],
+    image_path: str(row.image_path),
+    stashIds: toStashIds(row.stash_ids),
+  };
+}
+
 export interface LocalStudioChildDetail {
   id: string;
   name: string;
@@ -409,6 +490,15 @@ export async function performerCreate(input: Record<string, unknown>): Promise<s
     "mutation($input:PerformerCreateInput!){performerCreate(input:$input){id}}",
     input,
     "performerCreate",
+  );
+}
+
+/** 演员补全：只写传入的字段；`stash_ids` 由调用方合并后传入（整体替换） */
+export async function performerUpdate(input: Record<string, unknown>): Promise<string> {
+  return createId(
+    "mutation($input:PerformerUpdateInput!){performerUpdate(input:$input){id}}",
+    input,
+    "performerUpdate",
   );
 }
 

@@ -578,6 +578,91 @@ export async function findPerformer(
   return rows.find((row) => row.name.trim().toLowerCase() === lowered) ?? rows[0] ?? null;
 }
 
+/** 源站演员详情：弹窗补全（别名 / 生日 / 国籍 / 头像）与演员入库预览共用一次查询 */
+export interface SourcePerformerDetail {
+  id: string;
+  name: string;
+  aliases: string[];
+  gender: string;
+  birth_date: string;
+  death_date: string;
+  country: string;
+  ethnicity: string;
+  hair_color: string;
+  eye_color: string;
+  height: number | null;
+  band_size: string;
+  cup_size: string;
+  waist_size: string;
+  hip_size: string;
+  career_start_year: number | null;
+  career_end_year: number | null;
+  tattoos: { location: string; description: string }[];
+  piercings: { location: string; description: string }[];
+  urls: { url: string }[];
+  images: { url: string }[];
+}
+
+const BOX_PERFORMER_DETAIL_QUERY =
+  "query($id:ID!){findPerformer(id:$id){id name aliases gender country birth_date death_date " +
+  "urls{url} images{url} height cup_size band_size waist_size hip_size " +
+  "career_start_year career_end_year ethnicity hair_color eye_color " +
+  "tattoos{location description} piercings{location description}}}";
+
+function numberOrNull(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function modsOf(value: unknown): { location: string; description: string }[] {
+  return list<{ location?: unknown; description?: unknown }>(value).map((entry) => ({
+    location: text(entry?.location),
+    description: text(entry?.description),
+  }));
+}
+
+/** stash-box 的 findPerformer 全字段；TPDB 走自身的 REST，暂不支持（返回 null） */
+export async function performerDetail(
+  box: SourceBox,
+  id: string,
+  options: SideCallOptions,
+): Promise<SourcePerformerDetail | null> {
+  if (isTpdb(box) || id === "") return null;
+  const data = await callBoxGql<{ findPerformer?: unknown }>(
+    box,
+    BOX_PERFORMER_DETAIL_QUERY,
+    { id },
+    options,
+  );
+  const raw = data.findPerformer as Record<string, unknown> | null | undefined;
+  if (!raw) return null;
+  return {
+    id: String(raw.id ?? ""),
+    name: text(raw.name),
+    aliases: list<unknown>(raw.aliases)
+      .map((alias) => text(alias))
+      .filter((alias) => alias !== ""),
+    gender: text(raw.gender),
+    birth_date: text(raw.birth_date),
+    death_date: text(raw.death_date),
+    country: text(raw.country),
+    ethnicity: text(raw.ethnicity),
+    hair_color: text(raw.hair_color),
+    eye_color: text(raw.eye_color),
+    height: numberOrNull(raw.height),
+    band_size: text(raw.band_size),
+    cup_size: text(raw.cup_size),
+    waist_size: text(raw.waist_size),
+    hip_size: text(raw.hip_size),
+    career_start_year: numberOrNull(raw.career_start_year),
+    career_end_year: numberOrNull(raw.career_end_year),
+    tattoos: modsOf(raw.tattoos),
+    piercings: modsOf(raw.piercings),
+    urls: list<{ url?: unknown }>(raw.urls).map((entry) => ({ url: text(entry?.url) })),
+    images: list<{ url?: unknown }>(raw.images).map((entry) => ({ url: text(entry?.url) })),
+  };
+}
+
 function toSourcePerformer(raw: TpdbPerformer): SourcePerformer {
   return {
     id: raw.id,

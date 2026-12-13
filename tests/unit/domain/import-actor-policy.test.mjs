@@ -4,12 +4,12 @@ import { planPerformers, summarizePerformerPlan } from "../../../src/domain/impo
 
 const EP = "https://stashdb.org/graphql";
 
-function local(id, name, stashIds = []) {
-  return { id, name, aliases: [], stashIds };
+function local(id, name, stashIds = [], aliases = []) {
+  return { id, name, aliases, stashIds };
 }
 
-function source(id, name) {
-  return { id, name };
+function source(id, name, aliases = []) {
+  return { id, name, aliases };
 }
 
 describe("演员认人", () => {
@@ -41,16 +41,56 @@ describe("演员认人", () => {
     expect(plan[0].how).toBe("name");
   });
 
-  it("同源同名但 stash_id 是另一个人 → ambiguous", () => {
+  it("同源同名但 stash_id 是另一个人 → 视为不同人（新建）", () => {
     const plan = planPerformers(
       EP,
       [source("p1", "Moe")],
       [local("l1", "Moe", [{ endpoint: EP, stashId: "other" }])],
       "all",
     );
-    expect(plan[0].how).toBe("ambiguous");
+    expect(plan[0].how).toBe("new");
     expect(plan[0].create).toBe(true);
     expect(plan[0].write).toBe(true);
+  });
+
+  it("名字对不上时按本地别名认人（唯一命中）", () => {
+    const plan = planPerformers(
+      EP,
+      [source("p1", "Source Name", ["An Mitsumi"])],
+      [local("l1", "Local Name", [], ["An Mitsumi"])],
+      "all",
+    );
+    expect(plan[0].how).toBe("alias");
+    expect(plan[0].localId).toBe("l1");
+    expect(plan[0].create).toBe(false);
+  });
+
+  it("本地别名是整串逗号拼接时拆开也认", () => {
+    const plan = planPerformers(
+      EP,
+      [source("p1", "蜜美杏")],
+      [local("l1", "Local Name", [], ["An Mitsumi, 蜜美杏"])],
+      "all",
+    );
+    expect(plan[0].how).toBe("alias");
+  });
+
+  it("别名命中多个或带同源冲突 → 新建", () => {
+    const two = planPerformers(
+      EP,
+      [source("p1", "Source Name", ["Alias"])],
+      [local("l1", "L1", [], ["Alias"]), local("l2", "L2", [], ["Alias"])],
+      "all",
+    );
+    expect(two[0].how).toBe("new");
+
+    const conflict = planPerformers(
+      EP,
+      [source("p1", "Source Name", ["Alias"])],
+      [local("l1", "L1", [{ endpoint: EP, stashId: "other" }], ["Alias"])],
+      "all",
+    );
+    expect(conflict[0].how).toBe("new");
   });
 
   it("同名不止一份 → ambiguous", () => {

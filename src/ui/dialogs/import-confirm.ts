@@ -18,7 +18,7 @@ import type { SceneImportPick, SceneImportPlan } from "../page/scene-import";
 import type { DialogHandle } from "./base";
 
 /** 源站品牌名（原版副标题与源编号前缀用） */
-function brandName(endpoint: string): string {
+export function brandName(endpoint: string): string {
   const value = endpoint.toLowerCase();
   if (value.includes("javstash")) return "JAVStash";
   if (value.includes("stashdb")) return "StashDB";
@@ -33,13 +33,13 @@ export interface SceneImportConfirmOptions {
   onSubmit: (pick: SceneImportPick) => Promise<void>;
 }
 
-interface RowHandle {
+export interface RowHandle {
   row: HTMLElement;
   checked: boolean;
   setChecked(on: boolean): void;
 }
 
-function row(options: {
+export function row(options: {
   label: string;
   checked?: boolean;
   locked?: boolean;

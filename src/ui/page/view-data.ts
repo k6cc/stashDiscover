@@ -6,12 +6,14 @@
  */
 
 import {
+  performerDetail as boxPerformerDetail,
   performerScenes as boxPerformerScenes,
   popularScenes as boxPopularScenes,
   performerPortraits,
   sceneList,
   trendingPerformers,
   trendingScenes,
+  type SourcePerformerDetail,
 } from "../../api/box";
 import { createSourceContext, type SourceContext } from "../../api/context";
 import {
@@ -111,6 +113,8 @@ export interface ViewData {
   libraryPerformers(host: string | null): Promise<Set<string>>;
   /** 批量补演员头像（镜像里没有头像字段） */
   performerImages(host: string | null, ids: readonly string[]): Promise<Record<string, string>>;
+  /** 源站演员全字段：详情弹窗补全与「加入库」预览共用（TPDB 暂不支持 → null） */
+  performerDetail(host: string | null, stashId: string): Promise<SourcePerformerDetail | null>;
   /**
    * 演员钻取头用的本地档案：按当前源的 stash_id 找库内演员 id，再读性别 / 生日 /
    * 国籍 / 别名。库里没有这条关联时返回 null（只显示源站给的名字与部数）。
@@ -377,6 +381,11 @@ export function createViewData(): ViewData {
     async performerImages(host, ids) {
       const box = await boxOf(host);
       return performerPortraits(box, ids, { ctx, timeoutMs: discoveryTimeout(true) });
+    },
+
+    async performerDetail(host, stashId) {
+      const box = await boxOf(host);
+      return boxPerformerDetail(box, stashId, { ctx, timeoutMs: discoveryTimeout(true) });
     },
 
     async performerLocal(host, stashId) {
