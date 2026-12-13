@@ -21,6 +21,7 @@ import { type StorageLike, saveReturn, takeReturn } from "../../domain/back-stac
 import { capPerPerformer } from "../../domain/caps";
 import { type DatasetKey, datasetsFor } from "../../domain/datasets";
 import { ageFromBirth, countryIso } from "../../domain/format";
+import { sceneFollowCandidates } from "../../domain/follow-batch";
 import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
 import {
   type CardSize,
@@ -604,26 +605,49 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     picker.selectAll(keys);
   }
 
-  /** 批量关注：只补没关注的；串行写服务器（避免并发各带旧 rev 撞 stale） */
+  /**
+   * 批量关注：演员卡直接用卡片信息；场景视图则关注选中场景里的全部演员（去重、跳过已关注）。
+   * 串行写服务器（避免并发各带旧 rev 撞 stale）。
+   */
   async function batchFollowSelected(): Promise<void> {
-    const endpoint = currentEndpoint();
-    if (endpoint === "") return;
-    const items = [...selectedPerfs.values()].filter(
-      (item) => state.follow?.store.performers[item.id] === undefined,
-    );
-    if (items.length === 0) {
+    if (currentEndpoint() === "") return;
+    const followed = new Set(Object.keys(state.follow?.store.performers ?? {}));
+    const targets: { id: string; name: string; endpoint: string; image: string }[] = [];
+    const seen = new Set<string>();
+    for (const item of selectedPerfs.values()) {
+      const id = item.id;
+      if (id === "" || seen.has(id.toLowerCase())) continue;
+      seen.add(id.toLowerCase());
+      targets.push({ id, name: item.name, endpoint: currentEndpoint(), image: item.image });
+    }
+    for (const scene of selectedScenes.values()) {
+      for (const candidate of sceneFollowCandidates(
+        [scene],
+        (host) => endpointFor(host),
+        followed,
+      )) {
+        if (seen.has(candidate.id.toLowerCase())) continue;
+        seen.add(candidate.id.toLowerCase());
+        targets.push({ ...candidate, image: "" });
+      }
+    }
+    const pending = targets.filter((item) => !followed.has(item.id));
+    if (pending.length === 0) {
       showToast({
-        text: tc("选中的演员都已关注", "All selected performers are already followed"),
+        text:
+          selectedPerfs.size > 0
+            ? tc("选中的演员都已关注", "All selected performers are already followed")
+            : tc("选中场景里的演员都已关注", "All performers in the selected scenes are followed"),
       });
       picker.setOn(false);
       return;
     }
     let ok = 0;
     let fail = 0;
-    for (const item of items) {
+    for (const item of pending) {
       const on = await setFollowFor({
         stashId: item.id,
-        endpoint,
+        endpoint: item.endpoint,
         name: item.name,
         image: item.image === "" ? null : item.image,
         localId: null,
@@ -2873,12 +2897,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const localTab = state.perfSrc === "local";
       const sceneCount = selectedScenes.size;
       const perfCount = selectedPerfs.size;
-      selFollow.hidden = !(perfView && localTab);
+      selFollow.hidden = perfView && !localTab;
       selImport.hidden = !(perfView && !localTab);
       // 场景批量已读：总览是模块拼盘，不给「已读」入口（原版同口径）
       selRead.hidden = perfView || state.view === "overview";
       selIgnore.hidden = sceneCount + perfCount === 0;
-      selFollow.disabled = perfCount === 0;
+      selFollow.disabled = perfView ? perfCount === 0 : sceneCount === 0;
       selImport.disabled = perfCount === 0;
       selRead.disabled = sceneCount === 0;
       selIgnore.disabled = sceneCount + perfCount === 0;
