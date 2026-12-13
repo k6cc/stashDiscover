@@ -70,27 +70,68 @@ describe("角标位置", () => {
 });
 
 describe("总览模块布局", () => {
-  it("默认顺序 = 五个模块，全部启用", () => {
+  it("默认顺序 = 原版六个模块（有新发布的演员排第一），全部启用", () => {
     const layout = overviewLayoutFromPrefs({});
-    expect(layout.order).toEqual(["latest", "trending", "preview", "performers", "studios"]);
-    expect(enabledOverviewModules(layout)).toHaveLength(5);
+    expect(layout.order).toEqual([
+      "actors",
+      "latest",
+      "trending",
+      "preview",
+      "studios",
+      "performers",
+    ]);
+    expect(enabledOverviewModules(layout)).toHaveLength(6);
   });
 
-  it("自定义顺序去重、补缺、剔除非法值", () => {
+  it("旧默认顺序（没有 actors）迁到新默认，不把发现演员留在工作室前面", () => {
+    const layout = overviewLayoutFromPrefs({
+      overviewOrder: ["latest", "trending", "preview", "performers", "studios"],
+    });
+    expect(layout.order).toEqual([
+      "actors",
+      "latest",
+      "trending",
+      "preview",
+      "studios",
+      "performers",
+    ]);
+  });
+
+  it("自定义顺序去重、补缺（缺失模块按默认相对位置插入）、剔除非法值", () => {
     const layout = overviewLayoutFromPrefs({
       overviewOrder: ["studios", "latest", "studios", "nope", "preview"],
     });
-    expect(layout.order).toEqual(["studios", "latest", "preview", "trending", "performers"]);
+    expect(layout.order).toEqual([
+      "studios",
+      "actors",
+      "latest",
+      "trending",
+      "preview",
+      "performers",
+    ]);
   });
 
   it("关闭的模块不参与渲染；上移下移越界不变", () => {
     let layout = overviewLayoutFromPrefs({});
     layout = toggleOverviewModule(layout, "trending", false);
-    expect(enabledOverviewModules(layout)).toEqual(["latest", "preview", "performers", "studios"]);
+    expect(enabledOverviewModules(layout)).toEqual([
+      "actors",
+      "latest",
+      "preview",
+      "studios",
+      "performers",
+    ]);
 
-    const moved = moveOverviewModule(layout, "studios", -1);
-    expect(moved.order).toEqual(["latest", "trending", "preview", "studios", "performers"]);
-    expect(moveOverviewModule(layout, "latest", -1)).toBe(layout);
-    expect(moveOverviewModule(layout, "studios", 1)).toBe(layout);
+    const moved = moveOverviewModule(layout, "performers", -1);
+    expect(moved.order).toEqual([
+      "actors",
+      "latest",
+      "trending",
+      "preview",
+      "performers",
+      "studios",
+    ]);
+    expect(moveOverviewModule(layout, "actors", -1)).toBe(layout);
+    expect(moveOverviewModule(layout, "performers", 1)).toBe(layout);
   });
 });

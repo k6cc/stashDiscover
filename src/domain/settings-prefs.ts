@@ -81,6 +81,20 @@ function isModule(value: unknown): value is OverviewModule {
   return typeof value === "string" && (OVERVIEW_MODULES as readonly string[]).includes(value);
 }
 
+/** 旧版默认顺序（还没有「有新发布的演员」）：命中就迁到新默认 */
+const LEGACY_OVERVIEW_ORDER: readonly OverviewModule[] = [
+  "latest",
+  "trending",
+  "preview",
+  "performers",
+  "studios",
+];
+
+/**
+ * 归一化顺序：滤未知 / 去重，缺失的模块按默认顺序插回相对位置。
+ * 老偏好的值恰好是旧默认时直接换成新默认 —— 否则「发现演员」会继续排在
+ * 「工作室新发布」前面，看起来还是错的。
+ */
 function normalizeOrder(value: unknown): OverviewModule[] {
   const out: OverviewModule[] = [];
   if (Array.isArray(value)) {
@@ -88,9 +102,17 @@ function normalizeOrder(value: unknown): OverviewModule[] {
       if (isModule(item) && !out.includes(item)) out.push(item);
     }
   }
-  for (const id of OVERVIEW_MODULES) {
-    if (!out.includes(id)) out.push(id);
-  }
+  const legacy =
+    out.length === LEGACY_OVERVIEW_ORDER.length &&
+    LEGACY_OVERVIEW_ORDER.every((id, index) => out[index] === id);
+  if (legacy) return [...OVERVIEW_MODULES];
+  OVERVIEW_MODULES.forEach((id, index) => {
+    if (out.includes(id)) return;
+    // 插到「默认顺序里排在它后面、且已经存在」的第一个模块之前
+    const later = OVERVIEW_MODULES.slice(index + 1).find((next) => out.includes(next));
+    if (later === undefined) out.push(id);
+    else out.splice(out.indexOf(later), 0, id);
+  });
   return out;
 }
 

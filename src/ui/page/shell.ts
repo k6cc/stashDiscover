@@ -556,7 +556,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       })
       .finally(() => {
         perfLibTask = null;
-        if (state.view === "performers") renderContent();
+        // 总览的「有新发布的演员」也吃这份锚点
+        if (state.view === "performers" || state.view === "overview") renderContent();
       });
   }
 
@@ -595,7 +596,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     let performerGroups: PerformerSceneGroup[] | null = null;
     let coStars: CoStarGroup[] | null = null;
     let performerPreviewOnly = false;
-    if (view === "performers" && state.latest !== null && state.perfLibIds !== null) {
+    // 总览的「有新发布的演员」与发现演员的派生 tab 共用同一份分组
+    const wantsPerformers =
+      view === "overview" || (view === "performers" && state.perfSrc !== "hot");
+    if (wantsPerformers && state.latest !== null && state.perfLibIds !== null) {
       const anchors = new Set([...state.perfLibIds, ...followed]);
       const buildOptions = {
         today,
@@ -1611,6 +1615,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     if (state.view === "performers" && state.perfSrc !== "hot") ensurePerformerLibrary();
+    if (state.view === "overview") ensurePerformerLibrary();
     const ctx = viewContext();
     switch (state.view) {
       case "overview":

@@ -156,7 +156,7 @@ export function performerCard(
 }
 
 /** 「最新 <日期>」：日期整体不可断行 */
-function latestSub(date: string): Node {
+export function latestSub(date: string): Node {
   const frag = document.createDocumentFragment();
   frag.append(tc("最新 ", "last "), el("span", "ssd-dp-nw", date || "—"));
   return frag;
@@ -173,7 +173,7 @@ function coSub(group: CoStarGroup): string {
 }
 
 /** 头像后补：镜像只有 id/名字/性别，按需批量补图 */
-function applyCardImage(card: HTMLElement | undefined, name: string, url: string): void {
+export function applyCardImage(card: HTMLElement | undefined, name: string, url: string): void {
   if (card === undefined || !card.isConnected) return;
   const avatar = card.querySelector(".ssd-dp-mini-ava");
   if (avatar === null) return;

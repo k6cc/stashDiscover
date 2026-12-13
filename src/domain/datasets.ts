@@ -31,6 +31,13 @@ export function datasetsFor(view: string): readonly DatasetKey[] {
   return VIEW_DATA[view as ViewKey] ?? ["latest"];
 }
 
-/** 总览里每个模块用哪份数据（顺序即默认模块顺序） */
-export const OVERVIEW_MODULES = ["latest", "trending", "preview", "performers", "studios"] as const;
+/** 总览里每个模块用哪份数据（顺序即默认模块顺序，与原版 MODULE_DEFS 一致） */
+export const OVERVIEW_MODULES = [
+  "actors",
+  "latest",
+  "trending",
+  "preview",
+  "studios",
+  "performers",
+] as const;
 export type OverviewModule = (typeof OVERVIEW_MODULES)[number];
