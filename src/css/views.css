@@ -76,6 +76,27 @@
   margin-bottom: 0.6rem;
 }
 
+/* 热门 ∥ 即将发布：相邻时并排；≤900 自动堆叠（原版同档） */
+.ssd-dp-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.1rem;
+}
+
+/* 半宽列里的卡片网格封顶 265，避免大档卡片退成一张巨型单卡（原版同口径）；
+   窄屏不封顶，交给移动端的 2 列规则 */
+@media (min-width: 761px) {
+  .ssd-dp-duo .ssd-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--ssd-card-min, 210px), 265px), 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .ssd-dp-duo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ─── 演员卡（原版 .ssd-dp-mini：44 圆头像 + 13/600 名称 + 11.5 副文案） ── */
 
 .ssd-perf-grid {
