@@ -240,7 +240,14 @@ export function blockedBy(ctx: ViewContext, key: DatasetKey): HTMLElement | null
 export function sectionHead(
   title: string,
   count: number | null,
-  options: { onMore?: () => void; moreLabel?: string; icon?: string; note?: string } = {},
+  options: {
+    onMore?: () => void;
+    moreLabel?: string;
+    icon?: string;
+    note?: string | Node;
+    /** 窄屏整条隐藏（原版参数 x：英文标题长，副标会挤爆一行） */
+    noteX?: boolean;
+  } = {},
 ): HTMLElement {
   const head = el("div", "ssd-sec-head");
   const name = el("h3", "ssd-sec-title");
@@ -258,8 +265,9 @@ export function sectionHead(
     head.appendChild(badge);
   }
   if (options.note !== undefined) {
-    const note = el("span", "ssd-sec-count");
-    note.textContent = options.note;
+    const note = el("span", "ssd-sec-count" + (options.noteX === true ? " ssd-dp-sec-x" : ""));
+    if (typeof options.note === "string") note.textContent = options.note;
+    else note.appendChild(options.note);
     head.appendChild(note);
   }
   if (options.onMore !== undefined) {

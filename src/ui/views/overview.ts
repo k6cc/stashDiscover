@@ -5,6 +5,7 @@
  * P11：模块的开关与顺序来自设置（`ctx.overview`），上限来自 `ctx.caps`。
  * 版式照原版：标题 15/650 + 模块图标、旁边一行 12px 统计说明、右侧「查看更多 →」。
  */
+import { boxBrandName } from "../../core/endpoints";
 import { tc } from "../../core/i18n";
 import { capPerPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
@@ -18,7 +19,6 @@ import type { PerformerItem } from "../page/view-data";
 import type { ViewContext } from "./context";
 import { applyCardImage, latestSub, performerCard } from "./performers";
 import { blockedBy, cardGrid, filterScenes, loadingBox, sectionHead, stateBox } from "./shared";
-import { studioSection } from "./studios";
 
 /** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
 const ROW_CAP = 12;
@@ -55,9 +55,10 @@ function flushTrims(): void {
 
 function moduleShell(
   title: string,
-  note: string | null,
+  note: string | Node | null,
   icon: string,
   onMore: () => void,
+  noteX = false,
 ): {
   section: HTMLElement;
   body: HTMLElement;
@@ -68,6 +69,7 @@ function moduleShell(
       onMore,
       icon,
       ...(note === null ? {} : { note }),
+      ...(noteX ? { noteX } : {}),
     }),
   );
   const body = el("div", "ssd-overview-body");
@@ -78,6 +80,17 @@ function moduleShell(
 function inLookback(item: SceneItem, ctx: ViewContext): boolean {
   if (ctx.lookbackStart === null) return true;
   return item.releaseDate === "" || item.releaseDate >= ctx.lookbackStart;
+}
+
+/** 模块副标里的源品牌名（原版 brandNameForEndpoint：JAVStash / StashDB / TPDB） */
+function sourceBrand(ctx: ViewContext): string {
+  const current = ctx.settings.sources.find((source) => source.host === ctx.settings.host);
+  if (current !== undefined) {
+    const brand = boxBrandName(current.endpoint);
+    if (brand !== "") return brand;
+    if (current.name !== "") return current.name;
+  }
+  return ctx.boxName;
 }
 
 /** 有新发布的演员：迷你卡（新作 N 角标 + 最新日期），点击开演员钻取 */
@@ -167,24 +180,23 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
 
 function latestBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "latest");
-  const items = blocked
+  // 副标数的是「这一轮回看窗口里的全部未拥有新场景」，网格才按上限裁
+  const all = blocked
     ? []
-    : capPerPerformer(
-        sortOverviewItems(
-          "latest",
-          filterScenes(ctx.latest ?? [], ctx).filter((item) => inLookback(item, ctx)),
-          ctx.sort,
-          (item) => !ctx.isReadScene(item),
-        ),
-        ctx.caps.overviewCapPerActor,
-        ctx.overview.rows.latest * ROW_CAP,
+    : sortOverviewItems(
+        "latest",
+        filterScenes(ctx.latest ?? [], ctx).filter((item) => inLookback(item, ctx)),
+        ctx.sort,
+        (item) => !ctx.isReadScene(item),
       );
+  const items = capPerPerformer(
+    all,
+    ctx.caps.overviewCapPerActor,
+    ctx.overview.rows.latest * ROW_CAP,
+  );
   const note =
-    blocked === null
-      ? tc(
-          items.length + " 部 · 回看 " + ctx.lookbackDays + " 天",
-          items.length + " scenes · " + ctx.lookbackDays + "d window",
-        )
+    blocked === null && ctx.latest !== null
+      ? tc(all.length + " 部未拥有", all.length + " unowned")
       : null;
   const { section, body } = moduleShell(tc("最新发布", "New releases"), note, ICONS.latest, () =>
     ctx.onNavigate("latest"),
@@ -208,10 +220,29 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
     blocked === null && !skip
       ? filterScenes(ctx.trending ?? [], ctx).slice(0, ctx.overview.rows.trending * ROW_CAP)
       : [];
-  const note =
-    blocked === null && !skip ? tc(items.length + " 部", items.length + " scenes") : null;
-  const { section, body } = moduleShell(title, note, ICONS.trending, () =>
-    ctx.onNavigate("trending"),
+  // 副标交代榜单口径：全站榜（不限库内）/ TPDB 没有热度榜时按入库时间
+  const note = document.createDocumentFragment();
+  if (blocked === null && !skip && ctx.trending !== null) {
+    note.append(
+      ctx.tpdb && degraded
+        ? tc(sourceBrand(ctx) + " 无热度榜", "No popularity ranking")
+        : tc(sourceBrand(ctx) + " 全站榜", "Site-wide ranking"),
+    );
+    const scope = el(
+      "span",
+      "ssd-dp-sec-x",
+      " · " +
+        (ctx.tpdb && degraded
+          ? tc("按入库时间", "newest first")
+          : tc("不限库内", "not library-filtered")),
+    );
+    note.appendChild(scope);
+  }
+  const { section, body } = moduleShell(
+    title,
+    note.childNodes.length > 0 ? note : null,
+    ICONS.trending,
+    () => ctx.onNavigate("trending"),
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (skip)
@@ -227,23 +258,30 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
 }
 
 function previewBlock(ctx: ViewContext): HTMLElement {
+  const blocked = blockedBy(ctx, "latest");
+  // 副标同样是全量预告数，网格才按每个演员的上限裁
+  const all = blocked
+    ? []
+    : sortOverviewItems(
+        "preview",
+        filterScenes(ctx.latest ?? [], ctx).filter((item) => isPreview(item, ctx.today)),
+        ctx.sort,
+        (item) => !ctx.isReadScene(item),
+      );
   const items = capPerPerformer(
-    sortOverviewItems(
-      "preview",
-      filterScenes(ctx.latest ?? [], ctx).filter((item) => isPreview(item, ctx.today)),
-      ctx.sort,
-      (item) => !ctx.isReadScene(item),
-    ),
+    all,
     ctx.caps.overviewCapPerActor,
     ctx.overview.rows.preview * ROW_CAP,
   );
   const { section, body } = moduleShell(
     tc("即将发布", "Coming soon"),
-    tc(items.length + " 部预告", items.length + " previews"),
+    blocked === null && ctx.latest !== null ? tc(all.length + " 部", all.length + " scenes") : null,
     ICONS.calendar,
     () => ctx.onNavigate("latest"),
   );
-  if (items.length === 0) body.appendChild(stateBox(tc("暂无预告", "No upcoming releases")));
+  if (blocked !== null) body.appendChild(blocked);
+  else if (ctx.latest === null) body.appendChild(loadingBox());
+  else if (items.length === 0) body.appendChild(stateBox(tc("暂无预告", "No upcoming releases")));
   else {
     const grid = cardGrid(items, ctx);
     body.appendChild(grid);
@@ -265,11 +303,15 @@ function performersBlock(ctx: ViewContext): HTMLElement {
           .slice(0, ctx.overview.rows.performers * ROW_CAP)
       : [];
   const note =
-    blocked === null && !ctx.degraded.performers
-      ? tc(list.length + " 位演员", list.length + " performers")
+    blocked === null && !ctx.degraded.performers && ctx.performers !== null
+      ? tc("不在库", "Not in library")
       : null;
-  const { section, body } = moduleShell(tc("发现演员", "Performers"), note, ICONS.performers, () =>
-    ctx.onNavigate("performers"),
+  const { section, body } = moduleShell(
+    tc("发现演员", "Performers"),
+    note,
+    ICONS.performers,
+    () => ctx.onNavigate("performers"),
+    true,
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (ctx.degraded.performers)
@@ -295,30 +337,47 @@ function performersBlock(ctx: ViewContext): HTMLElement {
 
 function studiosBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "studios");
-  const groups =
-    blocked === null
-      ? (ctx.studios ?? []).slice(0, 3).map((group) => ({
-          ...group,
-          items: sortOverviewItems(
-            "studios",
-            group.items,
-            ctx.sort,
-            (item) => !ctx.isReadScene(item),
-          ),
-        }))
-      : [];
+  const groups = blocked === null ? (ctx.studios ?? []) : [];
+  const cap = ctx.caps.overviewCapPerStudio;
+  // 原版是平铺：每个工作室先按上限截断，再拼成一张网格，最后按行数裁
+  const unreadOnly = ctx.sort === "unread";
+  const flat: SceneItem[] = [];
+  for (const group of groups) {
+    let list = filterScenes(group.items, ctx);
+    if (unreadOnly) list = list.filter((item) => !ctx.isReadScene(item));
+    flat.push(
+      ...sortOverviewItems("studios", list, ctx.sort, (item) => !ctx.isReadScene(item)).slice(
+        0,
+        cap,
+      ),
+    );
+  }
+  const items = flat.slice(0, ctx.overview.rows.studios * ROW_CAP);
   const { section, body } = moduleShell(
     tc("工作室新发布", "Studio releases"),
-    blocked === null ? tc(groups.length + " 个工作室", groups.length + " studios") : null,
+    blocked === null && ctx.studios !== null
+      ? tc(groups.length + " 个工作室", groups.length + " studios")
+      : null,
     ICONS.studios,
     () => ctx.onNavigate("studios"),
   );
   if (blocked !== null) body.appendChild(blocked);
+  else if (ctx.studios === null) body.appendChild(loadingBox());
   else if (groups.length === 0)
     body.appendChild(stateBox(tc("还没有收藏工作室", "No favorite studios yet")));
-  else
-    for (const group of groups)
-      body.appendChild(studioSection(group, ctx, ctx.caps.overviewCapPerStudio));
+  else if (items.length === 0)
+    body.appendChild(
+      stateBox(
+        unreadOnly
+          ? tc("收藏的工作室暂无未读新作品", "No unread new releases from favorite studios")
+          : tc("收藏的工作室暂无新作品", "No new releases from favorite studios"),
+      ),
+    );
+  else {
+    const grid = cardGrid(items, ctx);
+    body.appendChild(grid);
+    queueTrim(grid, ctx.overview.rows.studios);
+  }
   return section;
 }
 
