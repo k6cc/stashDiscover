@@ -65,12 +65,12 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
   else if (degraded && !ctx.tpdb)
     body.appendChild(stateBox(tc("这个源不提供热度榜", "No trending list on this source")));
   else {
-    const source = degraded ? (ctx.latest ?? []) : (ctx.trending ?? []);
+    const source = ctx.trending ?? [];
     const items = filterScenes(source, ctx).slice(0, MODULE_LIMIT);
     body.appendChild(
       items.length === 0
         ? stateBox(tc("这个列表还是空的", "This list is empty"))
-        : cardGrid(items, ctx, degraded ? {} : { showRank: true }),
+        : cardGrid(items, ctx, { showRank: true }),
     );
   }
   return section;

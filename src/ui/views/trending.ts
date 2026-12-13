@@ -39,8 +39,7 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
     return wrap;
   }
 
-  // TPDB 没有热度榜：旧实现把「热门」改成「网站上新」，用全站最新顶上
-  const tpdbFallback = !popular && ctx.degraded.trending && ctx.tpdb;
+  // TPDB 没有热度榜：数据层已经用全站最新顶上（带源站位次），这里只管展示
   if (!popular && ctx.degraded.trending && !ctx.tpdb) {
     wrap.appendChild(stateBox(tc("这个源不提供热度榜", "This source has no trending list")));
     return wrap;
@@ -50,17 +49,12 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
     wrap.appendChild(renderRangePicker(ctx));
   }
 
-  const items = tpdbFallback
-    ? (ctx.latest ?? [])
-    : popular
-      ? (ctx.popular ?? [])
-      : (ctx.trending ?? []);
-  const showRank = !tpdbFallback;
+  const items = popular ? (ctx.popular ?? []) : (ctx.trending ?? []);
   if (items.length === 0) {
     wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
-  wrap.appendChild(pagedScenes(items, ctx, showRank ? { showRank: true } : {}));
+  wrap.appendChild(pagedScenes(items, ctx, { showRank: true }));
   return wrap;
 }
 

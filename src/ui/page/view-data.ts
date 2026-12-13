@@ -15,6 +15,7 @@ import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/sce
 import {
   performerScenes as boxPerformerScenes,
   popularScenes as boxPopularScenes,
+  sceneList,
   trendingPerformers,
   trendingScenes,
 } from "../../api/box";
@@ -185,7 +186,23 @@ export function createViewData(): ViewData {
     async trending(host, options) {
       const box = await boxOf(host);
       if (!capabilitiesOf(box.endpoint).trendingScenes) {
-        return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
+        // TPDB 没有热度榜：旧实现把「热门」改名「网站上新」，用全站最新（不限性别先取整页）
+        if (!isTpdbHost(box.host)) {
+          return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
+        }
+        const page = await sceneList(
+          box,
+          { page: 1, per_page: 100 },
+          { ctx, timeoutMs: discoveryTimeout() },
+        );
+        const items = rankAndShape(box.host, page.scenes, options);
+        return {
+          host: box.host,
+          sourceName: box.name,
+          items,
+          fetchedAt: Date.now(),
+          degraded: true,
+        };
       }
       const result = await trendingScenes(box, {
         ctx,
@@ -283,8 +300,13 @@ export function createViewData(): ViewData {
       const assembled = await assemble(local, box.host, scope);
       const grouped = new Map<string, StudioGroup>();
       for (const item of hydrateScenes(assembled, box.host)) {
-        const key = item.studio.trim().toLowerCase() || "unknown";
-        const group = grouped.get(key) ?? { id: key, name: item.studio || "—", items: [] };
+        // 按 studio id 分组：TPDB 的「母厂牌」下挂一堆子站，按名字分会把一个工作室拆成几十组
+        const key = item.studioId ?? item.studio.trim().toLowerCase() ?? "";
+        const group = grouped.get(key) ?? {
+          id: item.studioId ?? key,
+          name: item.studio || "—",
+          items: [],
+        };
         group.items.push(item);
         grouped.set(key, group);
       }

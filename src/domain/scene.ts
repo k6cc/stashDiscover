@@ -35,6 +35,8 @@ export interface SceneItem {
   duration: number;
   director: string;
   studio: string;
+  /** 源站工作室 id：工作室视图按它分组（同名不同厂牌很常见，按名字分会拆错组） */
+  studioId?: string;
   performers: PerformerRef[];
   tags: string[];
   images: string[];
@@ -83,7 +85,7 @@ export function hydrateScene(
     }
   }
 
-  const studio = (raw.studio ?? {}) as { name?: unknown };
+  const studio = (raw.studio ?? {}) as { id?: unknown; name?: unknown };
   const images: string[] = [];
   for (const image of Array.isArray(raw.images) ? raw.images : []) {
     const url = text((image as { url?: unknown } | null)?.url);
@@ -110,6 +112,7 @@ export function hydrateScene(
     duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : 0,
     director: text(raw.director),
     studio: text(studio.name),
+    ...(text(studio.id) === "" ? {} : { studioId: text(studio.id) }),
     performers,
     tags,
     images,
@@ -180,6 +183,7 @@ export function fromSourceScene(scene: SourceSceneLike, host: string): SceneItem
       : 0,
     director: text(scene.director),
     studio: text(scene.studio?.name),
+    ...(text(scene.studio?.id) === "" ? {} : { studioId: text(scene.studio?.id) }),
     performers,
     tags: (scene.tags ?? []).map((tag) => text(tag?.name)).filter((name) => name !== ""),
     images: (scene.images ?? []).map((image) => text(image?.url)).filter((url) => url !== ""),
