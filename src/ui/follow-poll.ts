@@ -6,12 +6,14 @@
  * 失败不写状态、不覆盖角标 —— 下次打开自然重试。
  */
 import { createMirrorData } from "../api/mirror-data";
+import { ownedSceneKeys } from "../api/stash";
 import { POLL_MIN_MS, nextPollState, pollDue } from "../core/poll";
 import { warn } from "../core/log";
 import { windowStart } from "../domain/window";
 import { normalizeLookbackDays } from "../domain/settings-prefs";
 import { groupFollowedScenes, totalUnread } from "../domain/unread";
 import { loadFollow } from "../store/follow";
+import { ignoreKey, isPerformerIgnored, isSceneIgnored } from "../store/ignore";
 import { readPagePrefs } from "../store/page-prefs";
 import { readPollState, writePollState } from "../store/poll";
 import { bootstrapRead, isRead } from "../store/read";
@@ -115,10 +117,25 @@ async function run(options: FollowPollOptions): Promise<number> {
     }
 
     const endpoint = box.endpoint.toLowerCase();
+    // 与关注页 rebuildFollow 同口径：已忽略的演员整组不算；已入库 / 已忽略的场景不算。
+    // 不同页面打开时没有发现页的 state.owned，这里现读一次本地 Stash（6h 才一次）；
+    // 读不到就按「都不在库」跑，跟发现页的降级一致。
     const followed = Object.values(follow.store.performers).filter(
-      (record) => record.endpoint.toLowerCase() === endpoint,
+      (record) =>
+        record.endpoint.toLowerCase() === endpoint &&
+        !isPerformerIgnored(record.endpoint, record.stashId),
     );
-    const groups = groupFollowedScenes(dataset.items, followed, {
+    let owned = new Set<string>();
+    try {
+      owned = await ownedSceneKeys();
+    } catch {
+      // 本地库读不到：不按已入库过滤
+    }
+    const items = dataset.items.filter(
+      (item) =>
+        !owned.has(ignoreKey(box.endpoint, item.id)) && !isSceneIgnored(box.endpoint, item.id),
+    );
+    const groups = groupFollowedScenes(items, followed, {
       today,
       windowStart: start,
       previewCounted,
