@@ -154,6 +154,44 @@
   line-height: 1.2;
 }
 
+/* ─── 角标开关（设置页「场景卡角标」）──────────────────────────────────────
+   属性挂在网格上（cardGrid 按偏好写入），只影响卡片，不影响演员详情页。 */
+
+.ssd-card-grid[data-studio-badge="none"] .studio-overlay {
+  display: none !important;
+}
+
+.ssd-card-grid[data-studio-badge="tl"] .studio-overlay {
+  right: auto;
+  left: 6px;
+  text-align: left;
+}
+
+.ssd-card-grid[data-studio-badge="bl"] .studio-overlay {
+  top: auto;
+  right: auto;
+  bottom: 6px;
+  left: 6px;
+  text-align: left;
+}
+
+.ssd-card-grid[data-studio-badge="tl"] .studio-overlay a,
+.ssd-card-grid[data-studio-badge="bl"] .studio-overlay a {
+  text-align: left;
+}
+
+.ssd-card-grid[data-dur-badge="none"] .scene-specs-overlay {
+  display: none !important;
+}
+
+.ssd-card-grid[data-dur-badge="badge"] .scene-specs-overlay {
+  padding: 1px 6px;
+  line-height: 1.35;
+  text-shadow: none;
+  background-color: rgb(0 0 0 / 55%);
+  border-radius: 4px;
+}
+
 /* ─── 文字区：全部交给原生 .card-section / .card-section-title / __details ──
    原版在桌面上没有再覆盖这些（标题 17.5px/500、日期与简介 14px、字色沿用
    卡片正文色、计数按钮用原生尺寸），只在窄屏再用原版的 11px 档。简介桌面

@@ -77,6 +77,72 @@
   color: var(--ssd-tx2);
 }
 
+/* ─── 性别偏好：五档按钮（原版 34×32，选中实色，最后一档禁用）───────────── */
+
+.ssd-set-gset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ssd-set-gbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+  color: var(--ssd-tx2);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 6px;
+}
+
+.ssd-set-gbtn:hover:not(:disabled) {
+  color: var(--ssd-tx);
+  border-color: var(--ssd-tx2);
+}
+
+.ssd-set-gbtn:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
+}
+
+/* 只剩这一项时禁用，但它是选中态：别淡到看不清 */
+.ssd-set-gbtn:disabled {
+  cursor: default;
+  opacity: 0.8;
+}
+
+.ssd-set-gbtn svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.ssd-set-gbtn.is-on {
+  color: #fff;
+  border-color: transparent;
+}
+
+.ssd-set-gbtn.is-on[data-g="FEMALE"] {
+  background: #ff69b4;
+}
+
+.ssd-set-gbtn.is-on[data-g="MALE"] {
+  background: #4169e1;
+}
+
+.ssd-set-gbtn.is-on[data-g="TRANSGENDER_FEMALE"],
+.ssd-set-gbtn.is-on[data-g="TRANSGENDER_MALE"] {
+  background: #dda0dd;
+}
+
+.ssd-set-gbtn.is-on[data-g="NON_BINARY"] {
+  background: #20c997;
+}
+
 /* ─── 总览模块行：图标颜色跟着模块走，关闭时整行次要色 ───────────────── */
 
 .ssd-set-row.is-off .ssd-set-name,
