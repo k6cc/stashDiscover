@@ -29,6 +29,8 @@ let rev = 0;
 let batch: Record<string, number> = {};
 let dirty = false;
 let timer = 0;
+let localTimer = 0;
+let localDirty = false;
 let chain: Promise<void> = Promise.resolve();
 let booted: Promise<void> | null = null;
 
@@ -81,6 +83,26 @@ function writeMarks(store: ReadStore): void {
   writeJson(READ_KEY, store);
 }
 
+/** localStorage 合并写：内存已即时生效，磁盘 300ms 内落一次即可 */
+function flushLocalWrite(): void {
+  if (localTimer !== 0) {
+    globalThis.clearTimeout(localTimer);
+    localTimer = 0;
+  }
+  if (!localDirty) return;
+  localDirty = false;
+  writeJson(READ_KEY, readMarksStore());
+}
+
+function scheduleLocalWrite(): void {
+  localDirty = true;
+  if (localTimer !== 0) return;
+  localTimer = globalThis.setTimeout(() => {
+    localTimer = 0;
+    flushLocalWrite();
+  }, 300);
+}
+
 export function isRead(endpoint: string, sceneId: string): boolean {
   return readMarksStore().marks[readSceneKey(endpoint, sceneId)] !== undefined;
 }
@@ -101,7 +123,7 @@ export function markRead(endpoint: string, sceneId: string): void {
   store.marks[key] = now;
   batch[key] = now;
   dirty = true;
-  writeMarks(store);
+  scheduleLocalWrite();
   scheduleFlush();
 }
 
@@ -172,6 +194,7 @@ async function submit(): Promise<void> {
 
 /** 立即提交攒着的这批（页面隐藏 / 关闭 / 全部已读时调用） */
 export function flushRead(): Promise<void> {
+  flushLocalWrite();
   if (timer !== 0) {
     globalThis.clearTimeout(timer);
     timer = 0;

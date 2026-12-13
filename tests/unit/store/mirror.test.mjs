@@ -6,22 +6,17 @@ import { describe, expect, it } from "vitest";
 import { memoryDb } from "../../../src/store/idb";
 import {
   SYNC_FMT,
+  ST_CHUNK,
+  ST_META,
   assemble,
   chunkKey,
   clearAll,
+  enforceCapacity,
   localInfo,
   nsKey,
   pull,
   stats,
 } from "../../../src/store/mirror";
-import {
-  CACHE_FMT,
-  CACHE_FRESH_MS,
-  CACHE_STALE_MS,
-  cacheGet,
-  cachePut,
-  cacheStats,
-} from "../../../src/store/cache";
 import { loadMirrorWithFallback } from "../../../src/store/stale";
 
 const HOST = "stashdb.test";
@@ -234,52 +229,34 @@ describe("服务端不可达兜底", () => {
   });
 });
 
-describe("页面缓存", () => {
-  it("新鲜 / 旧值 / 过期三档", async () => {
+describe("容量淘汰", () => {
+  it("块被淘汰后 meta 的指纹表同步删掉，不会假装还在", async () => {
     const db = memoryDb();
-    let clock = 1_000_000;
-    const deps = { db, now: () => clock, storage: null };
-
-    await cachePut(deps, "key", { a: 1 });
-    expect(await cacheGet(deps, "key")).toMatchObject({ stale: false, value: { a: 1 } });
-
-    clock += CACHE_FRESH_MS + 1;
-    expect(await cacheGet(deps, "key")).toMatchObject({ stale: true, value: { a: 1 } });
-
-    clock += CACHE_STALE_MS;
-    expect(await cacheGet(deps, "key")).toBeNull();
-    expect((await cacheStats(deps)).entries).toBe(0);
-  });
-
-  it("IDB 不可用时退回 localStorage", async () => {
-    const map = new Map();
-    const storage = {
-      get length() {
-        return map.size;
-      },
-      key: (i) => [...map.keys()][i] ?? null,
-      getItem: (k) => map.get(k) ?? null,
-      setItem: (k, v) => map.set(k, v),
-      removeItem: (k) => map.delete(k),
-      clear: () => map.clear(),
-    };
-    const deps = { db: null, storage, now: () => 5_000_000 };
-    await cachePut(deps, "k", { b: 2 });
-    expect(map.size).toBe(1);
-    expect(await cacheGet(deps, "k")).toMatchObject({ value: { b: 2 }, stale: false });
-  });
-
-  it("格式版本不一致当未命中", async () => {
-    const db = memoryDb();
-    const deps = { db, now: () => 1_000_000, storage: null };
-    await db.put("cache", {
-      key: "k",
-      at: 1_000_000,
-      fmt: CACHE_FMT + 1,
+    const ns = nsKey(HOST);
+    await db.put(ST_CHUNK, {
+      key: chunkKey(ns, "2026-W50"),
+      host: ns,
+      ck: "2026-W50",
+      hash: "h1",
+      rows: 1,
+      fm: SYNC_FMT,
+      at: 1,
+      bytes: 4096,
       gz: false,
-      payload: '{"x":1}',
-      bytes: 7,
+      payload: "{}",
     });
-    expect(await cacheGet(deps, "k")).toBeNull();
+    await db.put(ST_META, {
+      key: ns,
+      fm: SYNC_FMT,
+      host: ns,
+      chunks: { "2026-W50": "h1" },
+      at: 1,
+    });
+
+    const result = await enforceCapacity({ db, limitBytes: async () => 0 });
+    expect(result.evicted).toBe(1);
+    expect(await db.get(ST_CHUNK, chunkKey(ns, "2026-W50"))).toBeNull();
+    const meta = await db.get(ST_META, ns);
+    expect(meta.chunks).toEqual({});
   });
 });

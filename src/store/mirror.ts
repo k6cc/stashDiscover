@@ -214,9 +214,43 @@ export async function enforceCapacity(
     bytes: Number(row.bytes ?? 0),
     at: Number(row.at ?? 0),
   }));
-  return evictOldest(records, await limitOf(deps), async (key) => {
+  const evicted: string[] = [];
+  const result = await evictOldest(records, await limitOf(deps), async (key) => {
+    evicted.push(String(key));
     await deps.db.delete(ST_CHUNK, key);
   });
+  // 淘汰掉的块必须从 meta 的指纹表里同步删掉：否则下一次 pull 认为「无变化」，
+  // assemble 会长期拿缺块的数据（条数静默变少），而且再也不会补回来。
+  if (evicted.length > 0) await pruneMetaChunks(deps, evicted);
+  return result;
+}
+
+/** 把一批被淘汰的块从对应命名空间的 meta.chunks 里删掉（每个命名空间只写一次） */
+async function pruneMetaChunks(deps: MirrorDeps, keys: readonly string[]): Promise<void> {
+  const byNs = new Map<string, Set<string>>();
+  for (const key of keys) {
+    const cut = key.lastIndexOf("|");
+    if (cut <= 0) continue;
+    const ns = key.slice(0, cut);
+    const ck = key.slice(cut + 1);
+    const bag = byNs.get(ns) ?? new Set<string>();
+    bag.add(ck);
+    byNs.set(ns, bag);
+  }
+  for (const [ns, dropped] of byNs) {
+    const meta = await deps.db.get(ST_META, ns);
+    if (!meta || typeof meta.chunks !== "object" || meta.chunks === null) continue;
+    const chunks = { ...(meta.chunks as Record<string, string>) };
+    let changed = false;
+    for (const ck of dropped) {
+      if (ck in chunks) {
+        delete chunks[ck];
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    await deps.db.put(ST_META, { ...meta, chunks, at: Date.now() });
+  }
 }
 
 /** 对指纹、拉变化块、写 meta；返回这一轮发生了什么 */

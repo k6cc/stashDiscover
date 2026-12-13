@@ -25,8 +25,11 @@ import { gql } from "./stash";
 /** 元数据超过这个年龄才值得让服务端回源站补一轮 */
 const SYNC_UPDATE_MS = 12 * 60 * 60 * 1000;
 
-/** 同一源的刷新只跑一轮：发现页与角标轮询可能同时触发，别让服务端写两次 */
-const inflightRefresh = new Map<string, Promise<RefreshOutcome>>();
+/** 同一源的刷新串行：发现页与角标轮询可能同时触发，别让服务端写两次 */
+const inflightRefresh = new Map<
+  string,
+  { promise: Promise<RefreshOutcome>; windowDays: number; force: boolean }
+>();
 
 export interface DiscoverSource {
   host: string;
@@ -181,12 +184,24 @@ export function createMirrorData(): DiscoverData {
     async refresh(host, options = {}) {
       const target = host ?? (await pickHost());
       if (target === null) throw new AppError("source", "还没有可用的数据源");
-      const running = inflightRefresh.get(target);
-      if (running !== undefined) return running;
-      const task = refreshTarget(target, options).finally(() => {
-        inflightRefresh.delete(target);
+      const windowDays = options.windowDays ?? DEFAULT_MIRROR_WINDOW_DAYS;
+      const force = options.force === true;
+      // 同参复用；参数不同（窗口变了 / 强制刷新）等上一轮落地后按新参数重跑。
+      // 直接并行会让两次 sync_fetch 同时读改写同一份 catalog。
+      for (;;) {
+        const running = inflightRefresh.get(target);
+        if (running === undefined) break;
+        if (running.windowDays === windowDays && running.force === force) return running.promise;
+        try {
+          await running.promise;
+        } catch {
+          // 上一轮的失败与本次无关
+        }
+      }
+      const task = refreshTarget(target, { ...options, windowDays }).finally(() => {
+        if (inflightRefresh.get(target)?.promise === task) inflightRefresh.delete(target);
       });
-      inflightRefresh.set(target, task);
+      inflightRefresh.set(target, { promise: task, windowDays, force });
       return task;
     },
 

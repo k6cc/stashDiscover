@@ -71,7 +71,9 @@ export async function requestJson(
   const attemptOnce = async (): Promise<unknown> => {
     // 单次等待不超过本次调用的剩余预算，否则「超时 → 退避 → 重试」会把总时长翻倍
     const left = plan.deadline - now();
-    const effective = Math.min(options.timeoutMs, left > 0 ? left : options.timeoutMs);
+    // 预算已经用完：别再按完整 timeoutMs 起一轮，直接按超时收场
+    if (left <= 0) throw new AppError("timeout", "retry budget exhausted");
+    const effective = Math.min(options.timeoutMs, left);
     const controller = typeof AbortController === "undefined" ? null : new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {

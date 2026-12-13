@@ -17,25 +17,23 @@ const SINCE_KEY = "since";
 
 export function renderTrendingView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-trending");
-  const popular = ctx.trendingTab === "popular";
+  // TPDB 没有热度数据：原版连子 tab 都不画，整页就是「网站上新」。
+  // 偏好里若还存着 popular，也按 recent 渲染，避免落到空列表。
+  const popular = !ctx.tpdb && ctx.trendingTab === "popular";
 
   const head = el("div", "ssd-dp-subhead");
-  head.appendChild(
-    subtabs<"recent" | "popular">(
-      [
-        {
-          id: "recent",
-          label:
-            ctx.degraded.trending && ctx.tpdb
-              ? tc("网站上新", "New on site")
-              : tc("近期热门", "Trending"),
-        },
-        { id: "popular", label: tc("累计热度", "All-time") },
-      ],
-      ctx.trendingTab,
-      ctx.onTrendingTab,
-    ),
-  );
+  if (!ctx.tpdb) {
+    head.appendChild(
+      subtabs<"recent" | "popular">(
+        [
+          { id: "recent", label: tc("近期热门", "Trending") },
+          { id: "popular", label: tc("累计热度", "All-time") },
+        ],
+        ctx.trendingTab,
+        ctx.onTrendingTab,
+      ),
+    );
+  }
   // 原版把「时间范围」下拉、当前范围小字和这份数据的更新时间放在子 tab 同一行
   if (popular) {
     const { select, date } = rangeSelect(ctx);
@@ -54,7 +52,13 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
     return wrap;
   }
 
-  // TPDB 没有热度榜：数据层已经用全站最新顶上（带源站位次），这里只管展示
+  // 累计热度在老源上不可用（能力表判定）：说清楚，不画空列表
+  if (popular && ctx.degraded.popular) {
+    wrap.append(head, stateBox(tc("这个源不提供热度榜", "This source has no trending list")));
+    return wrap;
+  }
+
+  // TPDB 的「网站上新」：数据层已经用全站最新顶上（带源站位次），这里只管展示
   if (!popular && ctx.degraded.trending && !ctx.tpdb) {
     wrap.append(head, stateBox(tc("这个源不提供热度榜", "This source has no trending list")));
     return wrap;
