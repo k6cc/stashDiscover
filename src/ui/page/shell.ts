@@ -3316,6 +3316,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       await loadDataset("latest");
       state.booting = false;
       watchdog.disarm("boot");
+      // 首屏可能完全命中镜像缓存（不触发刷新与后续取数），这里必须自己重绘一次：
+      // 否则页头的「刷新中」状态留在 DOM 上，品牌图标与刷新按钮会一直转圈。
+      render();
       if (state.latest === null || state.stale) await doRefresh({ silent: true });
       ensureDatasets();
       restoreScroll();

@@ -257,13 +257,17 @@ function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) 
 
     // 角标定位：主题接管导航（sticky 的 .sticky-tab 底栏 / .sticky-more 面板）时
     // 把定位交回主题，用 data-nav 标记；关掉主题包裹节点消失，自动退回左上角。
+    // 主题也可能用通用选择器（`.btn > span ~ *`）直接给角标补 right 定位，而条目
+    // 不在那两个包裹里（桌面 display:contents 分支）—— 只要主题的包裹节点还在
+    // （.sticky-probe）就同样交出定位，否则我们的 left:2px 会压过主题，角标塌在左上角。
     const [navHost, setNavHost] = react.useState("");
     react.useEffect(() => {
       const sync = (): void => {
         const node = document.querySelector(".ssd-nav-item");
-        setNavHost(
-          node?.closest(".sticky-tab") ? "tab" : node?.closest(".sticky-more") ? "more" : "",
-        );
+        if (node === null) return;
+        if (node.closest(".sticky-tab")) setNavHost("tab");
+        else if (node.closest(".sticky-more")) setNavHost("more");
+        else setNavHost(document.querySelector("nav.top-nav .sticky-probe") ? "nav" : "");
       };
       sync();
       const nav = document.querySelector("nav.top-nav");
