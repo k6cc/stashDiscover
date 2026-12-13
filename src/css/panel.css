@@ -61,13 +61,22 @@
   border-color: color-mix(in srgb, #d9574c 55%, transparent);
 }
 
-/* ─── 源过滤 ─────────────────────────────────────────────────────────── */
+/* ─── 源过滤 / 标签筛选工具栏 ─────────────────────────────────────────── */
 
 .ssd-panel-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
   align-items: center;
+}
+
+.ssd-panel-bar[hidden] {
+  display: none;
+}
+
+.ssd-panel-toolbar .ssd-tagf-btn {
+  height: 30px;
+  min-width: 30px;
 }
 
 .ssd-panel-filter {
