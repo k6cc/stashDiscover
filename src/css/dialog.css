@@ -27,7 +27,7 @@
   margin: auto 0;
   overflow: hidden;
   color: var(--ssd-fg);
-  background: var(--sx-sheet, color-mix(in srgb, var(--ssd-fg) 8%, #161616));
+  background: var(--ssd-sheet);
   border-radius: 8px;
   box-shadow: 0 8px 32px rgb(0 0 0 / 60%);
 }
@@ -51,22 +51,19 @@
   width: 34px;
   height: 34px;
   padding: 0;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 14%, transparent);
-  border: 1px solid var(--ssd-border);
+  color: var(--ssd-tx);
+  background: var(--ssd-ui3);
+  border: 0;
   border-radius: 4px;
   cursor: pointer;
-  opacity: 0.72;
   transition:
     background 0.15s,
-    color 0.15s,
-    opacity 0.15s;
+    color 0.15s;
 }
 
 .ssd-modal-close:hover {
   color: #fff;
   background: #c0392b;
-  opacity: 1;
 }
 
 .ssd-modal-close svg {
@@ -77,18 +74,21 @@
 
 /* ─── 场景详情 ─────────────────────────────────────────────────────────── */
 
+/* 原版版式：封面通栏 → 动作 section → 信息 section（均 16px 20px 内边距） */
+
 .ssd-scene-details {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px 20px 22px;
+  display: block;
+  padding: 0;
+}
+
+.ssd-modal-section {
+  padding: 16px 20px;
 }
 
 .ssd-modal-cover {
   overflow: hidden;
-  border-radius: 6px;
   background: #000;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 3 / 2;
 }
 
 .ssd-modal-cover img {
@@ -100,33 +100,36 @@
 }
 
 .ssd-modal-title {
-  margin: 0;
+  margin: 0 0 10px;
   padding-right: 40px;
-  font-size: 1.15rem;
-  font-weight: 700;
+  font-size: 17px;
+  font-weight: 600;
   line-height: 1.4;
+  color: var(--ssd-tx);
 }
 
 .ssd-meta-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .ssd-meta-item {
-  padding: 6px 10px;
-  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
-  border: 1px solid var(--ssd-border);
+  padding: 5px 7px 6px;
+  background: var(--ssd-bar);
+  border: 0;
   border-radius: 6px;
 }
 
 .ssd-meta-label {
   font-size: 11px;
-  color: var(--ssd-muted);
+  line-height: 1.5;
+  color: var(--ssd-tx2);
 }
 
 .ssd-meta-value {
   font-size: 13px;
+  color: var(--ssd-tx);
   word-break: break-word;
 }
 
@@ -136,7 +139,7 @@
 }
 
 .ssd-code-copyable:hover {
-  background: color-mix(in srgb, var(--ssd-accent) 14%, transparent);
+  background: color-mix(in srgb, var(--ssd-accent) 14%, var(--ssd-bar));
 }
 
 .ssd-code-copyable.ssd-copied {
@@ -149,20 +152,24 @@
   gap: 6px;
 }
 
+.ssd-dg + .ssd-dg {
+  padding-top: 10px;
+}
+
 .ssd-dg-label {
   font-size: 11px;
   font-weight: 600;
-  color: var(--ssd-muted);
-  letter-spacing: 0.02em;
+  color: var(--ssd-tx2);
 }
 
 .ssd-dg-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 12px;
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
+  gap: 0;
+  padding: 10px 12px;
+  margin-top: 10px;
+  background: var(--ssd-bar);
+  border: 0;
   border-radius: 8px;
 }
 
@@ -176,12 +183,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 9px;
-  font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 9%, transparent);
-  border: 1px solid transparent;
-  border-radius: 999px;
+  height: 22px;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--ssd-hi);
+  background: color-mix(in srgb, var(--ssd-hi) 12%, transparent);
+  border: 0.667px solid var(--ssd-ui3);
+  border-radius: 11px;
 }
 
 .ssd-pill-performer {
@@ -210,7 +218,7 @@
   position: absolute;
   inset: auto 0 0;
   height: 2.4em;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--ssd-fg) 8%, #161616));
+  background: linear-gradient(transparent, var(--ssd-bar));
   pointer-events: none;
 }
 
@@ -249,9 +257,7 @@
 .ssd-modal-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--ssd-border);
+  gap: 10px;
 }
 
 .ssd-dialog-act {
@@ -291,7 +297,11 @@
     border-radius: 0;
   }
 
-  .ssd-scene-details {
-    padding: 16px 14px 20px;
+  .ssd-modal-section {
+    padding: 14px;
+  }
+
+  .ssd-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

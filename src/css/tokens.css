@@ -27,6 +27,8 @@
   );
   /* 压在主色实底上的字色：core/theme.ts 按主色亮度算，白或近黑 */
   --ssd-accent-ink: #fff;
+  /* 原版的浅红（关注未读、取消关注 tonal 按钮），主题无关的常量 */
+  --ssd-danger: #ee9285;
   --ssd-radius: 6px;
   --ssd-gap: 0.5rem;
 }

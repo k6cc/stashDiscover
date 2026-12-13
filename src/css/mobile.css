@@ -44,6 +44,41 @@
   .ssd-card-badges > span {
     padding: 1px 5px;
   }
+
+  /* 工作室钻取：封面收一档、名称 17px（原版窄屏档） */
+  .ssd-dp-studiopic {
+    width: 104px;
+    height: 104px;
+  }
+
+  .ssd-dp-pfname {
+    font-size: 17px;
+  }
+
+  /* 关注分组：头像 44、组头 10px 内边距、按钮小一档（原版窄屏档） */
+  .ssd-dp-fgrp-head {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .ssd-dp-fgrp-ava {
+    width: 44px;
+    height: 44px;
+    font-size: 15px;
+  }
+
+  .ssd-dp-fgrp-acts {
+    gap: 5px;
+  }
+
+  .ssd-dp-fgrp-acts .ssd-dp-btn {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .ssd-dp-fgrp-body {
+    padding: 2px 10px 10px;
+  }
 }
 
 @media (max-width: 480px) {
