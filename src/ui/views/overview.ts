@@ -143,7 +143,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     body.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
   else {
     const grid = el("div", "ssd-perf-grid mini");
-    for (const performer of list) grid.appendChild(performerCard(performer, ctx, true));
+    for (const performer of list) grid.appendChild(performerCard(performer, ctx, { module: true }));
     body.appendChild(grid);
   }
   return section;

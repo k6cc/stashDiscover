@@ -29,6 +29,14 @@ import {
   type SortKey,
   type ViewMode,
 } from "../../domain/list";
+import {
+  buildCoStars,
+  buildLocalPerformers,
+  type CoStarGroup,
+  normalizePerformerTab,
+  type PerformerSceneGroup,
+  type PerformerTab,
+} from "../../domain/performers";
 import { type PerformerRef, type SceneItem, uniquePerformerCount } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import {
@@ -206,6 +214,11 @@ interface ShellState {
   perPage: number;
   mode: ViewMode;
   csize: CardSize;
+  /** 发现演员子源：本地有更新 / 共同出演 / 热门榜 */
+  perfSrc: PerformerTab;
+  /** 当前源上库内已关联的演员 id；null = 还没读到 */
+  perfLibIds: Set<string> | null;
+  perfLibEndpoint: string;
   lookbackDays: number;
   badgePos: BadgePos;
   caps: Caps;
@@ -259,6 +272,7 @@ function prefsNow(): {
   perPage: number;
   mode: ViewMode;
   csize: CardSize;
+  perfSrc: PerformerTab;
   source: string;
   popRange: number;
   genders: string[];
@@ -274,6 +288,7 @@ function prefsNow(): {
     perPage: normalizePerPage(prefs.perPage),
     mode: normalizeMode(prefs.mode),
     csize: normalizeCardSize(prefs.csize),
+    perfSrc: normalizePerformerTab(prefs.perfSrc),
     source: typeof prefs.source === "string" ? prefs.source : "",
     popRange: Number.isFinite(Number(prefs.popRange)) ? Number(prefs.popRange) : 30,
     genders: normalizeGenders(prefs.genderFilter),
@@ -304,6 +319,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     perPage: prefs.perPage,
     mode: prefs.mode,
     csize: prefs.csize,
+    perfSrc: prefs.perfSrc,
+    perfLibIds: null,
+    perfLibEndpoint: "",
     lookbackDays: prefs.lookbackDays,
     badgePos: prefs.badgePos,
     caps: prefs.caps,
@@ -484,10 +502,95 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     );
   }
 
+  // ── 发现演员：库内锚点与头像 ─────────────────────────────────────────────
+  let perfLibTask: Promise<void> | null = null;
+
+  /** 当前源上关注的演员（未忽略）：共同出演的「强锚点」 */
+  function followedPerformerIds(): Set<string> {
+    const endpoint = endpointFor(state.host).trim().toLowerCase();
+    const ids = new Set<string>();
+    for (const record of Object.values(state.follow?.store.performers ?? {})) {
+      if (record.endpoint.trim().toLowerCase() !== endpoint) continue;
+      if (isPerformerIgnored(record.endpoint, record.stashId)) continue;
+      ids.add(record.stashId);
+    }
+    return ids;
+  }
+
+  /** 读一次库内关联演员；失败按空表处理（关注名单仍可当锚点） */
+  function ensurePerformerLibrary(): void {
+    if (state.host === null) return;
+    const endpoint = endpointFor(state.host).trim().toLowerCase();
+    if (state.perfLibIds !== null && state.perfLibEndpoint === endpoint) return;
+    if (perfLibTask !== null) return;
+    const host = state.host;
+    perfLibTask = data
+      .libraryPerformers(host)
+      .then((ids) => {
+        if (state.host !== host) return;
+        state.perfLibIds = ids;
+        state.perfLibEndpoint = endpoint;
+      })
+      .catch(() => {
+        if (state.host !== host) return;
+        state.perfLibIds = new Set();
+        state.perfLibEndpoint = endpoint;
+      })
+      .finally(() => {
+        perfLibTask = null;
+        if (state.view === "performers") renderContent();
+      });
+  }
+
+  const performerPortraitCache = new Map<string, string>();
+
+  /** 卡片头像按需批量补（缓存键带源 endpoint） */
+  async function performerImagesFor(ids: readonly string[]): Promise<Record<string, string>> {
+    const endpoint = endpointFor(state.host).trim().toLowerCase();
+    const out: Record<string, string> = {};
+    const missing: string[] = [];
+    for (const id of ids) {
+      if (id === "") continue;
+      const hit = performerPortraitCache.get(endpoint + "|" + id);
+      if (hit !== undefined) out[id] = hit;
+      else if (!missing.includes(id)) missing.push(id);
+    }
+    if (missing.length === 0 || state.host === null) return out;
+    try {
+      const fetched = await data.performerImages(state.host, missing);
+      for (const [id, url] of Object.entries(fetched)) {
+        performerPortraitCache.set(endpoint + "|" + id, url);
+        out[id] = url;
+      }
+    } catch {
+      // 头像补不上不影响列表
+    }
+    return out;
+  }
+
   function viewContext(): ViewContext {
     const view = state.view;
     const sort = state.sortByView[view] ?? defaultSort(view, prefs.sort);
     const ignoredKeys = exportIgnoreKeys();
+    const today = todayIso();
+    const followed = followedPerformerIds();
+    let performerGroups: PerformerSceneGroup[] | null = null;
+    let coStars: CoStarGroup[] | null = null;
+    let performerPreviewOnly = false;
+    if (view === "performers" && state.latest !== null && state.perfLibIds !== null) {
+      const anchors = new Set([...state.perfLibIds, ...followed]);
+      const buildOptions = {
+        today,
+        previewCounted: state.previewCounted,
+        genders: state.genders,
+        followedIds: followed,
+        isIgnored: (id: string) => isPerformerIgnored(endpointFor(state.host), id),
+      };
+      const local = buildLocalPerformers(state.latest.items, anchors, buildOptions);
+      performerGroups = local.groups;
+      performerPreviewOnly = local.previewOnly;
+      coStars = buildCoStars(state.latest.items, anchors, buildOptions);
+    }
     return {
       view,
       today: todayIso(),
@@ -506,6 +609,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       popular: state.popular?.items ?? null,
       performers: state.performers?.items ?? null,
       studios: state.studios?.groups ?? null,
+      perfSrc: state.perfSrc,
+      performerGroups,
+      coStars,
+      performerPreviewOnly,
       degraded: state.degraded,
       errors: state.errors,
       loading: state.loading,
@@ -632,6 +739,29 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         scrollTop();
         void loadPerformerScenes(drill);
       },
+      onOpenPerformerScenes: (performer, items) => {
+        // 本地有更新 / 共同出演：场景已经在镜像里，直接开钻取，不再问源站
+        state.drill = {
+          kind: "performer",
+          id: performer.id,
+          name: performer.name,
+          image: performer.image,
+          gender: performer.gender,
+          sceneCount: Math.max(performer.sceneCount, items.length),
+          items,
+          error: null,
+        };
+        state.pageByView[state.view] = 1;
+        renderContent();
+        scrollTop();
+      },
+      onPerfSrc: (tab) => {
+        state.perfSrc = tab;
+        state.pageByView[state.view] = 1;
+        writePagePrefs({ perfSrc: tab });
+        render();
+      },
+      performerImages: performerImagesFor,
       onRetry: (key) => void loadDataset(key, true),
       onTrendingTab: (tab) => {
         state.trendingTab = tab;
@@ -696,6 +826,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function changeSource(nextHost: string): void {
     if (nextHost === state.host) return;
     state.host = nextHost;
+    state.perfLibIds = null;
+    state.perfLibEndpoint = "";
     const source = state.sources.find((item) => item.host === nextHost);
     if (source !== undefined) writePagePrefs({ source: source.endpoint });
     void switchSource(nextHost);
@@ -1365,6 +1497,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       content.appendChild(renderDrill(state.drill));
       return;
     }
+    if (state.view === "performers" && state.perfSrc !== "hot") ensurePerformerLibrary();
     const ctx = viewContext();
     switch (state.view) {
       case "overview":

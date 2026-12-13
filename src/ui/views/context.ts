@@ -3,12 +3,13 @@
  * 每个数据集都可能独立失败（`errors`）或还在路上（`loading`）。
  */
 import type { DatasetKey } from "../../domain/datasets";
-import type { FollowGroup } from "../../domain/unread";
 import type { CardSize, SortKey, ViewMode } from "../../domain/list";
-import type { PerformerItem, StudioGroup } from "../page/view-data";
+import type { CoStarGroup, PerformerSceneGroup, PerformerTab } from "../../domain/performers";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
-import type { TagRules } from "../../domain/tags";
 import type { BadgePos, Caps, OverviewLayout } from "../../domain/settings-prefs";
+import type { TagRules } from "../../domain/tags";
+import type { FollowGroup } from "../../domain/unread";
+import type { PerformerItem, StudioGroup } from "../page/view-data";
 import type { ViewId } from "../page/views";
 
 export interface SettingsSource {
@@ -109,6 +110,15 @@ export interface ViewContext {
   performers: PerformerItem[] | null;
   studios: StudioGroup[] | null;
 
+  /** 发现演员当前子源：本地有更新 / 共同出演 / 热门榜 */
+  perfSrc: PerformerTab;
+  /** 本地有更新分组；null = 库内映射或 latest 还没就绪 */
+  performerGroups: PerformerSceneGroup[] | null;
+  /** 共同出演候选；同样 null = 未就绪 */
+  coStars: CoStarGroup[] | null;
+  /** 本地有更新里全是预告（未计入统计）时的空态 */
+  performerPreviewOnly: boolean;
+
   degraded: DegradedFlags;
   errors: Partial<Record<DatasetKey, string>>;
   loading: ReadonlySet<DatasetKey>;
@@ -156,6 +166,11 @@ export interface ViewContext {
   onNavigate(view: ViewId): void;
   onOpenStudio(group: StudioGroup): void;
   onOpenPerformer(performer: PerformerItem): void;
+  /** 用已在内存的场景直接开演员钻取（本地有更新 / 共同出演） */
+  onOpenPerformerScenes(performer: PerformerItem, items: SceneItem[]): void;
+  onPerfSrc(tab: PerformerTab): void;
+  /** 批量补演员头像（源站 findPerformer）；失败返回空表 */
+  performerImages(ids: readonly string[]): Promise<Record<string, string>>;
   onRetry(key: DatasetKey): void;
   onTrendingTab(tab: "recent" | "popular"): void;
   onLatestTab(tab: "published" | "preview"): void;

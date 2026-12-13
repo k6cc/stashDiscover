@@ -1,11 +1,23 @@
-/** 发现演员：热门演员榜（性别偏好已在取数层剔除；TPDB 空态要说清楚） */
+/**
+ * 发现演员：本地有更新 / 共同出演 / 热门演员榜。
+ *
+ * 前两个子源的数据都在外壳里按 latest 场景派生（域规则在 domain/performers.ts）；
+ * 这里只负责排序、分页、卡片与空态。热门榜仍取源站榜单，不分页（名次有意义）。
+ */
 import { tc } from "../../core/i18n";
 import { clampPage, pageCount } from "../../domain/list";
+import type { CoStarGroup, PerformerSceneGroup, PerformerTab } from "../../domain/performers";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
+import { ICONS } from "../icons";
 import type { PerformerItem } from "../page/view-data";
 import type { ViewContext } from "./context";
-import { blockedBy, stateBox } from "./shared";
+import { blockedBy, loadingBox, stateBox, subtabs } from "./shared";
+
+/** 搜索命中时一次铺完的上限（原版 SEL_MAX） */
+const SEARCH_LIMIT = 96;
+/** 子 tab 与网格之间那行的分页是窄屏补位，宽屏只留底部 */
+const NARROW_ONLY = "ssd-dp-headrow-pager is-narrow-only";
 
 export function genderLabel(gender: string): string {
   switch (gender.toUpperCase()) {
@@ -24,23 +36,41 @@ export function genderLabel(gender: string): string {
   }
 }
 
+export interface PerformerCardOptions {
+  /** 总览模块里的卡（is-module 更窄） */
+  module?: boolean;
+  sub?: string | Node;
+  badge?: string;
+  badgeTitle?: string;
+  badgeKind?: "co" | "hot";
+  /** 新作全都读过：角标转中性色 */
+  badgeRead?: boolean;
+  followed?: boolean;
+  image?: string;
+  onOpen?: () => void;
+}
+
 export function performerCard(
   performer: PerformerItem,
   ctx: ViewContext,
-  mini = false,
+  options: PerformerCardOptions = {},
 ): HTMLElement {
-  const card = el("div", "ssd-dp-mini" + (mini ? " is-module" : ""));
+  const classes = ["ssd-dp-mini"];
+  if (options.module === true) classes.push("is-module");
+  if (options.followed === true) classes.push("is-followed");
+  const card = el("div", classes.join(" "));
   card.tabIndex = 0;
   card.setAttribute("role", "button");
   card.setAttribute("aria-label", performer.name);
 
   const avatar = el("div", "ssd-dp-mini-ava");
-  if (performer.image !== "") {
+  const source = options.image ?? performer.image;
+  if (source !== "") {
     const img = document.createElement("img");
     img.loading = "lazy";
     img.decoding = "async";
     img.alt = performer.name;
-    img.src = performer.image;
+    img.src = source;
     img.addEventListener("error", () => {
       img.remove();
       avatar.textContent = (performer.name || "?").slice(0, 1);
@@ -49,23 +79,44 @@ export function performerCard(
   } else {
     avatar.textContent = (performer.name || "?").slice(0, 1);
   }
+  if (options.followed === true) {
+    const heart = el("span", "ssd-mini-heart", ICONS.heartFill);
+    heart.setAttribute("aria-hidden", "true");
+    avatar.appendChild(heart);
+  }
 
   const body = el("div", "ssd-dp-mini-body");
   const name = el("div", "ssd-dp-mini-name");
   name.textContent = performer.name || "—";
-  const meta = el("div", "ssd-dp-mini-sub");
-  meta.textContent = [
-    genderLabel(performer.gender),
-    performer.sceneCount > 0
-      ? tc(performer.sceneCount + " 部", performer.sceneCount + " scenes")
-      : "",
-  ]
-    .filter((text) => text !== "")
-    .join(" · ");
-  body.append(name, meta);
+  const sub = el("div", "ssd-dp-mini-sub");
+  if (options.sub !== undefined) {
+    if (typeof options.sub === "string") sub.textContent = options.sub;
+    else sub.appendChild(options.sub);
+  } else {
+    sub.textContent = [
+      genderLabel(performer.gender),
+      performer.sceneCount > 0
+        ? tc(performer.sceneCount + " 部", performer.sceneCount + " scenes")
+        : "",
+    ]
+      .filter((text) => text !== "")
+      .join(" · ");
+  }
+  body.append(name, sub);
   card.append(avatar, body);
 
-  const open = (): void => ctx.onOpenPerformer(performer);
+  if (options.badge !== undefined) {
+    const badge = el(
+      "span",
+      "ssd-dp-mini-badge" + (options.badgeKind ? " " + options.badgeKind : ""),
+    );
+    if (options.badgeRead === true) badge.classList.add("is-read");
+    badge.textContent = options.badge;
+    if (options.badgeTitle !== undefined) badge.title = options.badgeTitle;
+    card.appendChild(badge);
+  }
+
+  const open = options.onOpen ?? ((): void => ctx.onOpenPerformer(performer));
   card.addEventListener("click", open);
   card.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -75,8 +126,61 @@ export function performerCard(
   return card;
 }
 
+/** 「最新 <日期>」：日期整体不可断行 */
+function latestSub(date: string): Node {
+  const frag = document.createDocumentFragment();
+  frag.append(tc("最新 ", "last "), el("span", "ssd-dp-nw", date || "—"));
+  return frag;
+}
+
+/** 共演副标题：只负责「和谁」，类型由角标交代 */
+function coSub(group: CoStarGroup): string {
+  const first = group.coWith[0];
+  if (first === undefined) return tc("共同出演", "Co-star");
+  const more = group.coWith.length - 1;
+  return more > 0
+    ? tc("与 " + first.name + " +" + more, "with " + first.name + " +" + more)
+    : tc("与 " + first.name, "with " + first.name);
+}
+
+/** 头像后补：镜像只有 id/名字/性别，按需批量补图 */
+function applyCardImage(card: HTMLElement | undefined, name: string, url: string): void {
+  if (card === undefined || !card.isConnected) return;
+  const avatar = card.querySelector(".ssd-dp-mini-ava");
+  if (avatar === null) return;
+  let img = avatar.querySelector("img");
+  if (img === null) {
+    img = document.createElement("img");
+    img.loading = "lazy";
+    img.decoding = "async";
+    avatar.replaceChildren(img);
+  }
+  img.alt = name;
+  img.src = url;
+}
+
 export function renderPerformersView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-performers");
+  const headrow = el("div", "ssd-dp-headrow");
+  headrow.appendChild(
+    subtabs<PerformerTab>(
+      [
+        { id: "local", label: tc("本地有更新", "Local") },
+        { id: "co", label: tc("共同出演", "Co-starred") },
+        { id: "hot", label: tc("热门演员榜", "Trending") },
+      ],
+      ctx.perfSrc,
+      ctx.onPerfSrc,
+    ),
+  );
+  wrap.appendChild(headrow);
+
+  if (ctx.perfSrc === "hot") return renderHotTab(wrap, ctx);
+  return renderDerivedTab(wrap, headrow, ctx);
+}
+
+/** 热门演员榜：固定一屏，不分页，角标带原始位次 */
+function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "performers");
   if (blocked !== null) {
     wrap.appendChild(blocked);
@@ -92,21 +196,127 @@ export function renderPerformersView(ctx: ViewContext): HTMLElement {
     );
     return wrap;
   }
-
   const items = ctx.performers ?? [];
   if (items.length === 0) {
     wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
+  const grid = el("div", "ssd-perf-grid mini");
+  items.forEach((performer, index) => {
+    grid.appendChild(
+      performerCard(performer, ctx, {
+        badge: tc("热门榜 #" + (index + 1), "Trending #" + (index + 1)),
+        badgeKind: "hot",
+      }),
+    );
+  });
+  wrap.appendChild(grid);
+  return wrap;
+}
 
-  const pages = pageCount(items.length, ctx.perPage);
-  const page = clampPage(ctx.page, pages);
-  const start = (page - 1) * ctx.perPage;
-  const grid = el("div", "ssd-perf-grid");
-  for (const performer of items.slice(start, start + ctx.perPage)) {
-    grid.appendChild(performerCard(performer, ctx));
+/** 本地有更新 / 共同出演：最新场景派生 + 按「每页」分页 */
+function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewContext): HTMLElement {
+  const blocked = blockedBy(ctx, "latest");
+  if (blocked !== null) {
+    wrap.appendChild(blocked);
+    return wrap;
+  }
+  if (ctx.performerGroups === null || ctx.coStars === null) {
+    wrap.appendChild(loadingBox());
+    return wrap;
+  }
+
+  const local = ctx.perfSrc === "local";
+  const all: (PerformerSceneGroup | CoStarGroup)[] = local ? ctx.performerGroups : ctx.coStars;
+  const needle = ctx.search.trim().toLowerCase();
+  const matched =
+    needle === "" ? all : all.filter((group) => group.name.toLowerCase().includes(needle));
+  const paged = needle === "";
+  const capped = paged ? matched : matched.slice(0, SEARCH_LIMIT);
+
+  if (capped.length === 0) {
+    wrap.appendChild(
+      stateBox(
+        local
+          ? ctx.performerPreviewOnly
+            ? tc("仅有预告内容（未计入统计）", "Preview-only releases (not counted in stats)")
+            : tc("回看期内没有新作品", "No new releases in the lookback window")
+          : tc("暂无可发现的演员", "No performers to discover"),
+      ),
+    );
+    return wrap;
+  }
+
+  const pages = paged ? pageCount(capped.length, ctx.perPage) : 1;
+  const page = paged ? clampPage(ctx.page, pages) : 1;
+  const start = paged ? (page - 1) * ctx.perPage : 0;
+  const shown = paged ? capped.slice(start, start + ctx.perPage) : capped;
+
+  if (paged && pages > 1) {
+    const top = el("div", NARROW_ONLY);
+    top.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+    headrow.appendChild(top);
+  }
+
+  const grid = el("div", "ssd-perf-grid mini");
+  const cards = new Map<string, HTMLElement>();
+  for (const group of shown) {
+    let card: HTMLElement;
+    const performer: PerformerItem = {
+      id: group.id,
+      name: group.name,
+      gender: group.gender,
+      sceneCount: group.count,
+      image: "",
+    };
+    const followed = ctx.isFollowed({ id: group.id, name: group.name, gender: group.gender });
+    card = performerCard(performer, ctx, {
+      ...(local
+        ? {
+            sub: latestSub((group as PerformerSceneGroup).newest),
+            badge: tc("新作 " + group.count, group.count + " new"),
+            badgeTitle: tc(group.count + " 部新作品", group.count + " new"),
+            badgeRead: group.scenes.every((scene) => ctx.isReadScene(scene)),
+          }
+        : {
+            sub: coSub(group as CoStarGroup),
+            badge: (group as CoStarGroup).fallback
+              ? tc("补充共演", "Co-star+")
+              : tc("共同出演", "Co-star"),
+            badgeKind: "co" as const,
+          }),
+      followed,
+      onOpen: () => {
+        const img = card.querySelector<HTMLImageElement>(".ssd-dp-mini-ava img");
+        ctx.onOpenPerformerScenes({ ...performer, image: img?.src ?? "" }, group.scenes.slice());
+      },
+    });
+    cards.set(group.id, card);
+    grid.appendChild(card);
   }
   wrap.appendChild(grid);
-  if (pages > 1) wrap.appendChild(buildPager({ page, pages, onGo: ctx.onPage }));
+
+  // 镜像里没有头像：当前页一次性补齐（缓存过的立即回填）
+  const ids = shown.filter((group) => group.id !== "").map((group) => group.id);
+  void ctx.performerImages(ids).then((map) => {
+    for (const group of shown) {
+      const url = map[group.id];
+      if (url !== undefined && url !== "") applyCardImage(cards.get(group.id), group.name, url);
+    }
+  });
+
+  if (!paged && matched.length > SEARCH_LIMIT) {
+    wrap.appendChild(
+      stateBox(
+        tc(
+          "命中 " + matched.length + " 位，此处只列前 " + SEARCH_LIMIT + " 位，请细化关键词",
+          matched.length + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
+        ),
+      ),
+    );
+  }
+  if (paged && pages > 1) {
+    wrap.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+  }
   return wrap;
 }
