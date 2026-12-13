@@ -51,7 +51,7 @@
   flex: none;
   padding: 7px 16px;
   font-size: 13px;
-  color: #fff;
+  color: var(--ssd-accent-ink);
   background: var(--ssd-accent);
   border: 0;
   border-radius: 8px;
@@ -83,11 +83,11 @@
 
 .ssd-find-act:hover:not(:disabled) {
   border-color: var(--ssd-accent);
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
 }
 
 .ssd-find-act.primary {
-  color: #fff;
+  color: var(--ssd-accent-ink);
   background: var(--ssd-accent);
   border-color: var(--ssd-accent);
 }

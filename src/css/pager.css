@@ -27,7 +27,7 @@
 }
 
 .ssd-pagebtn.on {
-  color: #fff;
+  color: var(--ssd-accent-ink);
   background: var(--ssd-accent);
   border-color: var(--ssd-accent);
 }

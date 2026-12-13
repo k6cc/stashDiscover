@@ -19,7 +19,7 @@
 .ssd-follow-note {
   font-size: 12px;
   font-weight: 600;
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
 }
 
 .ssd-follow-bar-acts {
@@ -46,17 +46,17 @@
 .ssd-follow-allread:hover,
 .ssd-follow-import:hover:not(:disabled) {
   border-color: var(--ssd-accent);
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
 }
 
 .ssd-follow-allread {
-  color: #fff;
+  color: var(--ssd-accent-ink);
   background: var(--ssd-accent);
   border-color: var(--ssd-accent);
 }
 
 .ssd-follow-allread:hover {
-  color: #fff;
+  color: var(--ssd-accent-ink);
   filter: brightness(1.08);
 }
 
@@ -223,7 +223,7 @@
   margin-top: 8px;
   padding: 6px;
   font-size: 12px;
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   background: none;
   border: 1px dashed var(--ssd-border);
   border-radius: 8px;

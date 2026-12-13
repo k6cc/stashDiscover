@@ -41,7 +41,7 @@
 }
 
 .ssd-dp-tab.on {
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   border-bottom-color: var(--ssd-accent);
   font-weight: 600;
 }

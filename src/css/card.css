@@ -139,11 +139,14 @@
   text-decoration: none;
 }
 
-/* 时长（原生 .scene-specs-overlay 在右下角） */
-.ssd-scene-card .scene-specs-overlay {
+/* 时长（原生 .scene-specs-overlay 在右下角）。Sticky 用 !important 把它挪到右上角，
+   会和我们的「忽略」按钮叠在一起，所以这里只能同样用 !important 钉回右下角。 */
+.ssd-scene-card .video-section .scene-specs-overlay {
   position: absolute;
-  right: 0.6rem;
-  bottom: 0.6rem;
+  top: auto !important;
+  left: auto !important;
+  right: 0.6rem !important;
+  bottom: 0.6rem !important;
   z-index: 8;
   font-size: 11px;
   color: #fff;
@@ -181,16 +184,18 @@
   margin-bottom: 0;
 }
 
-.ssd-scene-card .scene-card__date {
+/* 日期/简介用我们自己的 muted：Stash UI 等主题会给 .scene-card__date 换成
+   对比度更低的次级色，这里多一层 `.scene-card__details` 拿回令牌 */
+.ssd-scene-card .scene-card__details .scene-card__date {
   font-size: 11px;
   color: var(--ssd-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.ssd-scene-card .scene-card__description {
+.ssd-scene-card .scene-card__details .scene-card__description {
   font-size: 11px;
   line-height: 1.35;
-  color: color-mix(in srgb, var(--ssd-muted) 85%, transparent);
+  color: var(--ssd-muted);
   -webkit-line-clamp: 2;
 }
 
@@ -207,7 +212,9 @@
   padding: 0.3rem 0.55rem 0.5rem;
 }
 
-.ssd-scene-card .card-popovers button {
+/* Sticky 的 .btn-primary 会把计数按钮染成半透明白（浅色主题下等于看不见），
+   这里用 .btn 提一档特异性把颜色拿回主题令牌 */
+.ssd-scene-card .card-popovers button.btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -252,8 +259,8 @@
   content: "";
   width: 11px;
   height: 6px;
-  border-bottom: 2px solid #fff;
-  border-left: 2px solid #fff;
+  border-bottom: 2px solid var(--ssd-accent-ink);
+  border-left: 2px solid var(--ssd-accent-ink);
   opacity: 0;
   transform: translateY(-1px) rotate(-45deg);
 }
@@ -301,7 +308,7 @@
 
 .ssd-dp-row.is-selected .ssd-scene-card-check::after {
   opacity: 1;
-  border-color: #fff;
+  border-color: var(--ssd-accent-ink);
 }
 
 .ssd-dp-row.is-selected {

@@ -74,7 +74,7 @@
   flex: none;
   width: 1.05rem;
   height: 1.05rem;
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
 }
 
 .ssd-set-modico svg {
@@ -209,7 +209,7 @@
 }
 
 .ssd-set-btn.is-primary {
-  color: #fff;
+  color: var(--ssd-accent-ink);
   background: var(--ssd-accent);
   border-color: var(--ssd-accent);
 }

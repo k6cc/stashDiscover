@@ -26,7 +26,7 @@
 .ssd-dp-title svg {
   width: 1.15em;
   height: 1.15em;
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
 }
 
 .ssd-dp-chips {
@@ -90,7 +90,7 @@
 }
 
 .ssd-dp-refresh:hover:not(:disabled) {
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   border-color: var(--ssd-accent);
 }
 

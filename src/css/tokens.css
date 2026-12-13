@@ -9,7 +9,24 @@
   --ssd-fg: var(--sx-tx, currentColor);
   --ssd-muted: var(--sx-tx2, currentColor);
   --ssd-border: var(--sx-edge, transparent);
-  --ssd-accent: var(--sx-acc, var(--primary, currentColor));
+  /* 主色按主题插件实际用的变量名依次取：Flexoki 用 --fx-acc，Refract / Sticky
+     用 --accent，其余走 Stash 原生 --primary（旧实现也是 Flexoki 直接读 --fx-acc） */
+  --ssd-accent: var(--sx-acc, var(--fx-acc, var(--accent, var(--primary, currentColor))));
+  /* 主色当文字用时要够亮：主题各自给了可读档（Flexoki --fx-acc-l、Refract
+     --accent-ink、Sticky --accent-bright）；没有可读档时朝正文色混一档，
+     保证默认主题（Stash 蓝）在深色底上也能过 4.5:1 */
+  --ssd-accent-text: var(
+    --sx-acc-l,
+    var(
+      --fx-acc-l,
+      var(
+        --accent-ink,
+        var(--accent-bright, color-mix(in srgb, var(--ssd-accent) 60%, var(--ssd-fg)))
+      )
+    )
+  );
+  /* 压在主色实底上的字色：core/theme.ts 按主色亮度算，白或近黑 */
+  --ssd-accent-ink: #fff;
   --ssd-radius: 6px;
   --ssd-gap: 0.5rem;
 }

@@ -147,7 +147,7 @@
 
 .ssd-ignored-act:hover {
   border-color: var(--ssd-accent);
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
 }
 
 .ssd-ignored-search {
@@ -232,7 +232,7 @@
   width: 100%;
   padding: 8px;
   font-size: 12px;
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   background: none;
   border: 1px dashed var(--ssd-border);
   border-radius: 8px;

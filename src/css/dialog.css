@@ -218,7 +218,7 @@
   align-self: flex-start;
   padding: 2px 4px;
   font-size: 12px;
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   background: none;
   border: 0;
   cursor: pointer;
@@ -233,7 +233,7 @@
 .ssd-detail-link {
   padding: 4px 10px;
   font-size: 12px;
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   text-decoration: none;
   background: color-mix(in srgb, var(--ssd-accent) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--ssd-accent) 35%, transparent);
@@ -265,7 +265,7 @@
 }
 
 .ssd-dialog-act.primary {
-  color: #fff;
+  color: var(--ssd-accent-ink);
   background: var(--ssd-accent);
   border-color: var(--ssd-accent);
 }

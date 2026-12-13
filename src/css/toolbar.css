@@ -136,7 +136,7 @@
 }
 
 .ssd-dp-viewtoggle button.on {
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   background: color-mix(in srgb, var(--ssd-accent) 14%, transparent);
 }
 
@@ -234,7 +234,7 @@
 }
 
 .ssd-dp-toolbar.is-open .ssd-dp-more {
-  color: #fff;
+  color: var(--ssd-accent-ink);
   background: var(--ssd-accent);
   border-color: var(--ssd-accent);
 }
@@ -336,7 +336,7 @@
 }
 
 .ssd-dp-selbtn.on {
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   border-color: var(--ssd-accent);
 }
 
@@ -380,7 +380,7 @@
 }
 
 .ssd-dp-tagbtn.on {
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   border-color: var(--ssd-accent);
 }
 
@@ -397,7 +397,7 @@
   padding: 0 3px;
   font-size: 10px;
   line-height: 15px;
-  color: #fff;
+  color: var(--ssd-accent-ink);
   text-align: center;
   background: var(--ssd-accent);
   border-radius: 999px;
@@ -519,7 +519,7 @@
 }
 
 .ssd-tagf-row.is-inc {
-  color: var(--ssd-accent);
+  color: var(--ssd-accent-text);
   background: color-mix(in srgb, var(--ssd-accent) 12%, transparent);
 }
 
