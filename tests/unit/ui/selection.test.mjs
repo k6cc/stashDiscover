@@ -1,6 +1,6 @@
 /** 多选：跨页/跨视图累积、退出即清空、通知节流给外壳重绘 */
 import { describe, expect, it, vi } from "vitest";
-import { createSelection, sceneKey } from "../../../src/ui/cards/selection";
+import { createSelection, performerKey, sceneKey } from "../../../src/ui/cards/selection";
 
 describe("选中集", () => {
   it("toggle 自动进入多选；跨页累积不清", () => {
@@ -65,5 +65,24 @@ describe("选中集", () => {
     expect(sceneKey({ host: "javstash.org", id: "123" })).not.toBe(
       sceneKey({ host: "stashdb.org", id: "123" }),
     );
+  });
+
+  it("演员键带 perf| 前缀，与同 id 的场景键互不相干", () => {
+    expect(performerKey("javstash.org", "123")).toBe("perf|javstash.org:123");
+    expect(performerKey("javstash.org", "123")).not.toBe(
+      sceneKey({ host: "javstash.org", id: "123" }),
+    );
+  });
+
+  it("unselectAll 只删传入的键，其余保留；无变化时不通知", () => {
+    const selection = createSelection();
+    selection.selectAll(["a:1", "a:2", "a:3"]);
+    const listener = vi.fn();
+    selection.subscribe(listener);
+    selection.unselectAll(["a:1", "a:3", "missing"]);
+    expect(selection.keys()).toEqual(["a:2"]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    selection.unselectAll(["missing"]);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

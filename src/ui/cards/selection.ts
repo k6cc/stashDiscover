@@ -1,5 +1,5 @@
 /**
- * 多选状态：选中集是「跨页、跨视图」的，键用 `host:id`。
+ * 多选状态：选中集是「跨页、跨视图」的，场景键用 `host:id`，演员键加 `perf|` 前缀。
  *
  * 只存键与模式，不碰 DOM：卡片按 `has()` 画勾，外壳按 `size()` 写「已选 N 项」。
  * 退出多选清空选中集（旧实现同款）；切视图 / 翻页只重画，不清。
@@ -10,6 +10,11 @@ export function sceneKey(item: Pick<SceneItem, "host" | "id">): string {
   return `${item.host}:${item.id}`;
 }
 
+/** 演员卡的选中键：与场景键同一份选中集，用前缀区分类型 */
+export function performerKey(host: string, id: string): string {
+  return `perf|${host}:${id}`;
+}
+
 export interface SelectionStore {
   isOn(): boolean;
   size(): number;
@@ -18,6 +23,8 @@ export interface SelectionStore {
   setOn(on: boolean): void;
   clear(): void;
   selectAll(keys: readonly string[]): void;
+  /** 取消一批键（本页全选的反向操作；其余已选保留） */
+  unselectAll(keys: readonly string[]): void;
   keys(): string[];
   subscribe(listener: () => void): () => void;
 }
@@ -55,6 +62,13 @@ export function createSelection(): SelectionStore {
     selectAll(keys) {
       for (const key of keys) selected.add(key);
       notify();
+    },
+    unselectAll(keys) {
+      let changed = false;
+      for (const key of keys) {
+        if (selected.delete(key)) changed = true;
+      }
+      if (changed) notify();
     },
     keys: () => [...selected],
     subscribe(listener) {

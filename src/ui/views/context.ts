@@ -166,6 +166,9 @@ export interface ViewContext {
 
   selecting: boolean;
   isSelected(item: SceneItem): boolean;
+  /** 演员卡多选（仅「发现演员」视图的卡可点选） */
+  isSelectedPerformer(item: PerformerItem): boolean;
+  onToggleSelectPerformer(item: PerformerItem): void;
   /** 关注演员的未读（卡片红框） */
   isFollowUnread(item: SceneItem): boolean;
   /** 场景级已读（「未读」排序用） */

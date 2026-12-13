@@ -68,6 +68,8 @@ export function genderIcon(gender: string): HTMLElement | null {
 export interface PerformerCardOptions {
   /** 总览模块里的卡（is-module 更窄） */
   module?: boolean;
+  /** 「发现演员」视图的卡：多选态可点选（总览模块不参与） */
+  selectable?: boolean;
   sub?: string | Node;
   badge?: string;
   badgeTitle?: string;
@@ -87,10 +89,20 @@ export function performerCard(
   const classes = ["ssd-dp-mini"];
   if (options.module === true) classes.push("is-module");
   if (options.followed === true) classes.push("is-followed");
+  const selectable = options.selectable === true;
+  const selected = selectable && ctx.isSelectedPerformer(performer);
+  if (selectable && ctx.selecting) classes.push("is-selecting");
+  if (selected) classes.push("is-selected");
   const card = el("div", classes.join(" "));
   card.tabIndex = 0;
   card.setAttribute("role", "button");
   card.setAttribute("aria-label", performer.name);
+  if (selectable) {
+    card.dataset.perfId = performer.id;
+    card.dataset.perfName = performer.name;
+    card.dataset.perfGender = performer.gender;
+    card.dataset.perfCount = String(performer.sceneCount);
+  }
 
   const avatar = el("div", "ssd-dp-mini-ava");
   const source = options.image ?? performer.image;
@@ -134,6 +146,12 @@ export function performerCard(
   body.append(name, sub);
   card.append(avatar, body);
 
+  if (selectable) {
+    const check = el("span", "ssd-mini-check");
+    check.setAttribute("aria-hidden", "true");
+    card.appendChild(check);
+  }
+
   if (options.badge !== undefined) {
     const badge = el(
       "span",
@@ -146,11 +164,19 @@ export function performerCard(
   }
 
   const open = options.onOpen ?? ((): void => ctx.onOpenPerformer(performer));
-  card.addEventListener("click", open);
+  const activate = (): void => {
+    if (selectable && ctx.selecting) {
+      const img = card.querySelector<HTMLImageElement>(".ssd-dp-mini-ava img");
+      ctx.onToggleSelectPerformer({ ...performer, image: img?.src ?? performer.image });
+      return;
+    }
+    open();
+  };
+  card.addEventListener("click", activate);
   card.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    open();
+    activate();
   });
   return card;
 }
@@ -234,6 +260,7 @@ function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
   items.forEach((performer, index) => {
     grid.appendChild(
       performerCard(performer, ctx, {
+        selectable: true,
         badge: tc("热门榜 #" + (index + 1), "Trending #" + (index + 1)),
         badgeKind: "hot",
         // 榜单演员都不在库：开演员详情弹窗，场景按 id 问源站
@@ -302,6 +329,7 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
     };
     const followed = ctx.isFollowed({ id: group.id, name: group.name, gender: group.gender });
     card = performerCard(performer, ctx, {
+      selectable: true,
       ...(local
         ? {
             sub: latestSub((group as PerformerSceneGroup).newest),

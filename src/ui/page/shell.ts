@@ -11,7 +11,7 @@ import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
-import { ownedSceneKeys } from "../../api/stash";
+import { ownedSceneKeys, performerCreate } from "../../api/stash";
 import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { tc } from "../../core/i18n";
@@ -96,7 +96,7 @@ import { getSharedDb, DB_NAME as MIRROR_DB_NAME, stats } from "../../store/mirro
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import { readPollState } from "../../store/poll";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
-import { createSelection, type SelectionStore, sceneKey } from "../cards/selection";
+import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
 import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
@@ -421,6 +421,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const watchdog = createWatchdog();
   const picker: SelectionStore = createSelection();
   picker.subscribe(() => render());
+  /** 选中演员的完整信息（键 → 演员）：批量关注 / 入库要用名字和头像 */
+  const selectedPerfs = new Map<string, PerformerItem>();
 
   let noteTimer = 0;
   let noteExpiryAt = 0;
@@ -507,14 +509,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const selbar = el("div", "ssd-dp-selbar");
   const selCount = el("span", "ssd-dp-selcount");
   const selAll = el("button", "ssd-dp-selact");
+  const selFollow = el("button", "ssd-dp-selact");
+  const selImport = el("button", "ssd-dp-selact");
   const selExit = el("button", "ssd-dp-selact");
   selAll.type = "button";
+  selFollow.type = "button";
+  selImport.type = "button";
   selExit.type = "button";
-  selbar.append(selCount, selAll, selExit);
+  selbar.append(selCount, selAll, selFollow, selImport, selExit);
   selbar.hidden = true;
   selAll.addEventListener("click", () => {
+    if (state.view === "performers") {
+      selectAllPerformers();
+      return;
+    }
     picker.selectAll(currentPageItems().map((item) => sceneKey(item)));
   });
+  selFollow.addEventListener("click", () => void batchFollowSelected());
+  selImport.addEventListener("click", () => void batchImportSelected());
   selExit.addEventListener("click", () => picker.setOn(false));
 
   const content = el("div", "ssd-dp-content");
@@ -545,6 +557,142 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         ? { cap: (items) => capPerPerformer(items, state.caps.latestCapPerActor) }
         : {},
     );
+  }
+
+  /** 当前源 endpoint（多选键与批量写入都用它） */
+  function currentEndpoint(): string {
+    return endpointFor(state.host) || state.sources[0]?.endpoint || "";
+  }
+
+  /** 「全选本页」在发现演员里点的是演员卡：按 DOM 上的 data-* 回读，尊重搜索与分页 */
+  function selectAllPerformers(): void {
+    const endpoint = currentEndpoint();
+    if (endpoint === "") return;
+    const cards = [
+      ...document.querySelectorAll<HTMLElement>(".ssd-perf-grid .ssd-dp-mini[data-perf-id]"),
+    ];
+    const items: PerformerItem[] = [];
+    for (const card of cards) {
+      const id = card.dataset.perfId ?? "";
+      if (id === "") continue;
+      items.push({
+        id,
+        name: card.dataset.perfName ?? "",
+        gender: card.dataset.perfGender ?? "",
+        sceneCount: Number.parseInt(card.dataset.perfCount ?? "0", 10) || 0,
+        image: card.querySelector<HTMLImageElement>(".ssd-dp-mini-ava img")?.src ?? "",
+      });
+    }
+    if (items.length === 0) return;
+    const keys = items.map((item) => performerKey(endpoint, item.id));
+    if (keys.every((key) => picker.has(key))) {
+      for (const key of keys) selectedPerfs.delete(key);
+      picker.unselectAll(keys);
+      return;
+    }
+    for (const item of items) selectedPerfs.set(performerKey(endpoint, item.id), item);
+    picker.selectAll(keys);
+  }
+
+  /** 批量关注：只补没关注的；串行写服务器（避免并发各带旧 rev 撞 stale） */
+  async function batchFollowSelected(): Promise<void> {
+    const endpoint = currentEndpoint();
+    if (endpoint === "") return;
+    const items = [...selectedPerfs.values()].filter(
+      (item) => state.follow?.store.performers[item.id] === undefined,
+    );
+    if (items.length === 0) {
+      showToast({
+        text: tc("选中的演员都已关注", "All selected performers are already followed"),
+      });
+      picker.setOn(false);
+      return;
+    }
+    let ok = 0;
+    let fail = 0;
+    for (const item of items) {
+      const on = await setFollowFor({
+        stashId: item.id,
+        endpoint,
+        name: item.name,
+        image: item.image === "" ? null : item.image,
+        localId: null,
+      });
+      if (on) ok += 1;
+      else fail += 1;
+    }
+    showToast({
+      text: tc(
+        "已关注 " + ok + " 位" + (fail > 0 ? " · " + fail + " 位没存上" : ""),
+        "Followed " + ok + (fail > 0 ? " · " + fail + " failed" : ""),
+      ),
+    });
+    picker.setOn(false);
+  }
+
+  /**
+   * 批量加入库（演员）：不弹预览、不拉源站详情，用卡片上的名字与头像建最小档案。
+   * 已有同源编号的跳过；串行 + 120ms 间隔，避免并发建档把 SQLite 锁到写超时。
+   */
+  async function batchImportSelected(): Promise<void> {
+    const endpoint = currentEndpoint();
+    if (endpoint === "") return;
+    const items = [...selectedPerfs.values()];
+    if (items.length === 0) return;
+    let linked: Set<string>;
+    try {
+      linked = await data.libraryPerformers(state.host);
+    } catch {
+      linked = new Set();
+    }
+    const known = new Set([...linked].map((id) => id.toLowerCase()));
+    let ok = 0;
+    let exist = 0;
+    let failed = 0;
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (item === undefined) continue;
+      selCount.textContent = tc(
+        "入库 " + (index + 1) + "/" + items.length,
+        "Adding " + (index + 1) + "/" + items.length,
+      );
+      if (known.has(item.id.toLowerCase())) {
+        exist += 1;
+        continue;
+      }
+      const input: Record<string, unknown> = {
+        name: item.name || tc("未知演员", "Unknown"),
+        stash_ids: [{ endpoint, stash_id: item.id }],
+      };
+      if (item.image !== "") input.image = item.image;
+      try {
+        await performerCreate(input);
+        ok += 1;
+        known.add(item.id.toLowerCase());
+      } catch {
+        if (input.image === undefined) {
+          failed += 1;
+        } else {
+          delete input.image;
+          try {
+            await performerCreate(input);
+            ok += 1;
+            known.add(item.id.toLowerCase());
+          } catch {
+            failed += 1;
+          }
+        }
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    }
+    // 库内锚点变了：下次渲染重读，本地有更新 / 共同出演按新锚点重算
+    state.perfLibIds = null;
+    ensurePerformerLibrary();
+    const parts = [tc("入库 " + ok + " 位", ok + " added")];
+    if (exist > 0) parts.push(tc("跳过 " + exist + " 位已在库", exist + " already linked"));
+    if (failed > 0) parts.push(tc(failed + " 位失败", failed + " failed"));
+    showToast({ text: parts.join(" · ") });
+    picker.setOn(false);
   }
 
   // ── 发现演员：库内锚点与头像 ─────────────────────────────────────────────
@@ -672,6 +820,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       popRange: state.popRange,
       selecting: picker.isOn(),
       isSelected: (item) => picker.has(sceneKey(item)),
+      isSelectedPerformer: (item) => picker.has(performerKey(currentEndpoint(), item.id)),
+      onToggleSelectPerformer: (item) => {
+        const key = performerKey(currentEndpoint(), item.id);
+        // 先更新信息表再 toggle：toggle 会同步触发 render，晚一步按钮会短暂为灰
+        if (picker.has(key)) selectedPerfs.delete(key);
+        else selectedPerfs.set(key, item);
+        picker.toggle(key);
+      },
       isFollowUnread: (item) => state.followUnread.has(sceneKey(item)),
       isReadScene: (item) =>
         (sceneIsPreview(item, todayIso()) && !state.previewCounted) ||
@@ -2594,11 +2750,26 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
     toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
+    if (!selecting && selectedPerfs.size > 0) selectedPerfs.clear();
     if (selecting) {
       const count = picker.size();
       selCount.textContent = tc("已选 " + count + " 项", count + " selected");
       selAll.textContent = tc("全选本页", "Select page");
       selExit.textContent = tc("退出多选（Esc）", "Exit selection (Esc)");
+      // 演员多选的动作按子源分流：本地有更新只关注；共同出演 / 热门榜只入库
+      const perfView = state.view === "performers";
+      const localTab = state.perfSrc === "local";
+      selFollow.hidden = !(perfView && localTab);
+      selImport.hidden = !(perfView && !localTab);
+      selFollow.disabled = selectedPerfs.size === 0;
+      selImport.disabled = selectedPerfs.size === 0;
+      selFollow.textContent = tc("关注", "Follow");
+      selImport.textContent = tc("加入库", "Add to library");
+      selFollow.title = tc("关注选中的演员", "Follow the selected performers");
+      selImport.title = tc("把选中的演员加入库", "Add the selected performers to the library");
+    } else {
+      selFollow.hidden = true;
+      selImport.hidden = true;
     }
     scheduleNoteExpiry();
     renderHeaderAndToolbar();
