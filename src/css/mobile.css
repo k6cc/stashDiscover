@@ -2,6 +2,11 @@
    标题一行、简介两行 11px、日期 11px、计数按钮 20px 高 10px 字。 */
 
 @media (max-width: 760px) {
+  /* 总览模块副标里的口径说明（· 不限库内 / · 按入库时间）与「不在库」：窄屏隐藏 */
+  .ssd-dp-sec-x {
+    display: none;
+  }
+
   .ssd-scene-card .card-section-title {
     font-size: 12px;
   }
