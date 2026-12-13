@@ -11,7 +11,7 @@ import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
 import { ownedSceneKeys } from "../../api/stash";
-import { boxBrandName, boxSceneUrl } from "../../core/endpoints";
+import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import { POLL_EVENT } from "../../core/poll";
@@ -19,6 +19,7 @@ import { appUrl } from "../../core/url";
 import { type StorageLike, saveReturn, takeReturn } from "../../domain/back-stack";
 import { capPerPerformer } from "../../domain/caps";
 import { type DatasetKey, datasetsFor } from "../../domain/datasets";
+import { ageFromBirth, countryIso } from "../../domain/format";
 import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
 import {
   type CardSize,
@@ -79,6 +80,7 @@ import {
   importIgnoreKeys,
   isPerformerIgnored,
   isSceneIgnored,
+  performerIgnoreRecord,
   sceneIgnoreRecord,
   unignore,
 } from "../../store/ignore";
@@ -97,6 +99,7 @@ import { clear, el } from "../dom";
 import { setDiscoverActive } from "../follow-poll";
 import { ICONS } from "../icons";
 import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
+import { OPEN_TAB_KEY } from "../panel/tab";
 import { readWhisparrProfile } from "../settings/push-profile";
 import { renderSettingsView } from "../settings/sections";
 import { showToast } from "../toast";
@@ -112,7 +115,7 @@ import { renderFollowView } from "../views/follow";
 import { renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
 import { renderOverviewView } from "../views/overview";
-import { genderLabel, renderPerformersView } from "../views/performers";
+import { genderIcon, genderLabel, renderPerformersView } from "../views/performers";
 import {
   cardGrid,
   computePaged,
@@ -131,6 +134,7 @@ import { REFRESH_NOTE_MS, type RefreshNote, staleAgeLabel } from "./status";
 import {
   createViewData,
   type PerformerDataset,
+  type PerformerLocalInfo,
   popularDateAfter,
   type SceneDataset,
   type StudioDataset,
@@ -199,6 +203,10 @@ type Drill =
       sceneCount: number;
       items: SceneItem[] | null;
       error: string | null;
+      /** 本地库内档案（别名 / 生日 / 国籍 / localId）；undefined = 还没查，null = 查过没有 */
+      local?: PerformerLocalInfo | null;
+      /** 从「本地有更新 / 共同出演」进来：统计行说「新作品」 */
+      fresh?: boolean;
     };
 
 export interface ShellOptions {
@@ -512,6 +520,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   // ── 发现演员：库内锚点与头像 ─────────────────────────────────────────────
   let perfLibTask: Promise<void> | null = null;
+  /** 演员钻取头的本地档案缓存：`host|stashId` → 档案或 null（库里没这条关联） */
+  const drillLocalCache = new Map<string, PerformerLocalInfo | null>();
 
   /** 当前源上关注的演员（未忽略）：共同出演的「强锚点」 */
   function followedPerformerIds(): Set<string> {
@@ -764,6 +774,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           sceneCount: Math.max(performer.sceneCount, items.length),
           items,
           error: null,
+          fresh: true,
         };
         state.pageByView[state.view] = 1;
         renderContent();
@@ -1040,16 +1051,27 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   async function togglePerformerFollow(item: SceneItem, performer: PerformerRef): Promise<boolean> {
-    const current = state.follow;
-    if (current === null) return false;
-    const before = current.store.performers[performer.id] !== undefined;
-    const result = await toggleFollow(current, {
+    return setFollowFor({
       stashId: performer.id,
       endpoint: endpointFor(item.host),
       name: performer.name,
       image: null,
       localId: performer.localId ?? null,
     });
+  }
+
+  /** 关注 / 取关一条记录：先写服务器，成功后重绘并返回新状态 */
+  async function setFollowFor(record: {
+    stashId: string;
+    endpoint: string;
+    name: string;
+    image: string | null;
+    localId: string | null;
+  }): Promise<boolean> {
+    const current = state.follow;
+    if (current === null) return false;
+    const before = current.store.performers[record.stashId] !== undefined;
+    const result = await toggleFollow(current, record);
     if (result.outcome === "fail") {
       setFollowNote(tc("关注没能保存", "Follow was not saved"));
       return before;
@@ -1643,19 +1665,203 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return back;
   }
 
-  /** 演员钻取：pfhead（竖版头像 108×162 / 名称 / 性别 · 部数）+ 计数分页 + 网格 */
+  /** 演员钻取头的本地档案：按 stashId 查一次库内关联，回来后原地重绘 */
+  function ensureDrillLocal(drill: Extract<Drill, { kind: "performer" }>): void {
+    if (drill.local !== undefined) return;
+    const key = (state.host ?? "") + "|" + drill.id;
+    if (drillLocalCache.has(key)) {
+      drill.local = drillLocalCache.get(key) ?? null;
+      return;
+    }
+    drill.local = null;
+    void data
+      .performerLocal(state.host, drill.id)
+      .then((info) => {
+        if (info !== null) drillLocalCache.set(key, info);
+        if (state.drill !== drill) return;
+        drill.local = info;
+        renderContent();
+      })
+      .catch(() => {});
+  }
+
+  /** 统计行：`N 部新作品 · M 部预告 · 最新 YYYY-MM-DD`（预告口径跟设置走） */
+  function drillStatText(drill: Extract<Drill, { kind: "performer" }>): string {
+    if (drill.items === null) {
+      return drill.sceneCount > 0
+        ? tc(drill.sceneCount + " 部作品", drill.sceneCount + " scenes")
+        : "";
+    }
+    const today = todayIso();
+    const previews = state.previewCounted
+      ? 0
+      : drill.items.filter((item) => sceneIsPreview(item, today)).length;
+    const count = Math.max(0, drill.items.length - previews);
+    const newest = drill.items.reduce(
+      (acc, item) => (item.releaseDate > acc ? item.releaseDate : acc),
+      "",
+    );
+    const segments = [
+      drill.fresh === true
+        ? tc(count + " 部新作品", count + " new")
+        : tc(count + " 部作品", count + " scenes"),
+    ];
+    if (previews > 0) segments.push(tc(previews + " 部预告", previews + " preview"));
+    if (newest !== "") segments.push(tc("最新 " + newest, "newest " + newest));
+    return segments.join(" · ");
+  }
+
+  /** 统计行按「 · 」分段：段内禁换行，窄屏折行时日期不会被拆成两截 */
+  function fillStatLine(node: HTMLElement, text: string): void {
+    node.textContent = "";
+    text.split(" · ").forEach((segment, index) => {
+      if (index > 0) node.appendChild(document.createTextNode(" "));
+      const span = el("span", "ssd-dp-statseg");
+      span.textContent = (index > 0 ? "· " : "") + segment;
+      node.appendChild(span);
+    });
+  }
+
+  /** 性别行：符号 + 文字 · 年龄 · 生日（缺字段整段不出） */
+  function fillGenderLine(node: HTMLElement, gender: string, birthdate: string): void {
+    node.textContent = "";
+    const parts: Node[] = [];
+    if (gender !== "") {
+      const sex = el("span", "ssd-dp-pfsex");
+      const icon = genderIcon(gender);
+      if (icon !== null) sex.appendChild(icon);
+      sex.appendChild(document.createTextNode(genderLabel(gender)));
+      parts.push(sex);
+    }
+    const age = ageFromBirth(birthdate);
+    if (age !== null) parts.push(document.createTextNode(tc(age + " 岁", age + " y/o")));
+    if (birthdate !== "") {
+      const born = birthdate.slice(0, 10);
+      parts.push(document.createTextNode(tc("生日 " + born, "Born " + born)));
+    }
+    parts.forEach((part, index) => {
+      if (index > 0) node.appendChild(document.createTextNode(" · "));
+      node.appendChild(part);
+    });
+  }
+
+  /** 别名行：只列 3 个，其余用 +N 徽标（原版同口径） */
+  function fillAliasLine(node: HTMLElement, aliases: readonly string[]): void {
+    if (aliases.length === 0) return;
+    node.textContent = tc("别名：", "Aliases: ") + aliases.slice(0, 3).join(" / ");
+    if (aliases.length > 3) {
+      node.appendChild(document.createTextNode(" "));
+      const more = el("span", "ssd-dp-pfmore");
+      more.textContent = "+" + (aliases.length - 3);
+      node.appendChild(more);
+    }
+  }
+
+  /** 国旗徽标：flagcdn 小图，加载失败退回 ISO 文字 */
+  function fillFlag(node: HTMLElement, country: string): void {
+    const iso = countryIso(country);
+    if (iso === "") return;
+    node.title = country;
+    const img = document.createElement("img");
+    img.src = "https://flagcdn.com/w40/" + iso.toLowerCase() + ".png";
+    img.alt = iso;
+    img.addEventListener("error", () => {
+      img.remove();
+      node.textContent = iso;
+    });
+    node.replaceChildren(img);
+    node.style.display = "";
+  }
+
+  function heartLabel(on: boolean): string {
+    return (
+      '<span class="ssd-dp-heart">' +
+      (on ? ICONS.heartFill : ICONS.follow) +
+      "</span><span>" +
+      (on ? tc("已关注", "Following") : tc("关注", "Follow")) +
+      "</span>"
+    );
+  }
+
+  /** 忽略演员：两次点击确认（原版 ssdBanButton 同款），确认后回原列表 */
+  function drillIgnoreButton(drill: Extract<Drill, { kind: "performer" }>): HTMLButtonElement {
+    const label = tc("忽略", "Ignore");
+    const button = el("button", "ssd-dp-btn solid ssd-dp-banbtn");
+    button.type = "button";
+    button.title = tc(
+      "忽略这位演员（可在忽略记录里恢复）",
+      "Ignore this performer (restore from the ignore records)",
+    );
+    button.setAttribute("aria-label", tc("忽略这位演员", "Ignore this performer"));
+    button.innerHTML =
+      '<span class="ssd-dp-banico">' + ICONS.ban + "</span><span>" + label + "</span>";
+    let timer = 0;
+    const disarm = (): void => {
+      window.clearTimeout(timer);
+      button.removeAttribute("data-armed");
+      button.classList.remove("danger");
+      const text = button.querySelector("span:last-child");
+      if (text !== null) text.textContent = label;
+    };
+    button.addEventListener("click", () => {
+      if (button.disabled) return;
+      if (button.getAttribute("data-armed") !== "1") {
+        button.setAttribute("data-armed", "1");
+        button.classList.add("danger");
+        const text = button.querySelector("span:last-child");
+        if (text !== null) text.textContent = tc("确认忽略？", "Confirm?");
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          if (button.isConnected) disarm();
+        }, 4000);
+        return;
+      }
+      disarm();
+      const endpoint = endpointFor(state.host);
+      ignorePerformer(
+        endpoint,
+        drill.id,
+        performerIgnoreRecord({ name: drill.name, aliases: drill.local?.aliases ?? [] }),
+      );
+      void flushIgnore();
+      state.drill = null;
+      state.pageByView[state.view] = 1;
+      renderContent();
+      showToast({
+        text: tc("已忽略「" + drill.name + "」", "Ignored: " + drill.name),
+        actionText: tc("撤销", "Undo"),
+        onAction: () => {
+          unignore("performers", ignoreKey(endpoint, drill.id));
+          void flushIgnore();
+          renderContent();
+        },
+      });
+    });
+    return button;
+  }
+
+  /** 演员钻取：pfhead（头像 108×162 / 国旗 / 名称 / 别名 / 性别·年龄·生日 / 统计）
+   *  + 动作行（关注 / 发现 Tab / 源站 / 忽略 + 顶部分页）+ 网格 */
   function renderPerformerDrill(drill: Extract<Drill, { kind: "performer" }>): HTMLElement {
     const wrap = el("div", "ssd-drill ssd-dp-performer-drill");
     const head = el("div", "ssd-dp-pfhead has-back");
 
     const fav = el("div", "ssd-dp-pfav");
     const pic = el("div", "ssd-dp-pfpic");
-    if (drill.image !== "") {
+    const flag = el("span", "ssd-dp-pfflag");
+    flag.style.display = "none";
+    // 源站头像可能还没补到（卡片刚滚进来就点）；有本地档案时退回本地头像
+    const localImage =
+      drill.local !== undefined && drill.local !== null
+        ? appUrl("/performer/" + drill.local.localId + "/image")
+        : "";
+    const image = drill.image !== "" ? drill.image : localImage;
+    if (image !== "") {
       const img = document.createElement("img");
       img.loading = "lazy";
       img.decoding = "async";
       img.alt = drill.name;
-      img.src = drill.image;
+      img.src = image;
       img.addEventListener("error", () => {
         img.remove();
         pic.textContent = (drill.name || "?").slice(0, 1);
@@ -1664,22 +1870,99 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     } else {
       pic.textContent = (drill.name || "?").slice(0, 1);
     }
+    pic.appendChild(flag);
     fav.appendChild(pic);
 
     const info = el("div", "ssd-dp-pfinfo");
     const name = el("div", "ssd-dp-pfname");
     name.textContent = drill.name;
-    const meta = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
-    meta.textContent = [
-      genderLabel(drill.gender),
-      drill.sceneCount > 0 ? tc(drill.sceneCount + " 部", drill.sceneCount + " scenes") : "",
-    ]
-      .filter((text) => text !== "")
-      .join(" · ");
-    info.append(name, meta);
+    const aliasLine = el("div", "ssd-dp-pfmeta ssd-dp-pfalias");
+    const genderLine = el("div", "ssd-dp-pfmeta ssd-dp-pfgender");
+    const statLine = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
+    fillStatLine(statLine, drillStatText(drill));
+    if (drill.local !== undefined && drill.local !== null) {
+      fillAliasLine(aliasLine, drill.local.aliases);
+      fillFlag(flag, drill.local.country);
+    }
+    fillGenderLine(genderLine, drill.local?.gender || drill.gender, drill.local?.birthdate ?? "");
+    info.append(name, aliasLine, genderLine, statLine);
 
     head.append(fav, info, drillBackButton());
     wrap.appendChild(head);
+    ensureDrillLocal(drill);
+
+    // 动作行：关注 / 发现 Tab（库内已关联才给）/ 源站 / 忽略
+    const acts = el("div", "ssd-dp-pfactions");
+    const endpoint = endpointFor(state.host);
+    const followed = state.follow?.store.performers[drill.id] !== undefined;
+    const heartBtn = el("button", "ssd-dp-btn" + (followed ? " loved" : ""), heartLabel(followed));
+    heartBtn.type = "button";
+    heartBtn.title = followed
+      ? tc("取消关注这位演员", "Unfollow this performer")
+      : tc("关注这位演员", "Follow this performer");
+    heartBtn.addEventListener("click", () => {
+      if (heartBtn.disabled) return;
+      heartBtn.disabled = true;
+      void setFollowFor({
+        stashId: drill.id,
+        endpoint,
+        name: drill.name,
+        image: drill.image === "" ? null : drill.image,
+        localId: drill.local?.localId ?? null,
+      }).then(() => {
+        if (heartBtn.isConnected) heartBtn.disabled = false;
+      });
+    });
+    acts.appendChild(heartBtn);
+
+    if (drill.local !== undefined && drill.local !== null) {
+      const localId = drill.local.localId;
+      const tabBtn = el("button", "ssd-dp-btn", tc("发现 Tab", "Discover tab"));
+      tabBtn.type = "button";
+      tabBtn.title = tc("去该演员页的「发现」标签", "Open this performer's Discover tab");
+      tabBtn.addEventListener("click", () => {
+        try {
+          window.sessionStorage.setItem(OPEN_TAB_KEY, localId);
+        } catch {
+          // 隐私模式写不进：只跳详情页，不会自动切 tab
+        }
+        window.location.assign(appUrl("/performers/" + localId));
+      });
+      acts.appendChild(tabBtn);
+    }
+
+    const boxBtn = el("a", "ssd-dp-btn");
+    boxBtn.href = boxPerformerUrl(endpoint, drill.id);
+    boxBtn.target = "_blank";
+    boxBtn.rel = "noopener noreferrer";
+    boxBtn.title = tc("在 stash-box 打开", "Open on stash-box");
+    boxBtn.innerHTML =
+      '<span class="ssd-dp-btxt"></span>' +
+      '<span class="ssd-dp-bico ssd-dp-bico-trail">' +
+      ICONS.external +
+      "</span>";
+    const boxText = boxBtn.querySelector(".ssd-dp-btxt");
+    if (boxText !== null) boxText.textContent = boxBrandName(endpoint);
+    acts.appendChild(boxBtn);
+    acts.appendChild(drillIgnoreButton(drill));
+    wrap.appendChild(acts);
+
+    // 已在发现页忽略：给占位 + 恢复，不然下面是空列表，看着像坏了
+    if (isPerformerIgnored(endpoint, drill.id)) {
+      const box = stateBox(tc("这位演员已在发现页被忽略", "This performer is ignored on Discover"));
+      const restore = el("button", "ssd-dp-btn primary", tc("恢复显示", "Restore"));
+      restore.type = "button";
+      restore.addEventListener("click", () => {
+        restore.disabled = true;
+        unignore("performers", ignoreKey(endpoint, drill.id));
+        void flushIgnore();
+        restore.disabled = false;
+        renderContent();
+      });
+      box.appendChild(restore);
+      wrap.appendChild(box);
+      return wrap;
+    }
 
     if (drill.items === null) {
       wrap.appendChild(
@@ -1698,13 +1981,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const pageItems = items.slice(start, start + ctx.perPage);
 
     if (pages > 1) {
-      const acts = el("div", "ssd-dp-pfactions");
       const row = el("div", "ssd-dp-headrow-pager");
       row.appendChild(
         buildPager({ page, pages, total: items.length, onGo: (next) => ctx.onPage(next) }),
       );
       acts.appendChild(row);
-      wrap.appendChild(acts);
     }
 
     wrap.appendChild(

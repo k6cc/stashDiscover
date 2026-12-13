@@ -25,6 +25,29 @@ export interface PanelTabConfig {
   render?: (pane: HTMLElement, id: string) => (() => void) | undefined;
 }
 
+/**
+ * 「打开详情页就直接停在发现 tab」的交接键（原版同名）：
+ * 发现页的「发现 Tab」按钮写 `SSD:dp:openTab = <演员 id>` 后跳转，详情页注入完 tab
+ * 读到同一个 id 就自动激活一次，然后清掉（只生效一次）。
+ */
+export const OPEN_TAB_KEY = "SSD:dp:openTab";
+
+function pendingOpenTab(): string | null {
+  try {
+    return window.sessionStorage.getItem(OPEN_TAB_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function clearOpenTab(): void {
+  try {
+    window.sessionStorage.removeItem(OPEN_TAB_KEY);
+  } catch {
+    // 隐私模式读不到也删不掉：忽略
+  }
+}
+
 interface InjectedNodes {
   item: HTMLLIElement;
   link: HTMLAnchorElement;
@@ -189,6 +212,12 @@ export function startPanelTab(config: PanelTabConfig): () => void {
     nodes = { item, link, pane };
     injectedId = id;
     bindNativeTabs(nav);
+
+    // 从发现页「发现 Tab」按钮跳进来：自动停在发现 tab（只生效一次）
+    if (pendingOpenTab() === id) {
+      clearOpenTab();
+      activate();
+    }
   }
 
   function schedule(): void {

@@ -38,6 +38,11 @@ export function boxSceneUrl(endpoint: string, sceneId: string): string {
   return boxWebBase(endpoint) + "/scenes/" + sceneId;
 }
 
+/** 演员在源站网页上的地址（原版演员详情「品牌名 + 外链」那颗按钮） */
+export function boxPerformerUrl(endpoint: string, performerId: string): string {
+  return boxWebBase(endpoint) + "/performers/" + performerId;
+}
+
 /** 源站品牌名：javstash.org → JAVStash；未知主机回裸主机 */
 export function boxBrandName(endpoint: string): string {
   const host = hostOf(endpoint)

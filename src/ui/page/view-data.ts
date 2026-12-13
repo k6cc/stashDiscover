@@ -22,7 +22,7 @@ import {
   type RefreshOutcome,
 } from "../../api/mirror-data";
 import { runPluginOp } from "../../api/plugin-op";
-import { localPerformerRows } from "../../api/stash";
+import { findPerformerById, localPerformerRows } from "../../api/stash";
 import { capabilitiesOf } from "../../core/capabilities";
 import { AppError } from "../../core/errors";
 import { discoveryTimeout } from "../../core/timeouts";
@@ -111,6 +111,20 @@ export interface ViewData {
   libraryPerformers(host: string | null): Promise<Set<string>>;
   /** 批量补演员头像（镜像里没有头像字段） */
   performerImages(host: string | null, ids: readonly string[]): Promise<Record<string, string>>;
+  /**
+   * 演员钻取头用的本地档案：按当前源的 stash_id 找库内演员 id，再读性别 / 生日 /
+   * 国籍 / 别名。库里没有这条关联时返回 null（只显示源站给的名字与部数）。
+   */
+  performerLocal(host: string | null, stashId: string): Promise<PerformerLocalInfo | null>;
+}
+
+/** 演员钻取头的本地档案（原版 fillPerfDetail 那一份数据） */
+export interface PerformerLocalInfo {
+  localId: string;
+  gender: string;
+  birthdate: string;
+  country: string;
+  aliases: string[];
 }
 
 interface SyncFetchResult {
@@ -361,6 +375,29 @@ export function createViewData(): ViewData {
     async performerImages(host, ids) {
       const box = await boxOf(host);
       return performerPortraits(box, ids, { ctx, timeoutMs: discoveryTimeout(true) });
+    },
+
+    async performerLocal(host, stashId) {
+      const box = await boxOf(host);
+      const endpoint = box.endpoint.trim().toLowerCase();
+      const rows = await localPerformerRows();
+      const row = rows.find((entry) =>
+        entry.stashIds.some(
+          (link) =>
+            link.stashId.toLowerCase() === stashId.toLowerCase() &&
+            link.endpoint.trim().toLowerCase() === endpoint,
+        ),
+      );
+      if (row === undefined) return null;
+      const detail = await findPerformerById(row.id);
+      if (detail === null) return null;
+      return {
+        localId: detail.id,
+        gender: detail.gender,
+        birthdate: detail.birthdate,
+        country: detail.country,
+        aliases: detail.aliases,
+      };
     },
   };
 }

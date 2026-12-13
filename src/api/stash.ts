@@ -280,6 +280,10 @@ function toStashIds(
 export interface LocalPerformerDetail {
   id: string;
   name: string;
+  gender: string;
+  birthdate: string;
+  country: string;
+  aliases: string[];
   stashIds: LocalEntityStashId[];
 }
 
@@ -287,14 +291,19 @@ interface PerformerDetailQuery {
   findPerformer?: {
     id?: string;
     name?: string;
+    gender?: string | null;
+    birthdate?: string | null;
+    country?: string | null;
+    alias_list?: string[] | null;
     stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
   } | null;
 }
 
-/** 详情页 tab：按本地 id 读演员（含全部 stash-box 关联） */
+/** 详情页 tab / 发现页演员头：按本地 id 读演员（含全部 stash-box 关联） */
 export async function findPerformerById(id: string): Promise<LocalPerformerDetail | null> {
   const data = await gql<PerformerDetailQuery>(
-    "query($id:ID!){findPerformer(id:$id){id name stash_ids{endpoint stash_id}}}",
+    "query($id:ID!){findPerformer(id:$id){id name gender birthdate country alias_list " +
+      "stash_ids{endpoint stash_id}}}",
     { id },
   );
   const row = data.findPerformer;
@@ -302,6 +311,10 @@ export async function findPerformerById(id: string): Promise<LocalPerformerDetai
   return {
     id: row.id,
     name: typeof row.name === "string" ? row.name : "",
+    gender: typeof row.gender === "string" ? row.gender : "",
+    birthdate: typeof row.birthdate === "string" ? row.birthdate : "",
+    country: typeof row.country === "string" ? row.country : "",
+    aliases: Array.isArray(row.alias_list) ? row.alias_list : [],
     stashIds: toStashIds(row.stash_ids),
   };
 }

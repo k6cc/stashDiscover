@@ -36,6 +36,35 @@ export function genderLabel(gender: string): string {
   }
 }
 
+/** 原版性别符号的路径（buildPerfHead 的性别行用） */
+const GENDER_ICON: Record<string, string> = {
+  FEMALE: '<g><circle cx="12" cy="9" r="4.5"/><path d="M12 13.5v7"/><path d="M9 17.5h6"/></g>',
+  MALE: '<g><circle cx="10" cy="14" r="4.5"/><path d="M13.2 10.8L20 4"/><path d="M14 4h6v6"/></g>',
+  TRANSGENDER_FEMALE:
+    '<g><circle cx="12" cy="11" r="4"/><path d="M12 15v6"/><path d="M9.5 18.5h5"/>' +
+    '<path d="M9.1 8.1L5 4"/><path d="M5 4h3.5M5 4v3.5"/></g>',
+  TRANSGENDER_MALE:
+    '<g><circle cx="10" cy="14" r="4"/><path d="M12.8 11.2L20 4"/><path d="M14 4h6v6"/>' +
+    '<path d="M14.5 9.5l3 3"/></g>',
+  NON_BINARY: '<g><circle cx="12" cy="12" r="4"/><path d="M12 3v5"/><path d="M12 16v5"/></g>',
+};
+
+/** 性别符号（13px 描边）：女粉 / 男蓝 / 跨性别与非二元紫；没有 SVG 的枚举返回 null */
+export function genderIcon(gender: string): HTMLElement | null {
+  const upper = String(gender ?? "").toUpperCase();
+  const body = GENDER_ICON[upper];
+  if (body === undefined) return null;
+  const hue = upper === "FEMALE" ? "gm-f" : upper === "MALE" ? "gm-m" : "gm-x";
+  const wrap = el("span", "ssd-dp-gm " + hue);
+  wrap.title = upper;
+  wrap.innerHTML =
+    '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    body +
+    "</svg>";
+  return wrap;
+}
+
 export interface PerformerCardOptions {
   /** 总览模块里的卡（is-module 更窄） */
   module?: boolean;

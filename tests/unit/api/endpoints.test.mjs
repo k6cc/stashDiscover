@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   boxBrandName,
+  boxPerformerUrl,
   boxSceneUrl,
   equivalentEndpoints,
   hostOf,
@@ -59,6 +60,12 @@ describe("源站网页地址与品牌名", () => {
 
   it("端点没写规范也能拼", () => {
     expect(boxSceneUrl("javstash.org/graphql", "abc")).toBe("javstash.org/scenes/abc");
+  });
+
+  it("演员页 = origin + /performers/<id>", () => {
+    expect(boxPerformerUrl("https://javstash.org/graphql", "p1")).toBe(
+      "https://javstash.org/performers/p1",
+    );
   });
 
   it("品牌名带 www / 大小写都命中，未知主机回裸主机", () => {
