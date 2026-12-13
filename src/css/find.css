@@ -1,213 +1,251 @@
-/* 找资源弹窗：搜索栏、备选词、结果行、Whisparr 区块。 */
+/* 找资源：场景详情弹窗里的搜索区（原版 .ssd-search-*）。
+   搜索栏跟输入框同高；结果是一整块反色面板，行间只留分隔线。 */
 
-.ssd-find-dialog {
-  width: min(820px, 95vw);
+.ssd-search-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
-.ssd-find {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ssd-find-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.ssd-search-inputwrap {
+  position: relative;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.ssd-find-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--ssd-fg);
+.ssd-search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 76px 0 10px;
+  font-size: 13px;
+  color: var(--ssd-tx);
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 8px;
+  outline: none;
 }
 
-.ssd-find-sub {
-  overflow: hidden;
+.ssd-search-input::placeholder {
+  color: var(--ssd-tx3);
+}
+
+.ssd-search-input:focus {
+  border-color: var(--ssd-acc);
+}
+
+/* 搜索词来源标签：贴在输入框右边缘，不占一整行 */
+.ssd-search-src {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  padding: 3px 6px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ssd-tx2);
+  white-space: nowrap;
+  background: rgb(128 128 128 / 14%);
+  border-radius: 6px;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.ssd-search-src:empty {
+  display: none;
+}
+
+/* 按钮跟输入框同高（覆盖 .ssd-dp-btn 的固定内边距） */
+.ssd-search-bar .ssd-dp-btn {
+  align-self: stretch;
+  height: auto;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.ssd-search-alts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 8px;
+  font-size: 13px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-search-alts[hidden] {
+  display: none;
+}
+
+/* 状态：加载 / 空 / 截断 / 失败（原版同名类，失败单独一块淡红） */
+.ssd-search-loading,
+.ssd-search-empty {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-search-truncated {
+  margin: 0 0 10px;
   font-size: 12px;
-  color: var(--ssd-muted);
+  line-height: 1.4;
+  color: var(--ssd-tx2);
+}
+
+.ssd-search-error {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #ff8787;
+  background: rgb(240 62 62 / 10%);
+  border-radius: 6px;
+}
+
+.ssd-search-status {
+  padding: 2px 0 8px;
+  font-size: 13px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-search-status[hidden] {
+  display: none;
+}
+
+/* 结果列表：整块反色面板，行间只留淡分隔线 */
+.ssd-search-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ssd-panel);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 8px;
+}
+
+.ssd-search-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  transition: background-color 0.15s;
+}
+
+.ssd-search-item + .ssd-search-item {
+  border-top: 1px solid var(--ssd-line);
+}
+
+.ssd-search-item:hover {
+  background: var(--ssd-panel2);
+}
+
+.ssd-search-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.ssd-search-item-title {
+  margin-bottom: 2px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ssd-tx);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ssd-find-bar {
-  display: flex;
-  gap: 8px;
-}
-
-.ssd-find-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 7px 10px;
-  font-size: 13px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 8px;
-}
-
-.ssd-find-search {
-  flex: none;
-  padding: 7px 16px;
-  font-size: 13px;
-  color: var(--ssd-accent-ink);
-  background: var(--ssd-accent);
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.ssd-find-search:hover {
-  filter: brightness(1.08);
-}
-
-.ssd-find-alts {
+.ssd-search-item-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx2);
 }
 
-.ssd-find-act {
-  padding: 3px 10px;
+/* 每条结果的来源索引器 */
+.ssd-search-item-indexer {
+  padding: 0 6px;
+  max-width: 190px;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--ssd-tx2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--ssd-panel2);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 4px;
+}
+
+.ssd-search-item-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.ssd-search-item-actions .ssd-search-status {
+  padding: 0;
+  font-size: 11px;
+}
+
+.ssd-dp-btn.sm {
+  padding: 5px 10px;
   font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 999px;
-  cursor: pointer;
 }
 
-.ssd-find-act:hover:not(:disabled) {
-  border-color: var(--ssd-accent);
-  color: var(--ssd-accent-text);
+.ssd-search-lowmatch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ssd-tx2);
 }
 
-.ssd-find-act.primary {
-  color: var(--ssd-accent-ink);
-  background: var(--ssd-accent);
-  border-color: var(--ssd-accent);
-}
-
-.ssd-find-act:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
+/* Whisparr：新实现的附加区块（原版是动作行里的一颗按钮），保持低调排在搜索区 */
 .ssd-find-whisparr {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-bottom: 10px;
   padding: 8px 10px;
-  background: color-mix(in srgb, var(--ssd-accent) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ssd-accent) 25%, var(--ssd-border));
+  background: var(--ssd-panel2);
+  border: 1px solid var(--ssd-ui3);
   border-radius: 8px;
+}
+
+.ssd-find-whisparr[hidden] {
+  display: none;
 }
 
 .ssd-find-whisparr-title {
   font-size: 13px;
-  font-weight: 700;
-  color: var(--ssd-fg);
+  font-weight: 600;
+  color: var(--ssd-tx);
 }
 
 .ssd-find-select {
   padding: 3px 8px;
   font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
-  border: 1px solid var(--ssd-border);
+  color: var(--ssd-tx);
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-ui3);
   border-radius: 6px;
 }
 
-.ssd-find-status {
-  font-size: 12px;
-  color: var(--ssd-muted);
-}
-
-.ssd-find-status.is-fail {
-  color: #dc2626;
-}
-
-.ssd-find-results {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 56vh;
-  padding-right: 4px;
-  overflow: auto;
-}
-
-.ssd-find-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  background: color-mix(in srgb, var(--ssd-fg) 3%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 8px;
-}
-
-.ssd-find-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.ssd-find-name {
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ssd-fg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssd-find-meta {
-  overflow: hidden;
+.ssd-find-whisparr .ssd-search-status {
+  padding: 0;
   font-size: 11px;
-  color: var(--ssd-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssd-find-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-
-.ssd-find-row-status {
-  max-width: 240px;
-  overflow: hidden;
-  font-size: 11px;
-  color: var(--ssd-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssd-find-low {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 11px;
-  color: var(--ssd-muted);
-  border: 1px dashed var(--ssd-border);
-  border-radius: 8px;
 }
 
 @media (max-width: 560px) {
-  .ssd-find-row {
+  .ssd-search-item {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .ssd-find-actions {
+  .ssd-search-item-actions {
     justify-content: flex-end;
   }
 }
