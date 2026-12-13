@@ -26,7 +26,8 @@ const SEARCH_ICON =
 export interface SceneDialogActions {
   want?: () => void;
   ignore?: () => void;
-  find?: () => void;
+  /** 点「找资源」：把搜索区挂进传进来的 section（原版同位置） */
+  find?: (host: HTMLElement) => void;
   add?: () => void;
 }
 
@@ -231,6 +232,9 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
 
   const actions = options.actions ?? {};
   const acts = el("div", "ssd-modal-acts");
+  // 搜索区：原版是动作区之后的第 4 个 section，点「找资源」才挂内容
+  const searchSection = el("div", "ssd-modal-section");
+  searchSection.dataset.ssdSearch = "";
   const addNode =
     options.addNode === undefined
       ? actionButton(tc("入库", "Add to library"), actions.add, {
@@ -238,7 +242,16 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
           className: "primary",
         })
       : adoptButton(options.addNode, "primary", PLUS_ICON);
-  const findNode = actionButton(tc("找资源", "Find sources"), actions.find, { icon: SEARCH_ICON });
+  const findNode = actionButton(
+    tc("找资源", "Find sources"),
+    actions.find === undefined
+      ? undefined
+      : () => {
+          actions.find?.(searchSection);
+          searchSection.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        },
+    { icon: SEARCH_ICON },
+  );
   const ignoreNode =
     options.ignoreNode === undefined
       ? actionButton(tc("忽略", "Ignore"), actions.ignore, {
@@ -256,6 +269,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   if (coverNode !== null) body.appendChild(coverNode);
   if (acts.childElementCount > 0) body.appendChild(actsSection);
   body.appendChild(info);
+  if (actions.find !== undefined) body.appendChild(searchSection);
 
   return openDialog({
     label: tc("场景详情", "Scene details"),

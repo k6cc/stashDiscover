@@ -6,15 +6,25 @@
  */
 import { tc } from "../../core/i18n";
 import type { PerformerPolicy } from "../../domain/import-actor-policy";
-import type { SceneImportPick, SceneImportPlan } from "../page/scene-import";
 import {
-  readSceneImportPrefs,
-  writeSceneImportPrefs,
   type ImportTriState,
+  readSceneImportPrefs,
   type SceneImportPrefs,
+  writeSceneImportPrefs,
 } from "../../store/import-prefs";
 import { el } from "../dom";
-import { openDialog, type DialogHandle } from "./base";
+import { ICONS } from "../icons";
+import type { SceneImportPick, SceneImportPlan } from "../page/scene-import";
+import type { DialogHandle } from "./base";
+
+/** 源站品牌名（原版副标题与源编号前缀用） */
+function brandName(endpoint: string): string {
+  const value = endpoint.toLowerCase();
+  if (value.includes("javstash")) return "JAVStash";
+  if (value.includes("stashdb")) return "StashDB";
+  if (value.includes("theporndb")) return "TPDB";
+  return endpoint.replace(/^https?:\/\//, "").replace(/\/graphql$/, "");
+}
 
 export interface SceneImportConfirmOptions {
   plan: SceneImportPlan;
@@ -107,20 +117,32 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
   const { plan } = options;
   const draft = plan.draft;
   const prefs = readSceneImportPrefs();
-  const body = el("div", "ssd-imp");
+
+  const overlay = el("div", "ssd-imp-overlay");
+  const panel = el("div", "ssd-imp");
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-label", tc("入库预览", "Import preview"));
+  panel.tabIndex = -1;
 
   const head = el("div", "ssd-imp-head");
   const title = el("div", "ssd-imp-title", tc("入库预览", "Import preview"));
   const sub = el("div", "ssd-imp-sub");
   sub.textContent =
-    draft.endpoint.replace(/https?:\/\//, "") +
-    " · " +
-    (draft.title || draft.code || draft.sceneId);
-  head.append(title, sub);
-  body.appendChild(head);
+    brandName(draft.endpoint) + " · " + (draft.title || draft.code || draft.sceneId);
+  const closeButton = el("button", "ssd-imp-close", ICONS.close);
+  closeButton.type = "button";
+  closeButton.title = tc("关闭", "Close");
+  closeButton.setAttribute("aria-label", tc("关闭", "Close"));
+  head.append(title, sub, closeButton);
 
+  const body = el("div", "ssd-imp-body");
   const list = el("div", "ssd-imp-list");
+  const req = el("div", "ssd-imp-req");
+  body.appendChild(req);
   body.appendChild(list);
+  panel.append(head, body);
+  overlay.appendChild(panel);
 
   const codeRow = row({
     label: tc("番号", "Code"),
@@ -129,12 +151,12 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     value: draft.code || tc("（源里没有）", "(none on source)"),
     onChange: (on) => writeSceneImportPrefs({ code: on }),
   });
-  list.appendChild(codeRow.row);
-  list.appendChild(
+  req.appendChild(codeRow.row);
+  req.appendChild(
     row({
       label: tc("源编号", "Source ID"),
       locked: true,
-      value: draft.sceneId,
+      value: brandName(draft.endpoint) + " : " + draft.sceneId,
     }).row,
   );
 
@@ -334,21 +356,44 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
 
   const foot = el("div", "ssd-imp-foot");
   const error = el("div", "ssd-imp-err");
-  const cancel = el("button", "ssd-dialog-act");
+  const cancel = el("button", "ssd-dp-btn ghost");
   cancel.type = "button";
   cancel.textContent = tc("取消", "Cancel");
-  const ok = el("button", "ssd-dialog-act primary");
+  const ok = el("button", "ssd-dp-btn primary");
   ok.type = "button";
   ok.textContent = tc("确认入库", "Add to library");
   foot.append(error, cancel, ok);
-  body.appendChild(foot);
+  panel.appendChild(foot);
 
-  const dialog = openDialog({
-    label: tc("入库预览", "Import preview"),
-    body,
-    className: "ssd-import-dialog",
+  const previousFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let closed = false;
+  function close(): void {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("keydown", onKeyDown, true);
+    overlay.remove();
+    document.documentElement.classList.remove("ssd-modal-open");
+    if (previousFocus !== null && previousFocus.isConnected) previousFocus.focus();
+  }
+  function onKeyDown(event: KeyboardEvent): void {
+    if (event.key !== "Escape") return;
+    // 挂在 window 的捕获阶段：比场景弹窗（document 捕获）先跑，stopPropagation
+    // 后下层不会再收到 Esc —— 入层面板在最上面，一次只关一层。
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  }
+  overlay.addEventListener("pointerdown", (event) => {
+    if (event.target === overlay) close();
   });
-  cancel.addEventListener("click", () => dialog.close());
+  closeButton.addEventListener("click", close);
+  cancel.addEventListener("click", close);
+  window.addEventListener("keydown", onKeyDown, true);
+  document.documentElement.classList.add("ssd-modal-open");
+  document.body.appendChild(overlay);
+  panel.focus();
+
   let busy = false;
   ok.addEventListener("click", () => {
     if (busy) return;
@@ -372,7 +417,7 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     };
     options
       .onSubmit(pick)
-      .then(() => dialog.close())
+      .then(() => close())
       .catch((failure: unknown) => {
         busy = false;
         ok.disabled = false;
@@ -382,5 +427,5 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
         error.textContent = tc("入库失败：", "Import failed: ") + message;
       });
   });
-  return dialog;
+  return { element: panel, body, close };
 }

@@ -88,7 +88,7 @@ import { createSelection, type SelectionStore, sceneKey } from "../cards/selecti
 import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
-import { openFindDialog } from "../dialogs/find-dialog";
+import { mountFindSection } from "../dialogs/find-dialog";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { openSceneDialog } from "../dialogs/scene-dialog";
 import { clear, el } from "../dom";
@@ -687,8 +687,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         const importNode = createImportBtn({
           owned: isOwnedItem(item),
           onImport: () => {
-            dialog?.close();
-            void startSceneImport(item);
+            void startSceneImport(item, () => {
+              // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
+              if (!importNode.isConnected) return;
+              importNode.textContent = tc("在库中", "In Library");
+              importNode.disabled = true;
+              importNode.classList.add("is-owned");
+            });
           },
         });
         dialog = openSceneDialog(item, {
@@ -696,10 +701,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ignoreNode,
           addNode: importNode,
           actions: {
-            find: () => {
-              dialog?.close();
-              openFindDialog({ scene: item, endpoint: endpointFor(item.host) });
-            },
+            find: (host) =>
+              mountFindSection(host, { scene: item, endpoint: endpointFor(item.host) }),
           },
           onClose: () => {
             rebuildFollow();
@@ -1286,7 +1289,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  async function startSceneImport(item: SceneItem): Promise<void> {
+  async function startSceneImport(item: SceneItem, onImported?: () => void): Promise<void> {
     const endpoint = endpointFor(item.host);
     try {
       const plan = await planSceneImport(item, endpoint, {
@@ -1298,6 +1301,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         item.inLib = { id: plan.existingId };
         rebuildFollow();
         render();
+        onImported?.();
         showToast({
           text: tc("该场景已在库中，未重复创建", "Already in library — nothing created"),
         });
@@ -1314,6 +1318,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           void flushRead();
           rebuildFollow();
           render();
+          onImported?.();
           showToast({ text: tc("已加入库", "Added to library") });
         },
       });

@@ -1,37 +1,43 @@
 /**
- * 找资源弹窗：Jackett 搜索结果、复制磁力、推送下载器、发送 Whisparr。
+ * 找资源：场景详情弹窗里的搜索区（原版第 4 个 section，点「找资源」才挂载）。
  *
  * 所有请求走后端；这里只做输入、排序折叠与状态展示。搜索词自动判定（番号 /
- * 片商+演员 / 日期+演员 / 标题），并给出备选词按钮。
+ * 片商+演员 / 日期+演员 / 标题），并给出备选词按钮。版式照原版 `.ssd-search-*`：
+ * 搜索栏 32 高、来源标签贴在输入框右侧、结果是一整块反色面板（行间只留分隔线）。
  */
-import { tc } from "../../core/i18n";
-import { readSettings } from "../../api/settings";
+
 import {
   pushDownload,
+  type SearchArgs,
+  type SearchResult,
   searchResources,
+  type WhisparrProfile,
   whisparrProfiles,
   whisparrPush,
   whisparrStatus,
-  type SearchArgs,
-  type SearchResult,
-  type WhisparrProfile,
 } from "../../api/push";
+import { readSettings } from "../../api/settings";
+import { tc } from "../../core/i18n";
 import { rankSearchResults } from "../../domain/match";
-import { searchQueryAlts, searchQueryFor, type QueryTerm } from "../../domain/query-terms";
+import { type QueryTerm, searchQueryAlts, searchQueryFor } from "../../domain/query-terms";
 import type { SceneItem } from "../../domain/scene";
+import { el } from "../dom";
 import { readWhisparrProfile, writeWhisparrProfile } from "../settings/push-profile";
 import { showToast } from "../toast";
-import { el } from "../dom";
-import { openDialog, type DialogHandle } from "./base";
+
+const SEARCH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/>' +
+  '<path d="M16.5 16.5L21 21"/></svg>';
 
 function kindLabel(kind: QueryTerm["kind"]): string {
-  if (kind === "code") return tc("番号", "code");
+  if (kind === "code") return tc("按番号", "by code");
   if (kind === "studio") return tc("片商+演员", "studio + performer");
   if (kind === "date") return tc("日期+演员", "date + performer");
-  return tc("标题", "title");
+  return tc("按标题", "by title");
 }
 
-export interface FindDialogOptions {
+export interface FindSectionOptions {
   scene: SceneItem;
   endpoint: string;
 }
@@ -40,51 +46,60 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function openFindDialog(options: FindDialogOptions): DialogHandle {
+/** 挂载到场景弹窗的搜索 section；重复点击只聚焦输入框 */
+export function mountFindSection(host: HTMLElement, options: FindSectionOptions): void {
+  if (host.dataset.ssdFindMounted === "1") {
+    host.querySelector<HTMLInputElement>(".ssd-search-input")?.focus();
+    return;
+  }
+  host.dataset.ssdFindMounted = "1";
   const { scene, endpoint } = options;
-  const body = el("div", "ssd-find");
 
-  const head = el("div", "ssd-find-head");
-  const title = el("div", "ssd-find-title", tc("找资源", "Find sources"));
-  const sub = el("div", "ssd-find-sub");
-  sub.textContent = [scene.title || scene.code || scene.id, scene.code]
-    .filter((text) => text !== "")
-    .join(" · ");
-  head.append(title, sub);
-  body.appendChild(head);
-
-  const bar = el("div", "ssd-find-bar");
+  const bar = el("div", "ssd-search-bar");
+  const wrap = el("div", "ssd-search-inputwrap");
   const input = document.createElement("input");
-  input.type = "search";
-  input.className = "ssd-find-input";
-  input.placeholder = tc("搜索词", "Search query");
-  const searchBtn = el("button", "ssd-find-search");
+  input.type = "text";
+  input.className = "ssd-search-input";
+  input.placeholder = tc("番号 / 日期+演员 / 标题", "code / date+performer / title");
+  const chip = el("span", "ssd-search-src");
+  wrap.append(input, chip);
+  const searchBtn = el("button", "ssd-dp-btn primary");
   searchBtn.type = "button";
-  searchBtn.textContent = tc("搜索", "Search");
-  bar.append(input, searchBtn);
-  body.appendChild(bar);
+  searchBtn.innerHTML = `<span class="ssd-dp-bico">${SEARCH_ICON}</span><span class="ssd-dp-btxt"></span>`;
+  const searchText = searchBtn.querySelector(".ssd-dp-btxt");
+  if (searchText) searchText.textContent = tc("搜索", "Search");
+  bar.append(wrap, searchBtn);
 
-  const altsRow = el("div", "ssd-find-alts");
-  body.appendChild(altsRow);
-
+  const altsRow = el("div", "ssd-search-alts");
   const whisperBox = el("div", "ssd-find-whisparr");
   whisperBox.hidden = true;
-  body.appendChild(whisperBox);
-
-  const status = el("div", "ssd-find-status");
-  body.appendChild(status);
-  const resultsBox = el("div", "ssd-find-results");
-  body.appendChild(resultsBox);
+  const status = el("div", "ssd-search-status");
+  status.hidden = true;
+  const resultsBox = el("div", "ssd-search-results");
+  host.append(bar, altsRow, whisperBox, status, resultsBox);
 
   const primary = searchQueryFor(scene);
   const alts = searchQueryAlts(scene);
   let currentQuery = primary?.q ?? "";
   input.value = currentQuery;
-  let sceneDate = scene.releaseDate || scene.productionDate;
+  const sceneDate = scene.releaseDate || scene.productionDate;
 
-  function setStatus(text: string, fail = false): void {
+  function setChip(query: string, kind: QueryTerm["kind"] | null): void {
+    chip.textContent = kind === null ? "" : kindLabel(kind);
+    chip.title = query;
+  }
+
+  /** 搜索词属于哪一档：主词（不在备选里）也要能标出来 */
+  function kindFor(query: string): QueryTerm["kind"] | null {
+    if (primary !== null && query === primary.q) return primary.kind;
+    return alts.find((alt) => alt.q === query)?.kind ?? null;
+  }
+
+  function setStatus(text: string, style: "muted" | "fail" | "loading" = "muted"): void {
+    status.hidden = text === "";
+    status.className =
+      "ssd-search-" + (style === "fail" ? "error" : style === "loading" ? "loading" : "truncated");
     status.textContent = text;
-    status.classList.toggle("is-fail", fail);
   }
 
   function cacheBuster(): Promise<
@@ -100,10 +115,12 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
   async function copyMagnet(magnet: string, button: HTMLButtonElement): Promise<void> {
     try {
       await navigator.clipboard.writeText(magnet);
-      button.textContent = tc("已复制", "Copied");
+      button.textContent = tc("已复制 ✓", "Copied ✓");
+      button.classList.add("ok");
       window.setTimeout(() => {
         button.textContent = tc("复制磁力", "Copy magnet");
-      }, 1200);
+        button.classList.remove("ok");
+      }, 1600);
     } catch {
       showToast({ text: tc("复制失败：剪贴板不可用", "Copy failed: clipboard unavailable") });
     }
@@ -120,7 +137,8 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
       return;
     }
     button.disabled = true;
-    rowStatus.textContent = tc("推送中…", "Pushing…");
+    button.textContent = tc("推送中…", "Pushing…");
+    rowStatus.textContent = "";
     try {
       const outcome = await pushDownload({
         downloaderType: settings.downloaderType,
@@ -131,10 +149,14 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
         magnet: result.magnet,
         link: result.link,
       });
+      button.textContent = outcome.duplicate
+        ? tc("已在下载器", "Already queued")
+        : tc("已推送 ✓", "Pushed ✓");
       rowStatus.textContent = outcome.duplicate
-        ? tc("已在下载器中", "Already in downloader")
-        : tc("已推送", "Pushed");
+        ? tc("同一种子已在下载器中", "The same torrent is already in the downloader")
+        : "";
     } catch (error) {
+      button.textContent = tc("推送下载", "Push to DL");
       rowStatus.textContent = errorText(error);
       showToast({ text: tc("推送失败：", "Push failed: ") + errorText(error), duration: 7000 });
     } finally {
@@ -142,38 +164,48 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
     }
   }
 
-  function renderRow(result: SearchResult): HTMLElement {
-    const row = el("div", "ssd-find-row");
-    const main = el("div", "ssd-find-main");
-    const name = el("div", "ssd-find-name");
-    name.textContent = result.title || tc("无标题", "Untitled");
-    const meta = el("div", "ssd-find-meta");
-    meta.textContent = [
-      result.indexer,
-      result.seeders >= 0 ? tc("做种 " + result.seeders, "S " + result.seeders) : "",
+  function buildRow(result: SearchResult): HTMLElement {
+    const row = el("div", "ssd-search-item");
+    const info = el("div", "ssd-search-item-info");
+    const title = el("div", "ssd-search-item-title");
+    title.textContent = result.title || tc("无标题", "Untitled");
+    title.title = result.title || "";
+    const meta = el("div", "ssd-search-item-meta");
+    const indexer = result.indexer || "";
+    if (indexer !== "") {
+      const chipNode = el("span", "ssd-search-item-indexer");
+      chipNode.textContent = indexer;
+      chipNode.title = indexer;
+      meta.appendChild(chipNode);
+    }
+    const parts = [
       result.size_human,
+      result.seeders >= 0 ? tc("种子", "S") + ": " + result.seeders : "",
       result.pub_date,
-    ]
-      .filter((text) => text !== "")
-      .join(" · ");
-    main.append(name, meta);
-    row.appendChild(main);
+    ].filter((text) => text !== "");
+    meta.appendChild(document.createTextNode(parts.join(" · ")));
+    info.append(title, meta);
+    row.appendChild(info);
 
-    const actions = el("div", "ssd-find-actions");
-    const rowStatus = el("span", "ssd-find-row-status");
+    const actions = el("div", "ssd-search-item-actions");
+    const rowStatus = el("span", "ssd-search-status");
+    rowStatus.hidden = true;
     actions.appendChild(rowStatus);
     if (result.magnet !== "") {
-      const copy = el("button", "ssd-find-act");
+      const copy = el("button", "ssd-dp-btn ghost sm");
       copy.type = "button";
       copy.textContent = tc("复制磁力", "Copy magnet");
       copy.addEventListener("click", () => void copyMagnet(result.magnet, copy));
       actions.appendChild(copy);
     }
     if (result.magnet !== "" || result.link !== "") {
-      const push = el("button", "ssd-find-act primary");
+      const push = el("button", "ssd-dp-btn tonal sm");
       push.type = "button";
-      push.textContent = tc("推送", "Push");
-      push.addEventListener("click", () => void pushResult(result, push, rowStatus));
+      push.textContent = tc("推送下载", "Push to DL");
+      push.addEventListener("click", () => {
+        rowStatus.hidden = false;
+        void pushResult(result, push, rowStatus);
+      });
       actions.appendChild(push);
     }
     row.appendChild(actions);
@@ -183,30 +215,38 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
   function renderResults(results: readonly SearchResult[], query: string): void {
     resultsBox.replaceChildren();
     const ranked = rankSearchResults(results, query, sceneDate);
-    for (const result of ranked.primary) resultsBox.appendChild(renderRow(result));
+    if (ranked.primary.length > 0) {
+      const list = el("div", "ssd-search-list");
+      for (const result of ranked.primary) list.appendChild(buildRow(result));
+      resultsBox.appendChild(list);
+    }
     if (ranked.low.length > 0) {
-      const lowBar = el("div", "ssd-find-low");
+      const low = el("div", "ssd-search-lowmatch");
       const text = el("span");
       text.textContent = tc(
         "另有 " + ranked.low.length + " 条标题匹配度低的结果",
         "Plus " + ranked.low.length + " weak title matches",
       );
-      const show = el("button", "ssd-find-act");
+      const show = el("button", "ssd-dp-btn ghost sm");
       show.type = "button";
       show.textContent = tc("显示", "Show");
       show.addEventListener("click", () => {
-        for (const result of ranked.low) resultsBox.appendChild(renderRow(result));
-        lowBar.remove();
+        const list =
+          resultsBox.querySelector<HTMLElement>(".ssd-search-list") ?? el("div", "ssd-search-list");
+        for (const result of ranked.low) list.appendChild(buildRow(result));
+        if (list.parentElement === null) resultsBox.insertBefore(list, low);
+        low.remove();
       });
-      lowBar.append(text, show);
-      resultsBox.appendChild(lowBar);
+      low.append(text, show);
+      resultsBox.appendChild(low);
     }
   }
 
   async function runSearch(query: string): Promise<void> {
     currentQuery = query.trim() || query;
     input.value = currentQuery;
-    setStatus(tc("搜索中…", "Searching…"));
+    setChip(currentQuery, kindFor(currentQuery));
+    setStatus(tc("搜索中…", "Searching…"), "loading");
     resultsBox.replaceChildren();
     try {
       const args = await cacheBuster();
@@ -228,21 +268,25 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
                 response.results.length +
                 ", refine to narrow",
             )
-          : tc("搜索结果 " + response.count + " 条", response.count + " results"),
+          : "",
       );
       renderResults(response.results, currentQuery);
     } catch (error) {
-      setStatus(tc("搜索失败：", "Search failed: ") + errorText(error), true);
+      setStatus(tc("搜索失败: ", "Search failed: ") + errorText(error), "fail");
     }
   }
 
   function paintAlts(): void {
     altsRow.replaceChildren();
     const rest = alts.filter((alt) => alt.q !== currentQuery);
-    if (rest.length === 0) return;
+    if (rest.length === 0) {
+      altsRow.hidden = true;
+      return;
+    }
+    altsRow.hidden = false;
     altsRow.appendChild(document.createTextNode(tc("换个搜索词：", "Try another query: ")));
     for (const alt of rest) {
-      const button = el("button", "ssd-find-act");
+      const button = el("button", "ssd-dp-btn ghost sm");
       button.type = "button";
       button.textContent = kindLabel(alt.kind);
       button.title = alt.q;
@@ -264,8 +308,8 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
     whisperBox.replaceChildren();
     const isStashdb = /stashdb/i.test(endpoint);
     const label = el("div", "ssd-find-whisparr-title", "Whisparr");
-    const state = el("span", "ssd-find-row-status");
-    const send = el("button", "ssd-find-act primary");
+    const state = el("span", "ssd-search-status");
+    const send = el("button", "ssd-dp-btn ghost sm");
     send.type = "button";
     send.textContent = tc("发送", "Send");
     if (!isStashdb) {
@@ -296,15 +340,15 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
     whisperBox.append(label, select, send, state);
 
     try {
-      const status = await whisparrStatus(settings.whisparrUrl, settings.whisparrApiKey, scene.id);
-      if (status.configured !== true) {
+      const info = await whisparrStatus(settings.whisparrUrl, settings.whisparrApiKey, scene.id);
+      if (info.configured !== true) {
         whisperBox.hidden = true;
         return;
       }
-      if (status.ok === false) {
-        state.textContent = status.message ?? tc("状态未知", "Unknown status");
-      } else if (status.exists === true) {
-        state.textContent = status.has_file
+      if (info.ok === false) {
+        state.textContent = info.message ?? tc("状态未知", "Unknown status");
+      } else if (info.exists === true) {
+        state.textContent = info.has_file
           ? tc("已在 Whisparr（已有文件）", "Already in Whisparr (file present)")
           : tc("已在 Whisparr", "Already in Whisparr");
         send.disabled = true;
@@ -353,17 +397,13 @@ export function openFindDialog(options: FindDialogOptions): DialogHandle {
     paintAlts();
   });
 
+  setChip(currentQuery, kindFor(currentQuery));
   paintAlts();
   void paintWhisparr();
   if (primary !== null) {
     void runSearch(primary.q);
   } else {
-    setStatus(tc("无法构建搜索词（无番号、日期或标题）", "Cannot build a search query"), true);
+    setStatus(tc("无法构建搜索词（无番号、日期或标题）", "Cannot build a search query"), "fail");
   }
-
-  return openDialog({
-    label: tc("找资源", "Find sources"),
-    body,
-    className: "ssd-find-dialog",
-  });
+  input.focus();
 }
