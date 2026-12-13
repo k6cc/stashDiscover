@@ -26,6 +26,19 @@ export function readToken(...names: string[]): string {
   return "";
 }
 
+/**
+ * 从 body 读一个自定义属性。主题插件多把主色挂在 body 上（Refract / Sticky 的
+ * `--accent`），`documentElement` 上读不到；挂在 root 上的（Flexoki 的 `--fx-acc`）
+ * body 也能继承到，所以这一个入口能覆盖两种挂法。
+ */
+export function readBodyVar(name: string): string {
+  try {
+    return getComputedStyle(document.body).getPropertyValue(name).trim();
+  } catch {
+    return "";
+  }
+}
+
 /** 采样主题的正文色，派生出 P1 需要的三档（主题自己给了 --sx-* 就用主题的） */
 export function applyThemeTokens(): void {
   const body = document.body;
@@ -40,6 +53,74 @@ export function applyThemeTokens(): void {
   if (readVar("--sx-edge") === "") {
     root.style.setProperty("--ssd-border", `color-mix(in srgb, ${color} 22%, transparent)`);
   }
+
+  // 主色：CSS 兜底链在 :root 上做 var() 替换，而主题挂在 body 上的变量替换不到，
+  // 所以这里从 body 采一次再写回 :root；两档分开取，文字档优先用主题给的可读色
+  const accent = readBodyVar("--sx-acc") || readBodyVar("--fx-acc") || readBodyVar("--accent");
+  if (accent !== "") root.style.setProperty("--ssd-accent", accent);
+  else root.style.removeProperty("--ssd-accent");
+  const accentText =
+    readBodyVar("--sx-acc-l") ||
+    readBodyVar("--fx-acc-l") ||
+    readBodyVar("--accent-ink") ||
+    readBodyVar("--accent-bright");
+  if (accentText !== "") root.style.setProperty("--ssd-accent-text", accentText);
+  else root.style.removeProperty("--ssd-accent-text");
+  // 实底按钮 / 选中片的字色：主色亮就用近黑，暗就用白（主题主色有橙有绿有蓝，
+  // 写死 #fff 在浅主色上只有 2.3:1）。主题没给 accent 变量时（Stash UI 只改
+  // --primary）拿 --primary 算。
+  const ink = accentInk(accent !== "" ? accent : readBodyVar("--primary"));
+  if (ink !== "") root.style.setProperty("--ssd-accent-ink", ink);
+  else root.style.removeProperty("--ssd-accent-ink");
+}
+
+/** 解析 #rgb / #rrggbb / rgb()/rgba() 成 [r,g,b]；认不出返回 null */
+function parseColor(value: string): [number, number, number] | null {
+  const text = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(text);
+  if (hex?.[1] !== undefined) {
+    const raw =
+      hex[1].length === 3
+        ? hex[1]
+            .split("")
+            .map((ch) => ch + ch)
+            .join("")
+        : hex[1];
+    return [
+      Number.parseInt(raw.slice(0, 2), 16),
+      Number.parseInt(raw.slice(2, 4), 16),
+      Number.parseInt(raw.slice(4, 6), 16),
+    ];
+  }
+  const rgb = /^rgba?\(([^)]+)\)$/.exec(text);
+  if (rgb?.[1] !== undefined) {
+    const parts = rgb[1]
+      .split(/[\s,/]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every((n) => Number.isFinite(n))) {
+      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+    }
+  }
+  return null;
+}
+
+/** 主色实底上压白字还是黑字：对比度高的那个 */
+export function accentInk(accent: string): string {
+  const rgb = parseColor(accent);
+  if (rgb === null) return "";
+  const channel = (v: number): number => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+  // 深色档用 #111 的亮度比（不是纯黑），否则算出来的余量会被高估
+  const darkLum = channel(17);
+  const vsWhite = 1.05 / (lum + 0.05);
+  const vsDark = (lum + 0.05) / (darkLum + 0.05);
+  return vsDark >= vsWhite ? "#111111" : "#ffffff";
 }
 
 /** 挂好令牌并跟着主题变化重算；返回取消订阅 */
