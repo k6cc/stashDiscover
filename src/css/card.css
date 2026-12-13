@@ -155,17 +155,12 @@
 }
 
 /* ─── 文字区：全部交给原生 .card-section / .card-section-title / __details ──
-   原版在桌面上没有再覆盖这些（标题 17.5px/500、日期与简介 14px、计数按钮用
-   原生尺寸），只在窄屏再用原版的 11px 档。简介桌面上截三行。 */
+   原版在桌面上没有再覆盖这些（标题 17.5px/500、日期与简介 14px、字色沿用
+   卡片正文色、计数按钮用原生尺寸），只在窄屏再用原版的 11px 档。简介桌面
+   上截三行。 */
 
 .ssd-scene-card .card-section-title .TruncatedText {
-  color: var(--ssd-card-muted);
   -webkit-line-clamp: 2;
-}
-
-.ssd-scene-card .scene-card__details .scene-card__date,
-.ssd-scene-card .scene-card__details .scene-card__description {
-  color: var(--ssd-card-muted);
 }
 
 .ssd-scene-card .scene-card__description {

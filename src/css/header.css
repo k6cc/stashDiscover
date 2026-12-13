@@ -130,24 +130,33 @@
   }
 }
 
-/* 窄屏：刷新按钮让位给「标题 + 状态文字」整块可点 */
+/* 窄屏（≤480）：标题不缩字号，更新时间并到标题同一行，chips 独占整行 */
 @media (max-width: 480px) {
   .ssd-dp-head {
-    gap: 0.45rem;
+    gap: 6px;
     padding-top: 0;
   }
 
   .ssd-dp-title {
+    order: 1;
     min-height: 44px;
-    font-size: 1.3rem;
+    cursor: pointer;
+  }
+
+  .ssd-dp-chips {
+    order: 2;
+    flex: 0 0 100%;
+  }
+
+  .ssd-dp-status {
+    order: 1;
+    margin-left: 0;
+    font-size: 11.5px;
     cursor: pointer;
   }
 
   .ssd-dp-refresh {
     display: none;
-  }
-
-  .ssd-dp-status {
-    cursor: pointer;
+    order: 3;
   }
 }

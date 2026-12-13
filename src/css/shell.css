@@ -112,16 +112,38 @@
   box-shadow: 0 0 6px var(--ssd-re);
 }
 
-/* ─── 子 tab（已发布 / 预告、场景 / 演员）：同一套分段胶囊，等分铺开 ──── */
+/* ─── 子 tab（已发布 / 预告、场景 / 演员）：同一套分段胶囊 ────────────────
+   桌面上按内容宽（原版 headrow 里 90px 一颗），窄屏才等分铺开。 */
 
 .ssd-dp-tabs.ssd-dp-subtabs {
   display: flex;
-  margin-bottom: 14px;
+  width: fit-content;
+  margin-bottom: 0;
 }
 
 .ssd-dp-subtabs .ssd-dp-tab {
-  flex: 1 1 0;
+  flex: 0 0 auto;
   justify-content: center;
+}
+
+/* 子 tab 行：左侧子 tab（+ 时间范围），右侧「共 N 部」与页码，下边距 12px */
+.ssd-dp-headrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.ssd-dp-headrow .ssd-pager {
+  margin: 0 0 0 auto;
+}
+
+.ssd-dp-subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
 
 /* ─── 内容 / 空态 ──────────────────────────────────────────────────────── */
@@ -162,10 +184,40 @@
 
   .ssd-dp-tab {
     justify-content: center;
+    min-width: 0;
+    padding: 5px 8px;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: keep-all;
+  }
+
+  /* 窄屏子 tab 等分整行，标题行下边距收一档 */
+  .ssd-dp-tabs.ssd-dp-subtabs {
+    width: 100%;
+  }
+
+  .ssd-dp-subtabs .ssd-dp-tab {
+    flex: 1 1 0;
+  }
+
+  .ssd-dp-headrow,
+  .ssd-dp-subhead {
+    gap: 8px;
+  }
+
+  .ssd-dp-headrow {
+    margin-bottom: 8px;
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 480px) {
+  .ssd-dp-tab {
+    padding: 5px 7px;
+    font-size: 12px;
+  }
+
   .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab > svg {
     display: none;
   }

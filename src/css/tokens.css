@@ -27,9 +27,6 @@
   );
   /* 压在主色实底上的字色：core/theme.ts 按主色亮度算，白或近黑 */
   --ssd-accent-ink: #fff;
-  /* 卡片标题 / 日期 / 简介的次级字色：原版默认主题是 #8B95A1 一档，
-     这里用 tx2 与卡片面混出来，换主题也能跟着走 */
-  --ssd-card-muted: color-mix(in srgb, var(--ssd-tx2) 66%, var(--ssd-ui));
   --ssd-radius: 6px;
   --ssd-gap: 0.5rem;
 }

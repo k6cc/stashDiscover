@@ -63,10 +63,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 480px) {
-  .ssd-pagebtn {
-    min-width: 28px;
-    height: 28px;
-    padding: 0 6px;
-  }
+/* 标题行里的计数与页码之间留 10px（原版 count 与 pager 的 gap） */
+.ssd-dp-headrow .ssd-pagecount {
+  margin-right: 7px;
 }
