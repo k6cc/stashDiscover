@@ -45,7 +45,7 @@ export function buildPager(options: PagerOptions): HTMLElement {
     return node;
   };
 
-  wrap.appendChild(button("‹", 1, tc("第一页", "First page"), page <= 1));
+  wrap.appendChild(firstButton(page, onGo));
 
   const start = Math.max(1, Math.min(page - 2, pages - 4));
   const end = Math.min(pages, start + 4);
@@ -64,4 +64,19 @@ export function buildPager(options: PagerOptions): HTMLElement {
     wrap.appendChild(button(String(pages), pages, tc("最后一页", "Last page"), false));
   }
   return wrap;
+}
+
+/** 首页按钮：原版是双箭头图标（不是文本 ‹），尺寸 14px、与数字按钮同为 30×28 */
+function firstButton(page: number, onGo: (page: number) => void): HTMLButtonElement {
+  const node = el("button", "ssd-pagebtn");
+  node.type = "button";
+  node.title = tc("第一页", "First page");
+  node.setAttribute("aria-label", node.title);
+  node.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M11 17l-5-5 5-5"/><path d="M18 17l-5-5 5-5"/></svg>';
+  node.disabled = page <= 1;
+  if (!node.disabled) node.addEventListener("click", () => onGo(1));
+  return node;
 }

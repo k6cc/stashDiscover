@@ -149,6 +149,7 @@ import {
   type PerformerItem,
   type PerformerLocalInfo,
   popularDateAfter,
+  popularSinceDateAfter,
   type SceneDataset,
   type StudioDataset,
   type ViewData,
@@ -266,6 +267,7 @@ interface ShellState {
   trendingTab: "recent" | "popular";
   latestTab: "published" | "preview";
   popRange: number;
+  popSince: string;
   drill: Drill | null;
   refreshing: boolean;
   booting: boolean;
@@ -310,6 +312,8 @@ function prefsNow(): {
   perfSrc: PerformerTab;
   source: string;
   popRange: number;
+  popSince: string;
+  trendSub: "recent" | "popular";
   genders: string[];
   previewCounted: boolean;
   tagButton: boolean;
@@ -330,6 +334,8 @@ function prefsNow(): {
     perfSrc: normalizePerformerTab(prefs.perfSrc),
     source: typeof prefs.source === "string" ? prefs.source : "",
     popRange: Number.isFinite(Number(prefs.popRange)) ? Number(prefs.popRange) : 30,
+    popSince: typeof prefs.popSince === "string" ? prefs.popSince : "",
+    trendSub: prefs.trendSub === "popular" ? "popular" : "recent",
     genders: normalizeGenders(prefs.genderFilter),
     previewCounted: prefs.notifyPreviewScenes === true,
     tagButton: prefs.tagButton !== false,
@@ -389,9 +395,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     degraded: { trending: false, popular: false, performers: false },
     loading: new Set(),
     errors: {},
-    trendingTab: "recent",
+    trendingTab: prefs.trendSub,
     latestTab: "published",
     popRange: prefs.popRange,
+    popSince: prefs.popSince,
     drill: null,
     refreshing: false,
     booting: false,
@@ -1063,6 +1070,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       trendingTab: state.trendingTab,
       latestTab: state.latestTab,
       popRange: state.popRange,
+      popSince: state.popSince,
+      popularFetchedAt: state.popular?.fetchedAt ?? 0,
       selecting: picker.isOn(),
       isSelected: (item) => picker.has(sceneKey(item)),
       isSelectedPerformer: (item) => picker.has(performerKey(currentEndpoint(), item.id)),
@@ -1243,6 +1252,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onRetry: (key) => void loadDataset(key, true),
       onTrendingTab: (tab) => {
         state.trendingTab = tab;
+        writePagePrefs({ trendSub: tab });
         state.pageByView[state.view] = 1;
         ensureDatasets();
         render();
@@ -1255,7 +1265,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       },
       onPopRange: (days) => {
         state.popRange = days;
-        writePagePrefs({ popRange: days });
+        state.popSince = "";
+        writePagePrefs({ popRange: days, popSince: "" });
+        state.popular = null;
+        delete state.errors.popular;
+        state.pageByView[state.view] = 1;
+        void loadDataset("popular", true);
+        render();
+      },
+      onPopSince: (date) => {
+        state.popSince = date;
+        writePagePrefs({ popSince: date });
         state.popular = null;
         delete state.errors.popular;
         state.pageByView[state.view] = 1;
@@ -2050,7 +2070,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.trending = result;
         state.degraded.trending = result.degraded;
       } else if (key === "popular") {
-        const dateAfter = popularDateAfter(state.popRange, todayIso());
+        const dateAfter =
+          state.popSince === ""
+            ? popularDateAfter(state.popRange, todayIso())
+            : popularSinceDateAfter(state.popSince);
         const result = await data.popular(state.host, {
           ...genderOptions(),
           ...(dateAfter === undefined ? {} : { dateAfter }),

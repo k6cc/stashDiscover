@@ -1,15 +1,19 @@
 /** 热门：近期热门（原榜顺序 + 名次）/ 累计热度（默认近一个月，可切范围） */
 import { tc } from "../../core/i18n";
 import { el } from "../dom";
+import { relTime } from "../page/status";
 import type { ViewContext } from "./context";
 import { blockedBy, pagedScenes, stateBox, subtabs } from "./shared";
 
 const RANGES = [
-  { days: 7, zh: "近一周", en: "7 days" },
-  { days: 30, zh: "近一月", en: "30 days" },
-  { days: 365, zh: "近一年", en: "1 year" },
-  { days: 0, zh: "不限时间", en: "All time" },
-];
+  { key: "7", days: 7, zh: "近一周", en: "7 days" },
+  { key: "30", days: 30, zh: "近一个月", en: "30 days" },
+  { key: "365", days: 365, zh: "近一年", en: "1 year" },
+  { key: "all", days: 0, zh: "不限时间", en: "All time" },
+] as const;
+
+/** 第五项不是天数：选它出日期框（原版同款） */
+const SINCE_KEY = "since";
 
 export function renderTrendingView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-trending");
@@ -32,8 +36,16 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
       ctx.onTrendingTab,
     ),
   );
-  // 原版把「时间范围」下拉和当前范围文字放在子 tab 同一行
-  if (popular) head.append(rangeSelect(ctx), rangeLabel(ctx));
+  // 原版把「时间范围」下拉、当前范围小字和这份数据的更新时间放在子 tab 同一行
+  if (popular) {
+    const { select, date } = rangeSelect(ctx);
+    head.append(select, date);
+    if (ctx.popularFetchedAt > 0) {
+      const updated = el("span", "ssd-dp-subtime");
+      updated.textContent = relTime(ctx.popularFetchedAt);
+      head.appendChild(updated);
+    }
+  }
 
   const key = popular ? "popular" : "trending";
   const blocked = blockedBy(ctx, key);
@@ -57,24 +69,65 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
   return wrap;
 }
 
-function rangeSelect(ctx: ViewContext): HTMLElement {
+/** 时间范围：4 个相对窗口 + 「自某日起…」（选后者出日期框） */
+function rangeSelect(ctx: ViewContext): { select: HTMLSelectElement; date: HTMLInputElement } {
   const select = document.createElement("select");
   select.className = "ssd-dp-rangesel";
   select.setAttribute("aria-label", tc("累计热度的时间范围", "Window for all-time popularity"));
+  select.title = tc(
+    "发行时间（热度仍按全时段的匹配人数排）",
+    "Released (popularity counts all-time)",
+  );
   for (const range of RANGES) {
     const option = document.createElement("option");
-    option.value = String(range.days);
+    option.value = range.key;
     option.textContent = tc(range.zh, range.en);
-    if (range.days === ctx.popRange) option.selected = true;
+    option.selected = ctx.popSince === "" && range.days === ctx.popRange;
     select.appendChild(option);
   }
-  select.addEventListener("change", () => ctx.onPopRange(Number.parseInt(select.value, 10)));
-  return select;
+  const since = document.createElement("option");
+  since.value = SINCE_KEY;
+  since.textContent =
+    ctx.popSince === ""
+      ? tc("自某日起…", "Since…")
+      : tc("自 " + ctx.popSince + " 起", "Since " + ctx.popSince);
+  since.selected = ctx.popSince !== "";
+  select.appendChild(since);
+
+  const date = document.createElement("input");
+  date.type = "date";
+  date.className = "ssd-dp-rangedate";
+  date.min = "1900-01-01";
+  date.value = ctx.popSince;
+  date.hidden = ctx.popSince === "";
+  date.setAttribute("aria-label", tc("发行起始日", "Released since"));
+  date.addEventListener("change", () => {
+    if (date.value !== "" && date.value !== ctx.popSince) ctx.onPopSince(date.value);
+  });
+
+  select.addEventListener("change", () => {
+    if (select.value === SINCE_KEY) {
+      // 切到「自某日起…」预填当前窗口的起点：窗口没变，卡片就该原样留着
+      const fallback = date.value !== "" ? date.value : cutoffDate(ctx.popRange);
+      date.hidden = false;
+      if (fallback !== "" && fallback !== ctx.popSince) {
+        date.value = fallback;
+        ctx.onPopSince(fallback);
+      }
+      return;
+    }
+    const range = RANGES.find((item) => item.key === select.value);
+    if (range !== undefined) ctx.onPopRange(range.days);
+  });
+
+  return { select, date };
 }
 
-function rangeLabel(ctx: ViewContext): HTMLElement {
-  const label = el("span", "ssd-dp-subtime");
-  const range = RANGES.find((item) => item.days === ctx.popRange);
-  label.textContent = tc(range?.zh ?? "近一月", range?.en ?? "30 days");
-  return label;
+/** 时间范围换成「自某日起…」时的预填日期：今天往前 N 天 */
+function cutoffDate(days: number): string {
+  if (days <= 0) return "";
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }

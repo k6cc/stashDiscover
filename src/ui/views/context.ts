@@ -163,6 +163,10 @@ export interface ViewContext {
   latestTab: "published" | "preview";
   /** 累计热度的时间范围（天；0 = 不限） */
   popRange: number;
+  /** 累计热度选「自某日起…」时的起始日（YYYY-MM-DD；空 = 用 popRange） */
+  popSince: string;
+  /** 累计热度这份数据的取数时间（0 = 还没取到）：子 tab 行右侧的「N 小时前更新」 */
+  popularFetchedAt: number;
 
   selecting: boolean;
   isSelected(item: SceneItem): boolean;
@@ -219,6 +223,8 @@ export interface ViewContext {
   onTrendingTab(tab: "recent" | "popular"): void;
   onLatestTab(tab: "published" | "preview"): void;
   onPopRange(days: number): void;
+  /** 累计热度选「自某日起…」：date 为空表示退回天数窗口 */
+  onPopSince(date: string): void;
   /** 关注 / 取消关注；返回新状态（true = 已关注） */
   onToggleFollow(item: SceneItem, performer: PerformerRef): Promise<boolean>;
   onFollowToggleGroup(stashId: string): void;

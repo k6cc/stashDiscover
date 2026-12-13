@@ -432,4 +432,9 @@ export function popularDateAfter(days: number, today: string): string | undefine
   return addDays(today, -days - 1);
 }
 
+/** 累计热度选「自某日起…」：起始日 → 源站 date 条件的「严格大于」值（含当天） */
+export function popularSinceDateAfter(since: string): string | undefined {
+  return /^\d{4}-\d{2}-\d{2}$/.test(since) ? addDays(since, -1) : undefined;
+}
+
 export type { Dataset, RefreshOutcome };

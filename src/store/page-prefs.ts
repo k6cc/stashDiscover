@@ -23,6 +23,10 @@ export interface PagePrefs {
   askTags?: boolean;
   /** 累计热度的发行时间范围（天；0 = 不限） */
   popRange?: number;
+  /** 累计热度选了「自某日起…」时的起始日（YYYY-MM-DD；空 = 用 popRange） */
+  popSince?: string;
+  /** 热门视图子 tab：recent / popular（旧实现同名键，跨会话保留） */
+  trendSub?: string;
   /** 性别偏好（P11 设置页接线，当前只有默认值） */
   genderFilter?: string[];
   /** 预告是否计入统计 / 未读（默认关） */
