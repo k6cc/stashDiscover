@@ -4,12 +4,13 @@
  * 只清 `SSD:` 前缀的键（localStorage + sessionStorage）与两个浏览器库；
  * Stash 的设置与插件文件不碰。调用方清完后会重载页面。
  */
-import { DB_NAME as CACHE_DB } from "./cache";
 import { deleteDb } from "./idb";
 import { DB_NAME as MIRROR_DB } from "./mirror";
 
 export const PLUGIN_PREFIX = "SSD:";
-export const PLUGIN_DBS = [MIRROR_DB, CACHE_DB] as const;
+/** 旧版页面缓存 / owned 快照库：已不再写入，初始化时仍要清掉残留 */
+const LEGACY_CACHE_DB = "ssdDiscoverCache";
+export const PLUGIN_DBS = [MIRROR_DB, LEGACY_CACHE_DB] as const;
 
 function storages(): Storage[] {
   if (typeof window === "undefined") return [];

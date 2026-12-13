@@ -1,14 +1,13 @@
 /**
- * 容量：镜像与页面缓存各自有上限，超了从最旧的记录开始删。
+ * 容量：镜像缓存有上限，超了从最旧的记录开始删。
  *
  * 镜像上限从浏览器配额推（旧实现的实测口径）：拿不到配额时 96MB 兜底，
- * 拿到就用到配额的一半，最多 512MB。页面缓存是「这台设备为了首屏快」，固定 32MB。
+ * 拿到就用到配额的一半，最多 512MB。
  */
 
 export const MIRROR_CAP_FLOOR_BYTES = 96 * 1024 * 1024;
 export const MIRROR_CAP_SHARE = 0.5;
 export const MIRROR_CAP_MAX_BYTES = 512 * 1024 * 1024;
-export const PAGE_CACHE_CAP_BYTES = 32 * 1024 * 1024;
 /** 淘汰到上限的这个比例（留一截余量，别每写一次就触发一次淘汰） */
 export const EVICT_TO_RATIO = 0.85;
 
