@@ -61,7 +61,7 @@
   border-color: color-mix(in srgb, #d9574c 55%, transparent);
 }
 
-/* ─── 源过滤 / 标签筛选工具栏 ─────────────────────────────────────────── */
+/* ─── 工具栏：搜索 / 标签 / 发行时间 / 排序 / 每页 / 源过滤 ───────────── */
 
 .ssd-panel-bar {
   display: flex;
@@ -77,6 +77,112 @@
 .ssd-panel-toolbar .ssd-tagf-btn {
   height: 30px;
   min-width: 30px;
+}
+
+.ssd-panel-search {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 220px;
+  min-width: 140px;
+}
+
+.ssd-panel-input {
+  width: 100%;
+  padding: 0.3rem 30px 0.3rem 0.5rem;
+  font-size: 12.5px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 5px;
+  outline: none;
+}
+
+.ssd-panel-input:focus {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-panel-input::placeholder {
+  color: var(--ssd-muted);
+}
+
+/* 原生那颗小灰叉只在聚焦时露面 —— 换成自己的按钮 */
+.ssd-panel-input::-webkit-search-cancel-button,
+.ssd-panel-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.ssd-panel-range {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.ssd-panel-date {
+  padding: 0.2rem 0.35rem;
+  font-size: 12px;
+  color: var(--ssd-fg);
+  color-scheme: var(--ssd-scheme, dark);
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 5px;
+}
+
+.ssd-panel-date[hidden] {
+  display: none;
+}
+
+.ssd-panel-sort {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.ssd-panel-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--ssd-muted);
+  cursor: pointer;
+  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 5px;
+}
+
+.ssd-panel-dir:hover {
+  color: var(--ssd-fg);
+}
+
+.ssd-panel-dir svg {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s;
+}
+
+.ssd-panel-dir.is-asc svg {
+  transform: rotate(180deg);
+}
+
+.ssd-panel-count {
+  font-size: 12px;
+  color: var(--ssd-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-panel-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.ssd-panel-pager {
+  justify-content: center;
+  margin-top: 0.2rem;
 }
 
 .ssd-panel-filter {
@@ -238,6 +344,32 @@
     align-items: stretch;
     width: 100%;
     gap: 0.25rem;
+  }
+
+  .ssd-panel-search {
+    flex: 1 1 100%;
+  }
+
+  .ssd-panel-range {
+    flex: 1 1 100%;
+  }
+
+  .ssd-panel-range .ssd-panel-select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ssd-panel-sort {
+    flex: 1 1 auto;
+  }
+
+  .ssd-panel-sort .ssd-panel-select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ssd-panel-perpage {
+    flex: 0 0 auto;
   }
 
   .ssd-panel-select {
