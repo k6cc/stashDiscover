@@ -5,16 +5,16 @@
  * TPDB 的 stash-box 兼容层有缺口（queryScenes 恒空、无热度榜），按能力表改走 REST。
  */
 import { capabilitiesOf } from "../core/capabilities";
-import { ENDPOINT_BAD_TTL_MS, ENDPOINT_PROBE_TIMEOUT_MS, discoveryTimeout } from "../core/timeouts";
 import { equivalentEndpoints, hostOf } from "../core/endpoints";
 import { AppError } from "../core/errors";
 import { info, warn } from "../core/log";
+import { discoveryTimeout, ENDPOINT_BAD_TTL_MS, ENDPOINT_PROBE_TIMEOUT_MS } from "../core/timeouts";
 import type { SourceBox } from "../domain/source";
-import { type SourceContext } from "./context";
+import type { SourceContext } from "./context";
 import {
+  TPDB_NET_RETRY_MS,
   type TpdbPerformer,
   type TpdbScene,
-  TPDB_NET_RETRY_MS,
   tpdbFindPerformer,
   tpdbGlobalScenes,
   tpdbPerformerScenes,
@@ -435,10 +435,16 @@ export async function trendingPerformers(
   const rows = list<unknown>(data.queryPerformers?.performers)
     .map((entry) => normalizePerformer(entry))
     .filter((entry): entry is SourcePerformer => entry !== null);
-  const kept =
+  // 先按偏好严格过滤；数量不够时再把「性别缺失」的补进来 —— stash-box 常见不填
+  // gender（JAVStash 等），严格过滤会让榜单直接空，但数据够时仍尊重偏好
+  const strict =
     allowed.size === 0
       ? rows
       : rows.filter((row) => row.gender !== null && allowed.has(row.gender));
+  const kept =
+    strict.length >= Math.min(perPage, 12)
+      ? strict
+      : rows.filter((row) => allowed.size === 0 || row.gender === null || allowed.has(row.gender));
 
   if (kept.length >= Math.min(perPage, 12)) {
     return { performers: interleaveByGender(kept, perPage), degraded: false };
