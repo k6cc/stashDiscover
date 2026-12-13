@@ -312,9 +312,24 @@
 }
 
 .ssd-dp-selcount {
-  font-size: 13px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 12.5px;
+  color: var(--ssd-muted);
+  white-space: nowrap;
+}
+
+.ssd-dp-selcount b {
+  font-size: 14px;
   color: var(--ssd-fg);
+}
+
+/* 「本页 N 项」是弱化说明，不是第二个数字 —— 避免被读成「共选了 N 项」 */
+.ssd-dp-selcount i {
+  font-style: normal;
+  font-size: 11.5px;
+  opacity: 0.65;
 }
 
 .ssd-dp-selact {

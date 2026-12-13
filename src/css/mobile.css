@@ -232,6 +232,12 @@
     font-size: 11.5px;
   }
 
+  /* 窄屏多选栏放不下整句：只留数字（原版同款） */
+  .ssd-dp-selcount-lb,
+  .ssd-dp-selcount i {
+    display: none;
+  }
+
   /* 场景弹窗动作行：按按钮数分列（4 颗 = 2×2，5 颗 = 3+2） */
   .ssd-modal-acts {
     display: grid;
