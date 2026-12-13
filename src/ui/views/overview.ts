@@ -278,7 +278,15 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     body.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
   else {
     const grid = el("div", "ssd-perf-grid mini");
-    for (const performer of list) grid.appendChild(performerCard(performer, ctx, { module: true }));
+    for (const performer of list) {
+      grid.appendChild(
+        performerCard(performer, ctx, {
+          module: true,
+          // 发现演员模块列的是榜单演员（不在库）：开演员详情弹窗
+          onOpen: () => ctx.onOpenPerformerModal(performer, null),
+        }),
+      );
+    }
     body.appendChild(grid);
     queueTrim(grid, ctx.overview.rows.performers);
   }

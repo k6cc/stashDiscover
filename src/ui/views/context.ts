@@ -168,6 +168,8 @@ export interface ViewContext {
   onOpenPerformer(performer: PerformerItem): void;
   /** 用已在内存的场景直接开演员钻取（本地有更新 / 共同出演） */
   onOpenPerformerScenes(performer: PerformerItem, items: SceneItem[]): void;
+  /** 演员详情弹窗（共同出演 / 热门榜 / 总览发现演员）：items 为空时按 id 问源站 */
+  onOpenPerformerModal(performer: PerformerItem, items: SceneItem[] | null): void;
   onPerfSrc(tab: PerformerTab): void;
   /** 批量补演员头像（源站 findPerformer）；失败返回空表 */
   performerImages(ids: readonly string[]): Promise<Record<string, string>>;

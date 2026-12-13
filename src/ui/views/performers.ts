@@ -236,6 +236,8 @@ function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
       performerCard(performer, ctx, {
         badge: tc("热门榜 #" + (index + 1), "Trending #" + (index + 1)),
         badgeKind: "hot",
+        // 榜单演员都不在库：开演员详情弹窗，场景按 id 问源站
+        onOpen: () => ctx.onOpenPerformerModal(performer, null),
       }),
     );
   });
@@ -317,7 +319,10 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
       followed,
       onOpen: () => {
         const img = card.querySelector<HTMLImageElement>(".ssd-dp-mini-ava img");
-        ctx.onOpenPerformerScenes({ ...performer, image: img?.src ?? "" }, group.scenes.slice());
+        const item = { ...performer, image: img?.src ?? "" };
+        // 本地有更新有库内档案 → 钻取页；共同出演不在库 → 演员详情弹窗
+        if (local) ctx.onOpenPerformerScenes(item, group.scenes.slice());
+        else ctx.onOpenPerformerModal(item, group.scenes.slice());
       },
     });
     cards.set(group.id, card);

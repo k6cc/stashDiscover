@@ -134,6 +134,7 @@ import { REFRESH_NOTE_MS, type RefreshNote, staleAgeLabel } from "./status";
 import {
   createViewData,
   type PerformerDataset,
+  type PerformerItem,
   type PerformerLocalInfo,
   popularDateAfter,
   type SceneDataset,
@@ -784,6 +785,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         renderContent();
         scrollTop();
       },
+      onOpenPerformerModal: (performer, items) => openPerformerModal(performer, items),
       onPerfSrc: (tab) => {
         state.perfSrc = tab;
         state.pageByView[state.view] = 1;
@@ -1790,8 +1792,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     );
   }
 
-  /** 忽略演员：两次点击确认（原版 ssdBanButton 同款），确认后回原列表 */
-  function drillIgnoreButton(drill: Extract<Drill, { kind: "performer" }>): HTMLButtonElement {
+  /** 忽略演员：两次点击确认（原版 ssdBanButton 同款），确认后由 after 关掉当前容器 */
+  function performerIgnoreButton(
+    target: { id: string; name: string; aliases: readonly string[] },
+    after: () => void,
+  ): HTMLButtonElement {
     const label = tc("忽略", "Ignore");
     const button = el("button", "ssd-dp-btn solid ssd-dp-banbtn");
     button.type = "button";
@@ -1827,24 +1832,219 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const endpoint = endpointFor(state.host);
       ignorePerformer(
         endpoint,
-        drill.id,
-        performerIgnoreRecord({ name: drill.name, aliases: drill.local?.aliases ?? [] }),
+        target.id,
+        performerIgnoreRecord({ name: target.name, aliases: target.aliases }),
       );
       void flushIgnore();
-      state.drill = null;
-      state.pageByView[state.view] = 1;
-      renderContent();
+      after();
       showToast({
-        text: tc("已忽略「" + drill.name + "」", "Ignored: " + drill.name),
+        text: tc("已忽略「" + target.name + "」", "Ignored: " + target.name),
         actionText: tc("撤销", "Undo"),
         onAction: () => {
-          unignore("performers", ignoreKey(endpoint, drill.id));
+          unignore("performers", ignoreKey(endpoint, target.id));
           void flushIgnore();
           renderContent();
         },
       });
     });
     return button;
+  }
+
+  function drillIgnoreButton(drill: Extract<Drill, { kind: "performer" }>): HTMLButtonElement {
+    return performerIgnoreButton(
+      { id: drill.id, name: drill.name, aliases: drill.local?.aliases ?? [] },
+      () => {
+        state.drill = null;
+        state.pageByView[state.view] = 1;
+        renderContent();
+      },
+    );
+  }
+
+  /** 当前打开的演员详情弹窗关闭器（同一时间只留一个，Esc 监听随它摘掉） */
+  let performerModalClose: (() => void) | null = null;
+
+  /**
+   * 演员详情弹窗（原版 `.ssd-dp-modal`）：共同出演 / 热门演员榜 / 总览发现演员点开的都是它。
+   * 结构照原版：760 宽、86vh 上限 → 头（108×162 头像 + 名称 / 性别 / 统计）
+   * → 动作行（关注 / 源站 / 忽略）→ 相关场景。
+   */
+  function openPerformerModal(performer: PerformerItem, items: SceneItem[] | null): void {
+    performerModalClose?.();
+    const endpoint = endpointFor(state.host);
+    const overlay = el("div", "ssd-dp-modal-overlay");
+    const modal = el("div", "ssd-dp-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", performer.name);
+
+    const close = (): void => {
+      window.removeEventListener("keydown", onKey);
+      overlay.remove();
+      if (performerModalClose === close) performerModalClose = null;
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") close();
+    };
+
+    const closeBtn = el("button", "ssd-dp-modal-close");
+    closeBtn.type = "button";
+    closeBtn.title = tc("关闭", "Close");
+    closeBtn.setAttribute("aria-label", tc("关闭", "Close"));
+    closeBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+      'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
+    closeBtn.addEventListener("click", close);
+    modal.appendChild(closeBtn);
+
+    const body = el("div", "ssd-dp-modal-body");
+
+    // 头部：竖版头像 + 名称 / 别名 / 性别 / 统计（源站没给的字段整行不占位）
+    const head = el("div", "ssd-dp-pfhead ssd-dp-modal-head");
+    const fav = el("div", "ssd-dp-pfav");
+    const pic = el("div", "ssd-dp-pfpic");
+    const flag = el("span", "ssd-dp-pfflag");
+    flag.style.display = "none";
+    const paintImage = (url: string): void => {
+      pic.replaceChildren();
+      if (url === "") {
+        pic.textContent = (performer.name || "?").slice(0, 1);
+        return;
+      }
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.alt = performer.name;
+      img.src = url;
+      img.addEventListener("error", () => {
+        img.remove();
+        pic.textContent = (performer.name || "?").slice(0, 1);
+      });
+      pic.appendChild(img);
+    };
+    paintImage(performer.image);
+    pic.appendChild(flag);
+    fav.appendChild(pic);
+
+    const info = el("div", "ssd-dp-pfinfo");
+    const name = el("div", "ssd-dp-pfname");
+    name.textContent = performer.name;
+    const aliasLine = el("div", "ssd-dp-pfmeta ssd-dp-pfalias");
+    const genderLine = el("div", "ssd-dp-pfmeta ssd-dp-pfgender");
+    const statLine = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
+    fillGenderLine(genderLine, performer.gender, "");
+    const fromSource = items === null;
+    const statText = (list: readonly SceneItem[] | null): string => {
+      if (fromSource) {
+        const count = performer.sceneCount > 0 ? performer.sceneCount : (list?.length ?? 0);
+        return count > 0 ? tc(count + " 部作品", count + " scenes") : "";
+      }
+      const count = list?.length ?? 0;
+      return count > 0 ? tc("共演 " + count + " 场", count + " co-starred") : "";
+    };
+    fillStatLine(statLine, statText(items));
+    info.append(name, aliasLine, genderLine, statLine);
+    head.append(fav, info);
+    body.appendChild(head);
+
+    // 头像没随卡片带过来（热门榜 / 总览）时按 id 补一张
+    if (performer.image === "") {
+      void performerImagesFor([performer.id]).then((map) => {
+        const url = map[performer.id];
+        if (url === undefined || url === "" || !pic.isConnected) return;
+        paintImage(url);
+        pic.appendChild(flag);
+      });
+    }
+
+    // 动作行：关注 / 源站 / 忽略（原版首钮是「加入库」，演员入库预览尚未实现）
+    const acts = el("div", "ssd-dp-pfactions");
+    const followed = state.follow?.store.performers[performer.id] !== undefined;
+    const heartBtn = el("button", "ssd-dp-btn" + (followed ? " loved" : " primary"));
+    heartBtn.type = "button";
+    heartBtn.innerHTML = heartLabel(followed);
+    heartBtn.addEventListener("click", () => {
+      if (heartBtn.disabled) return;
+      heartBtn.disabled = true;
+      void setFollowFor({
+        stashId: performer.id,
+        endpoint,
+        name: performer.name,
+        image: performer.image === "" ? null : performer.image,
+        localId: null,
+      }).then(() => {
+        if (!heartBtn.isConnected) return;
+        const on = state.follow?.store.performers[performer.id] !== undefined;
+        heartBtn.disabled = false;
+        heartBtn.className = "ssd-dp-btn" + (on ? " loved" : " primary");
+        heartBtn.innerHTML = heartLabel(on);
+      });
+    });
+    acts.appendChild(heartBtn);
+
+    const boxBtn = el("a", "ssd-dp-btn");
+    boxBtn.href = boxPerformerUrl(endpoint, performer.id);
+    boxBtn.target = "_blank";
+    boxBtn.rel = "noopener noreferrer";
+    boxBtn.title = tc("在 stash-box 打开", "Open on stash-box");
+    boxBtn.innerHTML =
+      '<span class="ssd-dp-btxt"></span>' +
+      '<span class="ssd-dp-bico ssd-dp-bico-trail">' +
+      ICONS.external +
+      "</span>";
+    const boxText = boxBtn.querySelector(".ssd-dp-btxt");
+    if (boxText !== null) boxText.textContent = boxBrandName(endpoint);
+    acts.appendChild(boxBtn);
+    acts.appendChild(
+      performerIgnoreButton({ id: performer.id, name: performer.name, aliases: [] }, close),
+    );
+    body.appendChild(acts);
+
+    // 相关场景：共演直接用镜像里的；热门榜按 id 问源站
+    const scenes = el("div", "ssd-dp-modal-scenes");
+    scenes.appendChild(el("h4", "ssd-dp-pfsect", tc("相关场景", "Related scenes")));
+    const holder = el("div");
+    scenes.appendChild(holder);
+    body.appendChild(scenes);
+    modal.appendChild(body);
+
+    const fillScenes = (list: readonly SceneItem[]): void => {
+      if (list.length === 0) {
+        holder.replaceChildren(stateBox(tc("没有相关场景", "No related scenes")));
+        return;
+      }
+      const ctx = viewContext();
+      holder.replaceChildren(cardGrid(filterScenes(list, ctx), ctx));
+    };
+    if (items !== null) {
+      fillScenes(items);
+    } else {
+      holder.appendChild(loadingBox());
+      void data
+        .performerScenes(state.host, performer.id, genderOptions())
+        .then((list) => {
+          if (!holder.isConnected) return;
+          fillStatLine(statLine, statText(list));
+          // 榜单弹窗只铺前一屏相关场景（原版实测最多 6 张）
+          fillScenes(list.slice(0, 6));
+        })
+        .catch((error: unknown) => {
+          if (!holder.isConnected) return;
+          holder.replaceChildren(
+            errorBox(error instanceof AppError ? error.message : describeError(error), () =>
+              openPerformerModal(performer, null),
+            ),
+          );
+        });
+    }
+
+    overlay.appendChild(modal);
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) close();
+    });
+    window.addEventListener("keydown", onKey);
+    document.body.appendChild(overlay);
+    performerModalClose = close;
   }
 
   /** 演员钻取：pfhead（头像 108×162 / 国旗 / 名称 / 别名 / 性别·年龄·生日 / 统计）
