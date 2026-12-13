@@ -513,6 +513,13 @@
   height: 14px;
 }
 
+/* 图标槽：前导图标 / 尾随图标（「在源站打开」的箭头在文字右侧） */
+.ssd-dp-bico {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
 .ssd-dp-btn:hover:not(:disabled) {
   filter: brightness(1.07);
 }

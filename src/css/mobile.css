@@ -157,6 +157,34 @@
   }
 }
 
+@media (max-width: 560px) {
+  /* 场景弹窗动作行：按按钮数分列（4 颗 = 2×2，5 颗 = 3+2） */
+  .ssd-modal-acts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ssd-modal-acts .ssd-dp-btn {
+    justify-content: center;
+  }
+
+  .ssd-modal-acts[data-n="5"] {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .ssd-modal-acts[data-n="5"] > .ssd-dp-btn {
+    grid-column: span 2;
+    min-width: 0;
+    gap: 5px;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .ssd-modal-acts[data-n="5"] > .ssd-dp-btn:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
+
 @media (max-width: 360px) {
   .ssd-card-grid {
     --ssd-card-min: 130px;
