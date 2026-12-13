@@ -166,11 +166,162 @@
   transform: rotate(180deg);
 }
 
-.ssd-panel-count {
-  font-size: 12px;
-  color: var(--ssd-muted);
-  text-align: center;
+/* ─── 多选 / 视图切换 / 刷新 / 缩放 ───────────────────────────────────── */
+
+/* 多选态：工具栏原地变身，贴顶（与发现页同一套偏移） */
+.ssd-panel-bar.is-selecting {
+  position: sticky;
+  top: var(--ssd-stick-top, 0px);
+  z-index: 25;
+  justify-content: center;
+  padding: 6px 10px;
+  background: var(--ssd-bar);
+  border: 1px solid var(--ssd-line2);
+  border-radius: 9px;
+}
+
+/* 多选态用 hidden 属性收起控件：这些元素平时是 inline-flex，UA 的
+   [hidden] 会被覆盖，需要显式写一条 */
+.ssd-panel-bar > .ssd-panel-search[hidden],
+.ssd-panel-bar > .ssd-panel-range[hidden],
+.ssd-panel-bar > .ssd-panel-sort[hidden],
+.ssd-panel-bar > .ssd-panel-perpage[hidden],
+.ssd-panel-bar > .ssd-panel-zoom[hidden],
+.ssd-panel-bar > .ssd-dp-selbtn[hidden],
+.ssd-panel-bar > .ssd-panel-srcslot[hidden] {
+  display: none;
+}
+
+/* 操作组：× / 数量 / 全选拼成一个连体控件 */
+.ssd-panel-selcore {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ssd-panel-selcore .ssd-dp-selicon {
+  border-radius: 0;
+}
+
+.ssd-panel-selcore .ssd-dp-selicon:first-child {
+  border-radius: 7px 0 0 7px;
+}
+
+.ssd-panel-selcore .ssd-dp-selicon:last-child {
+  border-radius: 0 7px 7px 0;
+}
+
+.ssd-panel-selcore .ssd-dp-selicon + .ssd-dp-selicon,
+.ssd-panel-selcore .ssd-dp-selcount {
+  margin-left: -1px;
+}
+
+.ssd-panel-selcore .ssd-dp-selcount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-ui3);
+}
+
+.ssd-panel-bar.is-selecting .ssd-panel-selbar:not([hidden]) {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.ssd-panel-zoom {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ssd-panel-zoom-range {
+  width: 84px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ssd-panel-zoom-range::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--ssd-ui3);
+  border-radius: 2px;
+}
+
+.ssd-panel-zoom-range::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  background: var(--ssd-accent);
+  border: 0;
+  border-radius: 50%;
+  -webkit-appearance: none;
+}
+
+.ssd-panel-zoom-range::-moz-range-track {
+  height: 4px;
+  background: var(--ssd-ui3);
+  border-radius: 2px;
+}
+
+.ssd-panel-zoom-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: var(--ssd-accent);
+  border: 0;
+  border-radius: 50%;
+}
+
+/* 卡片大小 0-3：按原版 ZOOM_WIDTHS（280/340/480/640）折算成网格最小宽 */
+@media (min-width: 561px) {
+  .ssd-panel-grid[data-zoom="0"] {
+    --ssd-card-min: 240px;
+  }
+
+  .ssd-panel-grid[data-zoom="1"] {
+    --ssd-card-min: 300px;
+  }
+
+  .ssd-panel-grid[data-zoom="2"] {
+    --ssd-card-min: 420px;
+  }
+
+  .ssd-panel-grid[data-zoom="3"] {
+    --ssd-card-min: 600px;
+  }
+}
+
+/* 多选态不翻页（原版同款） */
+.ssd-tab-pane.is-selecting .ssd-panel-pager {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .ssd-panel-bar.is-selecting {
+    flex-wrap: wrap;
+    padding: 6px 10px;
+  }
+
+  /* 多选组落到下一行，和发现页同款 */
+  .ssd-panel-bar.is-selecting .ssd-panel-selbar:not([hidden]) {
+    flex: 1 1 100%;
+    order: 9;
+    justify-content: center;
+    gap: 6px;
+  }
 }
 
 .ssd-panel-empty {
@@ -178,6 +329,13 @@
   flex-direction: column;
   gap: 0.5rem;
   align-items: flex-start;
+}
+
+.ssd-panel-count {
+  font-size: 12px;
+  color: var(--ssd-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .ssd-panel-pager {
