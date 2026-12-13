@@ -149,6 +149,50 @@
   border-color: color-mix(in srgb, var(--ssd-acc) 62%, var(--ssd-ui3));
 }
 
+/* 演员卡多选：右上角勾选框（与场景卡同款），选中整卡描主色 */
+.ssd-mini-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background: rgb(0 0 0 / 55%);
+  border: 1.5px solid rgb(255 255 255 / 75%);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.ssd-mini-check::after {
+  width: 11px;
+  height: 6px;
+  content: "";
+  border-bottom: 2px solid var(--ssd-accent-ink);
+  border-left: 2px solid var(--ssd-accent-ink);
+  opacity: 0;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.ssd-dp-mini.is-selecting .ssd-mini-check {
+  display: flex;
+}
+
+.ssd-dp-mini.is-selected {
+  box-shadow: 0 0 0 2px var(--ssd-accent);
+}
+
+.ssd-dp-mini.is-selected .ssd-mini-check {
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-mini.is-selected .ssd-mini-check::after {
+  opacity: 1;
+}
+
 .ssd-dp-mini-ava {
   position: relative;
   display: flex;
