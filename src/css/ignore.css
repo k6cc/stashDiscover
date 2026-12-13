@@ -117,138 +117,458 @@
   cursor: pointer;
 }
 
-/* ─── 已忽略管理页 ─────────────────────────────────────────────────────── */
+/* ─── 已忽略管理页（原版 .ssd-dp-ig* 那一套） ─────────────────────────────
+   顶部一行控件：280 搜索框 + 场景/演员 tab + 每页数量 / 还原全部 / 导出 / 导入；
+   下面是定宽小卡（场景 170、演员 236）居中换行。 */
 
-.ssd-ignored-head {
+.ssd-dp-ignhead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 10px;
+  margin-bottom: 12px;
 }
 
-.ssd-ignored-acts {
+.ssd-dp-ignsearch {
   display: flex;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.ssd-ignored-act {
-  position: relative;
-  display: inline-flex;
+  flex: 0 1 280px;
   align-items: center;
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 999px;
-  cursor: pointer;
+  height: 30px;
+  min-width: 180px;
+  max-width: 280px;
+  margin: 0;
 }
 
-.ssd-ignored-act:hover {
-  border-color: var(--ssd-accent);
-  color: var(--ssd-accent-text);
-}
-
-.ssd-ignored-search {
+.ssd-dp-ignsearch input {
   width: 100%;
-  padding: 7px 10px;
-  font-size: 13px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
-  border: 1px solid var(--ssd-border);
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: var(--ssd-tx);
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-line2);
   border-radius: 8px;
 }
 
-.ssd-ignored-note {
-  padding: 6px 10px;
+.ssd-dp-ignsearch input:focus {
+  border-color: var(--ssd-acc);
+  outline: 1px solid var(--ssd-acc);
+}
+
+.ssd-dp-igntabs {
+  flex: 0 0 auto;
+  align-items: center;
+  height: 30px;
+  padding: 0 3px;
+  margin-bottom: 0;
+  border-radius: 8px;
+}
+
+.ssd-dp-igntabs .ssd-dp-tab {
+  height: 24px;
+  padding: 0 10px;
+}
+
+.ssd-dp-igntools {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.ssd-dp-igntools > * {
+  height: 30px;
+  margin: 0;
+}
+
+.ssd-dp-ignpp {
+  padding: 0 8px;
   font-size: 12px;
-  color: #b45309;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 35%, var(--ssd-border));
+  color: var(--ssd-tx);
+  cursor: pointer;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-line2);
   border-radius: 7px;
 }
 
-.ssd-ignored-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.ssd-dp-ignpp:focus {
+  border-color: var(--ssd-acc);
+  outline: 1px solid var(--ssd-acc);
 }
 
-.ssd-ignored-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  background: color-mix(in srgb, var(--ssd-fg) 3%, transparent);
-  border: 1px solid var(--ssd-border);
+.ssd-dp-igntrim {
+  padding: 7px 12px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
   border-radius: 8px;
 }
 
-.ssd-ignored-main {
+/* 小号按钮（管理页工具行 / 卡片里的恢复）：30 高，12px */
+.ssd-dp-btn.sm {
+  height: 30px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+/* 导入：往库里补数据，用固定绿（原版 #879a39） */
+.ssd-dp-btn.solid.gr {
+  color: #fff;
+  background: #879a39;
+  border-color: #879a39;
+}
+
+.ssd-dp-btn.solid.gr:hover:not(:disabled) {
+  color: #fff;
+  filter: brightness(1.08);
+}
+
+/* 定宽小卡：场景走 .ssd-card-grid 的类名，必须压过它的 grid 规则 */
+.ssd-dp-iggrid,
+.ssd-dp-page .ssd-dp-iggrid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ssd-dp-iggrid > * {
+  flex: 0 0 170px;
+  width: 170px;
+  min-width: 0;
+}
+
+/* 演员卡是行式（头像 38 + 名字 + 恢复），236 才装得下 */
+.ssd-dp-iggrid.ssd-perf-grid.mini {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ssd-dp-iggrid.ssd-perf-grid.mini > * {
+  flex: 0 0 236px;
+  width: 236px;
+}
+
+.ssd-dp-igcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  cursor: pointer;
+  background: var(--ssd-ui2);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 11px;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.ssd-dp-igcard:hover {
+  background: var(--ssd-ui);
+  border-color: var(--ssd-edge);
+}
+
+.ssd-dp-igthumb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--ssd-panel2);
+  border-radius: 8px;
+}
+
+.ssd-dp-igthumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ssd-dp-igph {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ssd-tx3);
+}
+
+.ssd-dp-igtitle {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ssd-tx);
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ssd-dp-igmeta {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ssd-tx2);
+  word-break: break-word;
+}
+
+.ssd-dp-igmeta.dim {
+  color: var(--ssd-tx3);
+}
+
+/* 快照被截断时的「+N」徽章 */
+.ssd-dp-igmore {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: 4px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ssd-tx2);
+  white-space: nowrap;
+  vertical-align: 1px;
+  background: var(--ssd-ui3);
+  border-radius: 999px;
+}
+
+/* 「恢复显示」钉在卡片底部：同一行卡片等高，按钮齐底 */
+.ssd-dp-igrestore {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.ssd-dp-igperf {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--ssd-ui2);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 11px;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.ssd-dp-igperf:hover {
+  background: var(--ssd-ui);
+  border-color: var(--ssd-edge);
+}
+
+.ssd-dp-igperfava {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  background: var(--ssd-panel2);
+  border-radius: 50%;
+}
+
+.ssd-dp-igperfava img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ssd-dp-igperfinfo {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* 「恢复」不能跟着缩：被挤到卡外会像叠在下一张卡上 */
+.ssd-dp-igperf > .ssd-dp-btn {
+  flex: 0 0 auto;
+}
+
+.ssd-dp-igperf-br {
+  display: none;
+}
+
+.ssd-dp-igperfinfo .ssd-dp-mini-name,
+.ssd-dp-igperfinfo .ssd-dp-mini-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 名字下方标签：国旗图片 / 性别符号 / 年龄混排 */
+.ssd-dp-igperfinfo .ssd-dp-mini-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ssd-dp-flag {
+  flex: none;
+  width: 16px;
+  height: 11px;
+  object-fit: cover;
+  background: var(--ssd-panel2);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #fff 14%, transparent);
+}
+
+.ssd-dp-flag-cc {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 11px;
+  color: var(--ssd-tx3);
+  letter-spacing: 0.3px;
+}
+
+.ssd-dp-igage {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 快照详情弹窗：420 宽（要走 .ssd-dp-modal 前缀才压得过基础宽度） */
+.ssd-dp-modal.ssd-dp-igmodal {
+  width: min(420px, 92vw);
+}
+
+.ssd-dp-igcover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 10px;
+  object-fit: cover;
+  background: var(--ssd-panel2);
+  border-radius: 8px;
+}
+
+/* 演员弹窗：132×198 竖版头像在左，信息在右 */
+.ssd-dp-igbody {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 4px;
+}
+
+.ssd-dp-igmain {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.ssd-ignored-title {
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ssd-fg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssd-ignored-meta,
-.ssd-ignored-key {
-  overflow: hidden;
-  font-size: 11px;
-  color: var(--ssd-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssd-ignored-key {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  opacity: 0.75;
-}
-
-.ssd-ignored-restore {
-  flex: none;
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ssd-accent) 35%, transparent);
-  border-radius: 7px;
-  cursor: pointer;
-}
-
-.ssd-ignored-restore:hover {
-  border-color: var(--ssd-accent);
-}
-
-.ssd-ignored-more {
-  width: 100%;
-  padding: 8px;
-  font-size: 12px;
-  color: var(--ssd-accent-text);
-  background: none;
-  border: 1px dashed var(--ssd-border);
+.ssd-dp-igavatar {
+  display: block;
+  flex: 0 0 auto;
+  width: 132px;
+  height: 198px;
+  margin: 0;
+  object-fit: cover;
+  background: var(--ssd-panel2);
   border-radius: 8px;
-  cursor: pointer;
 }
 
-.ssd-ignored-more:disabled {
-  opacity: 0.6;
-  cursor: default;
+.ssd-dp-igfacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
 }
 
-.ssd-ignored-end {
-  padding: 4px 0;
+.ssd-dp-igfacts .ssd-dp-flag {
+  width: 18px;
+  height: 12px;
+}
+
+.ssd-dp-igfacts .ssd-dp-gm {
+  font-size: 13px;
+}
+
+.ssd-dp-igmodaltitle {
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ssd-tx);
+  word-break: break-word;
+}
+
+.ssd-dp-igmodalmeta {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--ssd-tx2);
+  word-break: break-word;
+}
+
+.ssd-dp-igmodalmeta.dim {
   font-size: 11px;
-  color: var(--ssd-muted);
-  text-align: center;
+  color: var(--ssd-tx3);
+}
+
+.ssd-dp-igchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+
+.ssd-dp-igchip {
+  max-width: 100%;
+  padding: 1px 7px;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ssd-tx2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 999px;
+}
+
+.ssd-dp-igmodal .ssd-dp-pfactions {
+  margin-top: 14px;
+}
+
+/* 分页条：居中，跟卡片组留一点距离 */
+.ssd-ignored-pager {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+/* 窄屏至少两列：定宽 170/236 在 360 宽上只能排一列，滚动会拉得很长 */
+@media (max-width: 700px) {
+  .ssd-dp-iggrid,
+  .ssd-dp-iggrid.ssd-perf-grid.mini {
+    gap: 6px;
+  }
+
+  .ssd-dp-iggrid > *,
+  .ssd-dp-iggrid.ssd-perf-grid.mini > * {
+    flex: 1 1 calc(50% - 3px);
+    width: calc(50% - 3px);
+    max-width: calc(50% - 3px);
+  }
+
+  /* 演员卡：恢复按钮换到下一行靠左，名字不再被挤成省略号 */
+  .ssd-dp-igperf {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .ssd-dp-igperf-br {
+    display: block;
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .ssd-dp-igperf > .ssd-dp-btn {
+    flex: 0 0 auto;
+    width: auto;
+    margin-top: 5px;
+  }
 }
 
 .ssd-follow-ignored {
