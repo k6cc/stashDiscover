@@ -15,6 +15,7 @@ export type ViewId =
   | "trending"
   | "performers"
   | "studios"
+  | "settings"
   | "ignored";
 
 export type TabViewId = Exclude<ViewId, "ignored">;
@@ -32,6 +33,7 @@ export const VIEWS: readonly ViewDef[] = [
   { id: "trending", zh: "热门", en: "Trending" },
   { id: "performers", zh: "发现演员", en: "Performers" },
   { id: "studios", zh: "工作室", en: "Studios" },
+  { id: "settings", zh: "设置", en: "Settings" },
 ];
 
 export const DEFAULT_VIEW: ViewId = "overview";

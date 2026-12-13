@@ -1,6 +1,5 @@
 /** 工作室：收藏工作室的合并列表（每组最多 6 条硬上限），组头可钻取 */
 import { tc } from "../../core/i18n";
-import { STUDIO_LIST_CAP } from "../../domain/caps";
 import type { StudioGroup } from "../page/view-data";
 import { el } from "../dom";
 import type { ViewContext } from "./context";
@@ -42,7 +41,7 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
     return wrap;
   }
   for (const group of groups) {
-    wrap.appendChild(studioSection(group, ctx, STUDIO_LIST_CAP));
+    wrap.appendChild(studioSection(group, ctx, ctx.caps.studioListCapPerStudio));
   }
   return wrap;
 }

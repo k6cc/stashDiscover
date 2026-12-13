@@ -13,7 +13,7 @@ import { readSettings } from "../api/settings";
 import { setLocale, tc } from "../core/i18n";
 import { banner, info, warn } from "../core/log";
 import { installThemeTokens } from "../core/theme";
-import { PREF_KEYS, readRaw, writeRaw } from "../store/prefs-local";
+import { PREF_KEYS, readRaw, removeKey, writeRaw } from "../store/prefs-local";
 import { startFollowPoll } from "../ui/follow-poll";
 import { ICONS } from "../ui/icons";
 import {
@@ -319,7 +319,9 @@ function refreshSettings(pluginApi: PluginApi): void {
   readSettings()
     .then((settings) => {
       const on = settings.enableDiscoverPage;
-      writeRaw(PREF_KEYS.discoverOn, on ? "1" : "0");
+      // 默认开：不留键；只在关闭时写 "0"。这样初始化清空后不会被首帧缓存重新长出来
+      if (on) removeKey(PREF_KEYS.discoverOn);
+      else writeRaw(PREF_KEYS.discoverOn, "0");
       if (on === state.discoverEnabled) return;
       state.discoverEnabled = on;
       if (on) {

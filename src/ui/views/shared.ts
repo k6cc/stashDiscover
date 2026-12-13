@@ -3,7 +3,6 @@
  * 视图只组合这些函数，不再各写一份 DOM。
  */
 import { tc } from "../../core/i18n";
-import { capPerPerformer } from "../../domain/caps";
 import type { DatasetKey } from "../../domain/datasets";
 import { clampPage, pageCount, sortItems } from "../../domain/list";
 import { matchesQuery } from "../../domain/search";
@@ -35,6 +34,7 @@ export function cardGrid(
 ): HTMLElement {
   const grid = el("div", "ssd-card-grid");
   grid.dataset.csize = String(options.csize ?? ctx.csize);
+  grid.dataset.badgePos = ctx.badgePos;
   for (const item of items) {
     grid.appendChild(
       buildSceneCard({
@@ -184,11 +184,6 @@ export function computePaged(
   options: PagedOptions = {},
 ): SceneItem[] {
   return pageOf(items, ctx, options).pageItems;
-}
-
-/** 最新列表的「同一演员最多 6 条」 */
-export function capLatest(items: SceneItem[]): SceneItem[] {
-  return capPerPerformer(items, 6);
 }
 
 export function stateBox(text: string): HTMLElement {

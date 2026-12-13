@@ -88,6 +88,13 @@
   pointer-events: none;
 }
 
+/* P11：自定义角标可切到左下（与右侧时长角标分居两角） */
+.ssd-card-grid[data-badge-pos="bl"] .ssd-card-badges {
+  top: auto;
+  bottom: 0.6rem;
+  flex-direction: column-reverse;
+}
+
 /* 在库中：固定深蓝（主题主色可能接近白色，不能跟它走） */
 .ssd-overlay-owned {
   background: #1d6fa5;

@@ -1,0 +1,374 @@
+/* 设置页：分组卡片、设置行、开关 / 下拉 / 二次确认、回看窗口弹窗。 */
+
+.ssd-set {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-width: 920px;
+  padding: 0.75rem 0 2.5rem;
+  color: var(--ssd-fg);
+}
+
+.ssd-set-h {
+  margin: 1.15rem 0 0.15rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ssd-muted);
+}
+
+.ssd-set-box {
+  padding: 0.15rem 0.9rem;
+  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 8px;
+}
+
+.ssd-set-row {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.6rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ssd-border) 65%, transparent);
+}
+
+.ssd-set-row:last-child {
+  border-bottom: 0;
+}
+
+.ssd-set-name {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ssd-set-ctl {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ssd-set-hint {
+  margin: 0.15rem 0 0.55rem;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ssd-muted);
+}
+
+/* ─── 总览模块行：图标颜色跟着模块走，关闭时整行次要色 ───────────────── */
+
+.ssd-set-row.is-off .ssd-set-name,
+.ssd-set-row.is-off .ssd-set-modico {
+  color: rgb(135 133 128);
+}
+
+.ssd-set-modico {
+  display: inline-flex;
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  color: var(--ssd-accent);
+}
+
+.ssd-set-modico svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ssd-set-row[data-mod="latest"] .ssd-set-modico {
+  color: #3b82f6;
+}
+
+.ssd-set-row[data-mod="trending"] .ssd-set-modico {
+  color: #f59e0b;
+}
+
+.ssd-set-row[data-mod="preview"] .ssd-set-modico {
+  color: #a855f7;
+}
+
+.ssd-set-row[data-mod="performers"] .ssd-set-modico {
+  color: #ec4899;
+}
+
+.ssd-set-row[data-mod="studios"] .ssd-set-modico {
+  color: #10b981;
+}
+
+/* ─── 开关 ─────────────────────────────────────────────────────────────── */
+
+.ssd-set-switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  background: color-mix(in srgb, var(--ssd-fg) 18%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.ssd-set-switch.on {
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+  transition: transform 0.16s ease;
+}
+
+.ssd-set-switch.on .ssd-set-knob {
+  transform: translateX(16px);
+}
+
+/* ─── 下拉 / 值按钮 / 动作按钮 ─────────────────────────────────────────── */
+
+.ssd-set-select {
+  min-width: 8.5rem;
+  padding: 0.28rem 0.5rem;
+  font-size: 12.5px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 7%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 5px;
+}
+
+.ssd-set-valbtn {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 8.5rem;
+  padding: 0.3rem 0.55rem;
+  font-size: 12.5px;
+  color: var(--ssd-fg);
+  cursor: pointer;
+  background: color-mix(in srgb, var(--ssd-fg) 7%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 5px;
+}
+
+.ssd-set-valbtn:hover {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-valico {
+  display: inline-flex;
+  width: 0.95rem;
+  height: 0.95rem;
+  color: var(--ssd-muted);
+}
+
+.ssd-set-valico svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ssd-set-btn {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.34rem 0.75rem;
+  font-size: 12.5px;
+  color: var(--ssd-fg);
+  cursor: pointer;
+  background: color-mix(in srgb, var(--ssd-fg) 7%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 6px;
+}
+
+.ssd-set-btn svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.ssd-set-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ssd-fg) 13%, transparent);
+}
+
+.ssd-set-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.ssd-set-btn.is-primary {
+  color: #fff;
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-btn.is-danger {
+  color: #d9574c;
+  border-color: color-mix(in srgb, #d9574c 50%, var(--ssd-border));
+}
+
+.ssd-set-btn.is-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, #d9574c 12%, transparent);
+}
+
+.ssd-set-confirm.is-armed {
+  color: #fff;
+  background: #c0392b;
+  border-color: #c0392b;
+}
+
+.ssd-set-move {
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ssd-muted);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--ssd-border);
+  border-radius: 5px;
+}
+
+.ssd-set-move:hover:not(:disabled) {
+  color: var(--ssd-fg);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-move:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.ssd-set-mirrorinfo {
+  font-size: 11.5px;
+  color: var(--ssd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── 弹窗：入库默认字段 / 初始化确认 / 回看窗口 ─────────────────────── */
+
+.ssd-set-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ssd-set-dialog .ssd-set-box {
+  padding: 0 0.8rem;
+}
+
+.ssd-set-acts {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 0.35rem;
+}
+
+.ssd-lookback {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: min(78vw, 420px);
+}
+
+.ssd-lookback-line {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.65rem;
+  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 7px;
+}
+
+.ssd-lookback-input {
+  width: 6rem;
+  padding: 0.3rem 0.45rem;
+  font-size: 14px;
+  color: var(--ssd-fg);
+  background: color-mix(in srgb, var(--ssd-fg) 7%, transparent);
+  border: 1px solid var(--ssd-border);
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-lookback-range {
+  font-size: 12px;
+  color: var(--ssd-muted);
+  text-align: right;
+}
+
+.ssd-lookback-range.is-error {
+  color: #d9574c;
+}
+
+/* ─── 页脚 ─────────────────────────────────────────────────────────────── */
+
+.ssd-set-foot {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 1.4rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--ssd-border);
+}
+
+/* ─── 移动端：设置行纵向排，控件铺满 ─────────────────────────────────── */
+
+@media (max-width: 480px) {
+  .ssd-set {
+    gap: 0.4rem;
+    padding: 0.4rem 0 2rem;
+  }
+
+  .ssd-set-box {
+    padding: 0.1rem 0.65rem;
+  }
+
+  .ssd-set-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+    padding: 0.5rem 0;
+  }
+
+  .ssd-set-ctl {
+    justify-content: flex-start;
+  }
+
+  .ssd-set-select,
+  .ssd-set-valbtn {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ssd-set-acts .ssd-set-btn {
+    flex: 1;
+  }
+
+  .ssd-lookback {
+    min-width: 0;
+  }
+
+  .ssd-lookback-line {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ssd-lookback-range {
+    text-align: left;
+  }
+}

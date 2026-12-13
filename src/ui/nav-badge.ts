@@ -61,14 +61,16 @@ export function notifyMuted(): boolean {
 }
 
 /** 设置页（P11）写这个开关；写后广播，角标立即隐藏 / 恢复 */
-export function setNotifyMuted(muted: boolean): void {
-  writeRaw(NOTIFY_KEY, muted ? "0" : "1");
-  if (typeof window === "undefined") return;
+export function setNotifyMuted(muted: boolean): boolean {
+  const ok = writeRaw(NOTIFY_KEY, muted ? "0" : "1");
+  if (!ok) return false;
+  if (typeof window === "undefined") return true;
   try {
     window.dispatchEvent(new CustomEvent(NOTIFY_EVENT, { detail: !muted }));
   } catch {
     // 忽略
   }
+  return true;
 }
 
 export function badgeText(n: number): string {

@@ -8,7 +8,8 @@
 import { createMirrorData } from "../api/mirror-data";
 import { POLL_MIN_MS, nextPollState, pollDue } from "../core/poll";
 import { warn } from "../core/log";
-import { DEFAULT_MIRROR_WINDOW_DAYS, windowStart } from "../domain/window";
+import { windowStart } from "../domain/window";
+import { normalizeLookbackDays } from "../domain/settings-prefs";
 import { groupFollowedScenes, totalUnread } from "../domain/unread";
 import { loadFollow } from "../store/follow";
 import { readPagePrefs } from "../store/page-prefs";
@@ -56,7 +57,8 @@ async function run(options: FollowPollOptions): Promise<number> {
 
   const follow = await loadFollow();
   if (Object.keys(follow.store.performers).length === 0) {
-    publishUnread(0);
+    // 没有关注就不必写缓存；初始化后不要把刚清掉的 SSD:* 又建回来
+    if (readCachedUnread() !== 0) publishUnread(0);
     return 0;
   }
 
@@ -81,7 +83,7 @@ async function run(options: FollowPollOptions): Promise<number> {
   if (box === undefined) return readCachedUnread();
 
   const today = todayIso();
-  const windowDays = DEFAULT_MIRROR_WINDOW_DAYS;
+  const windowDays = normalizeLookbackDays(prefs.lookbackDays);
   const start = windowStart(windowDays, today);
   const previewCounted = prefs.notifyPreviewScenes === true;
 
@@ -89,7 +91,7 @@ async function run(options: FollowPollOptions): Promise<number> {
     await bootstrapRead(windowDays);
     let dataset = await mirror.load(box.host);
     if (dataset === null || Date.now() - dataset.generatedAt >= POLL_MIN_MS) {
-      const outcome = await mirror.refresh(box.host);
+      const outcome = await mirror.refresh(box.host, { windowDays });
       dataset = {
         host: outcome.host,
         sourceName: outcome.sourceName,

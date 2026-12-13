@@ -9,6 +9,7 @@ import { tc } from "../../core/i18n";
 import { AppError, classifyError, describeError } from "../../core/errors";
 import { appUrl } from "../../core/url";
 import { readSettings } from "../../api/settings";
+import { initPlugin } from "../../api/maintenance";
 import { ownedSceneKeys } from "../../api/stash";
 import { metaQuery } from "../../api/meta";
 import { datasetsFor, type DatasetKey } from "../../domain/datasets";
@@ -22,9 +23,21 @@ import {
   type ViewMode,
 } from "../../domain/list";
 import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
+import { capPerPerformer } from "../../domain/caps";
 import { uniquePerformerCount, type PerformerRef, type SceneItem } from "../../domain/scene";
 import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
-import { DEFAULT_MIRROR_WINDOW_DAYS, windowStart } from "../../domain/window";
+import { windowStart } from "../../domain/window";
+import {
+  capsFromPrefs,
+  normalizeBadgePos,
+  normalizeLookbackDays,
+  overviewLayoutFromPrefs,
+  type BadgePos,
+  type Caps,
+  type OverviewLayout,
+} from "../../domain/settings-prefs";
+import { getSharedDb, stats, DB_NAME as MIRROR_DB_NAME } from "../../store/mirror";
+import { dbExists } from "../../store/idb";
 import {
   followUnreadKeys,
   groupFollowedScenes,
@@ -59,7 +72,7 @@ import {
   unignore,
 } from "../../store/ignore";
 import { POLL_EVENT } from "../../core/poll";
-import { notifyMuted, publishUnread } from "../nav-badge";
+import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
 import { setDiscoverActive } from "../follow-poll";
 import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
@@ -80,10 +93,10 @@ import { renderLatestView } from "../views/latest";
 import { renderFollowView } from "../views/follow";
 import { renderOverviewView } from "../views/overview";
 import { renderPerformersView } from "../views/performers";
-import { capLatest, computePaged, errorBox, loadingBox, pagedScenes } from "../views/shared";
+import { computePaged, errorBox, loadingBox, pagedScenes } from "../views/shared";
 import { renderStudiosView } from "../views/studios";
 import { renderTrendingView } from "../views/trending";
-import type { DegradedFlags, ViewContext } from "../views/context";
+import type { DegradedFlags, MirrorInfo, SettingsPatch, ViewContext } from "../views/context";
 import { matchesQuery } from "../../domain/search";
 import {
   DEFAULT_VIEW,
@@ -95,6 +108,7 @@ import {
   type ViewId,
 } from "./views";
 import { mountToolbar } from "../toolbar/toolbar";
+import { renderSettingsView } from "../settings/sections";
 import {
   createViewData,
   popularDateAfter,
@@ -110,7 +124,6 @@ const CLOCK_TICK_MS = 60_000;
 const BOOT_WATCH_MS = 60_000;
 const REFRESH_WATCH_MS = 75_000;
 const TPDB_WATCH_MS = 180_000;
-const MIRROR_WINDOW_DAYS = 30;
 
 export function viewFromSearch(search: string): ViewId | null {
   const id = VIEW_PARAM.exec(search)?.[1]?.toLowerCase();
@@ -173,6 +186,10 @@ interface ShellState {
   mode: ViewMode;
   csize: CardSize;
   askTags: boolean;
+  lookbackDays: number;
+  badgePos: BadgePos;
+  caps: Caps;
+  overview: OverviewLayout;
   pageByView: Record<string, number>;
   latest: { items: SceneItem[]; sourceName: string; generatedAt: number; host: string } | null;
   trending: SceneDataset | null;
@@ -227,6 +244,10 @@ function prefsNow(): {
   popRange: number;
   genders: string[];
   previewCounted: boolean;
+  lookbackDays: number;
+  badgePos: BadgePos;
+  caps: Caps;
+  overview: OverviewLayout;
 } {
   const prefs = readPagePrefs();
   return {
@@ -239,6 +260,10 @@ function prefsNow(): {
     popRange: Number.isFinite(Number(prefs.popRange)) ? Number(prefs.popRange) : 30,
     genders: normalizeGenders(prefs.genderFilter),
     previewCounted: prefs.notifyPreviewScenes === true,
+    lookbackDays: normalizeLookbackDays(prefs.lookbackDays),
+    badgePos: normalizeBadgePos(prefs.badgePos),
+    caps: capsFromPrefs(prefs as Record<string, unknown>),
+    overview: overviewLayoutFromPrefs(prefs),
   };
 }
 
@@ -262,6 +287,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     mode: prefs.mode,
     csize: prefs.csize,
     askTags: prefs.askTags,
+    lookbackDays: prefs.lookbackDays,
+    badgePos: prefs.badgePos,
+    caps: prefs.caps,
+    overview: prefs.overview,
     pageByView: {},
     latest: null,
     trending: null,
@@ -386,12 +415,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       writePagePrefs({ csize });
       renderContent();
     },
-    onSource: (nextHost) => {
-      state.host = nextHost;
-      const source = state.sources.find((item) => item.host === nextHost);
-      if (source !== undefined) writePagePrefs({ source: source.endpoint });
-      void switchSource(nextHost);
-    },
+    onSource: (nextHost) => changeSource(nextHost),
     onTags: (rules) => {
       state.tags = rules;
       state.pageByView[state.view] = 1;
@@ -439,12 +463,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function currentPageItems(): SceneItem[] {
     const ctx = viewContext();
-    return computePaged(currentItemsRaw(), ctx, state.view === "latest" ? { cap: capLatest } : {});
+    return computePaged(
+      currentItemsRaw(),
+      ctx,
+      state.view === "latest"
+        ? { cap: (items) => capPerPerformer(items, state.caps.latestCapPerActor) }
+        : {},
+    );
   }
 
   function viewContext(): ViewContext {
     const view = state.view;
     const sort = state.sortByView[view] ?? defaultSort(view, prefs.sort);
+    const ignoredKeys = exportIgnoreKeys();
     return {
       view,
       today: todayIso(),
@@ -497,6 +528,30 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         error: state.ignoredError,
       },
       ignoredCount: ignoreCount(),
+      lookbackDays: state.lookbackDays,
+      lookbackStart: windowStart(state.lookbackDays, todayIso()),
+      badgePos: state.badgePos,
+      caps: state.caps,
+      overview: state.overview,
+      settings: {
+        sources: state.sources,
+        host: state.host,
+        lookbackDays: state.lookbackDays,
+        badgePos: state.badgePos,
+        caps: state.caps,
+        overview: state.overview,
+        notifyOn: state.notifyOn,
+        previewCounted: state.previewCounted,
+        ignored: {
+          scenes: ignoredKeys.scenes.length,
+          performers: ignoredKeys.performers.length,
+        },
+      },
+      onSettings: applySettingsPatch,
+      onSource: changeSource,
+      onRebuildMirror: rebuildMirror,
+      onInitPlugin: initPluginAndReload,
+      mirrorInfo,
       onOpen: (item) => {
         // 点开即记已读（关注与否都记；红框只在关注演员的未读上画）。
         // 不在这里重绘：会换掉正在点击的卡片、丢掉弹窗关闭后的焦点归还。
@@ -622,6 +677,125 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (scrolling) scrolling.scrollTop = 0;
   }
 
+  // ── 设置页：写入偏好并立即生效 ─────────────────────────────────────────
+  function changeSource(nextHost: string): void {
+    if (nextHost === state.host) return;
+    state.host = nextHost;
+    const source = state.sources.find((item) => item.host === nextHost);
+    if (source !== undefined) writePagePrefs({ source: source.endpoint });
+    void switchSource(nextHost);
+  }
+
+  function persistPrefs(patch: Parameters<typeof writePagePrefs>[0]): boolean {
+    if (writePagePrefs(patch)) return true;
+    showToast({
+      text: tc("保存失败：本地存储已满", "Could not save: local storage is full"),
+      duration: 7000,
+    });
+    render();
+    return false;
+  }
+
+  function applySettingsPatch(patch: SettingsPatch): void {
+    if (patch.notifyOn !== undefined) {
+      if (!setNotifyMuted(!patch.notifyOn)) {
+        showToast({
+          text: tc("保存失败：本地存储已满", "Could not save: local storage is full"),
+          duration: 7000,
+        });
+        render();
+        return;
+      }
+      state.notifyOn = patch.notifyOn;
+    }
+    if (patch.previewCounted !== undefined) {
+      if (!persistPrefs({ notifyPreviewScenes: patch.previewCounted })) return;
+      state.previewCounted = patch.previewCounted;
+      rebuildFollow(true);
+    }
+    if (patch.badgePos !== undefined) {
+      if (!persistPrefs({ badgePos: patch.badgePos })) return;
+      state.badgePos = patch.badgePos;
+    }
+    if (patch.caps !== undefined) {
+      if (!persistPrefs(patch.caps)) return;
+      state.caps = { ...state.caps, ...patch.caps };
+    }
+    if (patch.overview !== undefined) {
+      if (
+        !persistPrefs({
+          overviewOrder: patch.overview.order,
+          overviewModules: patch.overview.enabled,
+        })
+      ) {
+        return;
+      }
+      state.overview = patch.overview;
+    }
+    if (patch.lookbackDays !== undefined) {
+      if (!persistPrefs({ lookbackDays: patch.lookbackDays })) return;
+      void applyLookback(patch.lookbackDays);
+      return;
+    }
+    render();
+  }
+
+  async function applyLookback(days: number): Promise<void> {
+    state.lookbackDays = days;
+    state.latest = null;
+    state.trending = null;
+    state.popular = null;
+    state.performers = null;
+    state.studios = null;
+    state.errors = {};
+    state.drill = null;
+    state.pageByView[state.view] = 1;
+    render();
+    await bootstrapRead(days);
+    await loadDataset("latest");
+    await doRefresh({ silent: true });
+    ensureDatasets();
+    render();
+  }
+
+  async function mirrorInfo(): Promise<MirrorInfo | null> {
+    if (!(await dbExists(MIRROR_DB_NAME))) return null;
+    const db = await getSharedDb();
+    if (db === null) return null;
+    const stateOfMirror = await stats({ db });
+    const host = state.host ?? "";
+    const perf = stateOfMirror.hosts[host];
+    const studios = stateOfMirror.hosts[`${host}#studios`];
+    if (perf === undefined && studios === undefined) return null;
+    return {
+      chunks: (perf?.chunks ?? 0) + (studios?.chunks ?? 0),
+      rows: (perf?.rows ?? 0) + (studios?.rows ?? 0),
+      bytes: (perf?.bytes ?? 0) + (studios?.bytes ?? 0),
+    };
+  }
+
+  async function rebuildMirror(): Promise<MirrorInfo | null> {
+    if (data === null) throw new AppError("unknown", "数据层不可用");
+    const outcome = await data.mirror.rebuild(state.host, state.lookbackDays);
+    state.latest = {
+      items: outcome.items,
+      sourceName: outcome.sourceName,
+      generatedAt: outcome.generatedAt,
+      host: outcome.host,
+    };
+    state.host = state.host ?? outcome.host;
+    state.stale = false;
+    state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
+    rebuildFollow(true);
+    render();
+    return mirrorInfo();
+  }
+
+  async function initPluginAndReload(): Promise<void> {
+    await initPlugin();
+    location.replace(appUrl("/plugins/stashDiscover?view=settings"));
+  }
+
   // ── 关注与未读 ──────────────────────────────────────────────────────────
   function endpointFor(host: string | null): string {
     if (host === null || host === "") return "";
@@ -632,7 +806,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const today = todayIso();
     return {
       today,
-      windowStart: windowStart(DEFAULT_MIRROR_WINDOW_DAYS, today),
+      windowStart: windowStart(state.lookbackDays, today),
       previewCounted: state.previewCounted,
       isRead: (sceneId: string) => isRead(endpoint, sceneId),
     };
@@ -1072,7 +1246,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.performers = result;
         state.degraded.performers = result.degraded;
       } else if (key === "studios") {
-        const result = await data.studios(state.host, { windowDays: MIRROR_WINDOW_DAYS });
+        const result = await data.studios(state.host, { windowDays: state.lookbackDays });
         state.studios = result;
       }
     } catch (error) {
@@ -1200,6 +1374,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       case "ignored":
         content.appendChild(renderIgnoredView(ctx));
         break;
+      case "settings":
+        content.appendChild(renderSettingsView(ctx));
+        break;
       default:
         renderView(content, currentView());
         break;
@@ -1258,7 +1435,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
-    toolbar.el.hidden = state.view === "ignored";
+    toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
     if (selecting) {
       const count = picker.size();
       selCount.textContent = tc("已选 " + count + " 项", count + " selected");
@@ -1320,7 +1497,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     render();
 
     try {
-      const outcome = await data.mirror.refresh(state.host);
+      const outcome = await data.mirror.refresh(state.host, {
+        windowDays: state.lookbackDays,
+      });
       state.refreshing = false;
       watchdog.disarm("refresh");
       state.stale = false;
@@ -1408,9 +1587,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       } catch {
         // 设置读不到就用默认值，不影响取数
       }
+
+      // 设置页不取源站：初始化后重载停在这里时，Network 里不应出现源站查询
+      if (state.view === "settings") {
+        state.notifyOn = !notifyMuted();
+        state.pollGenAt = Math.max(state.pollGenAt, readPollState().genAt);
+        void bootstrapIgnore().then(() => render());
+        state.booting = false;
+        watchdog.disarm("boot");
+        render();
+        restoreScroll();
+        return;
+      }
+
       // 关注名单与已读记录先就位：latest 落地后就能立刻算未读 / 红框
       state.follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
-      await bootstrapRead(MIRROR_WINDOW_DAYS);
+      await bootstrapRead(state.lookbackDays);
       state.notifyOn = !notifyMuted();
       state.pollGenAt = Math.max(state.pollGenAt, readPollState().genAt);
       // 库内拥有与忽略名单：异步对齐，不阻塞首屏
@@ -1476,9 +1668,23 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (state.view === view) return;
     state.view = view;
     state.drill = null;
+    if (view === "settings" && picker.isOn()) picker.setOn(false);
     if (!(view in state.sortByView)) state.sortByView[view] = defaultSort(view, prefs.sort);
     if (!(view in state.pageByView)) state.pageByView[view] = 1;
-    ensureDatasets();
+    if (view !== "settings" && state.latest === null && !state.booting) {
+      // 初始化后第一次离开设置页：这时才建镜像 / 取源站数据
+      void (async () => {
+        if (state.follow === null) {
+          state.follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
+        }
+        await loadDataset("latest");
+        if (state.latest === null) await doRefresh({ silent: true });
+        ensureDatasets();
+        render();
+      })();
+    } else {
+      ensureDatasets();
+    }
     render();
     scrollTop();
   }

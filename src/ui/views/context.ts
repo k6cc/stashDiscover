@@ -8,7 +8,41 @@ import type { CardSize, SortKey, ViewMode } from "../../domain/list";
 import type { PerformerItem, StudioGroup } from "../page/view-data";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import type { TagRules } from "../../domain/tags";
+import type { BadgePos, Caps, OverviewLayout } from "../../domain/settings-prefs";
 import type { ViewId } from "../page/views";
+
+export interface SettingsSource {
+  host: string;
+  name: string;
+  endpoint: string;
+}
+
+export interface SettingsViewState {
+  sources: readonly SettingsSource[];
+  host: string | null;
+  lookbackDays: number;
+  badgePos: BadgePos;
+  caps: Caps;
+  overview: OverviewLayout;
+  notifyOn: boolean;
+  previewCounted: boolean;
+  ignored: { scenes: number; performers: number };
+}
+
+export interface SettingsPatch {
+  lookbackDays?: number;
+  badgePos?: BadgePos;
+  caps?: Partial<Caps>;
+  overview?: OverviewLayout;
+  notifyOn?: boolean;
+  previewCounted?: boolean;
+}
+
+export interface MirrorInfo {
+  chunks: number;
+  rows: number;
+  bytes: number;
+}
 
 export interface DegradedFlags {
   trending: boolean;
@@ -100,6 +134,20 @@ export interface ViewContext {
   follow: FollowViewState;
   ignored: IgnoredViewState;
   ignoredCount: number;
+
+  /** 当前回看窗口（发现页口径）与起点；最新/总览据此过滤 */
+  lookbackDays: number;
+  lookbackStart: string | null;
+  badgePos: BadgePos;
+  caps: Caps;
+  /** 总览模块顺序 + 开关 */
+  overview: OverviewLayout;
+  settings: SettingsViewState;
+  onSettings(patch: SettingsPatch): void;
+  onSource(host: string): void;
+  onRebuildMirror(): Promise<MirrorInfo | null>;
+  onInitPlugin(): Promise<void>;
+  mirrorInfo(): Promise<MirrorInfo | null>;
 
   onOpen(item: SceneItem): void;
   onPerformer(item: SceneItem, performerId: string): void;
