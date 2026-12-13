@@ -15,7 +15,7 @@ import { banner, info, warn } from "../core/log";
 import { installThemeTokens } from "../core/theme";
 import { PREF_KEYS, readRaw, removeKey, writeRaw } from "../store/prefs-local";
 import { startFollowPoll } from "../ui/follow-poll";
-import { ICONS } from "../ui/icons";
+import { SATELLITE_PATH } from "../ui/icons";
 import {
   NOTIFY_EVENT,
   UNREAD_EVENT,
@@ -309,9 +309,23 @@ function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) 
           className:
             "btn minimal p-4 p-xl-2 d-flex d-xl-inline-block flex-column justify-content-between align-items-center ssd-nav-item",
         },
-        react.createElement("span", {
-          className: "fa-icon nav-menu-icon d-block d-xl-inline mb-2 mb-xl-0",
-          dangerouslySetInnerHTML: { __html: ICONS.satellite },
+        // 图标必须是 <svg> 本身（原版 FontAwesomeIcon 也是这样渲染）：
+        // 套一层 span 的话，后面的「发现」文字会被 Sticky 的 `.btn > span ~ *`
+        // 当成角标，一起 absolute 到右上角、压成 0.65rem，导航项也只剩十几个像素高。
+        react.createElement("svg", {
+          className:
+            "svg-inline--fa fa-satellite-dish fa-icon nav-menu-icon d-block d-xl-inline mb-2 mb-xl-0",
+          role: "img",
+          viewBox: "0 0 512 512",
+          fill: "currentColor",
+          style: {
+            width: "1em",
+            height: "1em",
+            display: "inline-block",
+            verticalAlign: "-0.125em",
+          },
+          "aria-hidden": "true",
+          dangerouslySetInnerHTML: { __html: `<path d="${SATELLITE_PATH}"/>` },
         }),
         react.createElement("span", null, tc("发现", "Discover")),
         showBadge
