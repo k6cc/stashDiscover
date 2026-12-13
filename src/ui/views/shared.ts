@@ -56,7 +56,6 @@ export function cardGrid(
       unread: ctx.isFollowUnread(item),
       isFollowed: (performer) => ctx.isFollowed(performer),
       onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
-      onIgnore: (sceneItem) => ctx.onIgnore(sceneItem),
       ...(options.showRank === true ? { showRank: true } : {}),
       today: ctx.today,
     }) as ItemNode;

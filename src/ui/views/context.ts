@@ -228,7 +228,6 @@ export interface ViewContext {
   onImportFollow(): void;
 
   /** 卡片 / 弹窗动作 */
-  onIgnore(item: SceneItem): void;
   onImport(item: SceneItem): void;
 
   /** 已忽略管理页 */

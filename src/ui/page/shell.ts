@@ -1271,7 +1271,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onFollowMarkAll: markAllFollowRead,
       onFollowUnfollow: unfollowPerformer,
       onImportFollow: () => void importFollowFavorites(),
-      onIgnore: (item) => ignoreItem(item),
       onImport: (item) => void startSceneImport(item),
       onOpenIgnored: openIgnored,
       onBack: backFromIgnored,

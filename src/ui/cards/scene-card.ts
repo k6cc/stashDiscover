@@ -12,7 +12,6 @@ import { formatDuration, localDate } from "../../domain/format";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import { ICONS } from "../icons";
-import { createIgnoreBtn } from "../components/ignore-btn";
 import { ignoredBadge, libraryBadge, previewBadge, rankBadge, sourceBadge } from "./overlays";
 import { attachPerformerPopover } from "./performer-pop";
 
@@ -32,7 +31,6 @@ export interface SceneCardOptions {
   unread?: boolean;
   isFollowed?(performer: PerformerRef): boolean;
   onToggleFollow?(item: SceneItem, performer: PerformerRef): boolean | Promise<boolean>;
-  onIgnore?(item: SceneItem): void;
 }
 
 function buildCover(item: SceneItem): HTMLElement {
@@ -60,9 +58,9 @@ function buildCover(item: SceneItem): HTMLElement {
   return preview;
 }
 
-function buildBadges(options: SceneCardOptions): HTMLElement | null {
+function buildBadges(options: SceneCardOptions): HTMLElement {
   const { item } = options;
-  const stack = el("div", "ssd-card-badges");
+  const stack = el("div", "ssd-badges");
   if (item.ignored === true) stack.appendChild(ignoredBadge());
   if (item.inLib !== undefined) stack.appendChild(libraryBadge());
   if (options.showRank === true && item.rank !== undefined) {
@@ -74,7 +72,8 @@ function buildBadges(options: SceneCardOptions): HTMLElement | null {
   if (options.boxName !== undefined && options.boxName !== "") {
     stack.appendChild(sourceBadge(options.boxName));
   }
-  return stack.childElementCount === 0 ? null : stack;
+  // 原版发现页即使没有角标也保留容器（decorateCard 无条件建），这里同口径
+  return stack;
 }
 
 export function buildSceneCard(options: SceneCardOptions): HTMLElement {
@@ -87,8 +86,7 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
   card.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
 
   const videoSection = el("div", "video-section thumbnail-section");
-  const badges = buildBadges(options);
-  if (badges !== null) videoSection.appendChild(badges);
+  videoSection.appendChild(buildBadges(options));
   videoSection.appendChild(buildCover(item));
 
   if (item.studio !== "") {
@@ -189,12 +187,6 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
     options.onToggleSelect(item);
   });
   card.appendChild(check);
-
-  if (options.onIgnore !== undefined) {
-    const ignore = createIgnoreBtn({ onIgnore: () => options.onIgnore?.(item) });
-    ignore.classList.add("ssd-card-ignore");
-    card.appendChild(ignore);
-  }
 
   card.classList.toggle("is-selecting", options.selecting);
   card.classList.toggle("is-selected", options.selected);
