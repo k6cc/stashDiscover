@@ -1,5 +1,5 @@
 /**
- * 分页条：首/末页 + 上一页/下一页 + 页码（当前页左右各两个）。
+ * 分页条：与旧实现同序 —— 总数 + 首页图标 + 页码窗口 + 末页。
  * 各视图各自持有页码，组件只接收一个 onGo。
  */
 import { tc } from "../../core/i18n";
@@ -8,12 +8,22 @@ import { el } from "../dom";
 export interface PagerOptions {
   page: number;
   pages: number;
+  /** 过滤后的总数：原版写「共 N 部」 */
+  total?: number;
   onGo(page: number): void;
 }
 
 export function buildPager(options: PagerOptions): HTMLElement {
   const wrap = el("div", "ssd-pager");
   const { page, pages, onGo } = options;
+
+  const total = el("span", "ssd-pagecount");
+  const count = options.total ?? pages;
+  total.textContent =
+    options.total === undefined
+      ? tc("共 " + pages + " 页", pages + " pages")
+      : tc("共 " + count + " 部", count + " scenes");
+  wrap.appendChild(total);
 
   const button = (
     label: string,
@@ -31,10 +41,7 @@ export function buildPager(options: PagerOptions): HTMLElement {
     return node;
   };
 
-  wrap.append(
-    button("«", 1, tc("第一页", "First page"), page <= 1),
-    button("‹", page - 1, tc("上一页", "Previous page"), page <= 1),
-  );
+  wrap.appendChild(button("‹", 1, tc("第一页", "First page"), page <= 1));
 
   const start = Math.max(1, Math.min(page - 2, pages - 4));
   const end = Math.min(pages, start + 4);
@@ -48,13 +55,9 @@ export function buildPager(options: PagerOptions): HTMLElement {
     wrap.appendChild(node);
   }
 
-  wrap.append(
-    button("›", page + 1, tc("下一页", "Next page"), page >= pages),
-    button("»", pages, tc("最后一页", "Last page"), page >= pages),
-  );
-
-  const total = el("span", "ssd-pagecount");
-  total.textContent = tc("共 " + pages + " 页", pages + " pages");
-  wrap.appendChild(total);
+  if (end < pages) {
+    wrap.appendChild(el("span", "ssd-pg-sep"));
+    wrap.appendChild(button(String(pages), pages, tc("最后一页", "Last page"), false));
+  }
   return wrap;
 }

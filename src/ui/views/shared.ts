@@ -5,8 +5,8 @@
 import { tc } from "../../core/i18n";
 import type { DatasetKey } from "../../domain/datasets";
 import { clampPage, pageCount, sortItems } from "../../domain/list";
-import { matchesQuery } from "../../domain/search";
 import { isPreview, type SceneItem } from "../../domain/scene";
+import { matchesQuery } from "../../domain/search";
 import { isTagActive, tagMatches } from "../../domain/tags";
 import { buildSceneCard } from "../cards/scene-card";
 import { sceneKey } from "../cards/selection";
@@ -48,7 +48,6 @@ export function cardGrid(
         isFollowed: (performer) => ctx.isFollowed(performer),
         onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
         onIgnore: (sceneItem) => ctx.onIgnore(sceneItem),
-        ...(ctx.multiSource ? { boxName: ctx.boxName } : {}),
         ...(options.showRank === true ? { showRank: true } : {}),
         today: ctx.today,
       }),
@@ -166,14 +165,13 @@ export function pagedScenes(
     wrap.appendChild(stateBox(tc("没有匹配的场景", "No matching scenes")));
     return wrap;
   }
+  if (pages > 1)
+    wrap.appendChild(buildPager({ page, pages, total: items.length, onGo: ctx.onPage }));
   wrap.appendChild(
     ctx.mode === "list"
       ? sceneRows(pageItems, ctx, options.showRank === true)
       : cardGrid(pageItems, ctx, options.showRank === true ? { showRank: true } : {}),
   );
-  if (pages > 1) {
-    wrap.appendChild(buildPager({ page, pages, onGo: ctx.onPage }));
-  }
   return wrap;
 }
 
@@ -256,9 +254,9 @@ export function subtabs<T extends string>(
   active: T,
   onPick: (id: T) => void,
 ): HTMLElement {
-  const row = el("div", "ssd-subtabs");
+  const row = el("div", "ssd-dp-tabs ssd-dp-subtabs");
   for (const tab of tabs) {
-    const button = el("button", "ssd-subtab" + (tab.id === active ? " on" : ""));
+    const button = el("button", "ssd-dp-tab" + (tab.id === active ? " on" : ""));
     button.type = "button";
     button.textContent = tab.label;
     button.setAttribute("aria-pressed", tab.id === active ? "true" : "false");

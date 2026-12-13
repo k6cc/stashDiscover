@@ -40,12 +40,12 @@ export function renderIgnoredView(ctx: ViewContext): HTMLElement {
   back.addEventListener("click", () => ctx.onBack());
   head.appendChild(back);
 
-  const tabs = el("div", "ssd-subtabs");
+  const tabs = el("div", "ssd-dp-tabs ssd-dp-subtabs");
   for (const [kind, label] of [
     ["scenes", tc("场景", "Scenes")],
     ["performers", tc("演员", "Performers")],
   ] as const) {
-    const button = el("button", "ssd-subtab" + (state.kind === kind ? " on" : ""));
+    const button = el("button", "ssd-dp-tab" + (state.kind === kind ? " on" : ""));
     button.type = "button";
     button.textContent = label;
     button.setAttribute("aria-pressed", state.kind === kind ? "true" : "false");

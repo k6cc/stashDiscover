@@ -10,7 +10,7 @@ import { formatDuration } from "../../domain/format";
 import { dedupeLinks } from "../../domain/links";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
-import { openDialog, type DialogHandle } from "./base";
+import { type DialogHandle, openDialog } from "./base";
 
 export interface SceneDialogActions {
   want?: () => void;
