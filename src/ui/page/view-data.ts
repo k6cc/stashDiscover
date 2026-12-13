@@ -16,6 +16,7 @@ import {
   type SourcePerformerDetail,
 } from "../../api/box";
 import { createSourceContext, type SourceContext } from "../../api/context";
+import { createPerfDetailCache } from "../../api/perf-cache";
 import {
   createMirrorData,
   type Dataset,
@@ -173,6 +174,18 @@ export function createViewData(): ViewData {
     }
     return deps;
   }
+
+  // 演员详情 10 分钟缓存：弹窗补全与「加入库」预览共用一次请求（原版同口径）
+  const perfDetailCached = createPerfDetailCache<SourcePerformerDetail>(async (key) => {
+    const cut = key.indexOf("|");
+    if (cut <= 0) return null;
+    const endpoint = key.slice(0, cut);
+    const stashId = key.slice(cut + 1);
+    const list = await readSources();
+    const box = list.find((source) => source.endpoint === endpoint);
+    if (box === undefined) return null;
+    return boxPerformerDetail(box, stashId, { ctx, timeoutMs: discoveryTimeout(true) });
+  });
 
   function rankAndShape(
     host: string,
@@ -385,7 +398,7 @@ export function createViewData(): ViewData {
 
     async performerDetail(host, stashId) {
       const box = await boxOf(host);
-      return boxPerformerDetail(box, stashId, { ctx, timeoutMs: discoveryTimeout(true) });
+      return perfDetailCached(`${box.endpoint}|${stashId}`);
     },
 
     async performerLocal(host, stashId) {
