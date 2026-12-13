@@ -55,7 +55,7 @@ import {
   overviewLayoutFromPrefs,
   type StudioBadge,
 } from "../../domain/settings-prefs";
-import { collectTags, newTagRules, type TagRules } from "../../domain/tags";
+import { collectTags, isTagActive, newTagRules, type TagRules } from "../../domain/tags";
 import {
   type FollowGroup,
   followUnreadKeys,
@@ -281,6 +281,8 @@ interface ShellState {
   followNote: string | null;
   previewCounted: boolean;
   notifyOn: boolean;
+  tagButton: boolean;
+  askTags: boolean;
   pollGenAt: number;
   owned: Set<string>;
   ignoredKind: "scenes" | "performers";
@@ -305,6 +307,8 @@ function prefsNow(): {
   popRange: number;
   genders: string[];
   previewCounted: boolean;
+  tagButton: boolean;
+  askTags: boolean;
   lookbackDays: number;
   badgePos: BadgePos;
   studioBadge: StudioBadge;
@@ -323,6 +327,8 @@ function prefsNow(): {
     popRange: Number.isFinite(Number(prefs.popRange)) ? Number(prefs.popRange) : 30,
     genders: normalizeGenders(prefs.genderFilter),
     previewCounted: prefs.notifyPreviewScenes === true,
+    tagButton: prefs.tagButton !== false,
+    askTags: prefs.askTags === true,
     lookbackDays: normalizeLookbackDays(prefs.lookbackDays),
     badgePos: normalizeBadgePos(prefs.badgePos),
     studioBadge: normalizeStudioBadge(prefs.studioBadge),
@@ -392,6 +398,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     followNote: null,
     previewCounted: prefs.previewCounted,
     notifyOn: !notifyMuted(),
+    tagButton: prefs.tagButton,
+    askTags: prefs.askTags,
     pollGenAt: readPollState().genAt,
     owned: new Set(),
     ignoredKind: "scenes",
@@ -712,6 +720,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         overview: state.overview,
         notifyOn: state.notifyOn,
         previewCounted: state.previewCounted,
+        tagButton: state.tagButton,
+        askTags: state.askTags,
         ignored: {
           scenes: ignoredKeys.scenes.length,
           performers: ignoredKeys.performers.length,
@@ -930,6 +940,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (!persistPrefs({ notifyPreviewScenes: patch.previewCounted })) return;
       state.previewCounted = patch.previewCounted;
       rebuildFollow(true);
+    }
+    if (patch.tagButton !== undefined) {
+      if (!persistPrefs({ tagButton: patch.tagButton })) return;
+      state.tagButton = patch.tagButton;
+      // 关掉按钮等于不用标签筛选：规则一起清掉，否则列表还被筛着却找不到取消入口
+      if (!patch.tagButton) state.tags = newTagRules();
+    }
+    if (patch.askTags !== undefined) {
+      if (!persistPrefs({ askTags: patch.askTags })) return;
+      state.askTags = patch.askTags;
     }
     if (patch.badgePos !== undefined) {
       if (!persistPrefs({ badgePos: patch.badgePos })) return;
@@ -1728,7 +1748,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         searched.map((item) => item.tags),
         state.tags,
       ),
-      showTags: sortable,
+      // 列表类视图才吃标签规则；规则仍生效时按钮不藏，否则找不到取消入口
+      showTags: state.tagButton && (sortable || isTagActive(state.tags)),
       selecting: picker.isOn(),
       sortDisabled: !sortable,
     });

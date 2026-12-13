@@ -13,9 +13,11 @@ import {
   findPerformer,
   isTpdb,
   sceneList,
+  searchTag,
   studioTree,
   type SceneQueryInput,
   type SourcePerformer,
+  type SourceScene,
 } from "../../api/box";
 import type { SourceBox } from "../../domain/source";
 import { createMirrorData, type DiscoverSource } from "../../api/mirror-data";
@@ -40,6 +42,7 @@ import {
 } from "../../domain/panel-window";
 import { fromSourceScene, type SceneItem } from "../../domain/scene";
 import { SCAN_TOTAL_BUDGET_MS, createScanBudget } from "../../domain/scan-budget";
+import { isTagActive, sourceTagPlan, type TagRules, tagKey } from "../../domain/tags";
 
 export type PanelKind = "performer" | "studio";
 
@@ -57,6 +60,8 @@ export interface PanelSourceState {
   stopped: PanelStop | null;
   /** 源本身不支持这类查询（TPDB 的工作室过滤）：不算错误，也不计入已扫源数 */
   unsupported: boolean;
+  /** 「带标签问源站」时源上缺少的「必须有」标签（这个源被跳过） */
+  missingTags: string[];
   pages: number;
 }
 
@@ -79,6 +84,12 @@ export interface PanelResult {
 export interface PanelLoadHooks {
   /** 已扫完的源数 / 需要扫的源数 */
   onProgress?: (done: number, total: number) => void;
+}
+
+/** 「发现」tab 的标签筛选：规则与「交源站」开关（设置页同一份偏好） */
+export interface PanelTagOptions {
+  rules: TagRules;
+  askTags: boolean;
 }
 
 export interface PerformerCandidate {
@@ -196,6 +207,74 @@ interface ScanOutcome {
   pages: number;
 }
 
+/**
+ * 标签名 → 源上 tag id 的缓存（按端点；"" = 源上没有这个标签）。
+ * 标签词典跨演员 / 工作室复用，同一会话内只问一次。
+ */
+const tagIdCache = new Map<string, Map<string, string>>();
+
+function tagIdMap(endpoint: string): Map<string, string> {
+  let map = tagIdCache.get(endpoint);
+  if (map === undefined) {
+    map = new Map();
+    tagIdCache.set(endpoint, map);
+  }
+  return map;
+}
+
+/** 从已加载的场景里学标签 id：正常使用能省掉 searchTag，也避开词典搜不到的情况 */
+function rememberTagIds(endpoint: string, scenes: readonly SourceScene[]): void {
+  const map = tagIdMap(endpoint);
+  for (const scene of scenes) {
+    for (const tag of scene.tags) {
+      const key = tagKey(tag.name);
+      if (key === "" || tag.id === "") continue;
+      // 词典里记过「源上没有」的，被场景里的真实 id 覆盖掉
+      const existing = map.get(key);
+      if (existing === undefined || existing === "") map.set(key, tag.id);
+    }
+  }
+}
+
+/** 「必须有」的标签在某个源上的 id（解析不到的记空串，下次不再问） */
+async function resolveTagIds(
+  box: SourceBox,
+  rules: TagRules,
+  deadline: number,
+): Promise<Record<string, string>> {
+  const map = tagIdMap(box.endpoint);
+  const keys = Object.keys(rules.inc);
+  await Promise.all(
+    keys.map(async (key) => {
+      if (map.has(key)) return;
+      const left = deadline - Date.now();
+      if (left <= 0) return;
+      try {
+        const found = await searchTag(box, rules.inc[key] ?? key, {
+          ctx: sourceCtx,
+          timeoutMs: Math.min(tabPageTimeout(), left),
+          budgetMs: left,
+          limit: 10,
+        });
+        // 只认同名或别名（词典搜索很宽，取第一条会拿到完全无关的标签）
+        const hit =
+          found.find(
+            (tag) => tagKey(tag.name) === key || tag.aliases.some((a) => tagKey(a) === key),
+          ) ?? null;
+        map.set(key, hit?.id ?? "");
+      } catch {
+        // 词典查询失败：留空，下次规则变化时再试
+      }
+    }),
+  );
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    const id = map.get(key);
+    if (id !== undefined && id !== "") out[key] = id;
+  }
+  return out;
+}
+
 async function scanSource(
   box: SourceBox,
   kind: PanelKind,
@@ -203,6 +282,7 @@ async function scanSource(
   window: PanelWindow,
   owned: Map<string, string[]>,
   deadline: number,
+  tags: SceneQueryInput["tags"] | undefined,
 ): Promise<ScanOutcome> {
   const budget = createScanBudget(Date.now, { deadline });
   const seen = new Map<string, SceneItem>();
@@ -225,6 +305,7 @@ async function scanSource(
       }
       const input: SceneQueryInput = {
         ...filter,
+        ...(tags === undefined ? {} : { tags }),
         sort: "DATE",
         direction: "DESC",
         page,
@@ -239,6 +320,7 @@ async function scanSource(
           timeoutMs: budget.pageTimeout(),
           budgetMs: budget.remaining(),
         });
+        if (!isTpdb(box)) rememberTagIds(box.endpoint, result.scenes);
         for (const scene of result.scenes) {
           const item = fromSourceScene(scene, host);
           if (!withinPanelWindow(item, window)) continue;
@@ -277,6 +359,7 @@ export async function loadPanel(
   kind: PanelKind,
   id: string,
   hooks: PanelLoadHooks = {},
+  tags: PanelTagOptions | null = null,
 ): Promise<PanelResult> {
   const today = todayIso();
   const [entity, sources, settings, ownedKeys] = await Promise.all([
@@ -294,7 +377,8 @@ export async function loadPanel(
   const deadline = Date.now() + SCAN_TOTAL_BUDGET_MS;
 
   const states: PanelSourceState[] = [];
-  const linked: { index: number; box: SourceBox; ids: string[] }[] = [];
+  const linked: { index: number; box: SourceBox; ids: string[]; tags?: SceneQueryInput["tags"] }[] =
+    [];
 
   for (const source of sources) {
     const box: SourceBox = source;
@@ -313,6 +397,7 @@ export async function loadPanel(
       error: null,
       stopped: null,
       unsupported: false,
+      missingTags: [],
       pages: 0,
     };
     // TPDB 的 stash-box 兼容层没有工作室过滤：有这个源时不报错，只是说明不支持
@@ -321,15 +406,27 @@ export async function loadPanel(
       states.push(state);
       continue;
     }
+    // 「必须有」的标签交源站：源上缺标签就跳过它并说清原因（TPDB 仍旧本地筛）
+    let criterion: SceneQueryInput["tags"] | undefined;
+    if (tags !== null && tags.askTags && isTagActive(tags.rules) && !isTpdb(box)) {
+      const resolved = await resolveTagIds(box, tags.rules, deadline);
+      const plan = sourceTagPlan(tags.rules, resolved);
+      if (plan.skip) {
+        state.missingTags = plan.missing;
+        states.push(state);
+        continue;
+      }
+      criterion = plan.criterion ?? undefined;
+    }
     states.push(state);
-    if (ids.length > 0) linked.push({ index: states.length - 1, box, ids });
+    if (ids.length > 0) linked.push({ index: states.length - 1, box, ids, tags: criterion });
   }
 
   let done = 0;
   hooks.onProgress?.(0, linked.length);
   await Promise.all(
-    linked.map(async ({ index, box, ids }) => {
-      const outcome = await scanSource(box, kind, ids, window, owned, deadline);
+    linked.map(async ({ index, box, ids, tags: criterion }) => {
+      const outcome = await scanSource(box, kind, ids, window, owned, deadline, criterion);
       const state = states[index];
       if (state !== undefined) {
         state.items = outcome.items;

@@ -8,6 +8,7 @@ import {
   isTagActive,
   newTagRules,
   setTagsAll,
+  sourceTagPlan,
   tagKey,
   tagMatches,
   tagState,
@@ -121,5 +122,56 @@ describe("面板列表", () => {
     const options = collectTags([["A", "B"]], rules);
     expect(options.find((o) => o.name === "A")?.state).toBe("inc");
     expect(options.find((o) => o.name === "B")?.state).toBe("exc");
+  });
+});
+
+describe("「必须有」交源站", () => {
+  it("没有必须有标签：不交源站（只看排除时仍旧本地筛）", () => {
+    let rules = cycleTag(newTagRules(), "ab");
+    rules = cycleTag(rules, "ab");
+    expect(rules.exc.ab).toBe("ab");
+    expect(sourceTagPlan(rules, {})).toEqual({ skip: false, missing: [], criterion: null });
+  });
+
+  it("解析到 id：INCLUDES；多选且 all 时 INCLUDES_ALL", () => {
+    let rules = cycleTag(newTagRules(), "A");
+    rules = cycleTag(rules, "B");
+    expect(sourceTagPlan(rules, { a: "t1", b: "t2" })).toEqual({
+      skip: false,
+      missing: [],
+      criterion: { value: ["t1", "t2"], modifier: "INCLUDES" },
+    });
+    rules = setTagsAll(rules, true);
+    expect(sourceTagPlan(rules, { a: "t1", b: "t2" }).criterion).toEqual({
+      value: ["t1", "t2"],
+      modifier: "INCLUDES_ALL",
+    });
+  });
+
+  it("源上没有这个标签：跳过并给出名字", () => {
+    const rules = cycleTag(newTagRules(), "巨乳");
+    expect(sourceTagPlan(rules, {})).toEqual({
+      skip: true,
+      missing: ["巨乳"],
+      criterion: null,
+    });
+  });
+
+  it("all 模式凑不齐：跳过并只列缺少的那几个", () => {
+    let rules = cycleTag(newTagRules(), "A");
+    rules = setTagsAll(cycleTag(rules, "B"), true);
+    const plan = sourceTagPlan(rules, { a: "t1" });
+    expect(plan.skip).toBe(true);
+    expect(plan.missing).toEqual(["B"]);
+  });
+
+  it("any 模式只需解析到一个，其余缺的照常本地筛", () => {
+    let rules = cycleTag(newTagRules(), "A");
+    rules = cycleTag(rules, "B");
+    expect(sourceTagPlan(rules, { a: "t1" })).toEqual({
+      skip: false,
+      missing: [],
+      criterion: { value: ["t1"], modifier: "INCLUDES" },
+    });
   });
 });

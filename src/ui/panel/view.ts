@@ -9,10 +9,19 @@ import { tc } from "../../core/i18n";
 import { panelWindowLabel } from "../../domain/panel-window";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { SCAN_MAX_PAGES } from "../../domain/scan-budget";
+import {
+  collectTags,
+  isTagActive,
+  newTagRules,
+  type TagRules,
+  tagMatches,
+} from "../../domain/tags";
+import { readPagePrefs } from "../../store/page-prefs";
 import { panelCardGrid } from "../components/tab-cards";
 import { openDialog } from "../dialogs/base";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
+import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
 import { errorBox, loadingBox, sectionHead, stateBox } from "../views/shared";
 import {
   findPerformerCandidates,
@@ -63,10 +72,36 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   let progress: { done: number; total: number } | null = null;
   let hostFilter = "";
 
+  // 标签筛选：按钮显示与「交源站」都读发现页同一份设备偏好（设置页写法在这一页之外）
+  const prefs = readPagePrefs();
+  const tagButtonOn = prefs.tagButton !== false;
+  const askTagsOn = prefs.askTags === true;
+  let rules: TagRules = newTagRules();
+  /** 上次带标签问源站时「必须有」的签名：规则变了才重查 */
+  let loadedSig = "";
+  let reloadTimer = 0;
+
+  const includeSig = (): string =>
+    (rules.all ? "1|" : "0|") + Object.keys(rules.inc).sort().join("|");
+
   const root = el("div", "ssd-panel");
   const status = el("div", "ssd-panel-status");
+  const bar = el("div", "ssd-panel-bar ssd-panel-toolbar");
+  const sourceSlot = el("span", "ssd-panel-srcslot");
+  const tagFilter: TagFilterHandle | null = tagButtonOn
+    ? mountTagFilter({
+        onRules: (next) => {
+          rules = next;
+          renderToolbar();
+          renderBody();
+          scheduleTagReload();
+        },
+      })
+    : null;
+  if (tagFilter !== null) bar.appendChild(tagFilter.el);
+  bar.appendChild(sourceSlot);
   const body = el("div", "ssd-panel-body");
-  root.append(status, body);
+  root.append(status, bar, body);
   clear(pane);
   pane.appendChild(root);
 
@@ -103,10 +138,68 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         if (source.error !== null) {
           status.appendChild(statusItem(source.name + "：" + source.error, "error"));
         }
+        if (source.missingTags.length > 0) {
+          status.appendChild(
+            statusItem(
+              tc(
+                source.name + "：缺少标签「" + source.missingTags.join("、") + "」· 已跳过",
+                source.name + ": no tag " + source.missingTags.join(", ") + " · skipped",
+              ),
+              "warn",
+            ),
+          );
+        }
       }
     }
 
     if (error !== null) status.appendChild(statusItem(error, "error"));
+  }
+
+  /** 当前源过滤之后的场景（标签筛选之前，标签面板的计数取这一层） */
+  function hostFiltered(): SceneItem[] {
+    if (result === null) return [];
+    return hostFilter === ""
+      ? result.items
+      : result.items.filter((item) => item.host === hostFilter);
+  }
+
+  function tagFiltering(): boolean {
+    return tagFilter !== null && isTagActive(rules);
+  }
+
+  /** 规则变了：带标签问过源站的那一轮作废，防抖后带新规则重查（排除仍旧本地筛） */
+  function scheduleTagReload(): void {
+    if (!askTagsOn) return;
+    const sig = includeSig();
+    if (sig === loadedSig) return;
+    window.clearTimeout(reloadTimer);
+    reloadTimer = window.setTimeout(() => {
+      reloadTimer = 0;
+      if (destroyed || includeSig() === loadedSig) return;
+      void load(true);
+    }, 600);
+  }
+
+  function renderToolbar(): void {
+    clear(sourceSlot);
+    const current = result;
+    const linkedSources =
+      current === null
+        ? []
+        : current.sources.filter((source) => source.ids.length > 0 && !source.unsupported);
+    if (current !== null && linkedSources.length > 1) {
+      sourceSlot.appendChild(sourceFilterControl(linkedSources));
+    }
+    if (tagFilter !== null) {
+      tagFilter.update({
+        rules,
+        options: collectTags(
+          hostFiltered().map((item) => item.tags),
+          rules,
+        ),
+      });
+    }
+    bar.hidden = sourceSlot.childElementCount === 0 && tagFilter === null;
   }
 
   function sourceStates(sources: readonly PanelSourceState[]): HTMLElement {
@@ -118,9 +211,17 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       chip.classList.toggle("is-error", source.error !== null);
       const state = source.unsupported
         ? tc("不支持按工作室查询", "studio queries unsupported")
-        : (source.error ?? (linked ? tc("已关联", "linked") : tc("未关联", "not linked")));
+        : source.missingTags.length > 0
+          ? tc("缺少标签 · 已跳过", "tag missing · skipped")
+          : (source.error ?? (linked ? tc("已关联", "linked") : tc("未关联", "not linked")));
       chip.textContent = source.name + "：" + state;
       if (source.error !== null) chip.title = source.error;
+      else if (source.missingTags.length > 0) {
+        chip.title = tc(
+          "源上缺少标签「" + source.missingTags.join("、") + "」",
+          "Source has no tag " + source.missingTags.join(", "),
+        );
+      }
       row.appendChild(chip);
     }
     return row;
@@ -153,8 +254,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     return box;
   }
 
-  function sourceFilter(sources: readonly PanelSourceState[]): HTMLElement {
-    const bar = el("div", "ssd-panel-bar");
+  function sourceFilterControl(sources: readonly PanelSourceState[]): HTMLElement {
     const label = el("label", "ssd-panel-filter");
     const text = el("span", "ssd-panel-filter-label");
     text.textContent = tc("源", "Source");
@@ -176,12 +276,12 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       renderBody();
     });
     label.append(text, select);
-    bar.appendChild(label);
-    return bar;
+    return label;
   }
 
   function renderBody(): void {
     clear(body);
+    renderToolbar();
 
     if (loading) {
       body.appendChild(loadingBox(tc("正在扫描源站…", "Scanning the sources…")));
@@ -240,14 +340,20 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       return;
     }
 
-    if (linkedSources.length > 1) body.appendChild(sourceFilter(linkedSources));
+    const wanted = hostFiltered();
+    const tagOn = tagFiltering();
+    const shown = tagOn ? wanted.filter((item) => tagMatches(item.tags, rules)) : wanted;
 
-    const wanted =
-      hostFilter === "" ? current.items : current.items.filter((item) => item.host === hostFilter);
-    const published = wanted.filter((item) => !isPreview(item, current.today));
-    const previews = wanted.filter((item) => isPreview(item, current.today));
+    const published = shown.filter((item) => !isPreview(item, current.today));
+    const previews = shown.filter((item) => isPreview(item, current.today));
 
     if (published.length === 0 && previews.length === 0) {
+      if (tagOn && wanted.length > 0) {
+        body.appendChild(
+          stateBox(tc("没有符合标签筛选的新作品", "No new scenes match the tag filter")),
+        );
+        return;
+      }
       const failed = linkedSources.every((source) => source.error !== null);
       body.appendChild(
         failed
@@ -281,27 +387,33 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     }
   }
 
-  async function load(): Promise<void> {
+  async function load(keepHost = false): Promise<void> {
     const current = ++seq;
     loading = true;
     error = null;
     result = null;
     progress = null;
-    hostFilter = "";
+    if (!keepHost) hostFilter = "";
     renderStatus();
     renderBody();
 
     try {
-      const next = await loadPanel(kind, id, {
-        onProgress: (done, total) => {
-          if (current !== seq) return;
-          progress = { done, total };
-          renderStatus();
+      const next = await loadPanel(
+        kind,
+        id,
+        {
+          onProgress: (done, total) => {
+            if (current !== seq) return;
+            progress = { done, total };
+            renderStatus();
+          },
         },
-      });
+        tagFilter === null ? null : { rules, askTags: askTagsOn },
+      );
       if (current !== seq || destroyed) return;
       result = next;
       loading = false;
+      loadedSig = includeSig();
     } catch (cause) {
       if (current !== seq || destroyed) return;
       loading = false;
@@ -457,17 +569,21 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   }
 
   const relabel = (): void => {
+    tagFilter?.relabel();
     renderStatus();
     renderBody();
   };
   window.addEventListener("ssd:locale-changed", relabel);
 
+  renderToolbar();
   void load();
 
   return () => {
     destroyed = true;
     seq += 1;
+    window.clearTimeout(reloadTimer);
     window.removeEventListener("ssd:locale-changed", relabel);
+    tagFilter?.destroy();
     clear(pane);
   };
 }

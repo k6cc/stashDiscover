@@ -99,6 +99,52 @@ export interface TagOption {
   state: TagState;
 }
 
+export interface SourceTagPlan {
+  /** 这个源上不可能有结果（「必须有」的标签一个都解析不到，或 all 模式凑不齐） */
+  skip: boolean;
+  /** 源上缺少的标签显示名（skip 时用来写清原因） */
+  missing: string[];
+  /** 交源站的条件；null = 不带标签查（只靠本地筛，含「排除」） */
+  criterion: { value: string[]; modifier: "INCLUDES" | "INCLUDES_ALL" } | null;
+}
+
+/**
+ * 「必须有」的标签 → 源站条件。
+ *
+ * `ids` 是「标签 key → 该源上的 tag id」；解析不到记空串（或不存在）。
+ * 「排除」不交源站，仍旧本地筛（与原版设置说明一致）；TPDB 由调用方直接跳过。
+ * all 模式要求凑齐全部「必须有」的标签，凑不齐就跳过这个源（不静默）。
+ */
+export function sourceTagPlan(rules: TagRules, ids: Record<string, string>): SourceTagPlan {
+  const keys = Object.keys(rules.inc);
+  if (keys.length === 0) return { skip: false, missing: [], criterion: null };
+  const known = keys
+    .map((key) => ids[key])
+    .filter((id): id is string => typeof id === "string" && id !== "");
+  if (known.length === 0) {
+    return {
+      skip: true,
+      missing: keys.map((key) => rules.inc[key] ?? key),
+      criterion: null,
+    };
+  }
+  if (rules.all && known.length < keys.length) {
+    return {
+      skip: true,
+      missing: keys.filter((key) => !ids[key]).map((key) => rules.inc[key] ?? key),
+      criterion: null,
+    };
+  }
+  return {
+    skip: false,
+    missing: [],
+    criterion: {
+      value: known,
+      modifier: rules.all && known.length > 1 ? "INCLUDES_ALL" : "INCLUDES",
+    },
+  };
+}
+
 /**
  * 面板列表：只统计传进来的场景（调用方传「搜索之后、标签之前」那一批）。
  * 已选但这一批里没有的标签排最前（计数 0），否则用户取消不掉；

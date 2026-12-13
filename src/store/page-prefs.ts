@@ -19,6 +19,8 @@ export interface PagePrefs {
   /** 发现演员的子源：local / co / hot（旧实现同名键） */
   perfSrc?: string;
   tagButton?: boolean;
+  /** 「发现」tab 把「必须有」的标签交给源站筛选（默认关） */
+  askTags?: boolean;
   /** 累计热度的发行时间范围（天；0 = 不限） */
   popRange?: number;
   /** 性别偏好（P11 设置页接线，当前只有默认值） */

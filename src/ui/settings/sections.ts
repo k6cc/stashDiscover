@@ -572,6 +572,58 @@ function genderBox(ctx: ViewContext): HTMLElement {
   return box;
 }
 
+/** 筛选：标签按钮显示 / 「必须有」标签交源站（原版两行 + 两段说明） */
+function filterBox(ctx: ViewContext): HTMLElement {
+  const box = settingBox();
+
+  const tagBtn = settingRow(
+    tc(
+      "演员 / 工作室「发现」标签显示「标签」筛选按钮",
+      "Show the tag-filter button on the performer/studio Discover tab",
+    ),
+  );
+  tagBtn.control.appendChild(
+    switchToggle(
+      ctx.settings.tagButton,
+      (on) => ctx.onSettings({ tagButton: on }),
+      tc("显示标签筛选按钮", "Show tag-filter button"),
+    ),
+  );
+  box.appendChild(tagBtn.row);
+  box.appendChild(
+    hint(
+      tc(
+        "只筛本地已经拉到的场景，不额外请求源站。关掉后按钮与已选标签一起收起。",
+        "Filters already-fetched scenes only — no extra source requests. Turning it off also clears the active tag rules.",
+      ),
+    ),
+  );
+
+  const ask = settingRow(
+    tc(
+      "「发现」标签把「必须有」的标签交给源站筛选",
+      "Ask the stash-box for the must-have tags on the Discover tab",
+    ),
+  );
+  ask.control.appendChild(
+    switchToggle(
+      ctx.settings.askTags,
+      (on) => ctx.onSettings({ askTags: on }),
+      tc("把必须有标签交给源站", "Ask the source for must-have tags"),
+    ),
+  );
+  box.appendChild(ask.row);
+  box.appendChild(
+    hint(
+      tc(
+        "开着时：还没拉全窗口的一页页结果会带标签重问源站（「必须有」→ 源端筛，「排除」→ 本地筛）；源上没有这个标签就跳过它并写清原因。ThePornDB 不认这套，仍旧本地筛。",
+        "When on, a tab that hasn't loaded the whole range asks the stash-box again with the tags (must-have → source-side, excluded → filtered here). A source without the tag is skipped and said so. ThePornDB keeps filtering locally.",
+      ),
+    ),
+  );
+  return box;
+}
+
 /** 场景卡角标：默认位置 / 工作室角标 / 时长角标（原版三行） */
 function badgeBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
@@ -730,6 +782,9 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   appendLookbackRows(general, ctx);
   appendGeneralRows(general, ctx);
   wrap.appendChild(general);
+
+  wrap.appendChild(sectionTitle(tc("筛选", "Filters")));
+  wrap.appendChild(filterBox(ctx));
 
   wrap.appendChild(sectionTitle(tc("场景卡角标", "Scene card badges")));
   wrap.appendChild(badgeBox(ctx));

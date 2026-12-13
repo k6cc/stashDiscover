@@ -262,11 +262,48 @@ export function isTpdb(box: SourceBox): boolean {
 export interface SceneQueryInput {
   performers?: { value: string[]; modifier: "INCLUDES" };
   studios?: { value: string[]; modifier: "INCLUDES" };
+  /** 标签条件：只有非 TPDB 的源认这套（「必须有」才交源站） */
+  tags?: { value: string[]; modifier: "INCLUDES" | "INCLUDES_ALL" | "EXCLUDES" };
   date?: { value: string; modifier: "GREATER_THAN" };
   sort?: string;
   direction?: "ASC" | "DESC";
   page?: number;
   per_page?: number;
+}
+
+export interface SourceTag {
+  id: string;
+  name: string;
+  aliases: string[];
+}
+
+/**
+ * 源站标签词典：按名字查 tag id（stash-box 的 `searchTag`）。
+ * 词典搜索很宽，调用方要按 name / aliases 再核对一次。
+ * TPDB 不认这套，直接返回空表，由调用方继续本地筛。
+ */
+export async function searchTag(
+  box: SourceBox,
+  term: string,
+  options: SideCallOptions & { limit?: number },
+): Promise<SourceTag[]> {
+  const wanted = term.trim();
+  if (wanted === "" || isTpdb(box)) return [];
+  const data = await callBoxGql<{ searchTag?: unknown }>(
+    box,
+    "query($t:String!,$n:Int){searchTag(term:$t,limit:$n){id name aliases}}",
+    { t: wanted, n: options.limit ?? 10 },
+    options,
+  );
+  return list<{ id?: unknown; name?: unknown; aliases?: unknown }>(data.searchTag)
+    .map((tag) => ({
+      id: String(tag?.id ?? ""),
+      name: text(tag?.name),
+      aliases: list<unknown>(tag?.aliases)
+        .map((alias) => text(alias))
+        .filter((x) => x !== ""),
+    }))
+    .filter((tag) => tag.id !== "");
 }
 
 /** 场景列表：非 TPDB 走 GraphQL，TPDB 走 REST（按能力表选路） */

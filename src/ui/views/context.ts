@@ -36,6 +36,10 @@ export interface SettingsViewState {
   overview: OverviewLayout;
   notifyOn: boolean;
   previewCounted: boolean;
+  /** 标签筛选按钮是否显示（发现页工具栏与「发现」tab） */
+  tagButton: boolean;
+  /** 「发现」tab 是否把「必须有」的标签交给源站筛选 */
+  askTags: boolean;
   ignored: { scenes: number; performers: number };
 }
 
@@ -49,6 +53,8 @@ export interface SettingsPatch {
   overview?: OverviewLayout;
   notifyOn?: boolean;
   previewCounted?: boolean;
+  tagButton?: boolean;
+  askTags?: boolean;
 }
 
 export interface MirrorInfo {
