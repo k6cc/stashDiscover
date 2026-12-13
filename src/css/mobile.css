@@ -220,6 +220,18 @@
 }
 
 @media (max-width: 560px) {
+  /* 多选条：按钮变多后允许折行，别把「已选 N 项」挤出视口 */
+  .ssd-dp-selbar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .ssd-dp-selact {
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+
   /* 场景弹窗动作行：按按钮数分列（4 颗 = 2×2，5 颗 = 3+2） */
   .ssd-modal-acts {
     display: grid;
