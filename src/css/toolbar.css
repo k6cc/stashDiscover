@@ -371,6 +371,12 @@
   opacity: 0.65;
 }
 
+/* 批量入库进行中：计数位换成进度（原版同款） */
+.ssd-dp-selprog {
+  font-size: 13px;
+  color: var(--ssd-accent);
+}
+
 /* 图标按钮（× / 全选）：与常态工具栏控件同高 34 */
 .ssd-dp-selicon {
   width: 34px;
