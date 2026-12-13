@@ -61,6 +61,8 @@ export interface ToolbarEvents {
 
 export interface ToolbarHandle {
   el: HTMLElement;
+  /** 把多选条挂进工具栏（原版同位置：标签按钮之后、控件组之前） */
+  mountSelbar(node: HTMLElement): void;
   update(state: ToolbarState): void;
   relabel(): void;
   destroy(): void;
@@ -234,6 +236,8 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
 
   function syncCollapse(): void {
     if (!bar.isConnected || bar.clientWidth < 1) return;
+    // 原版：多选态在窄屏一律用收起布局（搜索 + 标签 + 更多，多选条落到下一行）
+    const forced = state?.selecting === true && window.innerWidth <= 560;
     const computed = getComputedStyle(bar);
     const padX =
       (Number.parseFloat(computed.paddingLeft) || 0) +
@@ -243,7 +247,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     const avail = bar.clientWidth - padX;
     const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
     const need = SEARCH_MIN_WIDTH + gap + tagWidth + toolsNaturalWidth();
-    const collapse = need > avail + 0.5;
+    const collapse = forced || need > avail + 0.5;
     if (collapse === bar.classList.contains("is-collapsed")) {
       if (!collapse) setOpen(false);
       return;
@@ -348,6 +352,9 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
 
   return {
     el: bar,
+    mountSelbar(node) {
+      bar.insertBefore(node, tools);
+    },
     update(next) {
       state = next;
       if (search.value !== next.search) {
@@ -366,16 +373,22 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       bar.classList.toggle("is-selecting", next.selecting);
       selectButton.classList.toggle("on", next.selecting);
       selectButton.setAttribute("aria-pressed", next.selecting ? "true" : "false");
-      // 多选态下这些控件会换掉「这一屏装的是哪些片」：一律禁用
-      search.disabled = next.selecting;
+      // 原版：多选态入口按钮变成「退出多选」，窄屏点开「更多」时也能退
+      const selectTip = next.selecting
+        ? tc("退出多选（Esc）", "Exit selection (Esc)")
+        : tc("多选", "Select");
+      selectButton.title = selectTip;
+      selectButton.setAttribute("aria-label", selectTip);
+      // 搜索 / 标签 / 「更多」多选态照常可用（搜索是找不在当前页条目的唯一入口）；
+      // 排序 / 每页 / 卡片大小 / 数据源会换掉这一屏装的是哪些片，一律禁用。
       sort.disabled = next.selecting || next.sortDisabled === true;
       perPage.disabled = next.selecting;
       csize.disabled = next.selecting;
-      more.disabled = next.selecting;
-      tagFilter.setDisabled(next.selecting);
       tagFilter.el.hidden = !next.showTags;
       tagFilter.update({ rules: next.tags, options: next.tagOptions });
       if (sourceSelect !== null) sourceSelect.disabled = next.selecting;
+      // 进多选收起「更多」：否则窄屏一进来先看到半排置灰控件
+      if (next.selecting) setOpen(false);
       syncSourceSelect();
       syncCollapse();
     },

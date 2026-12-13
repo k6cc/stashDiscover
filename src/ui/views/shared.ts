@@ -27,6 +27,14 @@ export interface GridOptions {
   csize?: number;
 }
 
+/**
+ * 卡片 / 列表行上挂的原始条目（原版 `__ssdItem` 同款）：
+ * 多选「全选本页」与「本页 N 项」直接回读眼前这批，避开各视图自己的过滤差异。
+ */
+export interface ItemNode extends HTMLElement {
+  __ssdItem?: SceneItem;
+}
+
 export function cardGrid(
   items: readonly SceneItem[],
   ctx: ViewContext,
@@ -38,22 +46,22 @@ export function cardGrid(
   grid.dataset.studioBadge = ctx.studioBadge;
   grid.dataset.durBadge = ctx.durationBadge;
   for (const item of items) {
-    grid.appendChild(
-      buildSceneCard({
-        item,
-        selecting: ctx.selecting,
-        selected: ctx.isSelected(item),
-        onOpen: ctx.onOpen,
-        onToggleSelect: ctx.onToggleSelect,
-        onPerformer: (sceneItem, performerId) => ctx.onPerformer(sceneItem, performerId),
-        unread: ctx.isFollowUnread(item),
-        isFollowed: (performer) => ctx.isFollowed(performer),
-        onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
-        onIgnore: (sceneItem) => ctx.onIgnore(sceneItem),
-        ...(options.showRank === true ? { showRank: true } : {}),
-        today: ctx.today,
-      }),
-    );
+    const card = buildSceneCard({
+      item,
+      selecting: ctx.selecting,
+      selected: ctx.isSelected(item),
+      onOpen: ctx.onOpen,
+      onToggleSelect: ctx.onToggleSelect,
+      onPerformer: (sceneItem, performerId) => ctx.onPerformer(sceneItem, performerId),
+      unread: ctx.isFollowUnread(item),
+      isFollowed: (performer) => ctx.isFollowed(performer),
+      onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
+      onIgnore: (sceneItem) => ctx.onIgnore(sceneItem),
+      ...(options.showRank === true ? { showRank: true } : {}),
+      today: ctx.today,
+    }) as ItemNode;
+    card.__ssdItem = item;
+    grid.appendChild(card);
   }
   return grid;
 }
@@ -66,8 +74,9 @@ export function sceneRows(
   const rows = el("div", "ssd-dp-rows is-list");
   rows.dataset.csize = String(ctx.csize);
   for (const item of items) {
-    const row = el("article", "ssd-dp-row");
+    const row = el("article", "ssd-dp-row") as ItemNode;
     row.dataset.key = `${item.host}:${item.id}`;
+    row.__ssdItem = item;
     const selected = ctx.isSelected(item);
     row.classList.toggle("is-selecting", ctx.selecting);
     row.classList.toggle("is-selected", selected);

@@ -131,6 +131,7 @@ import {
   computePaged,
   errorBox,
   filterScenes,
+  type ItemNode,
   loadingBox,
   pagedScenes,
   sceneRows,
@@ -344,6 +345,15 @@ function prefsNow(): {
 export function mountShell(host: HTMLElement, options: ShellOptions = {}): ShellHandle {
   clear(host);
   setDiscoverActive(true);
+  // 多选工具条要吸顶：与原版一致，量 Stash 固定顶栏高度写进 --ssd-stick-top
+  const syncStickTop = (): void => {
+    const nav = document.querySelector<HTMLElement>(".navbar.fixed-top, .navbar");
+    const pinned = nav !== null && getComputedStyle(nav).position === "fixed";
+    const top = pinned && nav !== null ? Math.round(nav.getBoundingClientRect().height) : 0;
+    document.documentElement.style.setProperty("--ssd-stick-top", `${top}px`);
+  };
+  syncStickTop();
+  window.addEventListener("resize", syncStickTop);
   const prefs = prefsNow();
   const restored = takeReturn(sessionStore(), location.pathname + location.search);
   const restoredView =
@@ -510,29 +520,38 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   });
 
   const selbar = el("div", "ssd-dp-selbar");
+  // 原版同款顺序：× / 计数 / 全选 / 关注 / 已读 / 忽略 / 入库；× 与全选是图标按钮
+  const selExit = el("button", "ssd-dp-selicon", ICONS.close);
   const selCount = el("span", "ssd-dp-selcount");
-  const selAll = el("button", "ssd-dp-selact");
+  const selAll = el("button", "ssd-dp-selicon", ICONS.check);
   const selFollow = el("button", "ssd-dp-selact");
   const selRead = el("button", "ssd-dp-selact");
-  const selImport = el("button", "ssd-dp-selact");
   const selIgnore = el("button", "ssd-dp-selact");
-  const selExit = el("button", "ssd-dp-selact");
+  const selImport = el("button", "ssd-dp-selact primary");
   selAll.type = "button";
   selFollow.type = "button";
   selRead.type = "button";
   selImport.type = "button";
   selIgnore.type = "button";
   selExit.type = "button";
-  selbar.append(selCount, selAll, selFollow, selRead, selImport, selIgnore, selExit);
+  selbar.append(selExit, selCount, selAll, selFollow, selRead, selIgnore, selImport);
   selbar.hidden = true;
   selAll.addEventListener("click", () => {
     if (state.view === "performers") {
       selectAllPerformers();
       return;
     }
-    const items = currentPageItems();
+    // 原版同款：从眼前渲染出的卡 / 行回读本页条目，已全选则整页取消
+    const items = pageSelectItems();
+    if (items.length === 0) return;
+    const keys = items.map((item) => sceneKey(item));
+    if (keys.every((key) => picker.has(key))) {
+      for (const key of keys) selectedScenes.delete(key);
+      picker.unselectAll(keys);
+      return;
+    }
     for (const item of items) selectedScenes.set(sceneKey(item), item);
-    picker.selectAll(items.map((item) => sceneKey(item)));
+    picker.selectAll(keys);
   });
   selFollow.addEventListener("click", () => void batchFollowSelected());
   selRead.addEventListener("click", () => batchReadSelected());
@@ -541,7 +560,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   selExit.addEventListener("click", () => picker.setOn(false));
 
   const content = el("div", "ssd-dp-content");
-  host.append(header.el, tabs, selbar, toolbar.el, content);
+  toolbar.mountSelbar(selbar);
+  host.append(header.el, tabs, toolbar.el, content);
 
   // ── 视图上下文 ──────────────────────────────────────────────────────────
   function currentItemsRaw(): SceneItem[] {
@@ -2861,15 +2881,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return VIEWS.find((view) => view.id === state.view) ?? (VIEWS[0] as ViewDef);
   }
 
-  /** 多选计数用：本页可选项键集（卡片与列表行都带 data-key，原版 pageSelItems 同口径） */
-  function pageSelectKeys(): Set<string> {
-    const keys = new Set<string>();
-    for (const node of document.querySelectorAll<HTMLElement>(
+  /** 本页渲染出来的场景条目（卡片 / 列表行都挂了 __ssdItem，原版 pageSelItems 同口径） */
+  function pageSelectItems(): SceneItem[] {
+    const out: SceneItem[] = [];
+    for (const node of document.querySelectorAll<ItemNode>(
       ".ssd-dp-page .scene-card, .ssd-dp-page .ssd-dp-row",
     )) {
-      const key = node.dataset.key ?? "";
-      if (key !== "") keys.add(key);
+      if (node.__ssdItem !== undefined) out.push(node.__ssdItem);
     }
+    return out;
+  }
+
+  /** 多选计数用：本页可选项键集（场景回读条目，演员按卡上的 data-perf-id） */
+  function pageSelectKeys(): Set<string> {
+    const keys = new Set<string>(pageSelectItems().map((item) => sceneKey(item)));
     if (state.view === "performers") {
       const endpoint = currentEndpoint();
       for (const node of document.querySelectorAll<HTMLElement>(
@@ -2888,6 +2913,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const pageKeys = pageSelectKeys();
     let onList = 0;
     for (const key of picker.keys()) if (pageKeys.has(key)) onList += 1;
+    // 全选按钮兼状态显示：本页都选上后提示语变「取消全选」（原版同款）
+    const allOn = pageKeys.size > 0 && [...pageKeys].every((key) => picker.has(key));
+    selAll.title = allOn
+      ? tc("取消全选", "Deselect this page")
+      : tc("全选本页", "Select this page");
+    selAll.setAttribute("aria-label", selAll.title);
     const offList = Math.max(0, count - onList);
     const sceneN = selectedScenes.size;
     const perfN = selectedPerfs.size;
@@ -2926,14 +2957,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
+    host.classList.toggle("is-selecting", selecting);
     toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
     if (!selecting) {
       if (selectedPerfs.size > 0) selectedPerfs.clear();
       if (selectedScenes.size > 0) selectedScenes.clear();
     }
     if (selecting) {
-      selAll.textContent = tc("全选本页", "Select page");
-      selExit.textContent = tc("退出多选（Esc）", "Exit selection (Esc)");
+      selExit.title = tc("退出多选（Esc）", "Exit selection (Esc)");
+      selExit.setAttribute("aria-label", selExit.title);
+      selFollow.textContent = tc("关注", "Follow");
+      selRead.textContent = tc("已读", "Read");
+      selImport.textContent = tc("入库", "Add");
+      selIgnore.textContent = tc("忽略", "Ignore");
       // 演员动作按子源分流：本地有更新只关注；共同出演 / 热门榜只入库
       const perfView = state.view === "performers";
       const localTab = state.perfSrc === "local";
@@ -2948,10 +2984,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selImport.disabled = perfCount === 0;
       selRead.disabled = sceneCount === 0;
       selIgnore.disabled = sceneCount + perfCount === 0;
-      selFollow.textContent = tc("关注", "Follow");
-      selRead.textContent = tc("已读", "Read");
-      selImport.textContent = tc("加入库", "Add to library");
-      selIgnore.textContent = tc("忽略", "Ignore");
       selFollow.title = tc("关注选中的演员", "Follow the selected performers");
       selRead.title = tc("标记选中的场景为已读", "Mark the selected scenes as read");
       selImport.title = tc("把选中的演员加入库", "Add the selected performers to the library");
@@ -3210,7 +3242,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (state.view === view) return;
     state.view = view;
     state.drill = null;
-    if (view === "settings" && picker.isOn()) picker.setOn(false);
+    if ((view === "settings" || view === "ignored") && picker.isOn()) picker.setOn(false);
     if (!(view in state.sortByView)) state.sortByView[view] = defaultSort(view, prefs.sort);
     if (!(view in state.pageByView)) state.pageByView[view] = 1;
     if (view !== "settings" && state.latest === null && !state.booting) {
@@ -3309,6 +3341,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearTimeout(noteTimer);
       window.clearTimeout(followNoteTimer);
       window.clearTimeout(ignoredSearchTimer);
+      window.removeEventListener("resize", syncStickTop);
       window.removeEventListener("ssd:locale-changed", syncLabels);
       window.removeEventListener(POLL_EVENT, onPollUpdate);
       window.removeEventListener(IGNORE_CHANGED, onIgnoreChanged);
