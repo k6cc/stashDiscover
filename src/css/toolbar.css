@@ -431,21 +431,21 @@
 
 .ssd-tagf-panel {
   position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  left: auto;
+  top: calc(100% + 4px);
+  right: auto;
+  left: 0;
   z-index: 40;
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: min(300px, calc(100vw - 24px));
-  max-height: min(60vh, 460px);
-  padding: 10px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 8%, #111);
-  border: 1px solid var(--ssd-border);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  max-height: min(78vh, 690px);
+  padding: 8px;
+  color: var(--ssd-tx);
+  background: var(--ssd-panel2);
+  border: 0.667px solid var(--ssd-ui3);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
 }
 
 .ssd-tagf-panel[hidden] {
@@ -458,28 +458,36 @@
 
 .ssd-tagf-q {
   width: 100%;
-  padding: 6px 28px 6px 10px;
-  font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
-  border: 1px solid var(--ssd-border);
+  height: 34px;
+  padding: 0 32px 0 10px;
+  font-size: 12.5px;
+  color: var(--ssd-tx);
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-ui3);
   border-radius: 7px;
   outline: none;
 }
 
-.ssd-tagf-mode,
-.ssd-tagf-ask {
+.ssd-tagf-q:focus {
+  border-color: var(--ssd-acc);
+}
+
+.ssd-tagf-q::placeholder {
+  color: var(--ssd-tx3);
+}
+
+.ssd-tagf-mode {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0;
   font-size: 12px;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx);
   cursor: pointer;
   user-select: none;
 }
 
-.ssd-tagf-mode input,
-.ssd-tagf-ask input {
+.ssd-tagf-mode input {
   position: absolute;
   opacity: 0;
   pointer-events: none;
@@ -488,9 +496,9 @@
 .ssd-tagf-switch {
   position: relative;
   flex: none;
-  width: 30px;
-  height: 16px;
-  background: color-mix(in srgb, var(--ssd-fg) 22%, transparent);
+  width: 32px;
+  height: 18px;
+  background: var(--ssd-ui3);
   border-radius: 999px;
   transition: background 0.15s;
 }
@@ -500,58 +508,66 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   background: #fff;
   border-radius: 50%;
   transition: transform 0.15s;
 }
 
-.ssd-tagf-mode input:checked + .ssd-tagf-switch,
-.ssd-tagf-ask input:checked + .ssd-tagf-switch {
-  background: var(--ssd-accent);
+.ssd-tagf-mode input:checked + .ssd-tagf-switch {
+  background: var(--ssd-acc);
 }
 
-.ssd-tagf-mode input:checked + .ssd-tagf-switch::after,
-.ssd-tagf-ask input:checked + .ssd-tagf-switch::after {
+.ssd-tagf-mode input:checked + .ssd-tagf-switch::after {
   transform: translateX(14px);
 }
 
 .ssd-tagf-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   overflow-y: auto;
   min-height: 60px;
-  padding-right: 2px;
+  max-height: 320px;
+  padding: 6px 0 0;
 }
 
 .ssd-tagf-row {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
-  padding: 5px 6px;
-  font-size: 12px;
-  color: var(--ssd-fg);
+  width: 100%;
+  height: 28px;
+  padding: 3px 6px;
+  font-size: 13px;
+  color: var(--ssd-tx);
   text-align: left;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .ssd-tagf-row:hover {
-  background: color-mix(in srgb, var(--ssd-fg) 8%, transparent);
+  background: color-mix(in srgb, var(--ssd-tx) 8%, transparent);
 }
 
 .ssd-tagf-row.is-inc {
-  color: var(--ssd-accent-text);
-  background: color-mix(in srgb, var(--ssd-accent) 12%, transparent);
+  background: rgb(135 154 57 / 22%);
 }
 
 .ssd-tagf-row.is-exc {
-  color: color-mix(in srgb, var(--ssd-fg) 55%, transparent);
-  text-decoration: line-through;
+  background: rgb(216 105 95 / 20%);
+}
+
+.ssd-tagf-row.is-inc .ssd-tagf-mark {
+  color: #879a39;
+}
+
+.ssd-tagf-row.is-exc .ssd-tagf-mark {
+  color: var(--ssd-danger);
 }
 
 .ssd-tagf-mark {
@@ -569,48 +585,43 @@
 
 .ssd-tagf-cnt {
   flex: none;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx);
   font-variant-numeric: tabular-nums;
 }
 
 .ssd-tagf-empty {
   padding: 8px 6px;
   font-size: 12px;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx2);
 }
 
 .ssd-tagf-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ssd-border);
+  padding: 6px 0 0;
+  border-top: 0.667px solid var(--ssd-ui3);
 }
 
 .ssd-tagf-clear {
-  padding: 4px 10px;
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
   font-size: 12px;
-  color: var(--ssd-muted);
-  background: transparent;
-  border: 1px solid var(--ssd-border);
-  border-radius: 6px;
+  color: var(--ssd-tx2);
+  background: var(--ssd-ui);
+  border: 0.667px solid var(--ssd-ui3);
+  border-radius: 7px;
   cursor: pointer;
 }
 
 .ssd-tagf-clear:hover {
-  color: var(--ssd-fg);
-  border-color: var(--ssd-accent);
+  color: var(--ssd-tx);
 }
 
 .ssd-tagf-hint {
+  flex: 1 1 auto;
   font-size: 11px;
   line-height: 1.5;
-  color: color-mix(in srgb, var(--ssd-muted) 85%, transparent);
-}
-
-@media (max-width: 560px) {
-  .ssd-tagf-panel {
-    width: min(86vw, 320px);
-  }
+  color: var(--ssd-tx);
 }
