@@ -82,6 +82,17 @@ export function errorText(kind: ErrorKind): { zh: string; en: string } {
   return TEXTS[kind];
 }
 
+/** 限流文案：源给了 Retry-After 就把秒数带上 */
+export function rateLimitMessage(error: AppError): string {
+  if (error.kind !== "rate-limit") return errorMessage(error.kind);
+  const seconds =
+    error.retryAfterMs === undefined ? null : Math.max(1, Math.ceil(error.retryAfterMs / 1000));
+  if (seconds === null) {
+    return tc("被限流，稍后重试", "Rate limited — try again shortly");
+  }
+  return tc("被限流，" + seconds + " 秒后重试", "Rate limited — retry in " + seconds + "s");
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }

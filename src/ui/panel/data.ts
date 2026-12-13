@@ -29,7 +29,7 @@ import {
   type LocalStudioChildDetail,
 } from "../../api/stash";
 import { hostOf, sameBoxEndpoint } from "../../core/endpoints";
-import { AppError, classifyError, describeError } from "../../core/errors";
+import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import { tabPageTimeout } from "../../core/timeouts";
 import { dedupeByCode } from "../../domain/dedupe";
@@ -120,9 +120,7 @@ function unique(values: readonly string[]): string[] {
 }
 
 function sourceErrorText(error: unknown): string {
-  if (classifyError(error) === "rate-limit") {
-    return tc("被限流，稍后重试", "Rate limited — try again shortly");
-  }
+  if (error instanceof AppError && error.kind === "rate-limit") return rateLimitMessage(error);
   return describeError(error);
 }
 

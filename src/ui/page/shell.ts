@@ -6,7 +6,7 @@
  * （在 ui/views/*）。多选、弹窗、返回原位沿用 P5。
  */
 import { tc } from "../../core/i18n";
-import { AppError, classifyError, describeError } from "../../core/errors";
+import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { appUrl } from "../../core/url";
 import { readSettings } from "../../api/settings";
 import { initPlugin } from "../../api/maintenance";
@@ -1448,7 +1448,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   // ── 刷新（镜像 + 当前视图的源站数据集）──────────────────────────────────
-  function failNote(kind: string, message: string): RefreshNote {
+  function failNote(kind: string, message: string, error: unknown): RefreshNote {
+    if (error instanceof AppError && error.kind === "rate-limit") {
+      return { text: rateLimitMessage(error), tip: message, fail: true };
+    }
     if (kind === "unreachable" && state.latest !== null) {
       return {
         text: tc("连不上服务端 · 本机镜像", "Server unreachable · local mirror"),
@@ -1456,6 +1459,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           "刷新失败：连不上 Stash 服务端（网络中断、反向代理不可用或被拦截）· 现在显示的是本机镜像",
           "Refresh failed: can't reach the Stash server (offline, proxy blocked) · showing the local mirror",
         ),
+        fail: true,
+      };
+    }
+    if (kind === "source") {
+      return {
+        text: tc("源站取数失败", "Source error"),
+        tip: tc("刷新失败：源站取数失败，稍后重试", "Refresh failed: the source returned an error"),
         fail: true,
       };
     }
@@ -1477,6 +1487,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   async function doRefresh(options: { silent?: boolean } = {}): Promise<void> {
     if (data === null || state.refreshing) return;
+    host.classList.remove("is-refresh-fail");
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       state.note = {
         text: tc(
@@ -1485,6 +1496,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         ),
         until: Date.now() + 4_000,
       };
+      showToast({
+        text: tc(
+          "已离线：暂不刷新，继续显示本机镜像",
+          "Offline: refresh skipped, showing the local mirror",
+        ),
+      });
       render();
       return;
     }
@@ -1516,6 +1533,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         text: outcome.added > 0 ? "+" + outcome.added : tc("无新增", "no new"),
         until: Date.now() + REFRESH_NOTE_MS,
       };
+      host.classList.remove("is-refresh-fail");
       if (options.silent !== true) {
         // 刷新当前视图的源站数据集（镜像之外的）
         for (const key of datasetsFor(state.view)) {
@@ -1546,7 +1564,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         };
         state.stale = true;
       } else {
-        state.note = failNote(kind, message);
+        state.note = failNote(kind, message, error);
+        // 手动刷新失败：保留画面但降暗，页头红字；静默失败只走灰字，不降暗
+        if (state.latest !== null) host.classList.add("is-refresh-fail");
       }
     }
     state.refreshDone = 1;

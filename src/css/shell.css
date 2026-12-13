@@ -55,6 +55,15 @@
 
 .ssd-dp-content {
   min-height: 40vh;
+  transition:
+    opacity 0.2s ease,
+    filter 0.2s ease;
+}
+
+/* 手动刷新失败：画面保留但降暗，页头红字；静默失败不加这个类 */
+.ssd-dp-page.is-refresh-fail .ssd-dp-content {
+  opacity: 0.55;
+  filter: saturate(0.8);
 }
 
 .ssd-dp-state {

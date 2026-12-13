@@ -4,7 +4,7 @@
  * 它本身不碰 DOM。
  */
 import { describe, expect, it } from "vitest";
-import { classifyError, errorMessage, AppError } from "../../src/core/errors";
+import { classifyError, errorMessage, rateLimitMessage, AppError } from "../../src/core/errors";
 import { isZh, setLocale, tc } from "../../src/core/i18n";
 import {
   DEFAULT_SETTINGS,
@@ -85,6 +85,17 @@ describe("设置归一化", () => {
     expect(settings.recentDays).toBe("30");
     expect(settings.jackettUrl).toBe("http://x");
     expect(Object.hasOwn(settings, "nope")).toBe(false);
+  });
+});
+
+describe("限流文案", () => {
+  it("有 Retry-After 时带秒数，没有时给通用句", () => {
+    setLocale("zh-CN");
+    expect(rateLimitMessage(new AppError("rate-limit", "x", { retryAfterMs: 7000 }))).toBe(
+      "被限流，7 秒后重试",
+    );
+    expect(rateLimitMessage(new AppError("rate-limit", "x"))).toBe("被限流，稍后重试");
+    expect(rateLimitMessage(new AppError("timeout", "x"))).toBe(errorMessage("timeout"));
   });
 });
 

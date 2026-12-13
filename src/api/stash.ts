@@ -4,7 +4,7 @@
  * 只用 fetch，不引入任何单例：拿不到 HTTP 层错误也统一包成 AppError，
  * UI 侧按 kind 取文案。
  */
-import { AppError, classifyError } from "../core/errors";
+import { AppError, classifyError, parseRetryAfter } from "../core/errors";
 import { appUrl } from "../core/url";
 
 interface GraphQLErrorLike {
@@ -31,9 +31,17 @@ export async function gql<T>(query: string, variables?: Record<string, unknown>)
   }
 
   if (!response.ok) {
+    const retryAfterMs =
+      response.status === 429
+        ? parseRetryAfter(response.headers?.get?.("Retry-After") ?? null)
+        : undefined;
     throw new AppError(
       classifyError({ status: response.status }),
       `graphql: HTTP ${response.status}`,
+      {
+        status: response.status,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+      },
     );
   }
 
