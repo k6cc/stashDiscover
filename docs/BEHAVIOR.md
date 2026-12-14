@@ -1,0 +1,540 @@
+# 详细口径文档
+
+> 目的：把「这个功能到底怎么算」写死，改代码前先对照，评审时可直接引用。
+> 顺序约定：**原版 v2.10.1 的实际行为 > 本文 > 代码注释**。三者不一致时先修代码，
+> 再把结论补回本文；本文没写到的，以代码 + 单测为准，并补一条。
+> 交接背景见 [HANDOVER.md](HANDOVER.md)。
+
+## 0. 口径速查
+
+| 项 | 值 | 位置 |
+|---|---|---|
+| 镜像默认窗口 | 30 天 | `domain/window.ts` |
+| 窗口上限 | 3650 天；0 = 不限 | 同上 |
+| tab 回看窗口默认 | 180 天（0 = 不限，空 = 默认） | 同上 |
+| tab 预告窗口默认 | 7 天（-1 隐藏，0 全部未来） | 同上 |
+| 发现页回看窗口默认 | 30 天（0 = 不限） | `domain/settings-prefs.ts` |
+| 镜像新鲜期 | 12 小时 | `api/mirror-data.ts` |
+| 角标轮询间隔 | 6 小时 | `core/poll.ts` |
+| 已读 TTL | max(7 天, 窗口 + 7 天)；窗口 0 → 10 年 | `store/read.ts` |
+| 已读本机合并写 | 300 ms | 同上 |
+| 已读服务端合并提交 | 1500 ms | 同上 |
+| 忽略合并提交 | 500 ms / 单批 300 KB | `store/ignore.ts` |
+| 每类忽略上限 | 10000 条（按 `at` 淘汰） | `backend/stashDiscover.py` |
+| 共享 meta 单文件上限 | 8 MB | 同上 |
+| `meta_query` 默认/上限 | 96 / 200 行 | 同上 |
+| 找资源结果上限 | 200 条 | 同上 |
+| 每页条数 | 24 / 48 / 96（默认 24） | `domain/list.ts` |
+| 五项显示上限默认 | 2 / 2 / 2 / 6 / 6（范围 1–10） | `domain/settings-prefs.ts` |
+| 发现页超时 | 20 s / 重查询 35 s | `core/timeouts.ts` |
+| tab 超时 | 单页 15 s / 总预算 45 s / 单源 50 页 | `core/scan-budget.ts` |
+| 单次调用总预算 | 45 s | `core/timeouts.ts` |
+| 端点探测 | 单次 8 s；坏端点 10 分钟不再试 | 同上 |
+| 429 重试 | 最多 2 次（单次调用最多 3 个请求） | `core/ratelimit.ts` |
+| 退避 | 2 s / 4 s；`Retry-After` 上限 15 s | 同上 |
+| 限流惩罚 | 该源 5 分钟内间隔 1 s | 同上 |
+| 镜像容量 | max(96 MB, 配额 × 50%)，上限 512 MB；超限淘汰到 85% | `store/capacity.ts` |
+| 导航角标缓存 | `SSD:dp:unread.v1`，口径版本 `UNREAD_VERSION = 1` | `ui/nav-badge.ts` |
+| 角标封顶文案 | > 99 显示 `99+` | 同上 |
+
+## 1. 术语
+
+- **源 / box**：Stash 里配置的 stash-box 实例。`endpoint` 是完整 URL，`host` 是去协议去路径的主机名
+  （`core/endpoints.ts`）。所有本地键都用 `host` 或 `endpoint`，两者不混用。
+- **镜像**：服务端从源站取回、按块落盘的那份场景数据。前端只读镜像，不直接查源站来渲染列表。
+- **元数据（meta）**：关注、忽略、性别偏好、已读、共享偏好五份，服务端 JSON + 本地副本。
+- **设备偏好**：只影响这台机器显示方式的设置，存 `localStorage`。
+- **已发布 / 预告**：`releaseDate > today` 即预告；日期为空不算预告。
+- **在库 / 未入库**：Stash 本地库是否已有该场景；判据是 stash-box id（可选番号）。
+
+## 2. 时间与窗口（三套，不许互相顶替）
+
+### 2.1 三套窗口
+
+| 窗口 | 谁在用 | 默认 | 0 的语义 | 调小 | 调大 |
+|---|---|---|---|---|---|
+| `windowDays`（镜像窗口） | 服务端 `sync_fetch`、已读 TTL、发现页 | 30 | 不限 | 只影响显示层 `since` 过滤，不重取 | 触发 `full` 重取 |
+| `recentDays`（tab 回看） | 演员/工作室详情页 tab | 180 | 不限 | 立即生效 | 立即生效 |
+| `previewDays`（tab 预告） | 同上 | 7 | 显示全部未来条目 | -1 = 完全不显示 | 扩大预告上界 |
+
+发现页自己的回看窗口（`lookbackDays`）与镜像窗口共用同一套归一化，但**与 tab 的
+`recentDays` 是两份设置**：改一个不会改另一个。
+
+### 2.2 归一化
+
+```text
+normalizeWindowDays(v, fallback):
+  v 为空 / 非数字 → fallback
+  v <= 0        → 0（不限）
+  其余          → clamp(trunc(v), 1, 3650)
+```
+
+`windowStart(days, today)`：0 → `null`；否则 `today - days`（ISO 日期）。
+
+**「覆盖即够」**：
+
+```text
+windowCovers(cachedDays, wantedDays):
+  cached = 0            → true      // 已缓存不限，永远够
+  wanted = 0            → false     // 想要不限但缓存有限
+  其余                  → wanted <= cached
+needsFullRefetch = !windowCovers
+```
+
+即：**只有调大窗口才整份重取**，调小只做显示层过滤。
+
+### 2.3 预告判据
+
+- `isPreviewDate(date, today)`：日期可解析且 `date > today`。
+- `previewUntil(previewDays, today)`：`< 0` → `null`（隐藏）；`= 0` → `null`（不设上界）；`N` → `today + N`。
+- tab 窗口 = `{ since, previewUntilDate, hidePreview }`；`recentDays` 非法时回落 180，
+  `previewDays` 非法时回落 7。
+- 日期缺失的条目在窗口判定中**放行**（证明不了它在窗口外）。
+
+## 3. 数据源与取数
+
+### 3.1 源列表
+
+- 来源：Stash GraphQL `configuration.general.stashBoxes`（`name / endpoint / api_key`）。
+- 过滤：`endpoint` 为空的行丢弃；`name` 为空时用 host 顶替；API Key 只有配置面能拿到，
+  取 trending / performers 时要用。
+- 发现页未指定源时：取本机镜像里已存在的 host，排序后取第一个（`host#studios` 归一化回 host）。
+- 详情页 tab 的 `preferredBox`：endpoint 子串匹配，命中就优先，空则全查。
+
+### 3.2 取数路径
+
+- 列表渲染：**只读镜像**，打开页面默认零源站请求；仅当镜像超过 12 小时才让服务端补一轮。
+- 服务端 `sync_fetch`：`incr` 增量、`full` 整份、按 scope 分 `perf` / `studios`。
+- 前端 `pull`：比对 catalog 指纹，只拉变化块，单批不超过 4 MB；`removed` 的块直接删本地。
+- `rebuild`：先 `maintenance_reset` 删服务端整棵 sync，再强制 `full`，最后整份重拉。
+- 同一源的 `refresh` 串行：同参复用同一个 promise；参数不同（窗口变了 / 强制）先等上一轮落地，
+  再按新参数重跑 —— 不允许两个 `sync_fetch` 同时读改写 catalog。
+
+### 3.3 合并与去重
+
+- 多源合并：同一场景按 stash-box id 去重；`codeDedupe` 打开时番号相同也算同一部。
+- `codeDedupe` 默认**关**（欧美站番号不可靠），JAV 源才建议开。
+- 热门榜保留源站位次，不在前端重编号；排序 `hot` 即「保持传入顺序」。
+- 工作室按 `studio id` 分组（不是按名字），母厂牌层级由 box 的 studio 树补。
+
+### 3.4 能力探测
+
+`core/capabilities.ts` 按 endpoint 判定：
+
+- TPDB：无热门场景、无热门演员、无工作室树；性別字段缺失。
+- 能力不足时不报错，返回 `degraded`，由视图给专门文案（如「这个源不提供热度榜」）。
+
+## 4. 镜像与本地缓存
+
+### 4.1 命名空间与键
+
+| 概念 | 值 |
+|---|---|
+| 库 | IndexedDB `ssdDiscoverSync`（版本 1） |
+| 块 store | `chunks`，主键 `${ns}|${ck}`，索引 `host`、`at` |
+| 元 store | `meta`，主键 `ns` |
+| 演员维度 ns | `host` |
+| 工作室维度 ns | `host#studios` |
+| 格式版本 | `SYNC_FMT = 1`（不符直接报错，不猜） |
+
+块内字段：`key / hash / rows / fm / at / bytes / gz / payload`；`payload` 优先 gzip，
+浏览器不支持 `CompressionStream` 时存原文。
+
+### 4.2 拼装（`assemble`）
+
+1. 按 `ck` 字典序读块并解压。
+2. 每块的局部 `tagDict` 重映射到全局字典。
+3. `perfIndex` 按 id 首次出现合并。
+4. 场景按 id 去重，排序：`releaseDate` 倒序，同日按 id 倒序。
+5. 没有任何块 → `null`（调用方回退到别的源或空态）。
+
+### 4.3 新鲜度与容量
+
+- `generatedAt` 来自 catalog（服务端给秒，前端统一换毫秒）。
+- 12 小时内视为新鲜；页头显示 `max(镜像 generatedAt, poll.genAt)`，两个来源不互相顶替。
+- 容量：`max(96 MB, 配额 × 50%)`，上限 512 MB；超过上限按 `at` 从旧到新删，删到 85% 停。
+- **淘汰必须同步 meta 指纹**：删块后把对应 `ck` 从 `meta.chunks` 去掉，否则下次 `pull`
+  认为「无变化」，缺块永远不会补回来。
+- 没有独立页面缓存层：`ssdDiscoverCache` 已废弃，只在初始化插件时清理。
+
+### 4.4 缓存失效清单
+
+| 变更 | 失效方式 |
+|---|---|
+| 窗口调大 | `needsFullRefetch` → `sync_fetch full` |
+| 手动刷新 | `refresh(host, { force: true })` → full |
+| 重建镜像 | `maintenance_reset` + full |
+| 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态 |
+| 角标口径变化 | `UNREAD_VERSION` 变化 → 跳过 6h 节流立刻重算 |
+| 初始化插件 | 清本机 `SSD:*`、两个 IDB 库、服务端五份 meta 与 sync 目录 |
+
+## 5. 已读
+
+### 5.1 键与过期
+
+- 键：`<endpoint>:<sceneId>`，两段都转小写（`readSceneKey`）。
+- TTL：`readTtlMs(windowDays)` = `max(7 天, (windowDays + 7) 天)`；`windowDays = 0` 时给 10 年。
+- **清理必须挂在读路径上**（`bootstrapRead`、`submit`、服务端接管前），否则过期记录
+  会把未读一直算成已读。
+
+### 5.2 写入
+
+| 阶段 | 时机 | 失败处理 |
+|---|---|---|
+| 内存 | `markRead` 同步生效 | 不会失败 |
+| 本机磁盘 | 300 ms 合并写一次 | 静默，下一批覆盖 |
+| 服务端 | 1500 ms 合并 `meta_patch` | 静默，本批放回队列等下次触发 |
+
+- `submit` 会带上 `cut = now - TTL`，服务端按 `cut` 裁掉过期项，避免「本机刚裁掉、服务端又写回」。
+- 服务端返回 `stale`：拉服务端全量、与本机并集（取更大时间戳）、带新 rev 重发**一次**。
+- `bootstrapRead`：
+  - 服务端有记录 → **整份接管**（本机多出来的不合并），接管前先按当前窗口 TTL 裁一遍。
+  - 服务端为空 + 本机有旧记录 + 未迁移过 → `meta_put` 一次性上传，并写 `SSD:dp:read.seeded.v1 = "1"`。
+  - 通道不可用 → 保留本机，不抛错。
+
+## 6. 未读与角标
+
+### 6.1 单条未读判据
+
+```text
+未读 = 在回看窗口内
+     且（已发布 或 previewCounted）
+     且 未读记录里没有它
+```
+
+- 窗口：`releaseDate >= windowStart`；日期为空放行。
+- 预告默认**不计入**未读；`notifyPreviewScenes = true` 时等同已发布。
+- 未关注演员的未读不参与角标与关注页，但点开仍照常记已读。
+
+### 6.2 分组与排序（关注页）
+
+- 每个关注演员一组；组内条目 = 窗口内且该演员参演。
+- 组内分块：已发布块 + 预告块。
+  - `previewCounted` 时两块钱合在一起排。
+  - 否则已发布在前，预告沉底，预告块内按档期**升序**（近的在前）。
+- 块内排序：未读优先 → 发布日期倒序 → id 升序（稳定分区，不重排预告块内部）。
+- 组排序：有未读（tier 0）→ 有已发布（tier 1）→ 其余（tier 2）；同 tier 按演员名
+  `localeCompare("ja", { numeric: true })`。
+
+### 6.3 两个数字，两个口径
+
+| 用途 | 算法 | 是否去重 |
+|---|---|---|
+| 导航角标 / 关注页计数 | 各组 `unread` 累加 | **否**：同一部片有两位关注演员算两次（旧口径） |
+| 卡片红框 | `followUnreadKeys` 收集 `host:sceneId` | **是** |
+
+两者不能互相顶替：角标大、红框少是正常现象。
+
+### 6.4 角标缓存与显示
+
+- 缓存 `SSD:dp:unread.v1` = `{ n, at, v }`；`v !== UNREAD_VERSION` 时读出 0 并视为过期。
+- `> 99` 显示 `99+`。
+- 「关注新作提醒」关闭（`SSD:dp:notify = "0"`）：角标隐藏、轮询停用，**但已读照写**。
+- 角标位置：默认主题左上（`left/top: 2px`）；Sticky 主题由主题规则接管到右上，
+  组件只负责打 `data-nav="tab|more|nav"` 标记，不硬编码主题判断。
+
+## 7. 轮询（6 小时）
+
+入口 `startFollowPoll()`，任意页面挂载时调用一次；并发共享同一轮。
+
+执行顺序与短路条件：
+
+1. `notifyMuted()` → 返回缓存角标，不轮询、不改缓存。
+2. 发现页正在打开（`pageActive`）→ 返回缓存，页面自己算。
+3. 关注名单为空 → 若缓存非 0 则发布 0。
+4. 节流判定：`pollDue(state, now, force || outdated)`；`outdated = cachedUnreadVersion() !== UNREAD_VERSION`。
+5. 读源列表；失败或为空 → 返回缓存。
+6. 选源：设备偏好 `source` 为空取 `sources[0]`；指定了却匹配不上 → **整轮不发请求、不写 poll、角标保持**
+   （回退到别的源会把角标算成另一个源的未读，还会锁 6 小时）。
+7. `bootstrapRead(windowDays)` → 读镜像；镜像不存在或超过 6 小时 → `refresh(host, { windowDays })`。
+8. 过滤：
+   - 关注记录必须属于当前源，且演员未被忽略；
+   - 场景不能已入库（`ownedSceneKeys` 读不到就按「都不在库」降级）；
+   - 场景不能被忽略。
+9. `groupFollowedScenes` → `totalUnread`；只有真拿到数据才 `writePollState`。
+10. 计算期间若发现页挂上（`pageActive`），不用本轮结果覆盖页面发布的值。
+
+失败：只 `warn`，不写状态、不覆盖角标，下次打开自然重试。
+
+`poll.genAt` 与角标数字是两个口径：前者给页头时间，后者给数字，不互相顶替。
+
+## 8. 列表、排序与分页
+
+### 8.1 过滤顺序
+
+```text
+items
+  → 按源过滤（host；null = 全部）
+  → 搜索
+  → 标签规则
+  → 排序
+  → 分页
+```
+
+`ListResult` 同时返回 `all`（页头计数）、`searched`（标签面板计数基础）、
+`filtered`（整份结果）、`pageItems`（当前页）。
+
+### 8.2 排序规则
+
+| 排序 | 规则 |
+|---|---|
+| `date-desc` | 发布日期倒序（同日前置顺序不变） |
+| `date-asc` | 发布日期升序 |
+| `title` | `title || code`，`localeCompare` 忽略大小写 |
+| `perf-asc` / `perf-desc` | 演员数升/降；**没有演员的恒沉底**，与方向无关 |
+| `hot` | 保持传入顺序（源站位次，不重编号） |
+| `unread` | 未读优先，同档发布日期倒序；未注入已读判据时等同 `date-desc` |
+
+### 8.3 总览模块的排序矩阵
+
+| 模块 | 是否跟随全局排序 |
+|---|---|
+| 最新发布 / 工作室新发布 | 跟随 |
+| 即将发布 | 日期方向恒为「档期近的在前」；标题/演员数照选；选未读时未读优先、档内仍升序 |
+| 热门 / 有新发布的演员 / 发现演员 | 不跟随（榜单序或演员维度没有场景字段可排） |
+
+### 8.4 分页
+
+- 每页 24 / 48 / 96，默认 24。
+- 页数 = `max(1, ceil(total / perPage))`；请求页夹到 `1..pages`。
+- 越界不报错，直接夹取；空列表也有第 1 页。
+
+## 9. 视图口径
+
+### 9.1 总览
+
+- 六个模块：有新发布的演员 `actors`、最新发布 `latest`、热门 `trending`、即将发布 `preview`、
+  工作室新发布 `studios`、发现演员 `performers`。
+- 默认顺序以 `OVERVIEW_MODULES` 为准；旧默认顺序（没有 `actors`）命中时自动升级到新默认。
+- 开关 / 顺序 / 行数（1–3）/ 并排（热门 ∥ 即将发布）都是设备偏好。
+- 并排打开时：两块强制相邻、行数一致；上移/下移整对一起动。
+- 行数默认：`actors 1 / latest 2 / trending 1 / preview 1 / studios 1 / performers 1`。
+
+### 9.2 最新
+
+- 两个子 tab：已发布 / 预告；默认按日期升序。
+- 子 tab 带计数；预告子 tab 的计数与 `previewDays` 一致。
+
+### 9.3 热门
+
+- 两个子 tab：近期热门 `recent` / 累计热度 `popular`；选择持久化（`trendSub`）。
+- 累计热度的时间范围：近一周 / 近一个月 / 近一年 / 不限时间 / 自某日起（`popSince`）。
+- 显示「更新时间」。
+- TPDB：不渲染子 tab（能力不足），直接给「这个源不提供热度榜」；页面仍用全站最新兜底并保留位次。
+- 名次角标语义：源站位次，前端不重排、不重编号。
+
+### 9.4 发现演员
+
+- 三个子源：本地有更新 `local` / 共同出演 `co` / 热门榜 `hot`。
+- 子源选择持久化（`perfSrc`）。
+- 性别偏好默认 `FEMALE + TRANSGENDER_FEMALE`：
+  - 场景层：至少一位演员符合；无演员的条目不拦。
+  - 热门演员榜：性别未知**剔除**；TPDB 允许未知（否则整源清空）。
+- 名次跳号保留（剔除后不重编号）。
+
+### 9.5 工作室
+
+- 合并多源同厂牌；按 `studio id` 分组，不按名字。
+- 母厂牌层级来自 box studio 树；TPDB 无树。
+- 列表有硬上限（`studioListCapPerStudio`）。
+
+### 9.6 关注
+
+- 按演员分组，未读组置顶，组可展开。
+- 「全部已读」= 把所有组内条目写已读并立即 `flushRead`。
+- 排序按 §6.2；红框按去重集合。
+
+## 10. 五项显示上限
+
+| 设置 | 默认 | 作用 |
+|---|---|---|
+| `overviewCapPerActor` | 2 | 总览「有新发布的演员」每位演员几部 |
+| `overviewCoStarPerSource` | 2 | 总览共演每位演员几部 |
+| `overviewCapPerStudio` | 2 | 总览工作室模块每家几部 |
+| `latestCapPerActor` | 6 | 最新视图每位演员几部 |
+| `studioListCapPerStudio` | 6 | 工作室列表每家几部 |
+
+范围 1–10；越界夹住。旧键 `capPerActor` / `capPerStudio` 只作读取兜底。
+
+## 11. 详情页「发现」tab
+
+- 注入点：演员页与工作室页各一个 tab；内容懒加载（切到才取数）。
+- 取数：在当前配置的全部 box 上扫该演员/工作室**未拥有**的场景；`preferredBox` 命中优先。
+- 窗口：`recentDays` + `previewDays`（§2.1）；预告单独成块。
+- 预算：
+  - 单页 15 s；
+  - 一次扫描总 45 s（多源共用同一截止时间）；
+  - 单源最多 50 页。
+  - 到预算不是错误：已取到的照常展示，状态行说明「已到上限」。
+- 编号查找：演员没有 stash_id 时可按名字在源站查找；二次确认后把 stash_id 写回库。
+- 工作室含子厂牌与 box 母厂牌层级；源不支持工作室树时状态行说明。
+- 失败文案区分：源未支持 / 源上没有该演员或工作室 / 网络失败 / 鉴权失败。
+
+## 12. 入库
+
+### 12.1 场景入库
+
+- 字段预览：标题、番号、工作室、日期、演员、标签、封面。
+- 演员三态：新建 / 关联已有 / 跳过。
+- 标签：按名字查，没有就建。
+- 判重：默认按 stash-box id；`codeDedupe` 打开时番号相同也算同一部。
+- 批量：选中多个后统一进度，失败逐条报告不中断整批。
+- 入库成功后该条从发现列表摘掉（本机 `owned` 集合）。
+
+### 12.2 演员入库
+
+- 预览弹窗支持头像翻页、别名、生日、国籍、性别。
+- 入库策略走 `domain/import-actor-policy.ts`（已有则补字段，不覆盖用户手改）。
+- 默认字段偏好保存在 `store/import-prefs.ts`（场景 / 演员分开）。
+
+## 13. 忽略
+
+| 项 | 口径 |
+|---|---|
+| 本地存什么 | 只有 id 集（`SSD:dp:ignore.v3`，按 endpoint 分组），约 400 KB 量级 |
+| 服务端存什么 | `meta-ignore.json`：带标题/番号/工作室/日期/前 4 位演员/总数/封面；演员带别名/头像/生日/国籍/性别 |
+| 为什么分开 | 完整快照约 4.7 MB，`localStorage` 装不下；列表过滤每帧都要问本地 id 集 |
+| 写路径 | 立即改内存与本地 → 500 ms 合并 → `meta_merge` 增量（单批 300 KB） |
+| stale | adopt 服务端 id 集后重放本批 |
+| 淘汰 | 每类上限 10000，服务端按 `at` 淘汰并回传 `droppedKeys`，本地照着删 |
+| 管理页取数 | `meta_query` 分块，一屏 96 行，上限 200 |
+| 导出 | 只带键 `endpoint:id` |
+| 导入 | 只补本地没有的键，不覆盖已有记录与忽略时间；展示字段缺省时管理页显示「已忽略的记录」 |
+| 恢复全部 | 本地一次删完 + 服务端一次批量删（不逐条 unignore） |
+
+## 14. 找资源与推送
+
+- 搜索词推断优先级：番号 → 片商 + 演员 → 日期 + 演员 → 标题。
+- 结果上限 200 条；超出标记 `truncated`。
+- 客户端按匹配度重排，低匹配折叠；可复制磁力。
+- 推送：
+  - qBittorrent：URL + 用户名 + 密码（或 5.2+ `qbt_` API Key）；分类可选，连接测试会校验分类存在。
+  - Motrix：桌面 RPC 或 Server 2.4+；用户名可空，密码位放 RPC Secret / 登录 key。
+  - Whisparr v3：**仅 stashdb 源**；可指定质量档案，空则自动（Any / 最小 id）。
+- 所有源站与下载器请求都走后端，前端不直连。
+
+## 15. 网络口径
+
+### 15.1 超时
+
+| 场景 | 值 |
+|---|---|
+| 发现页常规 | 20 s |
+| 发现页重查询（演员批次、带头像批量） | 35 s |
+| tab 单页 | 15 s |
+| tab 一次扫描 | 45 s |
+| 单次调用总预算（含等待与重试） | 45 s |
+| 端点探测 | 8 s |
+| 坏端点冷却 | 10 分钟 |
+
+`attemptOnce` 会把单次尝试压到「总预算剩余」以内；预算耗尽直接 `timeout`，不再发请求。
+
+### 15.2 重试
+
+- 只重试两类：`rate-limit`（429）与网络层偶发（断连 / 超时 / 坏响应）。
+- 鉴权失败、其他 4xx/5xx、GraphQL 报错一律不重试。
+- 429：最多 2 次重试；等待 `Retry-After` 或 2 s/4 s；源要求超过 15 s 则直接报错。
+- 网络偶发：只重试一次，等 1.5 s；TPDB 被掐断可传 `softWaitMs`（约 9.7 s）并保留至少 5 s 尝试时间。
+- 退避 + 完整一次尝试放不下就放弃，不硬等。
+
+### 15.3 端点自愈
+
+- 同一源的等价写法（`/graphql`、带尾斜杠、大小写 host）共用一条 `SourceGate` 队列。
+- 探测失败的候选端点记 10 分钟坏标记，期间不再试。
+- 403/401 归 `auth`，429 归 `rate-limit`，连不上归 `unreachable`，其余归 `source`。
+
+### 15.4 文案分工
+
+| 类型 | 文案方向 |
+|---|---|
+| 连不上服务端 | 说「连不上」，不说 `Failed to fetch` |
+| 源站取数失败 | 说哪个源、哪一步失败 |
+| 限流 | 带 `Retry-After` 秒数 |
+| 鉴权 | 说 API Key / 权限 |
+| 能力不足 | 说这个源不提供该榜单 / 工作室树 |
+
+## 16. 主题、样式与导航
+
+- 颜色只用主题令牌（`--sx-*` / 原生变量）；角标底色是历史例外，沿用旧值。
+- 图标一律渲染 `<svg>` 本体，**不要套 `<span class="fa-icon">`**：Sticky 主题用
+  `.btn > span ~ *` 抓「span 之后的节点」当角标，套 span 会把标签文字也吸进去。
+- 导航项角标：
+  - 默认主题：左上（`left/top: 2px`）；
+  - Sticky：主题把角标挪到右上，组件通过 `data-nav="tab|more|nav"` 告诉主题当前挂载点；
+  - 检测方式：`closest('.sticky-tab')` / `closest('.sticky-more')` / 存在 `nav.top-nav .sticky-probe`；
+  - 不要用 `getComputedStyle(dot).right !== "auto"` 判断接管（绝对定位的 used value 也是 px）。
+- 样式必须覆盖：默认、Sticky 与其余四套主题、340–480 窄屏。
+- `svg { margin: 0 }` 在五个根容器上统一清零，避免 FontAwesome 运行时写内联 `margin`。
+
+## 17. 双语与文案
+
+- 所有面向用户的文案走 `tc(中文, English)`，不许把中文直接拼进 DOM。
+- 日期一律 `YYYY-MM-DD`；相对时间（「3 小时前」）由 `status.ts` 统一算。
+- 数字角标为 0 时不显示节点，不显示 `0`。
+- 二次确认：清空 / 重置 / 忽略 / 删除 / 重建必须二次确认（二次确认态、自绘弹窗、浏览器 confirm 三选一）。
+
+## 18. 设置与偏好键
+
+### 18.1 插件设置（`src/plugin/stashDiscover.yml`）
+
+| 键 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `recentDays` | string | 空 = 180 | tab 回看窗口；0 = 不限 |
+| `previewDays` | string | 空 = 7 | tab 预告窗口；-1 隐藏，0 全部 |
+| `jackettUrl` / `jackettApiKey` / `jackettTimeout` | string | 空 / 空 / 120 s | 找资源 |
+| `downloaderType` | string | 空 = qb | `qb` / `motrix` |
+| `downloaderUrl` / `downloaderUsername` / `downloaderPassword` / `downloaderCategory` | string | 空 | 下载器 |
+| `whisparrUrl` / `whisparrApiKey` | string | 空 | 空则不显示 Whisparr 按钮 |
+| `preferredBox` | string | 空 | tab 首选源（endpoint 子串） |
+| `codeDedupe` | boolean | false | 番号去重；刷新后生效 |
+| `enableDiscoverPage` | boolean | true | 总闸 |
+
+布尔读取要兼容 `true` / `"true"` / `1`：Stash 有的版本把 BOOLEAN 映射成字符串。
+「用户没动过」读出来是 `undefined`，必须按 yml 默认语义兜住。
+
+### 18.2 设备偏好（`SSD:dp:prefs`）
+
+排序 `sort`、每页 `perPage`、视图 `mode`、卡片大小 `csize`、源 `source`（存 endpoint）、
+演员子源 `perfSrc`、标签按钮 `tagButton`、问源站标签 `askTags`、累计热度范围 `popRange` /
+`popSince`、热门子 tab `trendSub`、性别偏好 `genderFilter`、预告计入 `notifyPreviewScenes`、
+Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角标 `badgePos`、
+工作室角标 `studioBadge`、时长角标 `durationBadge`、五项上限、总览模块开关/顺序/行数/并排。
+
+写入策略：逐键合并后整份写回；失败返回 `false`，配额满时只提示一次。
+
+### 18.3 其他本机键
+
+| 键 | 用途 |
+|---|---|
+| `SSD:dp:read.v1` | 已读时间戳 |
+| `SSD:dp:read.seeded.v1` | 已做过一次旧记录迁移 |
+| `SSD:dp:ignore.v3` | 忽略 id 集 + 本地 rev |
+| `SSD:dp:poll.v1` | 轮询状态 |
+| `SSD:dp:unread.v1` | 角标缓存（含口径版本） |
+| `SSD:dp:notify` | 提醒开关（`"0"` = 关） |
+
+## 19. 初始化与重置
+
+- **初始化插件**：清本机 `SSD:*`、两个浏览器库（`ssdDiscoverSync`、遗留 `ssdDiscoverCache`）、
+  服务端五份 meta 与 `sync/` 目录；完成后停在设置页，**不发起源站查询**。
+- **重建本源镜像**：只删该源的服务端 sync，再 full 重取 + 整份重拉本机块；其他源不动。
+- **清空已读 / 忽略**：走 `meta_reset`，只能清当前类型，不误删其他 meta。
+
+## 20. 验收与对拍
+
+1. 改完先 `pnpm test`（lint + format + typecheck + build + vitest + python）。
+2. `pnpm dev:install` 装进 9999，再打开 9998 原版，同一数据同一视口对比
+   （默认 1440×900，窄屏 390；视口用 DevTools 的 `emulate`，不要依赖 `resize_page`）。
+3. 文案 / 计数 / 顺序逐条比；能写成断言的写进单测，不靠目测。
+4. 纯逻辑改动必须补单测；UI 改动至少截默认主题 + Sticky + 窄屏三张。
+5. 每次收口记录：做了什么、遗留什么、与旧实现的差异、产物大小。
+
+## 21. 已知偏差与遗留
+
+| 项 | 状态 |
+|---|---|
+| 跨进程 meta 锁 | 未做：只有进程内 `RLock` |
+| TPDB 截断 + full 的删除保护 | 未做：截断窗口外的旧块可能被删 |
+| 跨设备页面偏好同步 | 未做：设备偏好只在本机，`meta-prefs` 通道留着未接 |
+| `markRead` 崩溃窗口 | 300 ms 内的本机写可能丢 |
+| 旧 `architecture.md` | 仍提页面缓存，以本文与代码为准 |
