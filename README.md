@@ -271,10 +271,10 @@ pnpm dev:install   # 装进本地实例并校验版本
 
 | 文档 | 内容 |
 |---|---|
-| [交接文档](docs/HANDOVER.md) | 上手、代码地图、数据位置、排查路径、已知限制 |
 | [详细口径](docs/BEHAVIOR.md) | 窗口、未读、排序、缓存、超时、推送等全部判定规则 |
 | [更改记录](docs/CHANGELOG.md) | 按阶段与收口轮次记录改了什么 |
-| [经验沉淀](docs/LESSONS.md) | 平台坑、前端坑、数据坑与验证方法 |
+
+交接文档与经验沉淀仅本地保留（`docs/HANDOVER.md`、`docs/LESSONS.md`），不入仓库。
 
 开发笔记（`AGENTS.md`、`docs/dev/`）只在本地保留，不提交到本仓库。
 

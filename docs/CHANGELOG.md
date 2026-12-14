@@ -2,7 +2,7 @@
 
 > 记录范围：从空仓库到当前 3.0 实现的全部提交，按「阶段 + 收口轮次」组织。
 > 单个提交的完整 diff 用 `git show <hash>` 查；这里只记「改了什么、为什么、影响到哪」。
-> 口径细节见 [BEHAVIOR.md](BEHAVIOR.md)，平台坑见 [LESSONS.md](LESSONS.md)。
+> 口径细节见 [BEHAVIOR.md](BEHAVIOR.md)，平台坑见本地 `docs/LESSONS.md`（仅本地保留，不进仓库）。
 
 ## 版本线
 

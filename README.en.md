@@ -313,10 +313,11 @@ least 180 s.
 
 | Doc | Content |
 |---|---|
-| [Handover](docs/HANDOVER.md) | Getting started, code map, data locations, troubleshooting, limitations |
 | [Behavior](docs/BEHAVIOR.md) | All decision rules: windows, unread, sorting, cache, timeouts, push |
 | [Changelog](docs/CHANGELOG.md) | What changed, by phase and closeout round |
-| [Lessons](docs/LESSONS.md) | Platform, frontend, and data pitfalls plus verification methods |
+
+Handover and lessons docs are kept locally (`docs/HANDOVER.md`, `docs/LESSONS.md`) and are
+not committed.
 
 Development notes (`AGENTS.md`, `docs/dev/`) are kept locally and are not committed.
 
