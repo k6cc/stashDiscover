@@ -2,8 +2,8 @@
  * 发现页的数据适配器：把 P3 的镜像层接到页面上。
  *
  * 只做「一个源、一个口径（演员维度）」的取数与读回，视图口径（总览/热门/演员/工作室）
- * 留给 P6。打开页面先读本机镜像（0 请求）；只有 catalog 超过 12 小时才让服务端补一轮，
- * 与旧实现「打开页面一次源站查询都不发」的约定一致。
+ * 留给 P6。打开页面先对一次 catalog 指纹、按哈希拉变化块（只发 chunk_get，不发源站查询），
+ * 再读本机镜像；只有 catalog 超过 12 小时才让服务端回源站补一轮（在外壳里判）。
  */
 import { hostOf } from "../core/endpoints";
 import { AppError } from "../core/errors";
@@ -176,7 +176,17 @@ export function createMirrorData(): DiscoverData {
     async load(host) {
       const target = host ?? (await pickHost());
       if (target === null) return null;
-      return readLocal(target, false);
+      // 打开页面 = 先对一次 catalog 指纹再拉变化块（原版 readSyncScenes → SSD.sync.refresh）：
+      // 只发 chunk_get、按块哈希取差异，不发源站查询。别的设备或轮询刷新过镜像时，
+      // 这里打开就能跟上，不会像以前那样首屏一直显示上一次的旧镜像。
+      // 服务端不可达 / 还没建镜像 → 退回纯本机拼装，并标 stale（页头照实说）。
+      let stale = false;
+      try {
+        await pull(await mirrorDeps(), target, { scope: "perf" });
+      } catch {
+        stale = true;
+      }
+      return readLocal(target, stale);
     },
 
     async refresh(host, options = {}) {

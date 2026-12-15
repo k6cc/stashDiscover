@@ -416,11 +416,13 @@ export async function assemble(
     }
   }
 
+  // 只按日期倒序、同日期保持块内插入顺序（原版 assemble 不排 id，后续「每人上限」
+  // 是顺序敏感的软上限：同日期若按 id 改了先后，被裁掉的条数就和原版对不上）。
   scenes.sort((a, b) => {
     const da = String(a.release_date ?? "");
     const db = String(b.release_date ?? "");
-    if (da !== db) return da < db ? 1 : -1;
-    return String(a.id) < String(b.id) ? 1 : -1;
+    if (da === db) return 0;
+    return da < db ? 1 : -1;
   });
 
   return { host: ns, scenes, perfIndex, tagDict, chunks: records.length };

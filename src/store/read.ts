@@ -5,7 +5,8 @@
  * 过期规则 = max(7 天, (回看窗口 + 7) 天)，窗口不限（0）给 10 年；清理必须挂在
  * **读**路径上，否则一批过期记录会一直把未读算成已读。
  *
- * 写入是最热的一条路径（快速翻场景时一秒十几条）：内存先记、1.5 秒静默后批量
+ * 写入是最热的一条路径（快速翻场景时一秒十几条）：内存先记、本机镜像**立刻落盘**
+ * （不留合并写窗口，崩溃/关标签也不丢刚看过的场景），服务端 1.5 秒静默后批量
  * `meta_patch` 合并；失败静默、保留本机记录，等下一次触发再发（不弹提示）。
  */
 import { metaGet, metaPatch, metaPut } from "../api/meta";
@@ -29,8 +30,6 @@ let rev = 0;
 let batch: Record<string, number> = {};
 let dirty = false;
 let timer = 0;
-let localTimer = 0;
-let localDirty = false;
 let chain: Promise<void> = Promise.resolve();
 let booted: Promise<void> | null = null;
 
@@ -83,24 +82,12 @@ function writeMarks(store: ReadStore): void {
   writeJson(READ_KEY, store);
 }
 
-/** localStorage 合并写：内存已即时生效，磁盘 300ms 内落一次即可 */
-function flushLocalWrite(): void {
-  if (localTimer !== 0) {
-    globalThis.clearTimeout(localTimer);
-    localTimer = 0;
-  }
-  if (!localDirty) return;
-  localDirty = false;
-  writeJson(READ_KEY, readMarksStore());
-}
-
-function scheduleLocalWrite(): void {
-  localDirty = true;
-  if (localTimer !== 0) return;
-  localTimer = globalThis.setTimeout(() => {
-    localTimer = 0;
-    flushLocalWrite();
-  }, 300);
+/** localStorage 立即写：已读是最热的一条路径，但一次 stringify 就几毫秒，
+ * 拖 300ms 去抖会在崩溃/关标签时丢掉刚看过的场景（300ms 窗口内的记录只活在内存里）。
+ * 宁可每次多写一次盘，也不留这个窗口。 */
+function persistMarks(store: ReadStore): void {
+  cache = store;
+  writeJson(READ_KEY, store);
 }
 
 export function isRead(endpoint: string, sceneId: string): boolean {
@@ -115,7 +102,7 @@ function scheduleFlush(): void {
   }, READ_FLUSH_MS);
 }
 
-/** 记一条已读（同步、立即生效；服务器提交在 1.5 秒后合并发送） */
+/** 记一条已读（同步生效 + 立刻落盘；服务器提交在 1.5 秒后合并发送） */
 export function markRead(endpoint: string, sceneId: string): void {
   const store = readMarksStore();
   const key = readSceneKey(endpoint, sceneId);
@@ -123,12 +110,22 @@ export function markRead(endpoint: string, sceneId: string): void {
   store.marks[key] = now;
   batch[key] = now;
   dirty = true;
-  scheduleLocalWrite();
+  persistMarks(store);
   scheduleFlush();
 }
 
+/** 全部已读：一次遍历 + 一次落盘（几百条也只 stringify 一次） */
 export function markReadAll(pairs: ReadonlyArray<readonly [string, string]>): void {
-  for (const [endpoint, sceneId] of pairs) markRead(endpoint, sceneId);
+  if (pairs.length === 0) return;
+  const store = readMarksStore();
+  const now = Date.now();
+  for (const [endpoint, sceneId] of pairs) {
+    const key = readSceneKey(endpoint, sceneId);
+    store.marks[key] = now;
+    batch[key] = now;
+  }
+  dirty = true;
+  persistMarks(store);
   void flushRead();
 }
 
@@ -194,7 +191,6 @@ async function submit(): Promise<void> {
 
 /** 立即提交攒着的这批（页面隐藏 / 关闭 / 全部已读时调用） */
 export function flushRead(): Promise<void> {
-  flushLocalWrite();
   if (timer !== 0) {
     globalThis.clearTimeout(timer);
     timer = 0;
