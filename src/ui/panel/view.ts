@@ -89,7 +89,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   let searchTimer = 0;
   let page = 1;
   let perPage = 40;
-  type SortField = "DATE" | "TITLE" | "DURATION" | "PERFORMERS";
+  type SortField = "DATE" | "TITLE" | "DURATION" | "PERFORMERS" | "POPULARITY";
   let sortField: SortField = "DATE";
   let sortDir: "ASC" | "DESC" = "DESC";
   let rangeKey: "default" | "7" | "30" | "365" | "all" | "custom" = "default";
@@ -170,12 +170,13 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   rangeWrap.append(rangeSelect, rangeDate);
   bar.appendChild(rangeWrap);
 
-  // ── 排序：字段 + 方向（与原版同一组四个字段；热度需要源端数据，本实现没有） ──
+  // ── 排序：字段 + 方向（原版同一组五个字段；热度由源端排，本地没有这个数） ──
   const SORT_FIELDS: { value: SortField; zh: string; en: string }[] = [
     { value: "DATE", zh: "日期", en: "Date" },
     { value: "TITLE", zh: "标题", en: "Title" },
     { value: "DURATION", zh: "时长", en: "Duration" },
     { value: "PERFORMERS", zh: "演员数", en: "Performers" },
+    { value: "POPULARITY", zh: "热度", en: "Popularity" },
   ];
   const sortWrap = el("span", "ssd-panel-sort");
   const sortSelect = document.createElement("select");
@@ -309,14 +310,20 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   sortSelect.addEventListener("change", () => {
     const next = sortSelect.value as SortField;
     if (next === sortField) return;
+    const wasPopularity = sortField === "POPULARITY";
     sortField = next;
-    // 选「演员数」的动机多是找单人场景：换过去时默认少→多（原版同款）
-    if (next === "PERFORMERS" && sortDir !== "ASC") sortDir = "ASC";
+    // 原版 changeSortField：热度只有「最多人匹配在前」，切过去强制降序；
+    // 选「演员数」的动机多是找单人场景，切过去默认少→多
+    if (next === "POPULARITY") sortDir = "DESC";
+    else if (next === "PERFORMERS" && sortDir !== "ASC") sortDir = "ASC";
     page = 1;
     renderToolbar();
-    renderBody();
+    // 热度只能由源端排，进出热度都要重新问源站；其余字段本地就有全量，直接重排
+    if (next === "POPULARITY" || wasPopularity) void load(true);
+    else renderBody();
   });
   dirBtn.addEventListener("click", () => {
+    if (sortField === "POPULARITY") return;
     sortDir = sortDir === "ASC" ? "DESC" : "ASC";
     page = 1;
     renderToolbar();
@@ -653,7 +660,15 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     sortSelect.value = sortField;
     const ascending = sortDir === "ASC";
     dirBtn.classList.toggle("is-asc", ascending);
-    dirBtn.title = ascending ? tc("升序", "Ascending") : tc("降序", "Descending");
+    // 热度只有「最多人匹配在前」一种方向：方向按钮禁用（原版同款）
+    const popularity = sortField === "POPULARITY";
+    dirBtn.disabled = popularity;
+    dirBtn.classList.toggle("is-disabled", popularity);
+    dirBtn.title = popularity
+      ? tc("热度只有「多→少」", "Popularity is always highest-first")
+      : ascending
+        ? tc("升序", "Ascending")
+        : tc("降序", "Descending");
     dirBtn.setAttribute("aria-label", dirBtn.title);
 
     perPageSelect.title = tc("每页数量", "Per page");
@@ -825,8 +840,10 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     return haystack.includes(needle);
   }
 
-  /** 本地排序（与原版 sortCachedMissing 同口径：空值恒沉底，与方向无关） */
+  /** 本地排序（与原版 sortCachedMissing 同口径：空值恒沉底，与方向无关）
+   *  热度不参与：源端已经按匹配人数排好，本地重排会打乱源端位次 */
   function sortPanelScenes(list: readonly SceneItem[]): SceneItem[] {
+    if (sortField === "POPULARITY") return list.slice();
     const sign = sortDir === "ASC" ? 1 : -1;
     const keyOf = (item: SceneItem): string | number =>
       sortField === "TITLE"
@@ -1124,7 +1141,11 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           },
         },
         tagFilter === null ? null : { rules, askTags: askTagsOn },
-        windowOverride === undefined ? {} : { window: windowOverride },
+        {
+          ...(windowOverride === undefined ? {} : { window: windowOverride }),
+          sort: sortField,
+          direction: sortDir,
+        },
       );
       if (current !== seq || destroyed) return;
       result = next;

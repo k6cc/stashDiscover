@@ -74,15 +74,16 @@
   display: none;
 }
 
+/* 标签筛按钮：原版实测 36×34，与旁边的原生下拉同高 */
 .ssd-panel-toolbar .ssd-tagf-btn {
-  height: 30px;
-  min-width: 30px;
+  height: 34px;
+  min-width: 36px;
 }
 
 .ssd-panel-search {
   position: relative;
   display: inline-flex;
-  flex: 0 1 220px;
+  flex: 0 1 184px;
   min-width: 140px;
 }
 
@@ -164,6 +165,12 @@
 
 .ssd-panel-dir.is-asc svg {
   transform: rotate(180deg);
+}
+
+/* 热度：方向不可改，按钮置灰但仍占位（原版同款） */
+.ssd-panel-dir.is-disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* ─── 多选 / 视图切换 / 刷新 / 缩放 ───────────────────────────────────── */

@@ -84,10 +84,16 @@ export interface PanelResult {
   unlinked: boolean;
 }
 
-/** 取数选项：窗口覆盖（「发现」tab 的发行时间范围） */
+/** 取数选项：窗口覆盖（「发现」tab 的发行时间范围）+ 源端排序 */
 export interface PanelLoadOptions {
   window?: PanelWindow;
+  /** 排序字段：照原版 serverSortField，PERFORMERS 下发 DATE 再本地排，其余原样下发 */
+  sort?: PanelSort;
+  direction?: "ASC" | "DESC";
 }
+
+/** 详情页 tab 的排序字段（原版 §sortField：热度只能由源端排） */
+export type PanelSort = "DATE" | "TITLE" | "DURATION" | "PERFORMERS" | "POPULARITY";
 
 export interface PanelLoadHooks {
   /** 已扫完的源数 / 需要扫的源数 */
@@ -291,6 +297,8 @@ async function scanSource(
   owned: Map<string, string[]>,
   deadline: number,
   tags: SceneQueryInput["tags"] | undefined,
+  sort: PanelSort = "DATE",
+  direction: "ASC" | "DESC" = "DESC",
 ): Promise<ScanOutcome> {
   const budget = createScanBudget(Date.now, { deadline });
   const seen = new Map<string, SceneItem>();
@@ -315,8 +323,9 @@ async function scanSource(
       const input: SceneQueryInput = {
         ...filter,
         ...(tags === undefined ? {} : { tags }),
-        sort: "DATE",
-        direction: "DESC",
+        // 原版 serverSortField：演员数没有源端枚举，取回 DATE 后本地排
+        sort: sort === "PERFORMERS" ? "DATE" : sort,
+        direction,
         page,
         per_page: 100,
         ...(window.since === null
@@ -347,10 +356,13 @@ async function scanSource(
   return { items: [...seen.values()], error, stopped, pages: budget.pagesStarted() };
 }
 
-function mergedItems(sources: readonly PanelSourceState[]): SceneItem[] {
+function mergedItems(sources: readonly PanelSourceState[], sort: PanelSort): SceneItem[] {
   const items = sources.flatMap((source) => source.items);
   const kept = dedupeByCode(items, (item) => item.code, true);
-  kept.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
+  // 只有按日期排时才在本地重排：标题/时长/热度都由源端给顺序，重排会打乱源端口径
+  if (sort === "DATE") {
+    kept.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
+  }
   return kept;
 }
 
@@ -384,6 +396,8 @@ export async function loadPanel(
   ]);
   const defaultWindow = panelWindowFromSettings(settings, today);
   const window = options.window ?? defaultWindow;
+  const sort = options.sort ?? "DATE";
+  const direction = options.direction ?? "DESC";
   const owned = buildOwnedIndex(ownedKeys);
   const deadline = Date.now() + SCAN_TOTAL_BUDGET_MS;
 
@@ -437,7 +451,17 @@ export async function loadPanel(
   hooks.onProgress?.(0, linked.length);
   await Promise.all(
     linked.map(async ({ index, box, ids, tags: criterion }) => {
-      const outcome = await scanSource(box, kind, ids, window, owned, deadline, criterion);
+      const outcome = await scanSource(
+        box,
+        kind,
+        ids,
+        window,
+        owned,
+        deadline,
+        criterion,
+        sort,
+        direction,
+      );
       const state = states[index];
       if (state !== undefined) {
         state.items = outcome.items;
@@ -458,7 +482,7 @@ export async function loadPanel(
     window,
     defaultWindow,
     sources: states,
-    items: mergedItems(states),
+    items: mergedItems(states, sort),
     links: entity.stashIds,
     stopped: overallStop(states),
     unlinked:
