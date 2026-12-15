@@ -285,23 +285,11 @@
   border-radius: 50%;
 }
 
-/* 卡片大小 0-3：按原版 ZOOM_WIDTHS（280/340/480/640）折算成网格最小宽 */
-@media (min-width: 561px) {
-  .ssd-panel-grid[data-zoom="0"] {
-    --ssd-card-min: 240px;
-  }
-
-  .ssd-panel-grid[data-zoom="1"] {
-    --ssd-card-min: 300px;
-  }
-
-  .ssd-panel-grid[data-zoom="2"] {
-    --ssd-card-min: 420px;
-  }
-
-  .ssd-panel-grid[data-zoom="3"] {
-    --ssd-card-min: 600px;
-  }
+/* 卡片大小 0-3：列数由原版公式算好写进 --ssd-panel-cols（见 domain/grid.ts），
+   容器宽 577、档位 1 时 2 列、每列约 268（原版实测 267：可用宽 = 容器宽 − 30） */
+.ssd-panel-grid {
+  padding: 0 15px;
+  grid-template-columns: repeat(var(--ssd-panel-cols, 2), minmax(0, 1fr));
 }
 
 /* 多选态不翻页（原版同款） */
@@ -352,12 +340,29 @@
 }
 
 .ssd-panel-select {
+  flex: 0 0 auto;
   padding: 0.25rem 0.45rem;
   font-size: 12px;
   color: var(--ssd-fg);
   background: color-mix(in srgb, var(--ssd-fg) 6%, transparent);
   border: 1px solid var(--ssd-border);
   border-radius: 5px;
+}
+
+/* 原生下拉按内容定宽（原版同款）：容器一律不参与压缩，否则「80」会被挤成 27px */
+.ssd-panel-range,
+.ssd-panel-sort,
+.ssd-panel-perpage {
+  flex: 0 0 auto;
+}
+
+/* 定宽对齐原版实测：发行时间 105 / 每页 74（原生 select 在 flex 里只按当前项算宽度） */
+.ssd-panel-range .ssd-panel-select {
+  width: 105px;
+}
+
+.ssd-panel-perpage .ssd-panel-select {
+  width: 74px;
 }
 
 .ssd-panel-grid {

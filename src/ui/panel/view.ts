@@ -7,6 +7,8 @@
 import { AppError, describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import { panelWindowLabel, type PanelWindow } from "../../domain/panel-window";
+import { cardColumns } from "../../domain/grid";
+import { windowStart } from "../../domain/window";
 import type { SceneItem } from "../../domain/scene";
 import { SCAN_MAX_PAGES } from "../../domain/scan-budget";
 import {
@@ -90,7 +92,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   type SortField = "DATE" | "TITLE" | "DURATION" | "PERFORMERS";
   let sortField: SortField = "DATE";
   let sortDir: "ASC" | "DESC" = "DESC";
-  let rangeKey: "default" | "all" | "custom" = "default";
+  let rangeKey: "default" | "7" | "30" | "365" | "all" | "custom" = "default";
   let rangeSince = "";
   /** 设置里的默认窗口：第一次成功取数后记下，范围切换不再依赖「当前结果」 */
   let baseWindow: PanelWindow | null = null;
@@ -155,7 +157,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   const rangeWrap = el("span", "ssd-panel-range");
   const rangeSelect = document.createElement("select");
   rangeSelect.className = "ssd-panel-select";
-  for (const key of ["default", "all", "custom"] as const) {
+  for (const key of ["default", "7", "30", "365", "all", "custom"] as const) {
     const option = document.createElement("option");
     option.value = key;
     rangeSelect.appendChild(option);
@@ -505,7 +507,18 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     zoom = Number.parseInt(zoomInput.value, 10) || 0;
     const grid = body.querySelector<HTMLElement>(".ssd-panel-grid");
     if (grid !== null) grid.dataset.zoom = String(zoom);
+    layoutGrid();
   });
+
+  /** 卡片列数：照原版公式按容器宽 + 档位算，窄屏单列（原版 layoutCardGrid） */
+  function layoutGrid(): void {
+    const grid = body.querySelector<HTMLElement>(".ssd-panel-grid");
+    if (grid === null) return;
+    const cols = cardColumns(grid.clientWidth, zoom, window.innerWidth);
+    grid.style.setProperty("--ssd-panel-cols", String(cols));
+  }
+  const onResize = (): void => layoutGrid();
+  window.addEventListener("resize", onResize);
   const onTabKey = (event: KeyboardEvent): void => {
     if (event.key !== "Escape" || !tabSelOn) return;
     // 场景弹窗在最上面：Esc 先关它，别把下层多选一起退掉
@@ -613,6 +626,9 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       defaultDays > 0
         ? tc("近 " + defaultDays + " 天", "Past " + defaultDays + " days")
         : tc("不限时间（默认）", "All time (default)"),
+      tc("近一周", "Past week"),
+      tc("近一个月", "Past month"),
+      tc("近一年", "Past year"),
       tc("不限时间", "All time"),
       rangeSince !== ""
         ? tc("自 " + rangeSince + " 起", "Since " + rangeSince)
@@ -895,6 +911,13 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   function rangeWindow(): PanelWindow | undefined {
     if (baseWindow === null || rangeKey === "default") return undefined;
     if (rangeKey === "all") return { ...baseWindow, since: null, recentDays: 0 };
+    if (rangeKey === "7" || rangeKey === "30" || rangeKey === "365") {
+      // 原版 drCutoff：按天数算本地日历日的起点（近一周 = today-7）
+      const days = Number.parseInt(rangeKey, 10);
+      const since = windowStart(days, baseWindow.today);
+      if (since === null) return undefined;
+      return { ...baseWindow, since, recentDays: days };
+    }
     if (rangeKey === "custom" && rangeSince !== "") {
       return { ...baseWindow, since: rangeSince, recentDays: 0 };
     }
@@ -1073,6 +1096,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       );
     }
     if (pages > 1) body.appendChild(panelPager(pages));
+    // 网格挂上后再算列数：pane 隐藏时容器宽为 0，等激活会再排一次
+    window.requestAnimationFrame(() => layoutGrid());
   }
 
   async function load(keepHost = false): Promise<void> {
@@ -1276,6 +1301,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     window.clearTimeout(reloadTimer);
     window.clearTimeout(searchTimer);
     window.removeEventListener("ssd:locale-changed", relabel);
+    window.removeEventListener("resize", onResize);
     document.removeEventListener("keydown", onTabKey);
     tagFilter?.destroy();
     clear(pane);
