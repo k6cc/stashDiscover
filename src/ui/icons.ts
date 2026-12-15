@@ -56,6 +56,15 @@ export const ICONS = {
   userFilled:
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 448 512" fill="currentColor" aria-hidden="true"><path d="M224 248a120 120 0 1 0 0-240 120 120 0 1 0 0 240zm-29.7 56C95.8 304 16 383.8 16 482.3 16 498.7 29.3 512 45.7 512l356.6 0c16.4 0 29.7-13.3 29.7-29.7 0-98.5-79.8-178.3-178.3-178.3l-59.4 0z"/></svg>',
   check: svg('<path d="M20 6L9 17l-5-5"/>'),
+  /** 实心五角星：总览「有新发布的演员」模块标题（原版同一颗星） */
+  star: svg(
+    '<path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2l-6.1 3.4 1.4-6.8L2.2 9.1l6.9-.8z"/>',
+    "currentColor",
+  ),
+  /** 编辑（纸 + 笔）：工具条「多选」按钮，原版同款 */
+  edit: svg(
+    '<path d="M12.5 3H5.5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6.5"/><path d="M17.6 3.6l2.8 2.8L11.6 15l-3.7.9.9-3.7z"/>',
+  ),
   /** 排序方向：向下 = 降序，CSS 旋转 180° 表示升序（与旧实现同一颗 caret） */
   caretDown:
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 320 512" fill="currentColor" aria-hidden="true"><path d="M140.3 376.8c12.6 10.2 31.1 9.5 42.8-2.2l128-128c9.2-9.2 11.9-22.9 6.9-34.9S301.4 192 288.5 192l-256 0c-12.9 0-24.6 7.8-29.6 19.8S.7 237.5 9.9 246.6l128 128 2.4 2.2z"/></svg>',

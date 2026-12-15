@@ -47,7 +47,7 @@ import {
 import { openLookbackDialog } from "./lookback-dialog";
 
 const MODULE_META: Record<OverviewModule, { zh: string; en: string; icon: string }> = {
-  actors: { zh: "有新发布的演员", en: "Performers with releases", icon: ICONS.follow },
+  actors: { zh: "有新发布的演员", en: "Performers with releases", icon: ICONS.star },
   latest: { zh: "最新发布", en: "Latest", icon: ICONS.latest },
   trending: { zh: "热门", en: "Trending", icon: ICONS.trending },
   preview: { zh: "即将发布", en: "Upcoming", icon: ICONS.calendar },

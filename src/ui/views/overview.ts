@@ -138,7 +138,7 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
   const { section, body } = moduleShell(
     tc("有新发布的演员", "Performers with releases"),
     note,
-    ICONS.follow,
+    ICONS.star,
     () => {
       ctx.onPerfSrc("local");
       ctx.onNavigate("performers");

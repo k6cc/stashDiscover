@@ -316,7 +316,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     csize.setAttribute("aria-label", tc("场景卡大小", "Scene card size"));
     more.title = tc("更多筛选", "More filters");
     more.setAttribute("aria-label", tc("更多筛选", "More filters"));
-    selectButton.innerHTML = ICONS.check;
+    selectButton.innerHTML = ICONS.edit;
     selectButton.title = tc("多选", "Select");
     selectButton.setAttribute("aria-label", tc("多选", "Select"));
     if (sourceSelect !== null) {
