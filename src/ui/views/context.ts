@@ -195,6 +195,10 @@ export interface ViewContext {
   durationBadge: DurationBadge;
   /** 性别偏好（至少一项）：数据层按它取数与过滤 */
   genders: readonly string[];
+  /** 「预告计入统计」开关（原版 notifyPreviewScenes）；模块人次/新作计数按它决定预告算不算 */
+  previewCounted: boolean;
+  /** 库内已关联演员 id（原版 capByActor 只给这些人计名额）；未读到时为 null */
+  libIds: ReadonlySet<string> | null;
   caps: Caps;
   /** 总览模块顺序 + 开关 */
   overview: OverviewLayout;
@@ -248,3 +252,4 @@ export interface ViewContext {
   onIgnoredExport(): void;
   onIgnoredImportFile(file: File): void;
 }
+

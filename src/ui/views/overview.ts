@@ -7,7 +7,7 @@
  */
 import { boxBrandName } from "../../core/endpoints";
 import { tc } from "../../core/i18n";
-import { capPerPerformer } from "../../domain/caps";
+import { capPerLinkedPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
 import { sortOverviewItems, type UnreadSort } from "../../domain/list";
 import type { PerformerSceneGroup } from "../../domain/performers";
@@ -109,7 +109,21 @@ function sourceBrand(ctx: ViewContext): string {
 /** 有新发布的演员：迷你卡（新作 N 角标 + 最新日期），点击开演员钻取 */
 function actorsBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "latest");
-  const groups = blocked === null ? (ctx.performerGroups ?? []) : [];
+  // 原版 notifyItems(g)：预告不计入统计时只数已发布；一个人只有预告就整组不出现。
+  // 「人次」也是这些已发布条数之和，不是分组里的全部条数。
+  const showPreview = ctx.previewCounted;
+  const groups =
+    blocked === null
+      ? (ctx.performerGroups ?? [])
+          .map((group) => {
+            const shown = showPreview
+              ? group.scenes
+              : group.scenes.filter((item) => !isPreview(item, ctx.today));
+            return { group, shown };
+          })
+          .filter((entry) => entry.shown.length > 0)
+          .map((entry) => ({ ...entry.group, count: entry.shown.length }))
+      : [];
   const appearances = groups.reduce((sum, group) => sum + group.count, 0);
   const note =
     blocked === null && ctx.performerGroups !== null
@@ -193,24 +207,23 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
 
 function latestBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "latest");
-  // 副标数的是「这一轮回看窗口里的全部未拥有新场景」，网格才按上限裁
   const unread = unreadSortOf(ctx);
-  const all = blocked
+  // 名额按**日期倒序**那一份裁（原版在数据层就是先用 date-desc 排好再 capByActor），
+  // 裁完再按模块自己的排序铺卡；反过来先排序再裁，条数就和原版对不上。
+  const base = blocked
     ? []
-    : sortOverviewItems(
-        "latest",
-        filterScenes(ctx.latest ?? [], ctx).filter((item) => inLookback(item, ctx)),
-        ctx.sort,
-        unread,
-      );
-  const items = capPerPerformer(
-    all,
-    ctx.caps.overviewCapPerActor,
-    ctx.overview.rows.latest * ROW_CAP,
-  );
+    : filterScenes(ctx.latest ?? [], ctx)
+        .filter((item) => !isPreview(item, ctx.today) && inLookback(item, ctx))
+        .slice()
+        .sort((a, b) =>
+          a.releaseDate === b.releaseDate ? 0 : a.releaseDate < b.releaseDate ? 1 : -1,
+        );
+  const capped = capPerLinkedPerformer(base, ctx.caps.overviewCapPerActor, ctx.libIds);
+  const all = blocked ? [] : sortOverviewItems("latest", capped, ctx.sort, unread);
+  const items = all.slice(0, ctx.overview.rows.latest * ROW_CAP);
   const note =
     blocked === null && ctx.latest !== null
-      ? tc(all.length + " 部未拥有", all.length + " unowned")
+      ? tc(capped.length + " 部未拥有", capped.length + " unowned")
       : null;
   const { section, body } = moduleShell(tc("最新发布", "New releases"), note, ICONS.latest, () =>
     ctx.onNavigate("latest"),
@@ -283,14 +296,20 @@ function previewBlock(ctx: ViewContext): HTMLElement {
         ctx.sort,
         unread,
       );
-  const items = capPerPerformer(
+  const items = capPerLinkedPerformer(
     all,
     ctx.caps.overviewCapPerActor,
+    ctx.libIds,
     ctx.overview.rows.preview * ROW_CAP,
   );
   const { section, body } = moduleShell(
     tc("即将发布", "Coming soon"),
-    blocked === null && ctx.latest !== null ? tc(all.length + " 部", all.length + " scenes") : null,
+    blocked === null && ctx.latest !== null
+      ? tc(
+          capPerLinkedPerformer(all, ctx.caps.overviewCapPerActor, ctx.libIds).length + " 部",
+          capPerLinkedPerformer(all, ctx.caps.overviewCapPerActor, ctx.libIds).length + " scenes",
+        )
+      : null,
     ICONS.calendar,
     () => ctx.onNavigate("latest"),
   );
@@ -453,3 +472,5 @@ function emptyScene() {
     urls: [],
   };
 }
+
+

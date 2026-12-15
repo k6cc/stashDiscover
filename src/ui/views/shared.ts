@@ -167,7 +167,7 @@ function pageOf(
   items: readonly SceneItem[],
   ctx: ViewContext,
   options: PagedOptions,
-): { pageItems: SceneItem[]; page: number; pages: number } {
+): { pageItems: SceneItem[]; page: number; pages: number; total: number } {
   const filtered = filterScenes(items, ctx);
   const sorted =
     options.sort === undefined
@@ -177,7 +177,16 @@ function pageOf(
   const pages = pageCount(capped.length, ctx.perPage);
   const page = clampPage(ctx.page, pages);
   const start = (page - 1) * ctx.perPage;
-  return { pageItems: capped.slice(start, start + ctx.perPage), page, pages };
+  return { pageItems: capped.slice(start, start + ctx.perPage), page, pages, total: capped.length };
+}
+
+/** 过滤 + 排序 + 上限之后的条数（子 tab 计数与「共 N 部」都走它，保证和网格同一口径） */
+export function countScenes(
+  items: readonly SceneItem[],
+  ctx: ViewContext,
+  options: PagedOptions = {},
+): number {
+  return pageOf(items, ctx, options).total;
 }
 
 export function pagedScenes(
@@ -185,10 +194,10 @@ export function pagedScenes(
   ctx: ViewContext,
   options: PagedOptions = {},
 ): HTMLElement {
-  const { pageItems, page, pages } = pageOf(items, ctx, options);
+  const { pageItems, page, pages, total } = pageOf(items, ctx, options);
   const wrap = el("div", "ssd-view-list");
   const pager =
-    pages > 1 ? buildPager({ page, pages, total: items.length, onGo: ctx.onPage }) : null;
+    pages > 1 ? buildPager({ page, pages, total, onGo: ctx.onPage }) : null;
   if (options.head !== undefined || pager !== null) {
     const row = el("div", "ssd-dp-headrow");
     if (options.head !== undefined) row.appendChild(options.head);

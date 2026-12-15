@@ -25,7 +25,7 @@ import {
   type RefreshOutcome,
 } from "../../api/mirror-data";
 import { runPluginOp } from "../../api/plugin-op";
-import { findPerformerById, localPerformerRows } from "../../api/stash";
+import { favoriteStudioRows, findPerformerById, localPerformerRows } from "../../api/stash";
 import { capabilitiesOf } from "../../core/capabilities";
 import { AppError } from "../../core/errors";
 import { discoveryTimeout } from "../../core/timeouts";
@@ -108,10 +108,13 @@ export interface ViewData {
     options: { genders: readonly string[]; codeDedupe: boolean },
   ): Promise<SceneItem[]>;
   /**
-   * 当前源上「库内已关联」的演员 id：本地有更新 / 共同出演的分组锚点。
-   * 只读一次库内演员表（findPerformers），按源的 endpoint 取 stash_id。
+   * 当前源上「库内已关联」的演员：本地有更新 / 共同出演的分组锚点。
+   * 只读一次库内演员表（findPerformers）：
+   *   · `ids` —— 源的 stash_id 集合（锚点按它匹配镜像里的演员）；
+   *   · `total` —— 关联演员的**本地条数**（原版 `d.linkedCount` 口径；两条本地档案
+   *     共用同一个 stash_id 时它是 2，集合大小是 1）。
    */
-  libraryPerformers(host: string | null): Promise<Set<string>>;
+  libraryPerformers(host: string | null): Promise<LibraryPerformers>;
   /** 批量补演员头像（镜像里没有头像字段） */
   performerImages(host: string | null, ids: readonly string[]): Promise<Record<string, string>>;
   /** 源站演员全字段：详情弹窗补全与「加入库」预览共用（TPDB 暂不支持 → null） */
@@ -121,6 +124,12 @@ export interface ViewData {
    * 国籍 / 别名。库里没有这条关联时返回 null（只显示源站给的名字与部数）。
    */
   performerLocal(host: string | null, stashId: string): Promise<PerformerLocalInfo | null>;
+}
+
+/** 库内关联演员：锚点集合 + 本地条数（原版 linkedCount 口径） */
+export interface LibraryPerformers {
+  ids: Set<string>;
+  total: number;
 }
 
 /** 演员钻取头的本地档案（原版 fillPerfDetail 那一份数据） */
@@ -145,6 +154,25 @@ function sceneKeyOf(code: string): string {
   return String(code ?? "")
     .trim()
     .toLowerCase();
+}
+
+/**
+ * 收藏工作室的显示名（stash_id 小写 → 本地名字）。
+ * 原版 `buildStudio` 用 `studioByStashId` 覆盖组名；查不到就用镜像里的名字。
+ */
+async function favoriteStudioNames(endpoint: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const target = endpoint.trim().toLowerCase();
+  const rows = await favoriteStudioRows();
+  for (const row of rows) {
+    if (row.name.trim() === "") continue;
+    for (const link of row.stashIds) {
+      if (link.endpoint.trim().toLowerCase() !== target) continue;
+      out.set(link.stashId.trim().toLowerCase(), row.name.trim());
+      break;
+    }
+  }
+  return out;
 }
 
 export function createViewData(): ViewData {
@@ -331,6 +359,9 @@ export function createViewData(): ViewData {
       }
 
       const assembled = await assemble(local, box.host, scope);
+      // 原版 buildStudio 的组名优先取本地收藏工作室（`Prestige`），
+      // 镜像里场景自带的 `studio.name` 大小写常不一样（`PRESTIGE`），只作兜底。
+      const studioNames = await favoriteStudioNames(box.endpoint);
       const grouped = new Map<string, StudioGroup>();
       for (const item of hydrateScenes(assembled, box.host, box.name)) {
         // 性别偏好按场景剪（与原版 buildStudio 同一处）：全无演员的条目不拦
@@ -348,7 +379,10 @@ export function createViewData(): ViewData {
       const groups = [...grouped.values()];
       for (const group of groups) {
         group.items.sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : -1));
+        const localName = studioNames.get(group.id.trim().toLowerCase()) ?? "";
+        if (localName !== "") group.name = localName;
       }
+      // 组顺序按最新日期降序；chips 的「按条数降序」在视图层再做一次（原版同处）
       groups.sort((a, b) => {
         const da = a.items[0]?.releaseDate ?? "";
         const db = b.items[0]?.releaseDate ?? "";
@@ -375,12 +409,17 @@ export function createViewData(): ViewData {
       const endpoint = box.endpoint.trim().toLowerCase();
       const rows = await localPerformerRows();
       const ids = new Set<string>();
+      let total = 0;
       for (const row of rows) {
         for (const link of row.stashIds) {
-          if (link.endpoint.trim().toLowerCase() === endpoint) ids.add(link.stashId);
+          if (link.endpoint.trim().toLowerCase() === endpoint) {
+            ids.add(link.stashId);
+            total += 1;
+            break;
+          }
         }
       }
-      return ids;
+      return { ids, total };
     },
 
     async performerImages(host, ids) {
@@ -430,3 +469,4 @@ export function popularSinceDateAfter(since: string): string | undefined {
 }
 
 export type { Dataset, RefreshOutcome };
+

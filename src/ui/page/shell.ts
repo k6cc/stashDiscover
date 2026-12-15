@@ -22,7 +22,7 @@ import { capPerPerformer } from "../../domain/caps";
 import { type DatasetKey, datasetsFor } from "../../domain/datasets";
 import { ageFromBirth, countryIso } from "../../domain/format";
 import { sceneFollowCandidates } from "../../domain/follow-batch";
-import { DEFAULT_GENDERS, normalizeGenders } from "../../domain/gender";
+import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../domain/gender";
 import {
   type CardSize,
   clampPage,
@@ -42,7 +42,7 @@ import {
   type PerformerSceneGroup,
   type PerformerTab,
 } from "../../domain/performers";
-import { type PerformerRef, type SceneItem, uniquePerformerCount } from "../../domain/scene";
+import { isPreview, type PerformerRef, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import {
   type BadgePos,
@@ -248,6 +248,8 @@ interface ShellState {
   perfSrc: PerformerTab;
   /** 当前源上库内已关联的演员 id；null = 还没读到 */
   perfLibIds: Set<string> | null;
+  /** 同一批关联演员的本地条数（页头「M 位演员」，原版 linkedCount）；null = 还没读到 */
+  perfLibTotal: number | null;
   perfLibEndpoint: string;
   lookbackDays: number;
   badgePos: BadgePos;
@@ -384,6 +386,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     csize: prefs.csize,
     perfSrc: prefs.perfSrc,
     perfLibIds: null,
+    perfLibTotal: null,
     perfLibEndpoint: "",
     lookbackDays: prefs.lookbackDays,
     badgePos: prefs.badgePos,
@@ -725,7 +728,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (!beginImport()) return;
     let linked: Set<string>;
     try {
-      linked = await data.libraryPerformers(state.host);
+      linked = (await data.libraryPerformers(state.host)).ids;
     } catch {
       linked = new Set();
     }
@@ -967,20 +970,23 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const host = state.host;
     perfLibTask = data
       .libraryPerformers(host)
-      .then((ids) => {
+      .then((lib) => {
         if (state.host !== host) return;
-        state.perfLibIds = ids;
+        state.perfLibIds = lib.ids;
+        state.perfLibTotal = lib.total;
         state.perfLibEndpoint = endpoint;
       })
       .catch(() => {
         if (state.host !== host) return;
         state.perfLibIds = new Set();
+        state.perfLibTotal = 0;
         state.perfLibEndpoint = endpoint;
       })
       .finally(() => {
         perfLibTask = null;
-        // 总览的「有新发布的演员」也吃这份锚点
+        // 总览的「有新发布的演员」也吃这份锚点；页头「M 位演员」就是它的条数
         if (state.view === "performers" || state.view === "overview") renderContent();
+        renderHeaderAndToolbar();
       });
   }
 
@@ -1010,6 +1016,76 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return out;
   }
 
+  // 镜像列表的最终口径（原版 hydrateSyncScenes + filterPipeline 的两道过滤）：
+  //   ① 回看窗口下界 since：镜像块按服务端窗口切，用户把窗口调小之后块还在（服务端
+  //      要到下一轮 incr 才裁），这里按 since 直接不显示 —— 调小窗口是纯本地动作，
+  //      0 请求。预告是未来日期，不受下界影响。
+  //   ② 场景层性别偏好：至少一位演员符合才收，全无演员的条目不拦；未知性别按源判
+  //      ——TPDB 放行（源本身少带性别，按未知隐藏会把整源筛空），其它源隐藏。
+  // 纯本地计算并带 memo（同一次镜像 + 同一组偏好只算一遍）：改偏好 / 改窗口零请求。
+  let latestCache: {
+    src: SceneItem[];
+    since: string | null;
+    genders: string;
+    tpdb: boolean;
+    items: SceneItem[];
+  } | null = null;
+
+  function latestItems(): SceneItem[] {
+    const latest = state.latest;
+    if (latest === null) {
+      latestCache = null;
+      return [];
+    }
+    const since = windowStart(state.lookbackDays, todayIso());
+    const allowUnknown = isTpdbHost(state.host);
+    const genders = state.genders.join(",");
+    if (
+      latestCache !== null &&
+      latestCache.src === latest.items &&
+      latestCache.since === since &&
+      latestCache.genders === genders &&
+      latestCache.tpdb === allowUnknown
+    ) {
+      return latestCache.items;
+    }
+    const items = latest.items.filter((item) => {
+      if (since !== null && item.releaseDate !== "" && item.releaseDate < since) return false;
+      return scenePassesGender(item.performers, state.genders, allowUnknown);
+    });
+    latestCache = { src: latest.items, since, genders, tpdb: allowUnknown, items };
+    return items;
+  }
+
+  /**
+   * 页头计数（原版 headerSceneCount + d.linkedCount）：
+   *   · 场景 = 演员侧（去已拥有/已忽略）∪ 工作室侧，按 `endpoint:id` 去重；
+   *     同一部片常同时出现在两边，不能相加。预告算不算跟「预告计入统计」开关走。
+   *   · 演员 = 本地关联到该源的演员数，不是镜像里出现过的演员数。
+   */
+  function headerCounts(): { scenes: number | null; performers: number | null } {
+    const latest = state.latest;
+    if (latest === null) return { scenes: null, performers: null };
+    const today = todayIso();
+    const seen = new Set<string>();
+    const add = (items: readonly SceneItem[]): void => {
+      for (const item of items) {
+        if (!state.previewCounted && isPreview(item, today)) continue;
+        seen.add(endpointFor(item.host).toLowerCase() + ":" + item.id.toLowerCase());
+      }
+    };
+    add(latestItems().filter((item) => !isOwnedItem(item) && !isIgnoredItem(item)));
+    // 工作室侧同样去已拥有 / 已忽略（原版 buildStudio 在拼数据集时就剪掉了）
+    for (const group of state.studios?.groups ?? []) {
+      add(group.items.filter((item) => !isOwnedItem(item) && !isIgnoredItem(item)));
+    }
+    return {
+      scenes: seen.size,
+      // 库内关联演员还没读到时画「—」，别用 0 冒充（原版 perfBlind 同一处理）
+      performers: state.perfLibTotal,
+    };
+  }
+
   function viewContext(): ViewContext {
     const view = state.view;
     const sort = state.sortByView[view] ?? defaultSort(view, prefs.sort);
@@ -1031,10 +1107,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         followedIds: followed,
         isIgnored: (id: string) => isPerformerIgnored(endpointFor(state.host), id),
       };
-      const local = buildLocalPerformers(state.latest.items, anchors, buildOptions);
+      // 原版 byActor 是在过滤管线（去已拥有 / 已忽略）之后才分组的，
+      // 所以「N 人次」「新作 N」里不含已拥有与已忽略的片。
+      const anchorItems = latestItems().filter((item) => !isOwnedItem(item) && !isIgnoredItem(item));
+      const local = buildLocalPerformers(anchorItems, anchors, buildOptions);
       performerGroups = local.groups;
       performerPreviewOnly = local.previewOnly;
-      coStars = buildCoStars(state.latest.items, anchors, buildOptions);
+      coStars = buildCoStars(anchorItems, anchors, buildOptions);
     }
     return {
       view,
@@ -1049,7 +1128,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       page: state.pageByView[view] ?? 1,
       mode: state.mode,
       csize: state.csize,
-      latest: state.latest?.items ?? null,
+      latest: state.latest === null ? null : latestItems(),
       trending: state.trending?.items ?? null,
       popular: state.popular?.items ?? null,
       performers: state.performers?.items ?? null,
@@ -1120,6 +1199,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       durationBadge: state.durationBadge,
       genders: state.genders,
       caps: state.caps,
+      // 演员上限只给库内已关联的演员计名额（原版 capByActor 口径）
+      libIds: state.perfLibIds,
+      previewCounted: state.previewCounted,
       overview: state.overview,
       settings: {
         sources: state.sources,
@@ -1197,6 +1279,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       },
       onNavigate: (next) => setView(next),
       onOpenStudio: (group) => {
+        // 钻取列表照常给全量（含预告）：原版关掉「预告计入统计」时列表也不剔除预告，
+        // 只在头部把「N 部新作品 · M 部预告」分开写。
         state.drill = { kind: "studio", id: group.id, name: group.name, items: group.items };
         state.pageByView[view] = 1;
         renderContent();
@@ -1418,8 +1502,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   /**
-   * 性别偏好：热门 / 累计 / 演员榜 / 工作室要按新偏好重取，共同出演每次渲染现算。
-   * 最新与关注来自库里已关联的演员，不受性别偏好影响。
+   * 性别偏好：热门 / 累计 / 演员榜 / 工作室要按新偏好重取；最新与关注也吃偏好
+   * （原版在 hydrateSyncScenes + filterPipeline 两处都按偏好剪），但那两道是纯本地
+   * 过滤 —— 这里只让 memo 失效重算，不重发请求。
    */
   function applyGenders(next: string[]): void {
     state.genders = next;
@@ -1434,6 +1519,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.degraded.trending = false;
     state.degraded.popular = false;
     state.degraded.performers = false;
+    // 最新 / 关注也按偏好剪：memo 换组合自动失效，未读与组头跟着重算
+    if (state.follow !== null) rebuildFollow(true);
     state.pageByView[state.view] = 1;
     ensureDatasets();
     render();
@@ -1535,7 +1622,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         !isPerformerIgnored(record.endpoint, record.stashId),
     );
     const options = unreadOptions(endpoint);
-    const items = latest.items.filter(
+    const items = latestItems().filter(
       (item) => !isOwnedItem(item) && !isSceneIgnored(endpointFor(item.host), item.id),
     );
     const groups = groupFollowedScenes(
@@ -2128,8 +2215,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
+  /**
+   * 这一屏要哪几份数据 = 视图依赖 + 页头依赖。
+   * 页头「N 个场景」是演员侧 ∪ 工作室侧的并集（原版 viewDataKeysWithHeader），
+   * 所以任意 tab 都得让 latest / studios 就位，否则切 tab 页头数字会跳。
+   */
+  function loadKeys(): DatasetKey[] {
+    const keys = [...datasetsFor(state.view)];
+    if (state.view === "settings") return keys;
+    for (const key of ["latest", "studios"] as const) {
+      if (!keys.includes(key)) keys.push(key);
+    }
+    return keys;
+  }
+
   function ensureDatasets(): void {
-    for (const key of datasetsFor(state.view)) {
+    for (const key of loadKeys()) {
       if (!isLoaded(key) && !state.loading.has(key)) void loadDataset(key);
     }
   }
@@ -2146,18 +2247,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   // ── 页头 / 工具栏 ───────────────────────────────────────────────────────
   function renderHeaderAndToolbar(): void {
     const latest = state.latest;
-    const visible =
-      latest === null
-        ? null
-        : latest.items.filter((item) => !isOwnedItem(item) && !isIgnoredItem(item));
     // 页头源名与原版一致：显示品牌名（JAVStash / TPDB），不是配置里填的 box 名
     const activeSource = state.sources.find((source) => source.host === state.host);
     const sourceEp = activeSource?.endpoint ?? latest?.host ?? state.host ?? "";
     const sourceName = sourceEp === "" ? "—" : boxBrandName(sourceEp, activeSource?.name ?? "");
     header.update({
       counts: {
-        scenes: visible === null ? null : visible.length,
-        performers: visible === null ? null : uniquePerformerCount(visible),
+        ...headerCounts(),
         sourceName,
         sourceTip: tc("数据源：", "Source: ") + sourceName,
       },
@@ -2166,7 +2262,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         refreshDone: state.refreshDone,
         refreshTotal: state.refreshTotal,
         loadingPending: state.loading.size,
-        loadingTotal: Math.max(1, datasetsFor(state.view).length),
+        loadingTotal: Math.max(1, loadKeys().length),
         // 页头时间取「镜像生成时间」与「角标轮询时间」里较新的一个
         displayAt: Math.max(state.displayAt, state.pollGenAt),
         note: state.note,
@@ -2668,8 +2764,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     acts.appendChild(addBtn);
     void data
       .libraryPerformers(state.host)
-      .then((ids) => {
-        if (ids.has(performer.id) && addBtn.isConnected && !addBtn.disabled) markAdded();
+      .then((lib) => {
+        if (lib.ids.has(performer.id) && addBtn.isConnected && !addBtn.disabled) markAdded();
       })
       .catch(() => {});
 
@@ -2954,7 +3050,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     name.textContent = drill.name;
     const meta = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
     const seg = el("span", "ssd-dp-statseg");
-    seg.textContent = tc(drill.items.length + " 部场景", drill.items.length + " scenes");
+    // 原版工作室头部：`39 部新作品 · 36 部预告 · 最新 2026-12-08`。
+    // 列表照常给全量，「预告计入统计」开着时不再单列预告段（预告当已发布算）。
+    const today = todayIso();
+    const published = state.previewCounted
+      ? drill.items
+      : drill.items.filter((item) => !sceneIsPreview(item, today));
+    const previews = drill.items.length - published.length;
+    const statParts = [tc(published.length + " 部新作品", published.length + " new")];
+    if (previews > 0) statParts.push(tc(previews + " 部预告", previews + " preview"));
+    const newest = published.reduce(
+      (acc, item) => (item.releaseDate > acc ? item.releaseDate : acc),
+      "",
+    );
+    if (newest !== "") statParts.push(tc("最新 " + newest, "newest " + newest));
+    seg.textContent = statParts.join(" · ");
     meta.appendChild(seg);
     info.append(name, meta);
 
@@ -3243,7 +3353,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       host.classList.remove("is-refresh-fail");
       if (options.silent !== true) {
         // 刷新当前视图的源站数据集（镜像之外的）
-        for (const key of datasetsFor(state.view)) {
+        for (const key of loadKeys()) {
           if (key === "latest") continue;
           state.trending = key === "trending" ? null : state.trending;
           state.popular = key === "popular" ? null : state.popular;
@@ -3349,6 +3459,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       void loadOwned();
       void bootstrapIgnore();
       await loadDataset("latest");
+      // 页头「M 位演员」= 本地关联演员数：首屏就把这份锚点备好，别等切 tab
+      ensurePerformerLibrary();
       state.booting = false;
       watchdog.disarm("boot");
       // 首屏可能完全命中镜像缓存（不触发刷新与后续取数），这里必须自己重绘一次：
@@ -3396,6 +3508,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.host = nextHost;
     render();
     await loadDataset("latest");
+    ensurePerformerLibrary();
     if (state.latest === null) await doRefresh({ silent: true });
     ensureDatasets();
   }
@@ -3526,7 +3639,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   render();
   void boot();
-
   return {
     setView,
     getView: () => state.view,
@@ -3550,3 +3662,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     },
   };
 }
+
+
+
+
+
+
+
+
+

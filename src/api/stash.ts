@@ -257,6 +257,23 @@ export async function localStudioRows(): Promise<LocalStudioRow[]> {
   const data = await gql<StudioRowsQuery>(
     "query{findStudios(filter:{per_page:-1}){studios{id name stash_ids{endpoint stash_id}}}}",
   );
+  return toStudioRows(data);
+}
+
+/**
+ * 只取「收藏」工作室（原版 loadFavoriteStudios 同一份查询）：
+ * 工作室视图 chip 上的显示名优先用这里的名字，镜像里场景自带的 `studio.name`
+ * 大小写经常不同（`PRESTIGE` vs `Prestige`），只作兜底。
+ */
+export async function favoriteStudioRows(): Promise<LocalStudioRow[]> {
+  const data = await gql<StudioRowsQuery>(
+    "query{findStudios(studio_filter:{favorite:true},filter:{per_page:-1})" +
+      "{studios{id name stash_ids{endpoint stash_id}}}}",
+  );
+  return toStudioRows(data);
+}
+
+function toStudioRows(data: StudioRowsQuery): LocalStudioRow[] {
   return (data.findStudios?.studios ?? [])
     .filter(
       (row): row is typeof row & { id: string } => typeof row.id === "string" && row.id !== "",
