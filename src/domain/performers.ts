@@ -134,7 +134,9 @@ export function buildLocalPerformers(
 
   const list = [...groups.values()];
   for (const group of list) group.scenes.sort(byDateDesc);
-  list.sort((a, b) => newestFirst(a, b) || b.count - a.count || a.name.localeCompare(b.name));
+  // 原版 sortActorGroupsByStats：新作数降序 → 最新日期降序 → 原插入顺序。
+  // 别改成日期优先：开关打开后预告把日期抬高，首屏顺序就和原版对不上。
+  list.sort((a, b) => b.count - a.count || newestFirst(a, b));
   return { groups: list, previewOnly: list.length === 0 && seen.size > 0 };
 }
 
