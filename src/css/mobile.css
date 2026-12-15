@@ -7,39 +7,50 @@
     display: none;
   }
 
-  .ssd-scene-card .card-section-title {
+  /* 卡片字号统一缩档 —— 只对发现页与演员弹窗生效：原版这两处的字号覆盖都写在
+     `.ssd-dp-page` / `.ssd-dp-modal-scenes` 作用域里，详情页 tab 的网格沿用原生
+     17.5px 标题与 14px 简介（实测 tab 卡 331 高，标题行高 21） */
+  .ssd-dp-page .ssd-scene-card .card-section-title,
+  .ssd-dp-modal-scenes .ssd-scene-card .card-section-title {
     font-size: 12px;
   }
 
-  .ssd-scene-card .card-section-title .TruncatedText {
+  .ssd-dp-page .ssd-scene-card .card-section-title .TruncatedText,
+  .ssd-dp-modal-scenes .ssd-scene-card .card-section-title .TruncatedText {
     -webkit-line-clamp: 1;
   }
 
-  .ssd-scene-card .scene-card__description {
+  .ssd-dp-page .ssd-scene-card .scene-card__description,
+  .ssd-dp-modal-scenes .ssd-scene-card .scene-card__description {
     margin-top: 2px;
     font-size: 11px;
     line-height: 1.35;
     -webkit-line-clamp: 2;
   }
 
-  .ssd-scene-card .scene-card__date {
+  .ssd-dp-page .ssd-scene-card .scene-card__date,
+  .ssd-dp-modal-scenes .ssd-scene-card .scene-card__date {
     font-size: 11px;
   }
 
-  .ssd-scene-card .scene-card__details {
+  .ssd-dp-page .ssd-scene-card .scene-card__details,
+  .ssd-dp-modal-scenes .ssd-scene-card .scene-card__details {
     margin-bottom: 4px;
   }
 
-  .ssd-scene-card > hr {
+  .ssd-dp-page .ssd-scene-card > hr,
+  .ssd-dp-modal-scenes .ssd-scene-card > hr {
     margin: 4px 0;
   }
 
-  .ssd-scene-card .card-popovers {
+  .ssd-dp-page .ssd-scene-card .card-popovers,
+  .ssd-dp-modal-scenes .ssd-scene-card .card-popovers {
     gap: 4px;
     font-size: 10px;
   }
 
-  .ssd-scene-card .card-popovers .btn {
+  .ssd-dp-page .ssd-scene-card .card-popovers .btn,
+  .ssd-dp-modal-scenes .ssd-scene-card .card-popovers .btn {
     height: 20px;
     min-height: 0;
     padding: 1px 5px;
