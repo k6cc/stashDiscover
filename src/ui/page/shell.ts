@@ -1109,7 +1109,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       };
       // 原版 byActor 是在过滤管线（去已拥有 / 已忽略）之后才分组的，
       // 所以「N 人次」「新作 N」里不含已拥有与已忽略的片。
-      const anchorItems = latestItems().filter((item) => !isOwnedItem(item) && !isIgnoredItem(item));
+      const anchorItems = latestItems().filter(
+        (item) => !isOwnedItem(item) && !isIgnoredItem(item),
+      );
       const local = buildLocalPerformers(anchorItems, anchors, buildOptions);
       performerGroups = local.groups;
       performerPreviewOnly = local.previewOnly;
@@ -3669,12 +3671,3 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     },
   };
 }
-
-
-
-
-
-
-
-
-

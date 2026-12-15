@@ -20,7 +20,12 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
   // 已发布按倒序裁；顺序不同裁出来的条数就不同，不能共用一套排序。
   const previewCounts: PagedOptions = {
     cap,
-    sort: (rows) => rows.slice().sort((a, b) => (a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0)),
+    sort: (rows) =>
+      rows
+        .slice()
+        .sort((a, b) =>
+          a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0,
+        ),
   };
   const previews = (all ?? []).filter((item) => isPreview(item, ctx.today));
   const published = (all ?? []).filter(
@@ -37,7 +42,10 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
         id: "published",
         label: withCount(tc("已发布", "Released"), all, countScenes(published, ctx, counts)),
       },
-      { id: "preview", label: withCount(tc("预告", "Preview"), all, countScenes(previews, ctx, previewCounts)) },
+      {
+        id: "preview",
+        label: withCount(tc("预告", "Preview"), all, countScenes(previews, ctx, previewCounts)),
+      },
     ],
     ctx.latestTab,
     ctx.onLatestTab,
@@ -60,4 +68,3 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
 function withCount(label: string, data: readonly unknown[] | null, count: number): string {
   return data === null ? label : label + " · " + count;
 }
-

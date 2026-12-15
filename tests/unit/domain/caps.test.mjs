@@ -125,7 +125,6 @@ describe("库内关联演员上限（原版 capByActor）", () => {
   });
 });
 
-
 describe("软上限（原版 capByActor：任一演员还有名额就整条保留）", () => {
   it("p1 满额但 p2 还有名额 → 共演条保留，p1 实际超过 N", () => {
     const items = [
@@ -139,11 +138,7 @@ describe("软上限（原版 capByActor：任一演员还有名额就整条保�
   });
 
   it("两人都满额才跳过", () => {
-    const items = [
-      scene("a", ["p1", "p2"]),
-      scene("b", ["p1", "p2"]),
-      scene("c", ["p1", "p2"]),
-    ];
+    const items = [scene("a", ["p1", "p2"]), scene("b", ["p1", "p2"]), scene("c", ["p1", "p2"])];
     expect(capPerPerformer(items, 2).map((item) => item.id)).toEqual(["a", "b"]);
   });
 

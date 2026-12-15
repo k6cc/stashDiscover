@@ -503,6 +503,17 @@ D6/D7 的真机点击与真跨设备验证。
 12 条整段占满前一屏。`data.ts` 新增 `interleaveByRank()` 并在热度分支走它（同 code 去重仍在
 交错过程中做）。实测前 8 条与原版逐条一致。
 
+### 第五十七轮：CI 的 `format:check` 清零
+
+CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 道闸门 `biome format .` 一直没过：
+12 个文件不合规，其中 7 个是行宽超限需要折行（`caps.ts`、`latest.ts`、`overview.ts`、
+`performers.ts`、`shared.ts`、`shell.ts`、`caps.test.mjs`），另 5 个是文件末尾换行不对
+（`list.css`、`grid.ts` 缺末尾换行；`view-data.ts`、`context.ts`、`studios.ts` 末尾多空行）。
+这些都不影响运行，所以本地跑「五道」时看不出来，只有第 6 道 `format:check` 会红。
+本轮按 `biome format` 的期望逐文件改正，现在 `biome format .` = 185 文件 0 错，
+`lint` 仍为 0 error / 57 warning，`typecheck`、`build`、335 个单测、`ruff` + 66 个 py 单测全绿。
+行为零变化。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

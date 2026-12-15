@@ -475,4 +475,3 @@ export function popularSinceDateAfter(since: string): string | undefined {
 }
 
 export type { Dataset, RefreshOutcome };
-

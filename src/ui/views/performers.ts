@@ -240,7 +240,6 @@ export function renderPerformersView(ctx: ViewContext): HTMLElement {
   return renderDerivedTab(wrap, headrow, ctx);
 }
 
-
 /**
  * 榜单池 → 展示用的那批（原版 `trendingPerfMinis` 同口径）：
  * 已忽略 / 已在库的从榜上摘掉、后面的顶上来，但**角标保留原始名次**
@@ -286,7 +285,10 @@ function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
         sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
         badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
         badgeKind: "hot",
-        badgeTitle: tc("热门榜第 " + (performer.rank ?? "?") + " 位", "Trending #" + (performer.rank ?? "?")),
+        badgeTitle: tc(
+          "热门榜第 " + (performer.rank ?? "?") + " 位",
+          "Trending #" + (performer.rank ?? "?"),
+        ),
         // 榜单演员都不在库：开演员详情弹窗，场景按 id 问源站
         onOpen: () => ctx.onOpenPerformerModal(performer, null),
       }),

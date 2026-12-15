@@ -272,8 +272,7 @@ export function pagedScenes(
 ): HTMLElement {
   const { pageItems, page, pages, total } = pageOf(items, ctx, options);
   const wrap = el("div", "ssd-view-list");
-  const pager =
-    pages > 1 ? buildPager({ page, pages, total, onGo: ctx.onPage }) : null;
+  const pager = pages > 1 ? buildPager({ page, pages, total, onGo: ctx.onPage }) : null;
   if (options.head !== undefined || pager !== null) {
     const row = el("div", "ssd-dp-headrow");
     if (options.head !== undefined) row.appendChild(options.head);

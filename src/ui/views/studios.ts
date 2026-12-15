@@ -96,5 +96,3 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
   );
   return wrap;
 }
-
-

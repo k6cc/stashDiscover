@@ -360,7 +360,10 @@ function performersBlock(ctx: ViewContext): HTMLElement {
           sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
           badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
           badgeKind: "hot",
-          badgeTitle: tc("热门榜第 " + (performer.rank ?? "?") + " 位", "Trending #" + (performer.rank ?? "?")),
+          badgeTitle: tc(
+            "热门榜第 " + (performer.rank ?? "?") + " 位",
+            "Trending #" + (performer.rank ?? "?"),
+          ),
           // 发现演员模块列的是榜单演员（不在库）：开演员详情弹窗
           onOpen: () => ctx.onOpenPerformerModal(performer, null),
         }),
@@ -475,5 +478,3 @@ function emptyScene() {
     urls: [],
   };
 }
-
-

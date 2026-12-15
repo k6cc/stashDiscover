@@ -254,4 +254,3 @@ export interface ViewContext {
   onIgnoredExport(): void;
   onIgnoredImportFile(file: File): void;
 }
-

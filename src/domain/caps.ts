@@ -53,7 +53,13 @@ export function capPerPerformer(
   cap: number,
   limit = Number.POSITIVE_INFINITY,
 ): SceneItem[] {
-  return capPerKeys(items, (item) => item.performers.map((performer) => performer.id), cap, limit, true);
+  return capPerKeys(
+    items,
+    (item) => item.performers.map((performer) => performer.id),
+    cap,
+    limit,
+    true,
+  );
 }
 
 export function capPerStudio(
@@ -79,7 +85,9 @@ export function capPerLinkedPerformer(
   return capPerKeys(
     items,
     (item) =>
-      item.performers.filter((performer) => linked.has(performer.id)).map((performer) => performer.id),
+      item.performers
+        .filter((performer) => linked.has(performer.id))
+        .map((performer) => performer.id),
     cap,
     limit,
     true,
@@ -99,4 +107,3 @@ export function capPref(
   };
   return read(key) ?? (legacyKey === null ? null : read(legacyKey)) ?? fallback;
 }
-
