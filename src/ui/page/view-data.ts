@@ -61,6 +61,8 @@ export interface PerformerItem {
   gender: string;
   sceneCount: number;
   image: string;
+  /** 源站榜单位次（1 起，取数时按返回顺序记）：补位后角标仍用它，不重编号 */
+  rank?: number;
 }
 
 export interface PerformerDataset {
@@ -303,19 +305,23 @@ export function createViewData(): ViewData {
 
     async performers(host, options) {
       const box = await boxOf(host);
+      // perPage=30 是「榜位条数」（原版 `getTrendingPerformers` 默认 30）：取数层再按
+      // `max(perPage*3, 90)` 请求、本地性别过滤后交错，出来正好是前 30 个榜位。
+      // 补位（已在库 / 已忽略被摘掉）只在这 30 位里找，与原版 TRENDING_POOL 同口径。
       const result = await trendingPerformers(box, {
         ctx,
         timeoutMs: discoveryTimeout(),
-        perPage: 24,
+        perPage: 30,
         genders: options.genders,
       });
       return {
-        items: result.performers.map((performer) => ({
+        items: result.performers.map((performer, index) => ({
           id: performer.id,
           name: performer.name,
           gender: String(performer.gender ?? "").toUpperCase(),
           sceneCount: performer.scene_count,
           image: performer.images[0]?.url ?? "",
+          rank: index + 1,
         })),
         degraded: result.degraded,
       };

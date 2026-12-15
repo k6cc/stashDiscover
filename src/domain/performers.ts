@@ -13,6 +13,15 @@ import { isPreview, type SceneItem } from "./scene";
 export const PERFORMER_TABS = ["local", "co", "hot"] as const;
 export type PerformerTab = (typeof PERFORMER_TABS)[number];
 
+/**
+ * 热门演员榜的两个数（原版 `trendingPerfMinis` 的 TRENDING_SHOW / TRENDING_POOL）：
+ *   · 展示位 24：一屏铺满；
+ *   · 榜单池 30：已在库 / 已忽略的从榜上摘掉后，后面的从这 30 位里补上来。
+ * 取数也只要 30 个榜位（取数层再 ×3 请求并本地过滤交错）。
+ */
+export const TRENDING_SHOW = 24;
+export const TRENDING_POOL = 30;
+
 /** 缺省 / 脏值 → 共同出演（原版默认子源） */
 export function normalizePerformerTab(value: unknown): PerformerTab {
   return typeof value === "string" && (PERFORMER_TABS as readonly string[]).includes(value)

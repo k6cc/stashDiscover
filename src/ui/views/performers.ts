@@ -6,7 +6,13 @@
  */
 import { tc } from "../../core/i18n";
 import { clampPage, pageCount } from "../../domain/list";
-import type { CoStarGroup, PerformerSceneGroup, PerformerTab } from "../../domain/performers";
+import {
+  type CoStarGroup,
+  type PerformerSceneGroup,
+  type PerformerTab,
+  TRENDING_POOL,
+  TRENDING_SHOW,
+} from "../../domain/performers";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
 import { ICONS } from "../icons";
@@ -234,6 +240,23 @@ export function renderPerformersView(ctx: ViewContext): HTMLElement {
   return renderDerivedTab(wrap, headrow, ctx);
 }
 
+
+/**
+ * 榜单池 → 展示用的那批（原版 `trendingPerfMinis` 同口径）：
+ * 已忽略 / 已在库的从榜上摘掉、后面的顶上来，但**角标保留原始名次**
+ * （所以会跳号，例如 #27 出现在第 3 张是正常的）。
+ */
+export function trendingPool(ctx: ViewContext, limit: number): PerformerItem[] {
+  const out: PerformerItem[] = [];
+  for (const performer of (ctx.performers ?? []).slice(0, TRENDING_POOL)) {
+    if (out.length >= limit) break;
+    if (ctx.libIds?.has(performer.id) === true) continue;
+    if (ctx.isIgnoredPerformer(performer.id)) continue;
+    out.push(performer);
+  }
+  return out;
+}
+
 /** 热门演员榜：固定一屏，不分页，角标带原始位次 */
 function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "performers");
@@ -251,23 +274,24 @@ function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
     );
     return wrap;
   }
-  const items = ctx.performers ?? [];
-  if (items.length === 0) {
+  if ((ctx.performers ?? []).length === 0) {
     wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
   const grid = el("div", "ssd-perf-grid mini");
-  items.forEach((performer, index) => {
+  for (const performer of trendingPool(ctx, TRENDING_SHOW)) {
     grid.appendChild(
       performerCard(performer, ctx, {
         selectable: true,
-        badge: tc("热门榜 #" + (index + 1), "Trending #" + (index + 1)),
+        sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
+        badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
         badgeKind: "hot",
+        badgeTitle: tc("热门榜第 " + (performer.rank ?? "?") + " 位", "Trending #" + (performer.rank ?? "?")),
         // 榜单演员都不在库：开演员详情弹窗，场景按 id 问源站
         onOpen: () => ctx.onOpenPerformerModal(performer, null),
       }),
     );
-  });
+  }
   wrap.appendChild(grid);
   return wrap;
 }

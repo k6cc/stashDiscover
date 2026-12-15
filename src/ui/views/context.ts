@@ -181,6 +181,8 @@ export interface ViewContext {
   /** 库内已拥有 / 已忽略：都要从发现列表里摘掉 */
   isOwnedScene(item: SceneItem): boolean;
   isIgnoredScene(item: SceneItem): boolean;
+  /** 演员已忽略（热门榜补位要把它摘掉，原版 `isPerformerIgnored` 同处） */
+  isIgnoredPerformer(id: string): boolean;
 
   follow: FollowViewState;
   ignored: IgnoredViewState;

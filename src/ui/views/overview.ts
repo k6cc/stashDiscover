@@ -10,7 +10,7 @@ import { tc } from "../../core/i18n";
 import { capPerLinkedPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
 import { sortOverviewItems, type UnreadSort } from "../../domain/list";
-import type { PerformerSceneGroup } from "../../domain/performers";
+import { TRENDING_POOL, type PerformerSceneGroup } from "../../domain/performers";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import { enabledOverviewModules } from "../../domain/settings-prefs";
@@ -18,7 +18,7 @@ import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { PerformerItem } from "../page/view-data";
 import type { ViewContext } from "./context";
-import { applyCardImage, latestSub, performerCard } from "./performers";
+import { applyCardImage, latestSub, performerCard, trendingPool } from "./performers";
 import { blockedBy, cardGrid, filterScenes, loadingBox, sectionHead, stateBox } from "./shared";
 
 /** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
@@ -327,15 +327,14 @@ function previewBlock(ctx: ViewContext): HTMLElement {
 function performersBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "performers");
   const needle = ctx.search.trim().toLowerCase();
-  const list =
-    blocked === null && !ctx.degraded.performers
-      ? (ctx.performers ?? [])
-          .filter(
-            (performer) =>
-              needle === "" || matchesQuery({ ...emptyScene(), title: performer.name }, ctx.search),
-          )
-          .slice(0, ctx.overview.rows.performers * ROW_CAP)
-      : [];
+  // 与「热门演员榜」同一池子：已在库 / 已忽略的先摘掉，角标保留原始名次
+  const pool = blocked === null && !ctx.degraded.performers ? trendingPool(ctx, TRENDING_POOL) : [];
+  const list = pool
+    .filter(
+      (performer) =>
+        needle === "" || matchesQuery({ ...emptyScene(), title: performer.name }, ctx.search),
+    )
+    .slice(0, ctx.overview.rows.performers * ROW_CAP);
   const note =
     blocked === null && !ctx.degraded.performers && ctx.performers !== null
       ? tc("不在库", "Not in library")
@@ -358,6 +357,10 @@ function performersBlock(ctx: ViewContext): HTMLElement {
       grid.appendChild(
         performerCard(performer, ctx, {
           module: true,
+          sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
+          badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
+          badgeKind: "hot",
+          badgeTitle: tc("热门榜第 " + (performer.rank ?? "?") + " 位", "Trending #" + (performer.rank ?? "?")),
           // 发现演员模块列的是榜单演员（不在库）：开演员详情弹窗
           onOpen: () => ctx.onOpenPerformerModal(performer, null),
         }),

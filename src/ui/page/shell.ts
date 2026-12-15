@@ -1169,6 +1169,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       isFollowed: (performer) => state.follow?.store.performers[performer.id] !== undefined,
       isOwnedScene: (item) => isOwnedItem(item),
       isIgnoredScene: (item) => isIgnoredItem(item),
+      isIgnoredPerformer: (id) => isPerformerIgnored(endpointFor(state.host), id),
       follow: {
         groups: state.followGroups,
         openKey: state.followOpenKey,
@@ -2301,7 +2302,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       content.appendChild(renderDrill(state.drill));
       return;
     }
-    if (state.view === "performers" && state.perfSrc !== "hot") ensurePerformerLibrary();
+    // 三个子源都要库内演员表：热门榜靠它把已在库的人从榜上摘掉（原版同口径）
+    if (state.view === "performers") ensurePerformerLibrary();
     if (state.view === "overview") ensurePerformerLibrary();
     const ctx = viewContext();
     switch (state.view) {
