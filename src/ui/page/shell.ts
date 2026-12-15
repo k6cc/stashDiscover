@@ -1648,11 +1648,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.followGroups = groups;
     state.followUnread = followUnreadKeys(groups, options);
     state.followTotal = totalUnread(groups);
-    // 有未读的组默认展开（用户手动收起后 openKey 非空，不再自动改）
-    if (resetOrder && state.followOpenKey === null) {
-      const firstUnread = groups.find((group) => group.unread > 0);
-      if (firstUnread !== undefined) state.followOpenKey = firstUnread.performer.stashId;
-    }
+    // 原版关注页默认全折叠（`followOpenKey: null`，没有自动展开），
+    // 展开态只由用户点击决定
     publishUnread(state.followTotal);
   }
 
@@ -2273,6 +2270,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     const sortable =
       state.view === "latest" || state.view === "trending" || state.view === "studios";
+    // 原版 TAG_VIEWS（`discover.js:3667`）：关注 / 最新 / 预告 / 热门 / 工作室 / 演员钻取 / 工作室钻取
+    // 才挂「标签筛选」按钮；总览与设置页藏起来。规则还生效时不藏，否则找不到取消入口。
+    const tagViews =
+      state.drill !== null ||
+      state.view === "follow" ||
+      state.view === "latest" ||
+      state.view === "trending" ||
+      state.view === "studios";
     const raw = currentItemsRaw();
     const searched = raw.filter((item) => matchesQuery(item, state.search));
     toolbar.update({
@@ -2289,7 +2294,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.tags,
       ),
       // 列表类视图才吃标签规则；规则仍生效时按钮不藏，否则找不到取消入口
-      showTags: state.tagButton && (sortable || isTagActive(state.tags)),
+      showTags: state.tagButton && (tagViews || isTagActive(state.tags)),
       selecting: picker.isOn(),
       sortDisabled: !sortable,
     });
