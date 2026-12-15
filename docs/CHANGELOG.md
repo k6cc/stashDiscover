@@ -11,8 +11,8 @@
 | `3.0` | 开发完成，未发布 | 功能对齐原版 v2.10.1；106 个提交；清单 `version` 仍为 `0.1.0`，发布时统一提升 |
 | 原版 `2.10.1` | 已发布（基线） | 行为与视觉的对照标准，装在 9998 实例 |
 
-产物基线（`pnpm build`）：`stashDiscover.js` 约 583 KB、`stashDiscover.css` 约 119 KB、
-`stashDiscover.py` 约 92 KB、`stashDiscover.yml` 约 3.8 KB。
+产物基线（`pnpm build`）：`stashDiscover.js` 约 602 KB、`stashDiscover.css` 约 118 KB、
+`stashDiscover.py` 约 98 KB、`stashDiscover.yml` 约 3.8 KB。
 
 ## 一、阶段总表
 
@@ -103,6 +103,200 @@
 | 轮询未读没排除已入库、已忽略的场景与已忽略的演员 | 轮询补 `ownedSceneKeys`、`isSceneIgnored`、`isPerformerIgnored` 过滤，与关注页同口径 | `3157f54` |
 | `attemptOnce` 可能在预算耗尽后仍发一次请求 | 每次尝试按剩余预算压 `timeoutMs`，耗尽直接 `timeout` | `0c71596` |
 
+### 第三十七轮：限流口径与原版对齐
+
+起因是审阅时发现后端 `SourceGate.penalize()` 从未被调用，顺着查下去是整层死接线：
+
+| 结论 | 依据 |
+|---|---|
+| 原版只有浏览器侧有 429 惩罚（5 分钟 / 1 s） | 原版 bundle `boxPenalize` 调用点仅 `:750`、`:1086`；原版 py 里 `penaliz|PENALTY` 命中 0 |
+| 原版 py 的口径是 3 次重试 + 1.5 s×n 退避 + 4xx（含 429）直接抛 | 原版 `_box_api` / `_tpdb_api` |
+| 3.0 后端那套 `SourceGate` / `request_json` / `box_gql` / `tpdb_get` / `tpdb_page` 生产 0 调用 | 只有 `tests/python` 引用；`do_sync_fetch` 走 `_box_api` / `_tpdb_api` |
+| 3.0 漏了原版的 TPDB 0.4 s 串行节流 | 原版 `TPDB_REST_GAP` 在每次尝试前 sleep |
+
+处理（方案 A：严格对齐原版）：
+
+- 删掉后端未接线的源接入层与只服务它的常量，共 287 行（`backend` 94.7 KB → 84.7 KB）。
+- `_tpdb_api` 补回 `TPDB_REST_GAP = 0.4`，每次尝试前 sleep（`test_gap_constant_matches_original` 守住）。
+- `tests/python/test_source.py` 改写成覆盖生产路径：`_box_api` 成功 / 429 不重试 / 401 不重试 /
+  5xx 退避三次 / 网络偶发后成功 / GraphQL errors 重试；`_tpdb_api` 404→None / 节流位置 / 5xx 三次。
+- 文档：BEHAVIOR §0 把 429 重试、退避、惩罚标注为「浏览器直连」，新增 §15.4 后端回源口径表。
+
+未做真机实测，按原版口径先落地；后续实测再调。
+
+### 第三十八轮：清死代码与旧注释
+
+审阅清单（`docs/dev/audit-deadcode.md`）里的三项一起收拾：
+
+| 项 | 处理 |
+|---|---|
+| TS 23 个「源码与测试都不引用」的导出 | 删定义体：`sceneByIds`、`mirrorIsStale`、`hasRouteApi`、`pushTest`（含 `PushTestArgs`）、`getLocale`、`readToken`、`readBodyVar`、`navBackgroundIsTransparent`（连带只剩它用的 `isTransparent`）、`tabScanBudget`、`OVERVIEW_CAP_COSTAR`、`uniqueTags`、`SEARCH_FIELDS`、`resolveSource`（连带 `sourceWithHost` / `sameSource` / `SourcePreference` 与 `hostOf` 导入）、`followIds`、`idbRequest`（连带内部 `request`）、`ignoreRev` / `ignoreTrimmed` / `ignoredSceneKeys`、`PREF_PREFIX` / `readBool` / `writeBool`、`IconName`、`studioSection`；`sceneByIds` 的唯一下游 `tpdbSceneById` 随之删除 |
+| 6 处死 CSS（约 105 行） | `list.css` 旧分页三件、`views.css` 的 `.ssd-drill-*`、`dialog.css` 与 `mobile.css` 的 `.ssd-dialog-act`、`follow.css` 的 `.ssd-follow-unfollow`、`ignore.css` 的 `.ssd-follow-ignored`、`find.css` 的 `.ssd-search-empty` 选择器 |
+| 用户可见报错里的开发期编号 | `box.ts` 的 `"tpdb: batch filters not supported in P2"` → `"这个源暂不支持同时筛选多个演员或工作室，请逐个查看"` |
+
+顺带修掉 lint 直接点名的三处局部死代码（`shell.ts` 的 `pagedScenes` 导入与
+`currentPageItems()`、`view-data.ts` 的 `sourceName()`），并把 `idb.ts` 提到页面缓存的旧头注、
+`list.css` 的「P4 临时渲染」头注改成现状。
+
+产物：`css` 122.1 KB → 119.8 KB，`js` 597.0 KB → 596.4 KB。
+
+未处理（需要判断，不是单纯删除）：18 个「只有单测在跑」的导出（`selectItems`、
+`mergeById` / `filterOwned`、`toggleOverviewModule` 等），要么接回调用点、要么连测试一起删。
+另外 `store/stale.ts` 整文件同属这一类，仍只在单测里跑。
+（这一项已在第三十九轮逐条核查并处理。）
+
+### 第三十九轮：清「只有单测在跑」的 18 个导出
+
+核查文档 `docs/dev/test-only-exports-review.md`、施工清单 `docs/dev/test-only-exports-cleanup-plan.md`。
+结论：18 项里**没有**「线上该跑却没跑」的功能缺口，12 项删、6 项改。
+
+删除（生产已有等价或更全实现）：
+
+| 删掉的 | 生产走哪 |
+|---|---|
+| `isDiscoverPageEnabled` | `entry/index.ts` 直读 `settings.enableDiscoverPage` |
+| `mergeById` | 视图始终单源，无跨源合并入口；面板按 `dedupeByCode` |
+| `filterOwned` | `views/shared.ts filterScenes` 内联在库 + 忽略过滤 |
+| `performerPassesGender` | `api/box.ts trendingPerformers`：严格过滤 → 不足补未知 → 按性别逐个补查 |
+| `findDuplicateScene` + `LocalSceneRef` | `api/stash.ts` 走 GraphQL `findScenes` 判重 |
+| `selectItems`（连带 `ListQuery` / `ListResult` / `filterBySource`） | `filterScenes` → `pageOf` 链路 |
+| `firstHit` | `matchesQuery` / `filterByQuery` / `highlight` |
+| `toggleOverviewModule` | 设置页内联，且支持热门+预告成对联动 |
+| `isPreviewDate` / `previewUntil` | `tabWindow*` 给出 `previewUntilDate` + `hidePreview` |
+| `clearAll` | `store/reset.ts` 直接 `deleteDb` |
+| `store/stale.ts` 整文件（`loadMirrorWithFallback` / `loadStaleMirror` / `MirrorLoad`） | `api/mirror-data.ts` 自实现读镜像 + 兜底 |
+
+改成单一来源：
+
+- 五项上限默认值只写在 `domain/caps.ts` 的常量里，`DEFAULT_CAPS` 改为引用（值为原样 2/2/2/6/6；
+  `OVERVIEW_CAP_COSTAR` 因重新有了调用者而恢复）。
+- 设置页的本地 `move()` 改为调用 `moveOverviewModule`。
+- 总览渲染的启用模块过滤改为调用 `enabledOverviewModules`。
+
+测试同步：删掉只测这些函数的用例（`list` / `dedupe` / `gender` / `import-scene` / `search` /
+`window` / `mirror` / `core-logic` / `settings-prefs` 九个文件），单测 318 → 298 例全绿，
+`py` 57 例与 ruff 仍全绿。
+
+产物：`js` 596446 → 596883 字节（两处改调用后 `moveOverviewModule` / `enabledOverviewModules`
+不再被摇掉，净增约 0.4 KB），`css` 与 `py` 不变。
+
+未做（等真人实测）：`BEHAVIOR.md` §5「热门演员榜未知性别剔除」与代码「不足时补未知」的口径分歧；
+多源合并（§3.3）在 3.0 无入口，`mergeById` 已删但文档表述待实测后再定。
+
+### 第四十轮：非 UI parity 差异 D1/D2/D3 对齐（D8 结案）
+
+依据 `docs/dev/parity-audit-non-ui.md`（26 项一致 + D1–D9 差异）与用户裁决，施工清单
+`docs/dev/parity-align-d1d2d3-plan.md`。用户口径：**D2、D3 按建议修；D1 要补；先严格对齐原版，
+不做真人实测再改口径。**
+
+D1 常驻频率闸（补漏实现）：
+
+- `core/ratelimit.ts` 增 `RequestLimiter`：`BOX_MAX_CONCURRENT = 3`、`BOX_DISPATCH_GAP_MS = 300`，
+  派发时刻在 `await` 前同步预约，多个等待者不会挤在同一毫秒发出；`release` 幂等。
+- `api/transport.ts`：`TransportDeps` 增 `limiter`、请求选项增 `limited`，一次调用（含内部重试）
+  只占一个槽位，与原版 `submit(fn)` 包住整段重试同口径。
+- `api/context.ts`：`SourceContext` 增 `limiter`，`createSourceContext` 默认按注入的 `now`/`sleep` 构造
+  （单测不会真等 300 ms）。
+- `api/box.ts`：按原版**实际过闸的路径**置位 —— `sceneList`（含演员/工作室 tab、关注页批量取数）、
+  `findPerformer`（跨源演员搜索）、`performerDetail`。TPDB 各路径、标签、工作室树等轻查询不过闸。
+- 复核发现原版第 4 条过闸路径（关注轮询 `:14353`）在 3.0 不存在：轮询已改读后端镜像，
+  不再直连源站。
+
+D2 搜索补「源名」段：
+
+- `domain/scene.ts`：`SceneItem` 增 `sourceName`，`fromSourceScene` 与 `hydrateScenes` 增第三参。
+- `domain/search.ts`：`SearchField` 增 `source`，`fieldTexts` 增第 7 段（`sourceName ?? host`），
+  头注改成与代码一致的口径说明（发现页 7 段、tab 8 段含导演）。
+- 传源名的调用点：`page/view-data.ts`（`rankAndShape` 增 `sourceName` 参数、演员场景、镜像工作室分组）、
+  `panel/data.ts`（tab 取数）、`api/mirror-data.ts`（镜像数据集）。
+
+D3 未读只排序不过滤：
+
+- `ui/views/overview.ts`：删掉工作室模块 `sort === "unread"` 时的 `filter((item) => !isReadScene())`
+  与配套空态文案分支，恢复「未读优先、已读沉底、全部保留」，与最新/热门模块及 BEHAVIOR §8.2 一致。
+
+D8 结案（代码不动）：用户明确「只有 tab 页有多源合并，发现页设计目标就是单源」。复核原版 tab 合并
+恒按番号去重、先到先得（`codeDedupe` 只影响是否算在库），3.0 `panel/data.ts mergedItems()` 同口径。
+文档侧把 BEHAVIOR §3.3 改成限定范围的说法。
+
+测试与产物：新增 3 例（并发上限 3、派发间隔 300 ms、`limited` 占闸而普通请求不占），
+单测 298 → 301 例全绿；`py` 57 例 + ruff 全绿；`lint` 仅剩既有 `useTemplate` 风格提示。
+`js` 596883 → 599212 字节，`css` / `py` 不变。
+
+未动（用户未表态，待实测）：D4 未读三档、D5 错误分类粒度、D6 `push_test` 不做 stash-box 探活、
+D7 `meta-prefs` 未接、D9 `title` 排序大小写。
+
+### 第四十一轮：非 UI parity 差异 D4/D5/D6/D7/D9 + 热门演员口径
+
+依据 `docs/dev/parity-align-d4d9-plan.md`。用户口径（2026-12-15）：**D4、D5、D6、D7、D9 与热门演员
+「未知剔除 vs 补未知」全部按原版严格对齐；由我读原版确认口径并自证，暂不做真人实测再改口径。**
+
+- **D9**：`domain/list.ts` 的 `title` 排序去掉 `sensitivity: "base"`，回 `localeCompare` 默认。
+- **热门演员**：`api/box.ts trendingPerformers` 删掉「strict 不够就把未知性别补回来」的兜底，
+  改原版纯严格过滤（未知一律剔除）；`genders` 为空时回 `DEFAULT_GENDERS`。
+- **D5**：`ErrorKind` 6 → 9 类（增 `blocked` / `graphql` / `parse`）+ 三条中英文案 + `classifyError` 映射
+  （其它非 2xx→`blocked`、`graphql:` 前缀→`graphql`、非 JSON→`parse`）+ 新增 `errorSeverity()`
+  （auth6/rate-limit5/blocked4/graphql3/parse2/timeout2/unreachable1/unknown0）；
+  `api/transport.ts` 非 JSON→`parse`、4xx 非 401/403/429→`blocked`；`api/box.ts assertNoErrors`→`graphql`；
+  `ui/page/shell.ts failNote` 的「源站取数失败」分支扩到四类并回传原始 message。
+- **D4**：`domain/list.ts` 引入 `UnreadMode`（all/follow/follow3）与 `UnreadSort`，`unreadTier()` 按原版三档；
+  `sortOverviewItems` 按模块定档（latest→follow3、studios→all、preview→follow 且档内升序）；
+  `views/shared.ts` 新增 `unreadSortFor()`、`views/overview.ts` 新增 `unreadSortOf()`，各调用点传同一份档位。
+- **D6**：后端 `do_push_test` 换成 `do_test`（`OP_HANDLERS` 里 `push_test` → `test`），一次全测三项并逐项回报：
+  Jackett（caps 可达 + key 通过，200 回 `<error>` 也算失败）、下载器（qb 含 preferences 与分类自检 /
+  Motrix 含 aria2 版本与 Server 白名单目录）、Whisparr（未配置 `skip`，通了读版本与根目录）；
+  文案走新 `_t(args, zh, en)`（`runPluginOperation` 本来每次带 `lang`）。
+  前端新增 `api/conn-test.ts`：后端三项 + 每个 stash-box 一项（直连 Stash 读 `stashBoxes` + 统计本地
+  `stash_ids`，**不发任何 stash-box 请求**），设置页新增「连接测试」区，三态渲染（`is-ok` / `is-bad` / `is-skip`，
+  与原版同名 class），补 `--ssd-success` 令牌。
+- **D7**：新增 `store/shared-prefs.ts` 接通 `meta-prefs`：白名单 `source` / `lookbackDays`（兼容旧文档
+  `recentDays`）/ `notifyPreviewScenes` / `whisparrProfile` / `tagButton` / `askTags` + 入库默认字段整份 +
+  通知总闸；启动拉一次字段级 adopt（白名单外不认、广播 `ssd:prefs-changed`），写入后 200 ms 合并上传，
+  rev 落后拉最新合并重写一次，失败只提示一次。`page-prefs` / `import-prefs` 增写入监听与 `{ silent: true }`
+  回写（store 层不碰网络，adopt 也不会再触发一轮上传）；`entry/index.ts` 装配，`ui/page/shell.ts` 启动先
+  `syncSharedPrefs()` 再选源、并监听事件把新值搬进内存状态。
+
+测试与产物：新增 13 例（`api/conn-test` 5 例、`store/shared-prefs` 8 例），`list` 增 follow3/follow 两例、
+`core-logic` 改状态码期望为 `blocked` 并增 graphql/parse 与严重度用例、`source-layer` 增 parse 与热门演员两例；
+单测 306 → 321 例全绿；`py` 58 例（`test_push.py` 两例改为按 `items[]` 断言）+ ruff 全绿；
+`js` 599212 → 614430 字节，`css` 119794 → 120737，`py` 84703 → 99154。
+
+未动：关注页组内排序 3.0 恒「未读优先」（原版仅选中 `unread` 时重排）；多源错误择优合并（3.0 单数据集无落点）；
+D6/D7 的真机点击与真跨设备验证。
+
+### 第四十二轮：双实例真机对照，收掉遗留差异
+
+依据 `docs/dev/dual-instance-parity-plan.md`（用户 2026-12-15：「看两个实例做对照，把其他的已知差异也处理掉」）。
+把原版 v2.10.1 装成第二个实例（`E:\Temp\sd-orig`，端口 9998，同库同 Stash v0.32.0），
+与 9999 的 3.0 逐项实测对照。
+
+- **关注页组内排序**：`domain/unread.ts` 新增 `unreadSort` 参数；默认保持取数顺序，只有关注页排序选
+  「未读」时才 `orderUnreadFirst`（原版 `discover.js:7587`）；`shell.ts rebuildFollow` 传入
+  `state.sortByView.follow === "unread"`。顺带修掉「`previewCounted` 恒未读优先」的同源问题。
+- **入库默认字段结构（实测新发现）**：原版 `SSD:dp:import.v1` 是 `{scene:{…}, performer:{…}}`
+  （`stashDiscover.js:13205-13252`），3.0 曾平铺场景字段 → 换装丢默认值、`meta-prefs.import` 也不同形。
+  `store/import-prefs.ts` 改为读写原版结构，旧平铺数据读时折叠进 `scene`，写出一律收敛。
+- **meta-prefs 键名（实测新发现）**：原版同步段写 `recentDays`，3.0 曾写 `lookbackDays`。
+  `store/shared-prefs.ts` 引入 `PREFS_DOC_KEYS` 映射：文档侧 `recentDays`、本地侧 `lookbackDays`；
+  `pickPrefs` 拆成 `prefsToDoc` / `prefsFromDoc` / `pickLocal`，旧文档两种都认。
+- **`search` 校验次序**：关键词先于 Jackett 配置（原版在分发处先校验），文案「没有搜索关键词。」对齐。
+- **`push_download` 校验次序**：下载器地址先于种子/磁力（原版 `985-1001`）。
+- **连接测试下载器项（真机点 UI 抓到）**：前端把未填项当空串传，后端 `_arg_text` 不兜底空串 →
+  渲染成 `✗ 暂不支持`。改为空串兜底 `qbittorrent`，label 恒 `qBittorrent`（原版同）。
+- **stash-box label 兜底**：没有 `name` 时回源站主机名（原版 `_host_of`），不再显示整条 endpoint。
+
+真机验证：9999 后端 `test` 三项与原版逐字同形；设置页「连接测试」三态实测通过（含
+`theporndb · 本地 9 位演员带该 box 的 ID`）；切一次设置后 `meta-prefs.json` rev 1→2、
+`prefs` 只剩 `recentDays`（无 `lookbackDays`）、`import` 结构不变；localStorage
+`SSD:dp:import.v1` = `{performer, scene}`。
+
+测试与产物：单测 321 → 324 例（`unread` 两例改写 + 新增组内默认序断言、`settings-import-prefs` 增 2 例、
+`shared-prefs` 键名断言改写、`conn-test` 增 label 兜底 1 例）；`py` 58 → 59 例（增空类型兜底）；
+`js` 614430 → 616465 字节，`py` 99154 → 99960。
+
+未动（记入 BEHAVIOR §21）：`mergeErr`（3.0「发现演员」单数据集无落点）、后端信封多 `error`/`version`、
+`whisparr_status` 回报真实 `mode`；§21 三条历史欠账照旧。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。
@@ -129,9 +323,11 @@
 |---|---|
 | 跨进程 meta 锁 | 只有进程内 RLock；跨进程需文件锁，改动面大 |
 | TPDB 截断 + full 的删除保护 | 继承原版行为：截断窗口外的块可能被当「已消失」删掉 |
-| 跨设备页面偏好同步 | `meta-prefs` 通道留着未接；当前设备偏好只在本机 |
 | `markRead` 300 ms 崩溃窗口 | 合并写的代价；要彻底解决得每条同步落盘 |
 | `docs/dev/architecture.md` 陈旧 | 仍提页面缓存与 `store/cache` |
+| 原版 `mergeErr` | 3.0「发现演员」模块只吃 `performers` 单数据集，无落点 |
+| 后端信封多 `error` / `version` | 3.0 统一信封的附加键，前端不读 |
+| `whisparr_status` 回报真实 `mode` | 原版硬写 `"whisparr"`；前端只读 `configured` |
 
 ## 六、后续可选方向（尚未被要求）
 
