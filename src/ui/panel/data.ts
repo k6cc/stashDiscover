@@ -356,10 +356,31 @@ async function scanSource(
   return { items: [...seen.values()], error, stopped, pages: budget.pagesStarted() };
 }
 
+/** 按名次轮转交错（原版 2969 行同款）：第 1 名、第 1 名、第 2 名、第 2 名……
+ *  热度排序时结果没有日期序，直接 concat 会让第一个源的整屏占满前面 */
+function interleaveByRank(lists: readonly (readonly SceneItem[])[]): SceneItem[] {
+  const seen = new Set<string>();
+  const out: SceneItem[] = [];
+  const max = lists.reduce((longest, list) => Math.max(longest, list.length), 0);
+  for (let index = 0; index < max; index += 1) {
+    for (const list of lists) {
+      const item = list[index];
+      if (item === undefined) continue;
+      const key = item.code || item.id;
+      if (key !== "" && seen.has(key)) continue;
+      if (key !== "") seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 function mergedItems(sources: readonly PanelSourceState[], sort: PanelSort): SceneItem[] {
+  // 热度：各源已按源端位次排好，按名次交错合并（原版同款），不再按 code 去重排序
+  if (sort === "POPULARITY") return interleaveByRank(sources.map((source) => source.items));
   const items = sources.flatMap((source) => source.items);
   const kept = dedupeByCode(items, (item) => item.code, true);
-  // 只有按日期排时才在本地重排：标题/时长/热度都由源端给顺序，重排会打乱源端口径
+  // 只有按日期排时才在本地重排：标题/时长由源端给顺序，重排会打乱源端口径
   if (sort === "DATE") {
     kept.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
   }
