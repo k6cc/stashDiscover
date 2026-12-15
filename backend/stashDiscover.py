@@ -180,21 +180,114 @@ SYNC_IMAGES_PER_SCENE = 3
 SYNC_CHUNK_MAX_BYTES = 2 * 1024 * 1024
 SYNC_SPLIT_BUCKETS = 4
 SYNC_SCOPES = ("perf", "studios")
+# 截断判定：本轮条数掉到上一轮的一半以下（且上一轮本来就有 20 条以上）时，
+# full 模式不再把「没出现的块」当「源站已删」。
+SYNC_TRUNC_RATIO = 0.5
+SYNC_TRUNC_MIN_ROWS = 20
 
 
 # 同一份文件的读改写要串行：meta_put / meta_patch / meta_merge 都是
 # 「读 rev → 校验 → 写」，两个请求同时通过校验会互相覆盖；ingest 的 catalog
-# 更新同理。插件操作在 Stash 进程内可能并发调用，线程锁足够（跨进程不支持）。
+# 更新同理。线程锁管进程内并发，文件锁管跨进程（Stash 每个操作都可能起一个新
+# 进程，进程内锁跨不过去）。
 _META_LOCK = threading.RLock()
 _SYNC_LOCK = threading.RLock()
 
+LOCK_TIMEOUT_S = 10.0
+LOCK_POLL_S = 0.05
 
-def _serialized(lock):
+
+try:  # POSIX
+    import fcntl
+except ImportError:  # pragma: no cover - 平台分支
+    fcntl = None
+try:  # Windows
+    import msvcrt
+except ImportError:  # pragma: no cover - 平台分支
+    msvcrt = None
+
+
+class _CrossProcessLock:
+    """跨进程互斥：锁文件上开一个字节的排他锁（POSIX flock / Windows locking）。
+
+    拿不到锁就轮询，超过 LOCK_TIMEOUT_S 抛 ValueError（调用方按普通错误回报）。
+    两个平台模块都没有时退化成空上下文：宁可少一层保护，也不能挡住写盘。
+    """
+
+    def __init__(self, path, timeout=None):
+        self.path = path
+        self.timeout = LOCK_TIMEOUT_S if timeout is None else timeout
+        self.fh = None
+
+    def __enter__(self):
+        if fcntl is None and msvcrt is None:  # pragma: no cover - 平台分支
+            return self
+        fh = open(self.path, "a+b")
+        try:
+            if os.fstat(fh.fileno()).st_size == 0:
+                fh.write(b"\0")
+                fh.flush()
+            deadline = time.time() + self.timeout
+            while True:
+                fh.seek(0)
+                try:
+                    if msvcrt is not None:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self.fh = fh
+                    return self
+                except OSError as exc:
+                    if time.time() >= deadline:
+                        raise ValueError(
+                            "另一个插件进程正在写这份数据，请稍后重试") from exc
+                    time.sleep(LOCK_POLL_S)
+        except BaseException:
+            if self.fh is None:
+                fh.close()
+            raise
+
+    def __exit__(self, *_exc):
+        fh = self.fh
+        self.fh = None
+        if fh is None:  # pragma: no cover - 平台分支
+            return False
+        try:
+            fh.seek(0)
+            if msvcrt is not None:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            fh.close()
+        return False
+
+
+def _cross_lock(name, root=None, timeout=None):
+    """锁文件统一放在 plugin-data 根下；取不到目录时也不阻断（内存锁仍在）。"""
+    try:
+        d = plugin_data_dir(root)
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, ".%s.lock" % name)
+    except OSError:  # pragma: no cover - 目录不可写
+        return _CrossProcessLock(os.devnull, timeout)
+    return _CrossProcessLock(path, timeout)
+
+
+def _serialized(lock, cross=""):
     def wrap(fn):
         @functools.wraps(fn)
         def inner(*args, **kwargs):
+            root = kwargs.get("root")
+            if root is None and len(args) > 1 and isinstance(args[1], (str, bytes)):
+                root = args[1]
             with lock:
-                return fn(*args, **kwargs)
+                if not cross:
+                    return fn(*args, **kwargs)
+                with _cross_lock(cross, root):
+                    return fn(*args, **kwargs)
 
         return inner
 
@@ -451,7 +544,7 @@ def _parts_for(base, raw_scenes):
     return parts
 
 
-@_serialized(_SYNC_LOCK)
+@_serialized(_SYNC_LOCK, "sync")
 def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
            scope="perf", extra=None, root=None):
     """把一批原始场景写进某个源（某个口径）的块目录。sync_put 与 sync_fetch 共用。"""
@@ -466,12 +559,23 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
         window = min(int(cat["windowDays"]), window)
     old_meta = {m.get("key"): m for m in (cat.get("chunks") or []) if m.get("key")}
 
+    # 源站可能把一批查询结果截断（TPDB 深度翻页上限、反代 body 上限）：条数突然
+    # 掉到上一轮的一半以下时，不敢再把「没出现的块」当成「源站已删」。
+    prev_rows = sum(int(m.get("rows") or 0) for m in old_meta.values())
+    rows_now = len(scenes)
+    truncated = (
+        mode != "incr"
+        and prev_rows >= SYNC_TRUNC_MIN_ROWS
+        and rows_now < prev_rows * SYNC_TRUNC_RATIO
+    )
+
     groups = {}
     for sc in scenes:
         groups.setdefault(_chunk_key((sc or {}).get("release_date")), []).append(sc)
 
     written, new_meta, skipped, oversized = [], {}, [], []
     dropped = []
+    kept_stale = []
     family_old = {}
     for k, m in old_meta.items():
         family_old.setdefault(_base_of(k), {})[k] = m
@@ -510,9 +614,12 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
             written.append(key)
             new_meta[key] = _chunk_meta(payload, text)
 
-        # 这一族里没再出现的分片整块下线
+        # 这一族里没再出现的分片整块下线（截断时同样先留着）
         for k in sorted(fam):
             if k in keep_keys or k in dropped:
+                continue
+            if truncated:
+                kept_stale.append(k)
                 continue
             dropped.append(k)
             try:
@@ -520,10 +627,15 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
             except OSError:
                 pass
 
-    # full 的语义是「这一次就是该窗口的全貌」：没出现的块属于源站已删
+    # full 的语义是「这一次就是该窗口的全貌」：没出现的块属于源站已删。
+    # 例外：本轮像是被截断时，保留旧块（宁可多留一轮，也不误删整片镜像）。
+    kept_stale = []
     if mode != "incr":
         for key in list(old_meta):
             if _base_of(key) in groups or key in dropped:
+                continue
+            if truncated:
+                kept_stale.append(key)
                 continue
             dropped.append(key)
             try:
@@ -566,6 +678,8 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
         "rev": int(cat.get("rev") or 0) + 1,
         "chunks": kept,
     }
+    if truncated:
+        cat["truncated"] = True
     for k, v in (extra or {}).items():
         cat[k] = v
     _write_atomic(_catalog_path(d), _canonical(cat))
@@ -581,6 +695,8 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
         "dropped": dropped,
         "pruned": pruned,
         "oversized": oversized,
+        "truncationSuspected": truncated,
+        "keptStale": kept_stale,
         "chunks": kept,
     }
 
@@ -681,7 +797,7 @@ def _ignore_ids(data):
     return out
 
 
-@_serialized(_META_LOCK)
+@_serialized(_META_LOCK, "meta")
 def do_meta_merge(args, root=None):
     """增量合并忽略名单：只收这批新增 / 删除，服务端读旧文件合并后写回。
 
@@ -888,7 +1004,7 @@ def do_meta_get(args, root=None):
             "data": doc["data"], "ids": _meta_ids(doc["data"])}
 
 
-@_serialized(_META_LOCK)
+@_serialized(_META_LOCK, "meta")
 def do_meta_put(args, root=None):
     name = _norm_meta(_arg(args, "name", ""))
     rev = int(_arg(args, "rev", 0) or 0)
@@ -909,7 +1025,7 @@ def do_meta_put(args, root=None):
             "ids": _meta_ids(data)}
 
 
-@_serialized(_META_LOCK)
+@_serialized(_META_LOCK, "meta")
 def do_meta_patch(args, root=None):
     """只给 read 用：浏览器只传本批新增，服务端读旧文件按最大时间戳合并。
 
@@ -964,7 +1080,7 @@ def do_meta_patch(args, root=None):
             "ids": len(merged), "added": added, "pruned": pruned}
 
 
-@_serialized(_META_LOCK)
+@_serialized(_META_LOCK, "meta")
 def do_meta_reset(args, root=None):
     name = _norm_meta(_arg(args, "name", ""))
     current = meta_load(name, root)
