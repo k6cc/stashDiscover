@@ -1,22 +1,23 @@
 /**
  * 搜索：多字段匹配 + 高亮片段（纯函数）。
  *
- * 字段口径与旧实现一致（`itemHaystack`）：标题 / 番号 / 简介 / 工作室 / 演员 / 标签，
- * 外加源名（同一部片在不同源上的叫法可能不同）。全部小写后做子串匹配 ——
- * 不做分词：中文、日文、带连字符的番号都靠子串就能命中，分词反而会漏。
+ * 字段口径与原版发现页 `itemHaystack` 一致：标题 / 番号 / 简介 / 工作室 / 演员 / 标签 /
+ * 源名（同一部片在不同源上的叫法可能不同，原版也比 `item.boxName`）。全部小写后做子串
+ * 匹配 —— 不做分词：中文、日文、带连字符的番号都靠子串就能命中，分词反而会漏。
+ *
+ * 注意 tab 页另有一套（`panel/view.ts` 的 `matchesPanelQuery`）：它在上面 7 段之外还比
+ * `director`，与原版 tab 的 8 段口径对齐。
  */
 import type { SceneItem } from "./scene";
 
-export type SearchField = "title" | "code" | "details" | "studio" | "performers" | "tags";
-
-export const SEARCH_FIELDS: readonly SearchField[] = [
-  "title",
-  "code",
-  "details",
-  "studio",
-  "performers",
-  "tags",
-];
+export type SearchField =
+  | "title"
+  | "code"
+  | "details"
+  | "studio"
+  | "performers"
+  | "tags"
+  | "source";
 
 export interface SearchHit {
   field: SearchField;
@@ -36,6 +37,8 @@ export function fieldTexts(item: SceneItem): SearchHit[] {
     { field: "studio", text: item.studio },
     { field: "performers", text: joinPerformers(item) },
     { field: "tags", text: item.tags.join(" ") },
+    // 原版第 7 段是 `item.boxName`；拿不到源名时退回域名，保证老数据也能按源搜到
+    { field: "source", text: item.sourceName ?? item.host },
   ];
 }
 
@@ -63,16 +66,6 @@ export function filterByQuery(items: readonly SceneItem[], query: string): Scene
   const needle = normalizeQuery(query);
   if (needle === "") return items.slice();
   return items.filter((item) => itemHaystack(item).includes(needle));
-}
-
-/** 命中第一个字段（卡片/弹窗用它决定高亮哪一段） */
-export function firstHit(item: SceneItem, query: string): SearchHit | null {
-  const needle = normalizeQuery(query);
-  if (needle === "") return null;
-  for (const hit of fieldTexts(item)) {
-    if (hit.text !== "" && hit.text.toLowerCase().includes(needle)) return hit;
-  }
-  return null;
 }
 
 export interface HighlightPart {

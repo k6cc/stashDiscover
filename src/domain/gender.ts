@@ -59,15 +59,3 @@ export function scenePassesGender(
   }
   return false;
 }
-
-/** 热门演员榜：未知性别在**剔除**之列（除非源不支持性别，走 allowUnknown） */
-export function performerPassesGender(
-  gender: string | null | undefined,
-  allowed: readonly string[],
-  allowUnknown = false,
-): boolean {
-  if (allowed.length === 0) return true;
-  const value = String(gender ?? "").toUpperCase();
-  if (value === "") return allowUnknown;
-  return allowed.map((entry) => entry.toUpperCase()).includes(value);
-}

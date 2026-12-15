@@ -6,7 +6,22 @@
  */
 import { tc } from "./i18n";
 
-export type ErrorKind = "unreachable" | "source" | "rate-limit" | "timeout" | "auth" | "unknown";
+/**
+ * 错误分类（粒度与原版 `ssdKind` 对齐，见 `discover.js` 的 ERR_KIND_TEXT）：
+ *   `auth` 401/403 · `rate-limit` 429 · `blocked` 源站拒绝（其它非 2xx）·
+ *   `graphql` 源接口返回 errors · `parse` 响应不是 JSON · `timeout` 超时 ·
+ *   `unreachable` 连不上 · `source` 源站侧兜底 · `unknown` 其它。
+ */
+export type ErrorKind =
+  | "unreachable"
+  | "source"
+  | "rate-limit"
+  | "timeout"
+  | "auth"
+  | "blocked"
+  | "graphql"
+  | "parse"
+  | "unknown";
 
 /** 带分类的错误：抛出方在边界上就分好类，UI 只负责取文案 */
 export class AppError extends Error {
@@ -66,6 +81,18 @@ const TEXTS: Record<ErrorKind, { zh: string; en: string }> = {
     zh: "鉴权失败，检查 API Key 是否有效",
     en: "Authentication failed — check the API key",
   },
+  blocked: {
+    zh: "请求被源拒绝",
+    en: "Rejected by the source",
+  },
+  graphql: {
+    zh: "源接口返回错误",
+    en: "The source API returned an error",
+  },
+  parse: {
+    zh: "源返回了无法解析的响应",
+    en: "Bad response from the source",
+  },
   unknown: {
     zh: "出了点问题，稍后重试",
     en: "Something went wrong — try again later",
@@ -97,7 +124,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** 把任意抛出来的东西归到五类里；顺序即优先级 */
+/** 把任意抛出来的东西归到各类里；顺序即优先级 */
 export function classifyError(error: unknown): ErrorKind {
   if (error instanceof AppError) return error.kind;
 
@@ -106,7 +133,8 @@ export function classifyError(error: unknown): ErrorKind {
     if (typeof status === "number") {
       if (status === 401 || status === 403) return "auth";
       if (status === 429) return "rate-limit";
-      if (status >= 400) return "source";
+      // 其它非 2xx：源站拒绝（原版 `blocked`），不是网络层问题
+      if (status >= 400) return "blocked";
     }
     const name = error.name;
     if (name === "AbortError" || name === "TimeoutError") return "timeout";
@@ -117,10 +145,37 @@ export function classifyError(error: unknown): ErrorKind {
     return "unreachable";
   }
   if (/abort|timeout|timed out/i.test(message)) return "timeout";
-  // GraphQL 的错误数组在上层已经被拼成字符串抛出，这里按「源站取数失败」归类
-  if (/graphql|errors/i.test(message)) return "source";
+  // GraphQL 的错误数组在上层已经被拼成字符串抛出（`graphql: ...`）
+  if (/^graphql[:\s]/i.test(message)) return "graphql";
+  if (/non-json|unexpected token|json/i.test(message)) return "parse";
+  if (/graphql|errors/i.test(message)) return "graphql";
 
   return "unknown";
+}
+
+/**
+ * 严重度：一个模块依赖多份数据时，取最严重的一条当正文（原版 `mergeErr` 的 rank）。
+ * 3.0 现有模块都只依赖单个数据集，这个表先给诊断与将来合并用。
+ */
+export function errorSeverity(kind: ErrorKind): number {
+  switch (kind) {
+    case "auth":
+      return 6;
+    case "rate-limit":
+      return 5;
+    case "blocked":
+      return 4;
+    case "graphql":
+      return 3;
+    case "parse":
+      return 2;
+    case "timeout":
+      return 2;
+    case "unreachable":
+      return 1;
+    default:
+      return 0;
+  }
 }
 
 /** 兜底：给任何错误一句能读的话 */

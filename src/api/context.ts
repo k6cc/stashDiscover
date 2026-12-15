@@ -5,7 +5,12 @@
  * 单测里 new 一份干净的即可，不需要真网络、不需要真等待。
  */
 import { type FetchLike } from "./transport";
-import { SourceGate } from "../core/ratelimit";
+import {
+  BOX_DISPATCH_GAP_MS,
+  BOX_MAX_CONCURRENT,
+  RequestLimiter,
+  SourceGate,
+} from "../core/ratelimit";
 
 /** TPDB 的 per_page 上限会变（源站 2026-12-08 起压到 25），所以不写死：学到就记住 */
 export interface PerPageStore {
@@ -38,6 +43,8 @@ export function createMemoryPerPageStore(
 export interface SourceContext {
   /** 按源排队 + 429 惩罚 */
   gate: SourceGate;
+  /** 常驻频率闸：3 并发 + 300ms（原版 _boxRateLimiter 同口径） */
+  limiter: RequestLimiter;
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -51,6 +58,7 @@ export interface SourceContext {
 
 export interface SourceContextInit {
   gate?: SourceGate;
+  limiter?: RequestLimiter;
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -61,13 +69,21 @@ export const PER_PAGE_TTL_MS = 6 * 3600 * 1000;
 
 export function createSourceContext(init: SourceContextInit = {}): SourceContext {
   const now = init.now ?? (() => Date.now());
+  const sleep = init.sleep;
+  // 闸门自己也要用注入的 sleep：单测里不能真等 300ms
+  const limiter =
+    init.limiter ??
+    (sleep === undefined
+      ? new RequestLimiter(BOX_MAX_CONCURRENT, BOX_DISPATCH_GAP_MS, now)
+      : new RequestLimiter(BOX_MAX_CONCURRENT, BOX_DISPATCH_GAP_MS, now, sleep));
   return {
     gate: init.gate ?? new SourceGate(now),
+    limiter,
     rewrites: new Map<string, string>(),
     badUntil: new Map<string, number>(),
     perPage: init.perPage ?? createMemoryPerPageStore(PER_PAGE_TTL_MS, now),
     ...(init.fetchImpl === undefined ? {} : { fetchImpl: init.fetchImpl }),
-    ...(init.sleep === undefined ? {} : { sleep: init.sleep }),
+    ...(sleep === undefined ? {} : { sleep }),
     now,
   };
 }

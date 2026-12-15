@@ -1,14 +1,13 @@
 /**
- * 列表口径：排序、按源过滤、标签过滤、分页（纯逻辑）。
+ * 列表口径：排序与分页（纯逻辑）。
  *
  * 顺序规则与旧实现逐条一致；「未读」这一档需要已读记录，P4 里由调用方注入判据
  * （P7 接上真实记录后传同一份），没注入时全部视为已读 —— 这时它的行为就是
  * 「同档内按发布日期倒序」，与旧实现在没有未读时的表现一致。
+ * 搜索 / 标签 / 在库 / 忽略这几层过滤在视图层拼（`ui/views/shared.ts`）。
  */
 import type { OverviewModule } from "./datasets";
-import { filterByQuery } from "./search";
 import { performerCount, type SceneItem } from "./scene";
-import { isTagActive, tagMatches, type TagRules } from "./tags";
 
 export type SortKey =
   | "date-desc"
@@ -63,10 +62,37 @@ function byDate(a: SceneItem, b: SceneItem): number {
   return a.releaseDate < b.releaseDate ? -1 : 1;
 }
 
+/**
+ * 「未读」排序的三档口径（原版 `sortItems(list, sort, unreadMode)`）：
+ *   · `all`     —— 只分未读 / 已读两档（工作室列表、总览「工作室新发布」）；
+ *   · `follow`  —— 只分「关注演员的未读」/ 其它（关注页、预告、演员下钻等）；
+ *   · `follow3` —— 三档：关注未读 → 未关注未读 → 已读（总览「最新发布」、
+ *                  最新视图「已发布」子 tab）。
+ * `isFollowUnread` 必须是「关注 **且** 未读」（原版 followUnreadKeys 同口径）。
+ */
+export type UnreadMode = "all" | "follow" | "follow3";
+
+export interface UnreadSort {
+  mode: UnreadMode;
+  isUnread: (item: SceneItem) => boolean;
+  isFollowUnread?: (item: SceneItem) => boolean;
+}
+
+const ALL_READ: UnreadSort = { mode: "all", isUnread: () => false };
+
+function unreadTier(item: SceneItem, unread: UnreadSort): number {
+  const followed = unread.isFollowUnread?.(item) === true;
+  if (unread.mode === "all") return unread.isUnread(item) ? 0 : 1;
+  if (unread.mode === "follow") return followed ? 0 : 1;
+  // follow3：已读恒最后一档，未读再按关注与否分两档
+  if (!unread.isUnread(item)) return 2;
+  return followed ? 0 : 1;
+}
+
 export function sortItems(
   items: readonly SceneItem[],
   sort: SortKey,
-  isUnread: (item: SceneItem) => boolean = () => false,
+  unread: UnreadSort = ALL_READ,
 ): SceneItem[] {
   const out = items.slice();
   switch (sort) {
@@ -74,9 +100,9 @@ export function sortItems(
       out.sort(byDate);
       return out;
     case "title":
-      out.sort((a, b) =>
-        (a.title || a.code).localeCompare(b.title || b.code, undefined, { sensitivity: "base" }),
-      );
+      // 原版用 localeCompare 默认（大小写敏感）：`sensitivity: "base"` 会让
+      // 「abc / ABC」的先后与原版不一致（D9）
+      out.sort((a, b) => (a.title || a.code).localeCompare(b.title || b.code));
       return out;
     case "perf-asc":
     case "perf-desc": {
@@ -94,8 +120,8 @@ export function sortItems(
     }
     case "unread":
       out.sort((a, b) => {
-        const ua = isUnread(a) ? 0 : 1;
-        const ub = isUnread(b) ? 0 : 1;
+        const ua = unreadTier(a, unread);
+        const ub = unreadTier(b, unread);
         if (ua !== ub) return ua - ub;
         return -byDate(a, b);
       });
@@ -116,59 +142,33 @@ export function sortItems(
  *   即将发布 —— 日期方向恒为「档期近的在前」，标题 / 演员数照选；选「未读」时
  *              未读优先，档内仍按档期升序；
  *   热门 / 有新发布的演员 / 发现演员 —— 不跟随（榜单序与演员维度没有场景字段可排）。
+ *
+ * 未读档位按模块取（原版 `orderModuleItems`）：最新发布 `follow3`、
+ * 工作室新发布 `all`、即将发布 `follow`。
  */
 export function sortOverviewItems(
   module: OverviewModule,
   items: readonly SceneItem[],
   sort: SortKey,
-  isUnread: (item: SceneItem) => boolean = () => false,
+  unread: UnreadSort = ALL_READ,
 ): SceneItem[] {
   if (sort === "hot") return items.slice();
-  if (module === "latest" || module === "studios") return sortItems(items, sort, isUnread);
+  if (module === "latest") return sortItems(items, sort, { ...unread, mode: "follow3" });
+  if (module === "studios") return sortItems(items, sort, { ...unread, mode: "all" });
   if (module === "preview") {
+    const scoped: UnreadSort = { ...unread, mode: "follow" };
     if (sort === "unread") {
       return items.slice().sort((a, b) => {
-        const ua = isUnread(a) ? 0 : 1;
-        const ub = isUnread(b) ? 0 : 1;
+        const ua = unreadTier(a, scoped);
+        const ub = unreadTier(b, scoped);
         if (ua !== ub) return ua - ub;
         return a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0;
       });
     }
     const key: SortKey = sort === "date-desc" || sort === "date-asc" ? "date-asc" : sort;
-    return sortItems(items, key, isUnread);
+    return sortItems(items, key, scoped);
   }
   return items.slice();
-}
-
-export function filterBySource(items: readonly SceneItem[], host: string | null): SceneItem[] {
-  if (host === null || host === "") return items.slice();
-  return items.filter((item) => item.host === host);
-}
-
-export interface ListQuery {
-  search: string;
-  tags: TagRules;
-  /** 源 host；null = 全部 */
-  host: string | null;
-  sort: SortKey;
-  perPage: number;
-  /** 1 起；越界会被夹到有效范围 */
-  page: number;
-  isUnread?: (item: SceneItem) => boolean;
-}
-
-export interface ListResult {
-  /** 按源过滤后（页头计数用它） */
-  all: SceneItem[];
-  /** 再按搜索过滤后（标签面板的计数基础） */
-  searched: SceneItem[];
-  /** 再按标签过滤、排序后（整份结果） */
-  filtered: SceneItem[];
-  /** 当前页 */
-  pageItems: SceneItem[];
-  page: number;
-  pages: number;
-  total: number;
 }
 
 export function pageCount(total: number, perPage: number): number {
@@ -178,25 +178,4 @@ export function pageCount(total: number, perPage: number): number {
 export function clampPage(page: number, pages: number): number {
   const n = Number.isFinite(page) ? Math.trunc(page) : 1;
   return Math.min(Math.max(1, n), Math.max(1, pages));
-}
-
-export function selectItems(items: readonly SceneItem[], query: ListQuery): ListResult {
-  const all = filterBySource(items, query.host);
-  const searched = filterByQuery(all, query.search);
-  const tagFiltered = isTagActive(query.tags)
-    ? searched.filter((item) => tagMatches(item.tags, query.tags))
-    : searched;
-  const filtered = sortItems(tagFiltered, query.sort, query.isUnread);
-  const pages = pageCount(filtered.length, query.perPage);
-  const page = clampPage(query.page, pages);
-  const start = (page - 1) * query.perPage;
-  return {
-    all,
-    searched,
-    filtered,
-    pageItems: filtered.slice(start, start + query.perPage),
-    page,
-    pages,
-    total: filtered.length,
-  };
 }

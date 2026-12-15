@@ -1,5 +1,5 @@
 /**
- * IndexedDB 薄封装：镜像（`ssdDiscoverSync`）与页面缓存（`ssdDiscoverCache`）共用。
+ * IndexedDB 薄封装：只服务镜像（`ssdDiscoverSync`）。
  *
  * 全仓只有这一处碰 indexedDB；测试用 `memoryDb()` 换掉，逻辑不必改。
  * 隐私模式下 open 会失败 —— 一律返回 null，调用方降级（镜像退回 localStorage 兜底）。
@@ -22,13 +22,6 @@ export interface Db {
 export interface StoreSpec {
   name: string;
   indexes?: { name: string; keyPath: string }[];
-}
-
-function request<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error("idb request failed"));
-  });
 }
 
 export async function openDb(
@@ -196,5 +189,3 @@ export function memoryDb(): Db {
     },
   };
 }
-
-export { request as idbRequest };

@@ -210,10 +210,6 @@
   cursor: default;
 }
 
-.ssd-follow-unfollow {
-  color: var(--ssd-danger);
-}
-
 .ssd-perf-pop-follow {
   width: 22px;
   height: 22px;

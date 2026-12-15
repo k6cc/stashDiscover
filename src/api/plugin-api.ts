@@ -36,8 +36,3 @@ export function getPluginApi(): PluginApi | null {
   const api = (window as unknown as { PluginApi?: PluginApi }).PluginApi;
   return api ?? null;
 }
-
-/** 老版本 Stash 可能缺某个成员，逐个判空后用 */
-export function hasRouteApi(api: PluginApi): boolean {
-  return Boolean(api.React && api.register?.route);
-}

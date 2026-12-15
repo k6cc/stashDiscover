@@ -90,24 +90,6 @@ export function readVar(name: string, fallback = ""): string {
   }
 }
 
-/** 依次尝试多个令牌名，返回第一个非空的 */
-export function readToken(...names: string[]): string {
-  for (const name of names) {
-    const value = readVar(name);
-    if (value !== "") return value;
-  }
-  return "";
-}
-
-/** 从 body 读一个自定义属性（主题插件常把变量挂在 body 上） */
-export function readBodyVar(name: string): string {
-  try {
-    return getComputedStyle(document.body).getPropertyValue(name).trim();
-  } catch {
-    return "";
-  }
-}
-
 function parseColor(input: unknown): RGB | null {
   if (Array.isArray(input)) return input as RGB;
   const text = String(input ?? "")
@@ -535,35 +517,6 @@ export function applyThemeTokens(): void {
     "--ssd-scheme",
     luminance(parseColor(tokens.bg) ?? [0, 0, 0, 1]) < 0.35 ? "dark" : "light",
   );
-}
-
-/** 透明判定：空值 / `transparent` / alpha 为 0 都算「这一层没有底色」。 */
-export function isTransparent(value: string): boolean {
-  const text = String(value ?? "")
-    .trim()
-    .toLowerCase();
-  if (text === "" || text === "transparent") return true;
-  const rgba = /^rgba?\(([^)]*)\)$/.exec(text);
-  const inner = rgba?.[1];
-  if (inner === undefined) return false;
-  const parts = inner.split(/[\s,/]+/).filter(Boolean);
-  const alphaText = parts[3];
-  if (alphaText === undefined) return false;
-  const alpha = alphaText.endsWith("%")
-    ? Number.parseFloat(alphaText) / 100
-    : Number.parseFloat(alphaText);
-  return Number.isFinite(alpha) && alpha === 0;
-}
-
-/** Sticky 主题把顶栏做成透明叠加层：不能把顶栏背景色当成页面底色采样 */
-export function navBackgroundIsTransparent(): boolean {
-  const nav = document.querySelector("nav.top-nav");
-  if (!nav) return false;
-  try {
-    return isTransparent(getComputedStyle(nav).backgroundColor);
-  } catch {
-    return false;
-  }
 }
 
 /** 主题变化（含系统深浅色切换）时回调；返回取消订阅 */

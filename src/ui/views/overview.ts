@@ -9,10 +9,11 @@ import { boxBrandName } from "../../core/endpoints";
 import { tc } from "../../core/i18n";
 import { capPerPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
-import { sortOverviewItems } from "../../domain/list";
+import { sortOverviewItems, type UnreadSort } from "../../domain/list";
 import type { PerformerSceneGroup } from "../../domain/performers";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
+import { enabledOverviewModules } from "../../domain/settings-prefs";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { PerformerItem } from "../page/view-data";
@@ -80,6 +81,18 @@ function moduleShell(
 function inLookback(item: SceneItem, ctx: ViewContext): boolean {
   if (ctx.lookbackStart === null) return true;
   return item.releaseDate === "" || item.releaseDate >= ctx.lookbackStart;
+}
+
+/**
+ * 三个走排序的模块共用的未读判据：档位（follow3 / all / follow）由
+ * `sortOverviewItems` 按模块决定，这里只给「是否未读」「是否关注未读」。
+ */
+function unreadSortOf(ctx: ViewContext): UnreadSort {
+  return {
+    mode: "all",
+    isUnread: (item) => !ctx.isReadScene(item),
+    isFollowUnread: (item) => ctx.isFollowUnread(item),
+  };
 }
 
 /** 模块副标里的源品牌名（原版 brandNameForEndpoint：JAVStash / StashDB / TPDB） */
@@ -181,13 +194,14 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
 function latestBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "latest");
   // 副标数的是「这一轮回看窗口里的全部未拥有新场景」，网格才按上限裁
+  const unread = unreadSortOf(ctx);
   const all = blocked
     ? []
     : sortOverviewItems(
         "latest",
         filterScenes(ctx.latest ?? [], ctx).filter((item) => inLookback(item, ctx)),
         ctx.sort,
-        (item) => !ctx.isReadScene(item),
+        unread,
       );
   const items = capPerPerformer(
     all,
@@ -260,13 +274,14 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
 function previewBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "latest");
   // 副标同样是全量预告数，网格才按每个演员的上限裁
+  const unread = unreadSortOf(ctx);
   const all = blocked
     ? []
     : sortOverviewItems(
         "preview",
         filterScenes(ctx.latest ?? [], ctx).filter((item) => isPreview(item, ctx.today)),
         ctx.sort,
-        (item) => !ctx.isReadScene(item),
+        unread,
       );
   const items = capPerPerformer(
     all,
@@ -340,17 +355,12 @@ function studiosBlock(ctx: ViewContext): HTMLElement {
   const groups = blocked === null ? (ctx.studios ?? []) : [];
   const cap = ctx.caps.overviewCapPerStudio;
   // 原版是平铺：每个工作室先按上限截断，再拼成一张网格，最后按行数裁
-  const unreadOnly = ctx.sort === "unread";
+  // unread 只参与排序（未读优先、已读沉底），**不过滤**：原版 `sortItems` 同口径（BEHAVIOR §8.2）
+  const unread = unreadSortOf(ctx);
   const flat: SceneItem[] = [];
   for (const group of groups) {
-    let list = filterScenes(group.items, ctx);
-    if (unreadOnly) list = list.filter((item) => !ctx.isReadScene(item));
-    flat.push(
-      ...sortOverviewItems("studios", list, ctx.sort, (item) => !ctx.isReadScene(item)).slice(
-        0,
-        cap,
-      ),
-    );
+    const list = filterScenes(group.items, ctx);
+    flat.push(...sortOverviewItems("studios", list, ctx.sort, unread).slice(0, cap));
   }
   const items = flat.slice(0, ctx.overview.rows.studios * ROW_CAP);
   const { section, body } = moduleShell(
@@ -367,11 +377,7 @@ function studiosBlock(ctx: ViewContext): HTMLElement {
     body.appendChild(stateBox(tc("还没有收藏工作室", "No favorite studios yet")));
   else if (items.length === 0)
     body.appendChild(
-      stateBox(
-        unreadOnly
-          ? tc("收藏的工作室暂无未读新作品", "No unread new releases from favorite studios")
-          : tc("收藏的工作室暂无新作品", "No new releases from favorite studios"),
-      ),
+      stateBox(tc("收藏的工作室暂无新作品", "No new releases from favorite studios")),
     );
   else {
     const grid = cardGrid(items, ctx);
@@ -392,7 +398,7 @@ const BLOCKS: Record<OverviewModule, (ctx: ViewContext) => HTMLElement> = {
 
 export function renderOverviewView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-overview");
-  const ids = ctx.overview.order.filter((id) => ctx.overview.enabled[id] !== false);
+  const ids = enabledOverviewModules(ctx.overview);
   let index = 0;
   while (index < ids.length) {
     const id = ids[index];

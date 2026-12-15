@@ -28,7 +28,3 @@ export function discoveryTimeout(heavy = false): number {
 export function tabPageTimeout(): number {
   return TAB_PAGE_TIMEOUT_MS;
 }
-
-export function tabScanBudget(): number {
-  return TAB_SCAN_BUDGET_MS;
-}

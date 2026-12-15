@@ -25,6 +25,8 @@ export interface SceneItem {
   id: string;
   /** 源 host（`hostOf(endpoint)`）：源下拉与页头 chip 都按它分组 */
   host: string;
+  /** 源显示名（用户在设置里起的名字或品牌名）：搜索第 7 段按它匹配，原版是 `item.boxName` */
+  sourceName?: string;
   title: string;
   code: string;
   details: string;
@@ -120,12 +122,20 @@ export function hydrateScene(
   };
 }
 
-export function hydrateScenes(assembled: Assembled | null, host: string): SceneItem[] {
+export function hydrateScenes(
+  assembled: Assembled | null,
+  host: string,
+  sourceName?: string,
+): SceneItem[] {
   if (!assembled) return [];
+  const label = sourceName?.trim() ?? "";
   const out: SceneItem[] = [];
   for (const scene of assembled.scenes) {
     const item = hydrateScene(scene, assembled.perfIndex, assembled.tagDict, host);
-    if (item !== null) out.push(item);
+    if (item === null) continue;
+    // 镜像回来的条目同样带上源显示名：搜索第 7 段要按源名命中（原版 item.boxName）
+    if (label !== "") item.sourceName = label;
+    out.push(item);
   }
   return out;
 }
@@ -150,8 +160,12 @@ export interface SourceSceneLike {
   images?: { url?: string }[];
 }
 
-/** 源站场景 → UI 模型；榜单角标（rank）由调用方另外注入 */
-export function fromSourceScene(scene: SourceSceneLike, host: string): SceneItem {
+/** 源站场景 → UI 模型；榜单角标（rank）由调用方另外注入，源显示名由调用方按源配置传入 */
+export function fromSourceScene(
+  scene: SourceSceneLike,
+  host: string,
+  sourceName?: string,
+): SceneItem {
   const performers: PerformerRef[] = [];
   for (const entry of scene.performers ?? []) {
     const performer = entry?.performer;
@@ -173,6 +187,9 @@ export function fromSourceScene(scene: SourceSceneLike, host: string): SceneItem
   return {
     id: text(scene.id),
     host,
+    ...(sourceName === undefined || sourceName.trim() === ""
+      ? {}
+      : { sourceName: sourceName.trim() }),
     title: text(scene.title),
     code: text(scene.code),
     details: text(scene.details),
@@ -210,18 +227,4 @@ export function uniquePerformerCount(items: readonly SceneItem[]): number {
 /** 未来档期 = 预告（与 py 的 `preview` 块同一判据） */
 export function isPreview(item: SceneItem, todayIso: string): boolean {
   return item.releaseDate !== "" && item.releaseDate > todayIso;
-}
-
-export function uniqueTags(items: readonly SceneItem[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of items) {
-    for (const tag of item.tags) {
-      const key = tag.trim().toLowerCase();
-      if (key === "" || seen.has(key)) continue;
-      seen.add(key);
-      out.push(tag);
-    }
-  }
-  return out;
 }

@@ -547,18 +547,3 @@
     margin-top: 5px;
   }
 }
-
-.ssd-follow-ignored {
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--ssd-muted);
-  background: none;
-  border: 1px solid var(--ssd-border);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.ssd-follow-ignored:hover {
-  color: var(--ssd-fg);
-  border-color: var(--ssd-accent);
-}

@@ -95,6 +95,7 @@ import {
 } from "../../store/ignore";
 import { getSharedDb, DB_NAME as MIRROR_DB_NAME, stats } from "../../store/mirror";
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
+import { SHARED_PREFS_EVENT, queueSharedPrefs, syncSharedPrefs } from "../../store/shared-prefs";
 import { readPollState } from "../../store/poll";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
@@ -133,7 +134,6 @@ import {
   filterScenes,
   type ItemNode,
   loadingBox,
-  pagedScenes,
   sceneRows,
   stateBox,
 } from "../views/shared";
@@ -617,17 +617,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       default:
         return state.latest?.items ?? [];
     }
-  }
-
-  function currentPageItems(): SceneItem[] {
-    const ctx = viewContext();
-    return computePaged(
-      currentItemsRaw(),
-      ctx,
-      state.view === "latest"
-        ? { cap: (items) => capPerPerformer(items, state.caps.latestCapPerActor) }
-        : {},
-    );
   }
 
   /** 当前源 endpoint（多选键与批量写入都用它） */
@@ -1368,6 +1357,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         return;
       }
       state.notifyOn = patch.notifyOn;
+      // 通知总闸也跨设备（原版 DP_NOTIFY_KEY 在 meta-prefs 的 notify 里）
+      queueSharedPrefs({ notify: patch.notifyOn });
     }
     if (patch.previewCounted !== undefined) {
       if (!persistPrefs({ notifyPreviewScenes: patch.previewCounted })) return;
@@ -1547,7 +1538,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const items = latest.items.filter(
       (item) => !isOwnedItem(item) && !isSceneIgnored(endpointFor(item.host), item.id),
     );
-    const groups = groupFollowedScenes(items, followed, options);
+    const groups = groupFollowedScenes(
+      items,
+      followed,
+      options,
+      (state.sortByView.follow ?? defaultSort("follow", prefs.sort)) === "unread",
+    );
     if (state.followSeq === null) {
       state.followSeq = groups.map((group) => group.performer.stashId);
     } else {
@@ -3164,10 +3160,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         fail: true,
       };
     }
-    if (kind === "source") {
+    // 源站侧失败：拒绝（blocked）/ 接口报错（graphql）/ 坏响应（parse）/ 兜底 source
+    if (kind === "source" || kind === "blocked" || kind === "graphql" || kind === "parse") {
       return {
         text: tc("源站取数失败", "Source error"),
-        tip: tc("刷新失败：源站取数失败，稍后重试", "Refresh failed: the source returned an error"),
+        tip: message,
         fail: true,
       };
     }
@@ -3307,6 +3304,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     armBootWatch();
     render();
     try {
+      // 设置跨设备先落地：首屏选哪个源、回看窗口、标签两项都按服务器那份来
+      await syncSharedPrefs().catch(() => false);
+      const shared = prefsNow();
+      prefs.source = shared.source;
+      state.lookbackDays = shared.lookbackDays;
+      state.previewCounted = shared.previewCounted;
+      state.tagButton = shared.tagButton;
+      state.askTags = shared.askTags;
       try {
         state.sources = await data.sources();
       } catch {
@@ -3466,6 +3471,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   window.addEventListener(IGNORE_CHANGED, onIgnoreChanged);
 
+  // 另一台设备改了跨设备那几项：本机镜像已被 adopt 写过，这里只把它搬进内存状态
+  const onSharedPrefs = (): void => {
+    const next = prefsNow();
+    const lookbackChanged = next.lookbackDays !== state.lookbackDays;
+    state.previewCounted = next.previewCounted;
+    state.tagButton = next.tagButton;
+    state.askTags = next.askTags;
+    state.lookbackDays = next.lookbackDays;
+    prefs.source = next.source;
+    if (lookbackChanged) {
+      // 回看窗口变了要重新过滤各视图，与设置页改它时同一套动作
+      void applyLookback(state.lookbackDays);
+      return;
+    }
+    render();
+  };
+  window.addEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
+
   let seenSearch = location.search;
   const poll = window.setInterval(() => {
     if (location.search === seenSearch) return;
@@ -3517,6 +3540,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.removeEventListener("ssd:locale-changed", syncLabels);
       window.removeEventListener(POLL_EVENT, onPollUpdate);
       window.removeEventListener(IGNORE_CHANGED, onIgnoreChanged);
+      window.removeEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
       document.removeEventListener("keydown", onEscape);
       watchdog.disarmAll();
       toolbar.destroy();

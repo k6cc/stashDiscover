@@ -1,5 +1,5 @@
 /**
- * 浏览器镜像与页面缓存：假 runPluginOp + 内存 Db，跑通首建 / 增量 / 裁剪 / 过期 / 兜底。
+ * 浏览器镜像：假 runPluginOp + 内存 Db，跑通首建 / 增量 / 裁剪 / 过期 / 容量淘汰。
  * 不碰真 IndexedDB，也不发网络。
  */
 import { describe, expect, it } from "vitest";
@@ -10,14 +10,12 @@ import {
   ST_META,
   assemble,
   chunkKey,
-  clearAll,
   enforceCapacity,
   localInfo,
   nsKey,
   pull,
   stats,
 } from "../../../src/store/mirror";
-import { loadMirrorWithFallback } from "../../../src/store/stale";
 
 const HOST = "stashdb.test";
 
@@ -193,39 +191,6 @@ describe("容量", () => {
     const after = await stats({ db, runOp, limitBytes: async () => 1 });
     expect(after.total).toBeLessThan(3);
     expect(await db.get("chunks", chunkKey(nsKey(HOST), "2026-W48"))).toBeNull();
-  });
-
-  it("clearAll 清空两块 store", async () => {
-    const db = memoryDb();
-    const { state, runOp } = fakeBackend();
-    seed(state, [{ key: "2026-W50", chunk: chunkOf("2026-W50", [scene("a1", "2026-12-10")]) }]);
-    await pull({ db, runOp }, HOST);
-    await clearAll({ db, runOp });
-    expect(await db.getAll("chunks")).toHaveLength(0);
-    expect(await db.getAll("meta")).toHaveLength(0);
-  });
-});
-
-describe("服务端不可达兜底", () => {
-  it("runPluginOperation 必失败时仍拿到本机块，generatedAt 不是「刚刚」", async () => {
-    const db = memoryDb();
-    const { state, runOp } = fakeBackend();
-    seed(state, [{ key: "2026-W50", chunk: chunkOf("2026-W50", [scene("a1", "2026-12-10")]) }]);
-    await pull({ db, runOp }, HOST);
-
-    state.fail = true;
-    const load = await loadMirrorWithFallback({ db, runOp }, HOST);
-    expect(load.stale).toBe(true);
-    expect(load.data.scenes.map((s) => s.id)).toEqual(["a1"]);
-    expect(load.generatedAt).toBe(1_700_000_000_000);
-    expect(Date.now() - load.generatedAt).toBeGreaterThan(60_000);
-  });
-
-  it("本机一条块都没有时把原始错误抛出去", async () => {
-    const db = memoryDb();
-    const { state, runOp } = fakeBackend();
-    state.fail = true;
-    await expect(loadMirrorWithFallback({ db, runOp }, HOST)).rejects.toThrow(/失败/);
   });
 });
 

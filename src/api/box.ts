@@ -10,6 +10,7 @@ import { AppError } from "../core/errors";
 import { info, warn } from "../core/log";
 import { discoveryTimeout, ENDPOINT_BAD_TTL_MS, ENDPOINT_PROBE_TIMEOUT_MS } from "../core/timeouts";
 import type { SourceBox } from "../domain/source";
+import { DEFAULT_GENDERS } from "../domain/gender";
 import type { SourceContext } from "./context";
 import {
   TPDB_NET_RETRY_MS,
@@ -18,7 +19,6 @@ import {
   tpdbFindPerformer,
   tpdbGlobalScenes,
   tpdbPerformerScenes,
-  tpdbSceneById,
 } from "./tpdb";
 import { requestJson } from "./transport";
 
@@ -69,6 +69,11 @@ export interface SourcePerformer {
 export interface SideCallOptions {
   timeoutMs?: number;
   budgetMs?: number;
+  /**
+   * 是否占用常驻频率闸（3 并发 + 300ms）。原版只给批量取数、演员搜索、演员详情过闸，
+   * 内部按路径置位，调用方不用管。
+   */
+  limited?: boolean;
   ctx: SourceContext;
 }
 
@@ -164,6 +169,7 @@ async function callBoxGqlRaw(
       timeoutMs,
       softWaitMs: TPDB_NET_RETRY_MS,
       gateKey: box.endpoint,
+      ...(options.limited === true ? { limited: true } : {}),
       ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
     },
     options.ctx,
@@ -246,12 +252,13 @@ export async function callBoxGql<T>(
 
 function assertNoErrors<T>(body: unknown): T {
   const row = (body ?? {}) as { data?: unknown; errors?: { message?: string }[] };
+  // 源接口回 errors：原版 `graphql` 类，不重试、不进端点自愈
   if (Array.isArray(row.errors) && row.errors.length > 0) {
     const message = row.errors.map((item) => item?.message ?? "unknown").join("; ");
-    throw new AppError("source", `graphql: ${message}`);
+    throw new AppError("graphql", `graphql: ${message}`);
   }
   if (row.data === undefined || row.data === null)
-    throw new AppError("source", "graphql: empty data");
+    throw new AppError("graphql", "graphql: empty data");
   return row.data as T;
 }
 
@@ -318,7 +325,8 @@ export async function sceneList(
     box,
     `query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{${BOX_SCENE_FIELDS}}}}`,
     { input },
-    options,
+    // 批量取数是原版过闸的第一条路径（callBoxSceneList → submit）
+    { ...options, limited: true },
   );
   const perPage = input.per_page ?? 100;
   const page = input.page ?? 1;
@@ -347,10 +355,10 @@ async function tpdbSceneList(
     return { count: result.count, scenes, hasMore: result.hasMore };
   }
 
-  // 多演员 / 多工作室批量（TPDB 用 performers[N] 多键 OR）；P2 只做单键与全站两种，
-  // 批量取数在 P3 的镜像管线里按批组装。
+  // TPDB 的筛选：这里只做「单个演员」与「全站」两种；多演员/按工作室的批量
+  // 由镜像同步在服务端按批组装（py `_tpdb_scenes`），浏览器侧不重复实现。
   if (performers.length > 1 || studios.length > 0) {
-    throw new AppError("source", "tpdb: batch filters not supported in P2");
+    throw new AppError("source", "这个源暂不支持同时筛选多个演员或工作室，请逐个查看");
   }
 
   const result = await tpdbGlobalScenes(box, page, perPage, tpdbOptions);
@@ -452,7 +460,11 @@ export async function trendingPerformers(
   if (!capabilities.trendingPerformers) return { performers: [], degraded: true };
 
   const perPage = options.perPage ?? 30;
-  const genders = options.genders ?? [];
+  // 原版 GENDERS_DEFAULT：调用方没给偏好时按「女 + 跨女」算，而不是不加过滤
+  const genders =
+    options.genders === undefined || options.genders.length === 0
+      ? DEFAULT_GENDERS
+      : options.genders;
   const allowed = new Set(genders.map((gender) => gender.toUpperCase()));
 
   const data = await callBoxGql<{ queryPerformers?: { performers?: unknown } }>(
@@ -472,23 +484,15 @@ export async function trendingPerformers(
   const rows = list<unknown>(data.queryPerformers?.performers)
     .map((entry) => normalizePerformer(entry))
     .filter((entry): entry is SourcePerformer => entry !== null);
-  // 先按偏好严格过滤；数量不够时再把「性别缺失」的补进来 —— stash-box 常见不填
-  // gender（JAVStash 等），严格过滤会让榜单直接空，但数据够时仍尊重偏好
-  const strict =
-    allowed.size === 0
-      ? rows
-      : rows.filter((row) => row.gender !== null && allowed.has(row.gender));
-  const kept =
-    strict.length >= Math.min(perPage, 12)
-      ? strict
-      : rows.filter((row) => allowed.size === 0 || row.gender === null || allowed.has(row.gender));
+  // 原版口径：`kept = rows.filter(r => r.gender && allowed[r.gender])` —— 性别未知**一律剔除**，
+  // 不做「不够就拿未知补位」的兜底（未知档放进来等于无视偏好，BEHAVIOR §9.4）
+  const kept = rows.filter((row) => row.gender !== null && allowed.has(row.gender));
 
   if (kept.length >= Math.min(perPage, 12)) {
     return { performers: interleaveByGender(kept, perPage), degraded: false };
   }
 
   // 降级：按性别逐个再查一遍（每个 20s 超时兜底），失败的那一档当空
-  if (allowed.size === 0) return { performers: interleaveByGender(kept, perPage), degraded: true };
   const perGender = await Promise.all(
     [...allowed].map(async (gender) => {
       try {
@@ -569,7 +573,8 @@ export async function findPerformer(
     `query($input:PerformerQueryInput!){queryPerformers(input:$input){count performers{${PERFORMER_FIELDS}}}}`,
     // stash-box 的 PerformerQueryInput.name 就是一个字符串（不是 criterion），实测精确匹配
     { input: { name: wanted, per_page: 10 } },
-    options,
+    // 跨源演员搜索是原版过闸的第二条路径（searchPerformer → submit）
+    { ...options, limited: true },
   );
   const rows = list<unknown>(data.queryPerformers?.performers)
     .map((entry) => normalizePerformer(entry))
@@ -632,7 +637,8 @@ export async function performerDetail(
     box,
     BOX_PERFORMER_DETAIL_QUERY,
     { id },
-    options,
+    // 演员详情是原版过闸的第三条路径（boxPerfDetail → submit）
+    { ...options, limited: true },
   );
   const raw = data.findPerformer as Record<string, unknown> | null | undefined;
   if (!raw) return null;
@@ -721,49 +727,4 @@ export async function studioTree(
     name: text(raw.name),
     parent: raw.parent ? { id: String(raw.parent.id ?? ""), name: text(raw.parent.name) } : null,
   };
-}
-
-/** 批量补详情：逐条 findScene（并发 4），取不到的丢掉，不报错 */
-export async function sceneByIds(
-  box: SourceBox,
-  ids: readonly string[],
-  options: SideCallOptions,
-): Promise<SourceScene[]> {
-  const unique = [...new Set(ids.filter((id) => id !== ""))];
-  if (unique.length === 0) return [];
-
-  if (isTpdb(box)) {
-    const out: SourceScene[] = [];
-    for (const id of unique) {
-      const scene = await tpdbSceneById(box, id, {
-        timeoutMs: options.timeoutMs ?? discoveryTimeout(),
-        ctx: options.ctx,
-      });
-      if (scene) out.push(toSourceScene(scene));
-    }
-    return out;
-  }
-
-  const result: SourceScene[] = [];
-  const queue = [...unique];
-  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
-    for (;;) {
-      const id = queue.shift();
-      if (id === undefined) return;
-      try {
-        const data = await callBoxGql<{ findScene?: unknown }>(
-          box,
-          `query($id:ID!){findScene(id:$id){${BOX_SCENE_FIELDS}}}`,
-          { id },
-          options,
-        );
-        const scene = normalizeScene(data.findScene);
-        if (scene) result.push(scene);
-      } catch (error) {
-        warn(`findScene ${id} 失败:`, error);
-      }
-    }
-  });
-  await Promise.all(workers);
-  return result;
 }

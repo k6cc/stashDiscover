@@ -1,4 +1,4 @@
-/** 列表口径：排序、源过滤、分页夹取、搜索→标签两段计数 */
+/** 列表口径：排序、分页夹取 */
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PER_PAGE,
@@ -9,11 +9,9 @@ import {
   normalizePerPage,
   normalizeSort,
   pageCount,
-  selectItems,
   sortItems,
   sortOverviewItems,
 } from "../../../src/domain/list";
-import { cycleTag, newTagRules } from "../../../src/domain/tags";
 
 function scene(id, date, overrides = {}) {
   return {
@@ -68,8 +66,24 @@ describe("排序", () => {
 
   it("未读：未读组在前，组内日期倒序；没注入判据时等同日期倒序", () => {
     const isUnread = (s) => s.id === "a" || s.id === "c";
-    expect(sortItems(items, "unread", isUnread).map((s) => s.id)).toEqual(["a", "c", "b", "d"]);
+    const unread = { mode: "all", isUnread };
+    expect(sortItems(items, "unread", unread).map((s) => s.id)).toEqual(["a", "c", "b", "d"]);
     expect(sortItems(items, "unread").map((s) => s.id)).toEqual(["b", "d", "a", "c"]);
+  });
+
+  it("未读三档（原版 follow3）：关注未读 → 未关注未读 → 已读", () => {
+    const isUnread = (s) => s.id !== "d";
+    // a、c 未读且关注；b 未读但没关注；d 已读
+    const isFollowUnread = (s) => s.id === "a" || s.id === "c";
+    const follow3 = { mode: "follow3", isUnread, isFollowUnread };
+    expect(sortItems(items, "unread", follow3).map((s) => s.id)).toEqual(["a", "c", "b", "d"]);
+  });
+
+  it("未读两档 follow：只有「关注且未读」在最前，其余保持一档", () => {
+    const isUnread = () => true;
+    const isFollowUnread = (s) => s.id === "b";
+    const follow = { mode: "follow", isUnread, isFollowUnread };
+    expect(sortItems(items, "unread", follow).map((s) => s.id)).toEqual(["b", "d", "a", "c"]);
   });
 });
 
@@ -110,12 +124,9 @@ describe("总览模块排序", () => {
       "d",
       "b",
     ]);
-    expect(sortOverviewItems("preview", items, "unread", isUnread).map((s) => s.id)).toEqual([
-      "c",
-      "a",
-      "d",
-      "b",
-    ]);
+    expect(
+      sortOverviewItems("preview", items, "unread", { mode: "follow", isUnread }).map((s) => s.id),
+    ).toEqual(["c", "a", "d", "b"]);
   });
 
   it("热门 / 演员维度不跟随：保持传入顺序", () => {
@@ -152,77 +163,6 @@ describe("分页", () => {
     expect(clampPage(0, 3)).toBe(1);
     expect(clampPage(9, 3)).toBe(3);
     expect(clampPage(Number.NaN, 3)).toBe(1);
-  });
-
-  it("selectItems 返回页内切片与总数", () => {
-    const items = Array.from({ length: 30 }, (_, i) => scene(String(i), "2026-12-01"));
-    const out = selectItems(items, {
-      search: "",
-      tags: newTagRules(),
-      host: null,
-      sort: "date-desc",
-      perPage: 24,
-      page: 2,
-    });
-    expect(out.pages).toBe(2);
-    expect(out.page).toBe(2);
-    expect(out.pageItems).toHaveLength(6);
-    expect(out.total).toBe(30);
-  });
-
-  it("页码越界被夹住，不是空白页", () => {
-    const items = [scene("a", "2026-12-01")];
-    const out = selectItems(items, {
-      search: "",
-      tags: newTagRules(),
-      host: null,
-      sort: "date-desc",
-      perPage: 24,
-      page: 7,
-    });
-    expect(out.page).toBe(1);
-    expect(out.pageItems).toHaveLength(1);
-  });
-});
-
-describe("过滤三段与计数口径", () => {
-  const items = [
-    scene("a", "2026-12-10", { host: "stashdb.org", title: "Alpha", tags: ["X", "Y"] }),
-    scene("b", "2026-12-09", { host: "javstash.org", title: "Beta", tags: ["X"] }),
-    scene("c", "2026-12-08", { host: "stashdb.org", title: "Gamma", tags: ["Y"] }),
-  ];
-  const base = {
-    search: "",
-    tags: newTagRules(),
-    host: null,
-    sort: "date-desc",
-    perPage: 24,
-    page: 1,
-  };
-
-  it("源过滤先于搜索，标签计数用搜索后的那一批", () => {
-    const out = selectItems(items, { ...base, host: "stashdb.org", search: "a" });
-    expect(out.all.map((s) => s.id)).toEqual(["a", "c"]);
-    expect(out.searched.map((s) => s.id)).toEqual(["a", "c"]);
-    expect(out.filtered.map((s) => s.id)).toEqual(["a", "c"]);
-  });
-
-  it("标签 any：命中任一个必须有", () => {
-    let tags = cycleTag(newTagRules(), "X");
-    tags = cycleTag(tags, "Y");
-    let out = selectItems(items, { ...base, tags });
-    expect(out.filtered.map((s) => s.id)).toEqual(["a", "b", "c"]);
-
-    out = selectItems(items, { ...base, tags: cycleTag(newTagRules(), "X") });
-    expect(out.filtered.map((s) => s.id)).toEqual(["a", "b"]);
-  });
-
-  it("标签排除：同时含被排除标签的条目消失", () => {
-    let tags = cycleTag(newTagRules(), "X");
-    tags = cycleTag(tags, "Y");
-    tags = cycleTag(tags, "Y"); // Y → 排除
-    const out = selectItems(items, { ...base, tags });
-    expect(out.filtered.map((s) => s.id)).toEqual(["b"]);
   });
 });
 

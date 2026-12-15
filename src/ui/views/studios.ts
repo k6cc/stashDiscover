@@ -5,24 +5,7 @@ import type { SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import type { StudioGroup } from "../page/view-data";
 import type { ViewContext } from "./context";
-import { blockedBy, cardGrid, filterScenes, sectionHead, stateBox } from "./shared";
-
-/** 总览模块用：单个工作室一行（组头 + 最多 limit 张卡），不是本页的合并网格 */
-export function studioSection(group: StudioGroup, ctx: ViewContext, limit: number): HTMLElement {
-  const section = el("section", "ssd-studio-group");
-  const items = filterScenes(group.items, ctx).slice(0, limit);
-  section.appendChild(
-    sectionHead(group.name, group.items.length, {
-      onMore: () => ctx.onOpenStudio(group),
-    }),
-  );
-  section.appendChild(
-    items.length === 0
-      ? stateBox(tc("没有匹配的场景", "No matching scenes"))
-      : cardGrid(items, ctx),
-  );
-  return section;
-}
+import { blockedBy, cardGrid, filterScenes, stateBox } from "./shared";
 
 function chipNode(group: StudioGroup, ctx: ViewContext): HTMLElement {
   const unread = group.items.filter((item) => ctx.isFollowUnread(item));

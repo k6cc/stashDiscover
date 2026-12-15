@@ -4,7 +4,7 @@
  */
 import { tc } from "../../core/i18n";
 import type { DatasetKey } from "../../domain/datasets";
-import { clampPage, pageCount, sortItems } from "../../domain/list";
+import { clampPage, pageCount, sortItems, type UnreadSort } from "../../domain/list";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import { isTagActive, tagMatches } from "../../domain/tags";
@@ -150,6 +150,19 @@ export interface PagedOptions {
   head?: HTMLElement;
 }
 
+/**
+ * 未读排序档位（原版 `unreadMode` 的选择逻辑，`discover.js:6271-6277`）：
+ *   工作室列表 → `all`；最新视图「已发布」→ `follow3`；其余（预告、热门、
+ *   演员下钻、关注页）→ `follow`。
+ */
+export function unreadSortFor(ctx: ViewContext): UnreadSort {
+  const isUnread = (item: SceneItem): boolean => !ctx.isReadScene(item);
+  const base = { isUnread, isFollowUnread: (item: SceneItem) => ctx.isFollowUnread(item) };
+  if (ctx.view === "studios") return { mode: "all", ...base };
+  if (ctx.view === "latest" && ctx.latestTab === "published") return { mode: "follow3", ...base };
+  return { mode: "follow", ...base };
+}
+
 function pageOf(
   items: readonly SceneItem[],
   ctx: ViewContext,
@@ -158,7 +171,7 @@ function pageOf(
   const filtered = filterScenes(items, ctx);
   const sorted =
     options.sort === undefined
-      ? sortItems(filtered, ctx.sort, (item) => !ctx.isReadScene(item))
+      ? sortItems(filtered, ctx.sort, unreadSortFor(ctx))
       : options.sort(filtered.slice());
   const capped = options.cap === undefined ? sorted : options.cap(sorted);
   const pages = pageCount(capped.length, ctx.perPage);

@@ -453,9 +453,3 @@ export async function stats(deps: MirrorDeps): Promise<{
   }
   return { limitBytes: await limitOf(deps), total: rows.length, hosts };
 }
-
-/** 清掉整层（换源 / 初始化插件用） */
-export async function clearAll(deps: MirrorDeps): Promise<void> {
-  await deps.db.clear(ST_CHUNK);
-  await deps.db.clear(ST_META);
-}

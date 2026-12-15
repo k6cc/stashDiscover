@@ -64,22 +64,6 @@ export function needsFullRefetch(cachedDays: number, wantedDays: number): boolea
   return !windowCovers(cachedDays, wantedDays);
 }
 
-/** 未来日期即预告；空日期不算 */
-export function isPreviewDate(date: string, today: string): boolean {
-  const stamp = parseDay(date);
-  const base = parseDay(today);
-  if (stamp === null || base === null) return false;
-  return stamp > base;
-}
-
-/** tab 的预告窗口：-1 隐藏；0 全部；N 天内 */
-export function previewUntil(previewDays: number, today: string): string | null {
-  const days = Number.isFinite(previewDays) ? Math.trunc(previewDays) : DEFAULT_TAB_PREVIEW_DAYS;
-  if (days < 0) return null;
-  if (days === 0) return null; // 全部未来条目，不设上界
-  return addDays(today, days);
-}
-
 export interface TabWindow {
   /** 已发布场景的下界（null = 不限） */
   since: string | null;

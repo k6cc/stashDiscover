@@ -6,8 +6,6 @@
  * 读不出来（没写过 / JSON 坏了 / 隐私模式禁了 localStorage）就返回默认值。
  */
 
-export const PREF_PREFIX = "SSD:";
-
 export const PREF_KEYS = {
   /** enableDiscoverPage 的本地缓存：首帧同步判断用，异步设置回来后校正 */
   discoverOn: "SSD:discoverOn",
@@ -64,15 +62,4 @@ export function writeJson(key: string, value: unknown): boolean {
   } catch {
     return false;
   }
-}
-
-/** 旧实现的布尔偏好：`"0"` 为假，其余（含没写过）按默认值 */
-export function readBool(key: string, fallback: boolean): boolean {
-  const raw = readRaw(key);
-  if (raw === null) return fallback;
-  return raw !== "0";
-}
-
-export function writeBool(key: string, value: boolean): boolean {
-  return writeRaw(key, value ? "1" : "0");
 }

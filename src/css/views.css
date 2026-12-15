@@ -310,35 +310,6 @@
   margin-top: 1.2rem;
 }
 
-/* ─── 钻取 ─────────────────────────────────────────────────────────────── */
-
-.ssd-drill-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 0.8rem;
-}
-
-.ssd-drill-back {
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 7px;
-  cursor: pointer;
-}
-
-.ssd-drill-back:hover {
-  border-color: var(--ssd-accent);
-}
-
-.ssd-drill-title {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
 /* ─── 工作室筛选 chip 条（原版 .ssd-dp-grpstrip / .ssd-dp-grpchip） ─────── */
 
 .ssd-dp-grpstrip {

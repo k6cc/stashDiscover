@@ -1,8 +1,7 @@
-/** 入库计划：判重（同番号不同 id）、字段映射、标签/工作室匹配 */
+/** 入库计划：字段映射、标签/工作室匹配 */
 import { describe, expect, it } from "vitest";
 import {
   buildSceneImportDraft,
-  findDuplicateScene,
   planStudio,
   planTags,
   sourceSceneUrl,
@@ -47,37 +46,6 @@ describe("草稿字段", () => {
     expect(draft.covers).toEqual(["https://img.test/1.jpg", "https://img.test/2.jpg"]);
     expect(draft.performers).toEqual([{ id: "p1", name: "Perf A" }]);
     expect(draft.tags).toEqual(["Tag A", "Tag B"]);
-  });
-});
-
-describe("场景判重", () => {
-  const local = [
-    {
-      id: "local-1",
-      code: "ABC-123",
-      stashIds: [{ endpoint: EP, stashId: "other-id" }],
-    },
-    {
-      id: "local-2",
-      code: "OLD-1",
-      stashIds: [{ endpoint: "https://javstash.org/graphql", stashId: "s9" }],
-    },
-  ];
-
-  it("同番号不同 id：开关关闭不判重、打开才判重", () => {
-    const draft = { endpoint: EP, sceneId: "s1", code: "ABC-123" };
-    expect(findDuplicateScene(local, draft, { codeDedupe: false })).toBeNull();
-    expect(findDuplicateScene(local, draft, { codeDedupe: true })).toBe("local-1");
-  });
-
-  it("同源同 stash_id 永远判重（大小写不敏感）", () => {
-    const draft = { endpoint: "HTTPS://STASHDB.ORG/graphql", sceneId: "OTHER-ID", code: "" };
-    expect(findDuplicateScene(local, draft, { codeDedupe: false })).toBe("local-1");
-  });
-
-  it("空番号不参与判重", () => {
-    const draft = { endpoint: EP, sceneId: "s3", code: "  " };
-    expect(findDuplicateScene(local, draft, { codeDedupe: true })).toBeNull();
   });
 });
 

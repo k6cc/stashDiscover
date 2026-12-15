@@ -299,6 +299,7 @@ async function scanSource(
   let stopped: PanelStop | null = null;
 
   // 同一源上可能有多条本地关联（演员极少见，工作室通常是自厂牌 + 子厂牌）
+  const sourceName = box.name;
   const filters: SceneQueryInput[] =
     kind === "performer"
       ? ids.map((id) => ({ performers: { value: [id], modifier: "INCLUDES" } }))
@@ -330,7 +331,7 @@ async function scanSource(
         });
         if (!isTpdb(box)) rememberTagIds(box.endpoint, result.scenes);
         for (const scene of result.scenes) {
-          const item = fromSourceScene(scene, host);
+          const item = fromSourceScene(scene, host, sourceName);
           if (!withinPanelWindow(item, window)) continue;
           if (isOwnedScene(owned, box.endpoint, item.id)) continue;
           if (!seen.has(item.id)) seen.set(item.id, item);

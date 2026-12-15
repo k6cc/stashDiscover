@@ -76,5 +76,3 @@ export const ICONS = {
       路径单独导出：导航项要直接用 `<svg>`（不能套 span，Sticky 会把 span 后的节点当角标）。 */
   satellite: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true" style="width:1em;height:1em;display:inline-block;vertical-align:-0.125em"><path d="${SATELLITE_PATH}"/></svg>`,
 } as const;
-
-export type IconName = keyof typeof ICONS;

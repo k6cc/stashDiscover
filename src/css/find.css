@@ -76,9 +76,8 @@
   display: none;
 }
 
-/* 状态：加载 / 空 / 截断 / 失败（原版同名类，失败单独一块淡红） */
-.ssd-search-loading,
-.ssd-search-empty {
+/* 状态：加载 / 截断 / 失败（原版同名类，失败单独一块淡红） */
+.ssd-search-loading {
   padding: 12px 0;
   font-size: 13px;
   color: var(--ssd-tx2);

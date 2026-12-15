@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   fieldTexts,
   filterByQuery,
-  firstHit,
   highlight,
   itemHaystack,
   matchesQuery,
@@ -65,13 +64,6 @@ describe("多字段匹配", () => {
     const item = scene();
     const parts = fieldTexts(item).map((hit) => hit.text.toLowerCase());
     expect(itemHaystack(item)).toBe(parts.filter(Boolean).join(" "));
-  });
-
-  it("firstHit 返回第一个命中的字段", () => {
-    const item = scene({ title: "ABP-123 the movie" });
-    expect(firstHit(item, "abp-123")?.field).toBe("title");
-    expect(firstHit(scene(), "三上")?.field).toBe("performers");
-    expect(firstHit(scene(), "不存在")).toBeNull();
   });
 });
 

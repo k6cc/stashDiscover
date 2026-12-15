@@ -1,9 +1,9 @@
 /**
- * 场景入库计划（纯逻辑）：源站场景 → 可写字段、标签/工作室匹配、判重。
+ * 场景入库计划（纯逻辑）：源站场景 → 可写字段、标签/工作室匹配。
  *
  * 只负责「算什么」，不发起请求；本地索引与写库在 api/stash + ui 里。
- * 判重口径与旧实现一致：`endpoint + stash_id` 是权威键；番号只在 `codeDedupe`
- * 打开时参与（欧美站 code 常常是站内号）。
+ * 判重不在这里：由 `api/stash.ts` 直接问服务端（`endpoint + stash_id` 是权威键，
+ * 番号只在 `codeDedupe` 打开时参与 —— 欧美站 code 常常是站内号）。
  */
 import type { SceneItem } from "./scene";
 
@@ -50,42 +50,6 @@ export function buildSceneImportDraft(item: SceneItem, endpoint: string): SceneI
     performers: item.performers.map((performer) => ({ id: performer.id, name: performer.name })),
     tags: item.tags,
   };
-}
-
-export interface LocalSceneRef {
-  id: string;
-  code: string;
-  stashIds: { endpoint: string; stashId: string }[];
-}
-
-/**
- * 本地是否已有这条场景：先按 endpoint+stash_id 全等，再按番号（开关打开时）。
- * 返回已有场景的 id；没有返回 null。
- */
-export function findDuplicateScene(
-  local: readonly LocalSceneRef[],
-  draft: Pick<SceneImportDraft, "endpoint" | "sceneId" | "code">,
-  options: { codeDedupe: boolean },
-): string | null {
-  const endpoint = String(draft.endpoint).toLowerCase();
-  const stashId = String(draft.sceneId).toLowerCase();
-  const code = sceneCodeKey(draft.code);
-  for (const scene of local) {
-    if (
-      scene.stashIds.some(
-        (link) =>
-          String(link.endpoint).toLowerCase() === endpoint &&
-          String(link.stashId).toLowerCase() === stashId,
-      )
-    ) {
-      return scene.id;
-    }
-  }
-  if (!options.codeDedupe || code === "") return null;
-  for (const scene of local) {
-    if (sceneCodeKey(scene.code) === code) return scene.id;
-  }
-  return null;
 }
 
 export function sceneCodeKey(code: string): string {

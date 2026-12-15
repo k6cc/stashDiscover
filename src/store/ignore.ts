@@ -198,24 +198,12 @@ function saveLocal(): void {
   writeJson(IGNORE_KEY, serialize(state));
 }
 
-export function ignoreRev(): number {
-  return rev;
-}
-
-export function ignoreTrimmed(): number {
-  return ignoreState().trimmed;
-}
-
 export function isSceneIgnored(endpoint: string, sceneId: string): boolean {
   return ignoreState().scenes[ignoreKey(endpoint, sceneId)] === 1;
 }
 
 export function isPerformerIgnored(endpoint: string, stashId: string): boolean {
   return ignoreState().performers[ignoreKey(endpoint, stashId)] === 1;
-}
-
-export function ignoredSceneKeys(): Record<string, 1> {
-  return ignoreState().scenes;
 }
 
 export function ignoreCount(): number {

@@ -1,7 +1,10 @@
 /**
  * 限流与退避。
  *
- * 两件事，分开做：
+ * 三件事，分开做：
+ *   · `RequestLimiter` —— 常驻全局频率闸：最多 3 个请求在飞、两次派发间隔 ≥300ms。
+ *     原版 `_boxRateLimiter = createRateLimiter(3, 300)` 同口径，只挂在 stash-box 的
+ *     批量取数/演员搜索/演员详情这几条重路径上（TPDB 走 REST，不过这道闸）。
  *   · `SourceGate` —— 按源排队：默认零间隔（没被打过就不付代价），被 429 打过之后
  *     该源在 5 分钟惩罚期里把请求间隔拉到 1s；某些源（TPDB）可以额外设固定间隔。
  *   · `retryWaitFor` —— 重试判定：只有 429（限流）与网络层偶发（断连/超时/坏响应）
@@ -23,6 +26,60 @@ export const MIN_RETRY_ATTEMPT_MS = 5000;
 export const PENALTY_MS = 5 * 60 * 1000;
 /** 降速期间的请求间隔 */
 export const PENALTY_DELAY_MS = 1000;
+/** 常驻频率闸：同时在飞的上限（原版 createRateLimiter(3, 300)） */
+export const BOX_MAX_CONCURRENT = 3;
+/** 常驻频率闸：两次派发之间的最小间隔 */
+export const BOX_DISPATCH_GAP_MS = 300;
+
+const defaultSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 常驻频率闸：最多 `max` 个请求在飞、两次派发间隔 ≥ `gapMs`。
+ *
+ * `acquire()` 拿到释放函数，用完必须调用（幂等）。派发时刻在 await 之前同步预约，
+ * 所以多个等待者不会因为 `sleep` 抖动挤在同一毫秒一起发出——原版靠单线程
+ * `tryDispatch` 的顺序调度保证同样的性质。
+ */
+export class RequestLimiter {
+  private active = 0;
+  private nextDispatchAt = 0;
+  private readonly waiting: (() => void)[] = [];
+
+  constructor(
+    private readonly max: number = BOX_MAX_CONCURRENT,
+    private readonly gapMs: number = BOX_DISPATCH_GAP_MS,
+    private readonly now: () => number = () => Date.now(),
+    private readonly sleep: (ms: number) => Promise<void> = defaultSleep,
+  ) {}
+
+  async acquire(): Promise<() => void> {
+    // 先预约派发时刻（同步），再等间隔，最后抢并发槽位
+    const slotAt = Math.max(this.now(), this.nextDispatchAt);
+    this.nextDispatchAt = slotAt + this.gapMs;
+    const wait = slotAt - this.now();
+    if (wait > 0) await this.sleep(wait);
+
+    if (this.active >= this.max) {
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+    this.active += 1;
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.active -= 1;
+      const next = this.waiting.shift();
+      if (next !== undefined) next();
+    };
+  }
+
+  /** 只给测试/诊断用：当前在飞数 */
+  inFlight(): number {
+    return this.active;
+  }
+}
 
 interface GateState {
   lastAt: number;

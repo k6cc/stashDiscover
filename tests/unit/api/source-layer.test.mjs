@@ -82,10 +82,19 @@ describe("场景列表", () => {
     expect(result.scenes).toEqual([]);
   });
 
-  it("GraphQL 报错 → 源站错误分类（不重试）", async () => {
+  it("GraphQL 报错 → graphql 分类（不重试）", async () => {
     const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ errors: [{ message: "boom" }] }));
     const { ctx } = contextFor(fetchImpl);
-    await expect(sceneList(BOX, INPUT, { ctx })).rejects.toMatchObject({ kind: "source" });
+    await expect(sceneList(BOX, INPUT, { ctx })).rejects.toMatchObject({ kind: "graphql" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("返 HTML（非 JSON）→ parse 分类，不重试", async () => {
+    const { calls, fetchImpl } = fakeFetch(
+      () => new Response("<html>proxy error</html>", { status: 200 }),
+    );
+    const { ctx } = contextFor(fetchImpl);
+    await expect(sceneList(BOX, INPUT, { ctx })).rejects.toMatchObject({ kind: "parse" });
     expect(calls).toHaveLength(1);
   });
 
@@ -176,6 +185,43 @@ describe("热门榜", () => {
     expect(result.degraded).toBe(false);
     expect(result.performers).toHaveLength(2);
     expect(result.performers.every((row) => row.gender === "FEMALE")).toBe(true);
+  });
+
+  it("热门演员：性别未知一律剔除，不够也不拿未知补位（原版口径）", async () => {
+    const page = fixture("box-trending-performers.json");
+    const { fetchImpl } = fakeFetch((_url, init) => {
+      // 第二次起是降级路径（按性别逐个再查），回空表即可
+      const body = JSON.parse(init.body);
+      if (body.variables.input.gender)
+        return jsonResponse({ data: { queryPerformers: { performers: [] } } });
+      return jsonResponse({ data: { queryPerformers: page } });
+    });
+    const { ctx } = contextFor(fetchImpl);
+
+    const result = await trendingPerformers(BOX, { ctx, perPage: 24, genders: ["FEMALE"] });
+
+    // 只有 2 位女性 < 12 → 走降级，但未知性别仍不得出现
+    expect(result.degraded).toBe(true);
+    expect(result.performers.every((row) => row.gender === "FEMALE")).toBe(true);
+    expect(result.performers.some((row) => row.name === "Performer U1")).toBe(false);
+  });
+
+  it("热门演员：没给性别偏好时按默认「女 + 跨女」过滤", async () => {
+    const page = fixture("box-trending-performers.json");
+    const { fetchImpl } = fakeFetch((_url, init) => {
+      const body = JSON.parse(init.body);
+      const gender = body.variables.input.gender;
+      const rows = gender
+        ? page.performers.filter((row) => row.gender === gender)
+        : page.performers;
+      return jsonResponse({ data: { queryPerformers: { ...page, performers: rows } } });
+    });
+    const { ctx } = contextFor(fetchImpl);
+
+    const result = await trendingPerformers(BOX, { ctx, perPage: 24 });
+
+    expect(result.performers.every((row) => row.gender === "FEMALE")).toBe(true);
+    expect(result.performers.some((row) => row.name === "Performer M1")).toBe(false);
   });
 
   it("TPDB 没有热度榜：空 + degraded，一次请求都不发", async () => {

@@ -4,14 +4,15 @@
  * 它本身不碰 DOM。
  */
 import { describe, expect, it } from "vitest";
-import { classifyError, errorMessage, rateLimitMessage, AppError } from "../../src/core/errors";
-import { isZh, setLocale, tc } from "../../src/core/i18n";
 import {
-  DEFAULT_SETTINGS,
-  isDiscoverPageEnabled,
-  normalizeSettings,
-  toBool,
-} from "../../src/core/settings";
+  classifyError,
+  errorMessage,
+  errorSeverity,
+  rateLimitMessage,
+  AppError,
+} from "../../src/core/errors";
+import { isZh, setLocale, tc } from "../../src/core/i18n";
+import { DEFAULT_SETTINGS, normalizeSettings, toBool } from "../../src/core/settings";
 import { viewFromSearch } from "../../src/ui/page/shell";
 import { VIEWS, isViewId } from "../../src/ui/page/views";
 
@@ -41,8 +42,25 @@ describe("错误分类", () => {
     expect(classifyError({ status: 401 })).toBe("auth");
     expect(classifyError({ status: 403 })).toBe("auth");
     expect(classifyError({ status: 429 })).toBe("rate-limit");
-    expect(classifyError({ status: 500 })).toBe("source");
-    expect(classifyError({ status: 404 })).toBe("source");
+    // 其它非 2xx：源站拒绝（原版 blocked），不是网络层也不是泛泛的 source
+    expect(classifyError({ status: 500 })).toBe("blocked");
+    expect(classifyError({ status: 404 })).toBe("blocked");
+  });
+
+  it("接口报错 / 坏响应分开归（原版 graphql / parse）", () => {
+    expect(classifyError(new Error("graphql: boom"))).toBe("graphql");
+    expect(classifyError(new Error("non-JSON response"))).toBe("parse");
+    expect(classifyError(new AppError("parse", "non-JSON response"))).toBe("parse");
+  });
+
+  it("严重度排序与原版 mergeErr 一致", () => {
+    expect(errorSeverity("auth")).toBeGreaterThan(errorSeverity("rate-limit"));
+    expect(errorSeverity("rate-limit")).toBeGreaterThan(errorSeverity("blocked"));
+    expect(errorSeverity("blocked")).toBeGreaterThan(errorSeverity("graphql"));
+    expect(errorSeverity("graphql")).toBeGreaterThan(errorSeverity("parse"));
+    expect(errorSeverity("parse")).toBe(errorSeverity("timeout"));
+    expect(errorSeverity("timeout")).toBeGreaterThan(errorSeverity("unreachable"));
+    expect(errorSeverity("unreachable")).toBeGreaterThan(errorSeverity("unknown"));
   });
 
   it("连不上与超时分开", () => {
@@ -68,7 +86,7 @@ describe("设置归一化", () => {
   it("空配置落到默认值，总闸默认开", () => {
     expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(normalizeSettings({})).toEqual(DEFAULT_SETTINGS);
-    expect(isDiscoverPageEnabled({})).toBe(true);
+    expect(normalizeSettings({}).enableDiscoverPage).toBe(true);
   });
 
   it("布尔既认 Boolean 也认字符串（Stash 版本差异）", () => {

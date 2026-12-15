@@ -189,6 +189,7 @@ export function createViewData(): ViewData {
 
   function rankAndShape(
     host: string,
+    sourceName: string,
     rawScenes: Parameters<typeof fromSourceScene>[0][],
     options: GenderOptions,
   ): SceneItem[] {
@@ -205,19 +206,10 @@ export function createViewData(): ViewData {
         : {}),
     });
     return ranked.map(({ item, rank }) => {
-      const scene = fromSourceScene(item, host);
+      const scene = fromSourceScene(item, host, sourceName);
       scene.rank = rank;
       return scene;
     });
-  }
-
-  async function sourceName(host: string): Promise<string> {
-    try {
-      const list = await readSources();
-      return list.find((source) => source.host === host)?.name ?? host;
-    } catch {
-      return host;
-    }
   }
 
   return {
@@ -236,7 +228,7 @@ export function createViewData(): ViewData {
           { page: 1, per_page: 100 },
           { ctx, timeoutMs: discoveryTimeout() },
         );
-        const items = rankAndShape(box.host, page.scenes, options);
+        const items = rankAndShape(box.host, box.name, page.scenes, options);
         return {
           host: box.host,
           sourceName: box.name,
@@ -250,7 +242,7 @@ export function createViewData(): ViewData {
         timeoutMs: discoveryTimeout(),
         perPage: 100,
       });
-      const items = rankAndShape(box.host, result.scenes, options);
+      const items = rankAndShape(box.host, box.name, result.scenes, options);
       return {
         host: box.host,
         sourceName: box.name,
@@ -271,7 +263,7 @@ export function createViewData(): ViewData {
         perPage: 100,
         ...(options.dateAfter === undefined ? {} : { dateAfter: options.dateAfter }),
       });
-      const items = rankAndShape(box.host, result.scenes, options);
+      const items = rankAndShape(box.host, box.name, result.scenes, options);
       return {
         host: box.host,
         sourceName: box.name,
@@ -340,7 +332,7 @@ export function createViewData(): ViewData {
 
       const assembled = await assemble(local, box.host, scope);
       const grouped = new Map<string, StudioGroup>();
-      for (const item of hydrateScenes(assembled, box.host)) {
+      for (const item of hydrateScenes(assembled, box.host, box.name)) {
         // 性别偏好按场景剪（与原版 buildStudio 同一处）：全无演员的条目不拦
         if (!scenePassesGender(item.performers, options.genders)) continue;
         // 按 studio id 分组：TPDB 的「母厂牌」下挂一堆子站，按名字分会把一个工作室拆成几十组
@@ -375,7 +367,7 @@ export function createViewData(): ViewData {
         perPage: 100,
       });
       const deduped = dedupeByCode(page.scenes, (scene) => scene.code ?? "", options.codeDedupe);
-      return deduped.map((scene) => fromSourceScene(scene, box.host));
+      return deduped.map((scene) => fromSourceScene(scene, box.host, box.name));
     },
 
     async libraryPerformers(host) {

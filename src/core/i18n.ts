@@ -14,10 +14,6 @@ export function setLocale(next: string): boolean {
   return true;
 }
 
-export function getLocale(): string {
-  return locale;
-}
-
 /** 旧实现的判据：locale 以 zh 开头即为中文 */
 export function isZh(): boolean {
   return /^zh/i.test(locale);

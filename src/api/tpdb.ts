@@ -283,21 +283,6 @@ export function tpdbPerformerScenes(
   );
 }
 
-export async function tpdbSceneById(
-  box: SourceBox,
-  id: string,
-  options: TpdbOptions,
-): Promise<TpdbScene | null> {
-  try {
-    const body = await tpdbGet(box, `/scenes/${encodeURIComponent(id)}`, options);
-    const row = (body ?? {}) as Record<string, unknown>;
-    return sceneFromRaw(row.data ?? body);
-  } catch (error) {
-    if (error instanceof AppError && error.status === 404) return null;
-    throw error;
-  }
-}
-
 export interface TpdbPerformer {
   id: string;
   name: string;

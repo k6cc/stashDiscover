@@ -90,10 +90,13 @@ describe("按关注演员分组", () => {
     expect(group.unread).toBe(2);
   });
 
-  it("组内顺序：未读优先，读过的沉底，预告沉底且档期升序", () => {
-    const groups = groupFollowedScenes(items, [performer("p1")], options({ read: ["a"] }));
-    expect(groups[0].items.map((item) => item.id)).toEqual(["b", "a", "c"]);
-    expect(groups[0].unread).toBe(1);
+  it("组内默认保持取数顺序；选「未读」排序时才未读优先（预告沉底且档期升序）", () => {
+    // 原版口径：默认不重排组内，只有排序键选「未读」时才 orderByUnread（discover.js:7587）
+    const plain = groupFollowedScenes(items, [performer("p1")], options({ read: ["a"] }));
+    expect(plain[0].items.map((item) => item.id)).toEqual(["a", "b", "c"]);
+    const byUnread = groupFollowedScenes(items, [performer("p1")], options({ read: ["a"] }), true);
+    expect(byUnread[0].items.map((item) => item.id)).toEqual(["b", "a", "c"]);
+    expect(byUnread[0].unread).toBe(1);
   });
 
   it("组排序：有未读 → 只有已读 → 无新作；同档按名字", () => {
@@ -107,11 +110,18 @@ describe("按关注演员分组", () => {
     expect(groups.map((group) => group.performer.stashId)).toEqual(["p1", "p2", "p3"]);
   });
 
-  it("预告计入统计时：预告与已发布并集排序、不再单独沉底", () => {
-    const groups = groupFollowedScenes(items, [performer("p1")], options({ previewCounted: true }));
-    expect(groups[0].published).toBe(3);
-    expect(groups[0].unread).toBe(3);
-    expect(groups[0].items.map((item) => item.id)).toEqual(["c", "a", "b"]);
+  it("预告计入统计时：预告与已发布并集，默认按取数序、选「未读」才排序且不再沉底", () => {
+    const plain = groupFollowedScenes(items, [performer("p1")], options({ previewCounted: true }));
+    expect(plain[0].published).toBe(3);
+    expect(plain[0].unread).toBe(3);
+    expect(plain[0].items.map((item) => item.id)).toEqual(["a", "b", "c"]);
+    const byUnread = groupFollowedScenes(
+      items,
+      [performer("p1")],
+      options({ previewCounted: true }),
+      true,
+    );
+    expect(byUnread[0].items.map((item) => item.id)).toEqual(["c", "a", "b"]);
   });
 });
 

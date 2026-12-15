@@ -10,8 +10,8 @@
 import type { SceneItem } from "./scene";
 
 export const OVERVIEW_CAP_PER_ACTOR = 2;
-export const OVERVIEW_CAP_PER_STUDIO = 2;
 export const OVERVIEW_CAP_COSTAR = 2;
+export const OVERVIEW_CAP_PER_STUDIO = 2;
 export const LATEST_CAP_PER_ACTOR = 6;
 export const STUDIO_LIST_CAP = 6;
 

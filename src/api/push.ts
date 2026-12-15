@@ -69,24 +69,6 @@ export async function pushDownload(args: PushArgs): Promise<PushResponse> {
   return result;
 }
 
-export interface PushTestArgs {
-  target: "qbittorrent" | "motrix" | "whisparr";
-  downloaderUrl?: string;
-  downloaderUsername?: string;
-  downloaderPassword?: string;
-  downloaderCategory?: string;
-  whisparrUrl?: string;
-  whisparrApiKey?: string;
-}
-
-export async function pushTest(args: PushTestArgs): Promise<Record<string, unknown>> {
-  const result = await runPluginOp<
-    Record<string, unknown> & { ok?: boolean; error?: string | null }
-  >({ mode: "push_test", ...args });
-  if (result.ok !== true) fail(result);
-  return result;
-}
-
 export interface WhisparrProfile {
   id: number;
   name: string;

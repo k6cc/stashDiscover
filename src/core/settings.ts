@@ -85,8 +85,3 @@ export function normalizeSettings(raw: unknown): Settings {
   out.enableDiscoverPage = toBool(map.enableDiscoverPage, DEFAULT_SETTINGS.enableDiscoverPage);
   return out;
 }
-
-/** 总闸：false 时发现页、导航入口、角标都不创建（tab 不受影响） */
-export function isDiscoverPageEnabled(raw: unknown): boolean {
-  return normalizeSettings(raw).enableDiscoverPage;
-}

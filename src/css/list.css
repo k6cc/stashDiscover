@@ -1,6 +1,6 @@
-/* 「最新」视图的行式列表：P4 的临时渲染（P5 换成场景卡）。
+/* 「最新」视图的行式列表（卡片大小滑块同样作用于列表）。
    行里给的是日期 / 标题（搜索命中高亮）/ 番号 · 工作室 · 演员 / 标签，
-   用 data-csize 控制字号与行高，让卡片大小滑块在列表模式下也有反馈。 */
+   用 data-csize 控制字号与行高。 */
 
 .ssd-dp-rows {
   display: flex;
@@ -94,38 +94,4 @@
   border: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--ssd-border) 70%, transparent);
   border-radius: 0;
-}
-
-.ssd-dp-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.ssd-dp-pagebtn {
-  width: 30px;
-  height: 30px;
-  font-size: 16px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.ssd-dp-pagebtn:hover:not(:disabled) {
-  border-color: var(--ssd-accent);
-}
-
-.ssd-dp-pagebtn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.ssd-dp-pagelabel {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ssd-muted);
 }

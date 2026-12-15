@@ -85,12 +85,17 @@ function orderGroupItems(
   published: SceneItem[],
   preview: SceneItem[],
   options: UnreadOptions,
+  unreadSort: boolean,
 ): SceneItem[] {
+  // 原版：组内默认保持取数顺序（源查询日期倒序），只有排序选「未读」时才重排
+  // （`discover.js:7587`）。恒「未读优先」会把用户正看着的分组整页重排。
   if (options.previewCounted) {
-    return orderUnreadFirst([...published, ...preview], options);
+    const merged = [...published, ...preview];
+    return unreadSort ? orderUnreadFirst(merged, options) : merged;
   }
   // 已发布在前、预告沉底；预告块内部按档期升序（近的在前）
-  return [...orderUnreadFirst(published, options), ...preview.slice().sort(byDateAsc)];
+  const head = unreadSort ? orderUnreadFirst(published, options) : published.slice();
+  return [...head, ...preview.slice().sort(byDateAsc)];
 }
 
 function groupTier(group: FollowGroup): number {
@@ -103,6 +108,7 @@ export function groupFollowedScenes(
   items: readonly SceneItem[],
   followed: readonly FollowedPerformer[],
   options: UnreadOptions,
+  unreadSort = false,
 ): FollowGroup[] {
   const groups: FollowGroup[] = [];
   for (const performer of followed) {
@@ -116,7 +122,7 @@ export function groupFollowedScenes(
     }
     const stat = options.previewCounted ? all : published;
     const unread = stat.filter((item) => !options.isRead(item.id)).length;
-    const ordered = orderGroupItems(published, preview, options);
+    const ordered = orderGroupItems(published, preview, options, unreadSort);
     groups.push({
       performer,
       items: ordered,

@@ -22,9 +22,6 @@ import { DEFAULT_MIRROR_WINDOW_DAYS, needsFullRefetch } from "../domain/window";
 import { runPluginOp } from "./plugin-op";
 import { gql } from "./stash";
 
-/** 元数据超过这个年龄才值得让服务端回源站补一轮 */
-const SYNC_UPDATE_MS = 12 * 60 * 60 * 1000;
-
 /** 同一源的刷新串行：发现页与角标轮询可能同时触发，别让服务端写两次 */
 const inflightRefresh = new Map<
   string,
@@ -158,10 +155,11 @@ export function createMirrorData(): DiscoverData {
     const assembled: Assembled | null = await assemble(local, host, "perf");
     if (assembled === null) return null;
     const info = await localInfo(local, host, "perf");
+    const sourceName = await sourceNameOf(host);
     return {
       host,
-      sourceName: await sourceNameOf(host),
-      items: hydrateScenes(assembled, host),
+      sourceName,
+      items: hydrateScenes(assembled, host, sourceName),
       generatedAt: info.generatedAt,
       stale,
     };
@@ -258,10 +256,4 @@ export function createMirrorData(): DiscoverData {
       changed: info.changed.length,
     };
   }
-}
-
-/** 镜像多久算旧、值得让服务端补一轮（页头/角标也读它） */
-export function mirrorIsStale(generatedAt: number, now = Date.now()): boolean {
-  if (generatedAt <= 0) return true;
-  return now - generatedAt > SYNC_UPDATE_MS;
 }

@@ -339,31 +339,6 @@
   gap: 10px;
 }
 
-.ssd-dialog-act {
-  padding: 7px 16px;
-  font-size: 13px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 7%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 7px;
-  cursor: pointer;
-}
-
-.ssd-dialog-act.primary {
-  color: var(--ssd-accent-ink);
-  background: var(--ssd-accent);
-  border-color: var(--ssd-accent);
-}
-
-.ssd-dialog-act:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.ssd-dialog-act:hover:not(:disabled) {
-  border-color: var(--ssd-accent);
-}
-
 @media (max-width: 560px) {
   .ssd-modal-overlay {
     padding: 0;

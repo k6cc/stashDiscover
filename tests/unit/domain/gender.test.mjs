@@ -1,11 +1,6 @@
-/** 性别偏好：默认女+跨女、坏值回默认、场景层至少一人、演员榜未知剔除、TPDB 放行 */
+/** 性别偏好：默认女+跨女、坏值回默认、场景层至少一人 */
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_GENDERS,
-  normalizeGenders,
-  performerPassesGender,
-  scenePassesGender,
-} from "../../../src/domain/gender";
+import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../../src/domain/gender";
 
 describe("偏好归一化", () => {
   it("缺省 / 空数组 / 全脏值 → 默认「女 + 跨女」", () => {
@@ -43,23 +38,5 @@ describe("场景层", () => {
 
   it("偏好为空 = 不过滤", () => {
     expect(scenePassesGender([{ gender: "MALE" }], [])).toBe(true);
-  });
-});
-
-describe("热门演员榜", () => {
-  const allowed = ["FEMALE"];
-
-  it("未知性别剔除（未知档没法判断，放进去等于无视偏好）", () => {
-    expect(performerPassesGender(null, allowed)).toBe(false);
-    expect(performerPassesGender("", allowed)).toBe(false);
-  });
-
-  it("符合的留下，不符合的剔除", () => {
-    expect(performerPassesGender("FEMALE", allowed)).toBe(true);
-    expect(performerPassesGender("male", allowed)).toBe(false);
-  });
-
-  it("TPDB 这种不返性别的源放行未知", () => {
-    expect(performerPassesGender(null, allowed, true)).toBe(true);
   });
 });

@@ -56,10 +56,6 @@ export function writeFollowLocal(store: FollowStore): void {
   writeJson(FOLLOW_KEY, store);
 }
 
-export function followIds(store: FollowStore): Set<string> {
-  return new Set(Object.keys(store.performers));
-}
-
 export function isFollowed(store: FollowStore, stashId: string): boolean {
   return store.performers[String(stashId)] !== undefined;
 }

@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MIRROR_WINDOW_DAYS,
   addDays,
-  isPreviewDate,
   needsFullRefetch,
   normalizeWindowDays,
-  previewUntil,
   tabWindow,
   tabWindowFromSettings,
   windowCovers,
@@ -61,18 +59,6 @@ describe("覆盖即够", () => {
 });
 
 describe("预告窗口（tab 口径）", () => {
-  it("晚于今天才是预告，当天不算", () => {
-    expect(isPreviewDate("2026-12-14", TODAY)).toBe(true);
-    expect(isPreviewDate(TODAY, TODAY)).toBe(false);
-    expect(isPreviewDate("", TODAY)).toBe(false);
-  });
-
-  it("previewDays：N 天给上界，0 全天，-1 隐藏", () => {
-    expect(previewUntil(7, TODAY)).toBe("2026-12-20");
-    expect(previewUntil(0, TODAY)).toBeNull();
-    expect(previewUntil(-1, TODAY)).toBeNull();
-  });
-
   it("tabWindow 两套口径分开", () => {
     expect(tabWindow(180, 7, TODAY)).toEqual({
       since: "2026-06-16",

@@ -4,7 +4,14 @@
  * 只做「读出来的值怎么归一化」，不碰 localStorage；写回走 store/page-prefs。
  * 键名与旧实现一致，旧 `capPerActor` / `capPerStudio` 只作读取兜底。
  */
-import { capPref } from "./caps";
+import {
+  capPref,
+  LATEST_CAP_PER_ACTOR,
+  OVERVIEW_CAP_COSTAR,
+  OVERVIEW_CAP_PER_ACTOR,
+  OVERVIEW_CAP_PER_STUDIO,
+  STUDIO_LIST_CAP,
+} from "./caps";
 import { OVERVIEW_MODULES, type OverviewModule } from "./datasets";
 import { DEFAULT_MIRROR_WINDOW_DAYS, normalizeWindowDays, windowStart } from "./window";
 
@@ -19,11 +26,11 @@ export interface Caps {
 }
 
 export const DEFAULT_CAPS: Caps = {
-  overviewCapPerActor: 2,
-  overviewCoStarPerSource: 2,
-  overviewCapPerStudio: 2,
-  latestCapPerActor: 6,
-  studioListCapPerStudio: 6,
+  overviewCapPerActor: OVERVIEW_CAP_PER_ACTOR,
+  overviewCoStarPerSource: OVERVIEW_CAP_COSTAR,
+  overviewCapPerStudio: OVERVIEW_CAP_PER_STUDIO,
+  latestCapPerActor: LATEST_CAP_PER_ACTOR,
+  studioListCapPerStudio: STUDIO_LIST_CAP,
 };
 
 /** 设置页只给 1–10；越界时夹住，避免旧值/手改 localStorage 把页面撑爆 */
@@ -190,14 +197,6 @@ export function setOverviewRows(
     next[id] = Math.min(3, Math.max(1, Math.trunc(n)));
   }
   return { ...layout, rows: next, order: layout.order.slice(), enabled: { ...layout.enabled } };
-}
-
-export function toggleOverviewModule(
-  layout: OverviewLayout,
-  id: OverviewModule,
-  on: boolean,
-): OverviewLayout {
-  return { ...layout, order: layout.order.slice(), enabled: { ...layout.enabled, [id]: on } };
 }
 
 /** 把两个模块挪成相邻（保留它们原有的先后），顺序里缺一个就原样返回 */

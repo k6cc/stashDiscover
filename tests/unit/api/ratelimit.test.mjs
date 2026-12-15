@@ -5,12 +5,14 @@ import {
   MAX_RETRIES,
   PENALTY_DELAY_MS,
   PENALTY_MS,
+  RequestLimiter,
   RETRY_AFTER_CAP_MS,
   SOFT_RETRY_MS,
   SourceGate,
   retryWaitFor,
 } from "../../../src/core/ratelimit";
 import { AppError } from "../../../src/core/errors";
+import { requestJson } from "../../../src/api/transport";
 
 function clockAt(start = 1_000_000) {
   const state = { now: start };
@@ -142,5 +144,92 @@ describe("重试计划", () => {
         now,
       ),
     ).toBeNull();
+  });
+});
+
+describe("常驻频率闸（原版 createRateLimiter(3, 300)）", () => {
+  it("同时在飞最多 3 个，第 4 个等槽位", async () => {
+    const clock = clockAt();
+    const limiter = new RequestLimiter(3, 0, clock.now, async () => {});
+    const r1 = await limiter.acquire();
+    const r2 = await limiter.acquire();
+    const r3 = await limiter.acquire();
+    expect(limiter.inFlight()).toBe(3);
+
+    let fourth = null;
+    limiter.acquire().then((release) => {
+      fourth = release;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fourth).toBeNull(); // 槽位没空出来之前不该放行
+
+    r1();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fourth).not.toBeNull();
+    expect(limiter.inFlight()).toBe(3);
+
+    r1(); // 释放幂等：重复释放不再多放一个
+    await Promise.resolve();
+    expect(limiter.inFlight()).toBe(3);
+    expect(fourth).not.toBeNull();
+  });
+
+  it("两次派发间隔 300ms", async () => {
+    const clock = clockAt();
+    const sleeps = [];
+    const limiter = new RequestLimiter(3, 300, clock.now, async (ms) => {
+      sleeps.push(ms);
+      clock.state.now += ms;
+    });
+    await limiter.acquire();
+    await limiter.acquire();
+    await limiter.acquire();
+    expect(sleeps).toEqual([300, 300]);
+    expect(clock.state.now).toBe(1_000_600);
+  });
+});
+
+describe("transport 的 limited 开关", () => {
+  const jsonResponse = () => new Response("{}", { status: 200 });
+
+  it("limited 请求占闸，非 limited 不占", async () => {
+    const clock = clockAt();
+    const limiter = new RequestLimiter(1, 0, clock.now, async () => {});
+    const deps = {
+      gate: new SourceGate(clock.now),
+      limiter,
+      sleep: async () => {},
+      now: clock.now,
+      fetchImpl: async () => jsonResponse(),
+    };
+
+    const held = await limiter.acquire();
+    let limitedDone = false;
+    let plainDone = false;
+    const limited = requestJson(
+      "https://box.example/graphql",
+      { timeoutMs: 1000, gateKey: "box", limited: true },
+      deps,
+    ).then(() => {
+      limitedDone = true;
+    });
+    const plain = requestJson(
+      "https://box.example/graphql",
+      { timeoutMs: 1000, gateKey: "box" },
+      deps,
+    ).then(() => {
+      plainDone = true;
+    });
+
+    await plain;
+    expect(plainDone).toBe(true);
+    await Promise.resolve();
+    expect(limitedDone).toBe(false); // 槽位还被 held 占着
+
+    held();
+    await limited;
+    expect(limitedDone).toBe(true);
   });
 });

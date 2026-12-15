@@ -6,13 +6,20 @@
  */
 import { AppError, parseRetryAfter } from "../core/errors";
 import { warn } from "../core/log";
-import { type RetryPlan, type SourceGate, retryWaitFor } from "../core/ratelimit";
+import {
+  type RequestLimiter,
+  type RetryPlan,
+  type SourceGate,
+  retryWaitFor,
+} from "../core/ratelimit";
 import { RETRY_BUDGET_MS } from "../core/timeouts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface TransportDeps {
   gate: SourceGate;
+  /** 常驻频率闸（3 并发 + 300ms）；只有声明 `limited` 的请求才占槽 */
+  limiter?: RequestLimiter;
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -30,6 +37,8 @@ export interface JsonRequestOptions {
   softWaitMs?: number;
   /** 排队键：同一源的不同等价写法共用一条队列与惩罚期 */
   gateKey: string;
+  /** 是否占用常驻频率闸的槽位（原版只有批量取数/演员搜索/演员详情过闸） */
+  limited?: boolean;
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -49,8 +58,8 @@ async function readJson(response: Response): Promise<unknown> {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    // 断连/代理错误页常是 HTML：按网络层偶发处理，重试一次多半就好
-    throw new AppError("unreachable", "non-JSON response");
+    // 断连/代理错误页常是 HTML：原版把这些归 `parse`（响应不是 JSON）
+    throw new AppError("parse", "non-JSON response");
   }
 }
 
@@ -103,7 +112,8 @@ export async function requestJson(
             ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
           });
         }
-        const kind = response.status === 401 || response.status === 403 ? "auth" : "source";
+        // 401/403 归鉴权，其它非 2xx 归「源站拒绝」（原版 `blocked`）
+        const kind = response.status === 401 || response.status === 403 ? "auth" : "blocked";
         // 422 的正文里带真实上限（"not be greater than 25"），per_page 自学习要用
         const body = response.status === 422 ? (await response.text()).slice(0, 400) : undefined;
         throw new AppError(kind, `HTTP ${response.status}`, {
@@ -120,19 +130,27 @@ export async function requestJson(
     }
   };
 
-  for (;;) {
-    const wait = deps.gate.take(options.gateKey);
-    if (wait > 0) await sleep(wait);
+  // 常驻频率闸：一次调用（含内部重试）只占一个槽位，与原版 submit(fn) 包住整段同口径
+  const limiter = deps.limiter;
+  const release =
+    options.limited === true && limiter !== undefined ? await limiter.acquire() : null;
+  try {
+    for (;;) {
+      const wait = deps.gate.take(options.gateKey);
+      if (wait > 0) await sleep(wait);
 
-    try {
-      return await attemptOnce();
-    } catch (error) {
-      const failure = toAppError(error, false);
-      const retryIn = retryWaitFor(failure, plan, options.timeoutMs, now);
-      if (retryIn === null) throw failure;
-      plan.attempt += 1;
-      warn(`${failure.kind} ${url} 第 ${plan.attempt} 次重试（等 ${retryIn}ms）`);
-      await sleep(retryIn);
+      try {
+        return await attemptOnce();
+      } catch (error) {
+        const failure = toAppError(error, false);
+        const retryIn = retryWaitFor(failure, plan, options.timeoutMs, now);
+        if (retryIn === null) throw failure;
+        plan.attempt += 1;
+        warn(`${failure.kind} ${url} 第 ${plan.attempt} 次重试（等 ${retryIn}ms）`);
+        await sleep(retryIn);
+      }
     }
+  } finally {
+    release?.();
   }
 }
