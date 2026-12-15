@@ -143,12 +143,42 @@ class QbittorrentTest(unittest.TestCase):
     def test_test_mode_reports_missing_category(self):
         self.http.add("/auth/login", 200, "Ok.", cookie_headers("SID=abc"))
         self.http.add("/app/version", 200, "v5.0.0")
+        self.http.add("/app/preferences", 200, json.dumps({"save_path": "/data/dl"}))
         self.http.add("/torrents/categories", 200, "{}")
-        with self.assertRaises(ValueError) as ctx:
-            SD.do_push_test({"target": "qbittorrent", "downloaderUrl": "http://qb:8080",
-                             "downloaderUsername": "u", "downloaderPassword": "p",
-                             "downloaderCategory": "movies"})
-        self.assertIn("分类不存在", str(ctx.exception))
+        out = SD.do_test({"downloaderUrl": "http://qb:8080",
+                          "downloaderUsername": "u", "downloaderPassword": "p",
+                          "downloaderCategory": "movies", "lang": "zh"})
+        item = [i for i in out["items"] if i["key"] == "qbittorrent"][0]
+        # 原版口径：分类不存在不算失败，只落到 hint 里（推送时才静默新建同名分类）
+        self.assertTrue(item["ok"])
+        self.assertIn("qBittorrent v5.0.0", item["detail"])
+        self.assertIn("movies", item["hint"])
+        self.assertIn("不存在", item["hint"])
+        self.assertIn("/data/dl", item["hint"])
+
+    def test_blank_downloader_type_falls_back_to_qbittorrent(self):
+        # 前端把没填的项当空串传上来；原版缺省即 qbittorrent，空串不能变成
+        # 「暂不支持 」（2026-12-15 双实例实测踩到）
+        out = SD.do_test({"downloaderType": "", "downloaderUrl": "", "lang": "zh"})
+        item = [i for i in out["items"] if i["key"] == "qbittorrent"][0]
+        self.assertEqual(item["label"], "qBittorrent")
+        self.assertEqual(item["detail"], "URL 未填写")
+
+    def test_test_mode_items_cover_three_targets(self):
+        self.http.add("/auth/login", 200, "Ok.", cookie_headers("SID=abc"))
+        self.http.add("/app/version", 200, "v5.0.0")
+        self.http.add("/app/preferences", 200, "{}")
+        out = SD.do_test({"downloaderUrl": "http://qb:8080",
+                          "downloaderUsername": "u", "downloaderPassword": "p"})
+        keys = [i["key"] for i in out["items"]]
+        self.assertEqual(keys, ["jackett", "qbittorrent", "whisparr"])
+        jackett = out["items"][0]
+        self.assertFalse(jackett["ok"])
+        self.assertIn("未填写", jackett["detail"])
+        whisper = out["items"][2]
+        # 未配置是 skip，不是 ok、也不是 fail
+        self.assertEqual(whisper["state"], "skip")
+        self.assertFalse(out["ok"])
 
 
 class MotrixTest(unittest.TestCase):

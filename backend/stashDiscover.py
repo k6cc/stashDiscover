@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """stashDiscover 后端入口。
 
-P2 起这里多了「源接入层」：端点归一化、按源排队与 429 退避、stash-box GraphQL 与
-TPDB REST 的取数。语义与前端 `src/api/box.ts` / `src/core/ratelimit.ts` 一一对应
-（两份实现，各自有测试）。仍是单文件：dist 只拷这一个 py，不做构建期拼接。
+后端取数（`do_sync_fetch` → `_box_api` / `_tpdb_api`）按原版 v2.10.1 的口径实现：
+3 次重试、1.5s×n 退避、4xx（含 429）直接抛、TPDB 每次尝试前 0.4s 串行节流。
+按源排队与 429 惩罚只在浏览器侧（`src/core/ratelimit.ts`），后端不复制这套。
+仍是单文件：dist 只拷这一个 py，不做构建期拼接。
 """
 import base64
 import datetime
@@ -46,25 +47,6 @@ def read_version():
 # 分发器在文件末尾（依赖镜像/取数各节），这里只留版本入口。
 
 
-# ─── 超时分档（与前端 core/timeouts.ts 同口径）────────────────────────────────
-DISCOVERY_TIMEOUT_MS = 20000
-DISCOVERY_HEAVY_TIMEOUT_MS = 35000
-TAB_PAGE_TIMEOUT_MS = 15000
-TAB_SCAN_BUDGET_MS = 45000
-RETRY_BUDGET_MS = 45000
-ENDPOINT_PROBE_TIMEOUT_MS = 8000
-ENDPOINT_BAD_TTL_MS = 10 * 60 * 1000
-
-# ─── 限流与退避（与前端 core/ratelimit.ts 同口径）─────────────────────────────
-MAX_RETRIES = 2
-BACKOFF_BASE_MS = 2000
-RETRY_AFTER_CAP_MS = 15000
-SOFT_RETRY_MS = 1500
-MIN_RETRY_ATTEMPT_MS = 5000
-PENALTY_MS = 5 * 60 * 1000
-PENALTY_DELAY_MS = 1000
-
-
 class SourceError(Exception):
     """带分类的取数错误。kind 取值与前端 AppError 一致。"""
 
@@ -89,141 +71,6 @@ def parse_retry_after(value, now_ms=None):
         return None
     now = int(time.time() * 1000) if now_ms is None else now_ms
     return max(0, int(parsed) - now)
-
-
-def is_local_host(hostname):
-    """局域网 / 本机 / docker 服务名：不做端点改写。"""
-    host = str(hostname or "").lower()
-    if host in ("localhost", "[::1]", "::1"):
-        return True
-    if host.startswith("127.") or host.startswith("10.") or host.startswith("192.168."):
-        return True
-    if host.startswith("172."):
-        second = host.split(".")[1] if host.count(".") >= 1 else ""
-        if second.isdigit() and 16 <= int(second) <= 31:
-            return True
-    if host.endswith(".local") or "." not in host:
-        return True
-    return False
-
-
-def equivalent_endpoints(endpoint):
-    """源站自己就会这么跳的等价写法，顺序即尝试顺序。"""
-    raw = str(endpoint or "")
-    try:
-        parts = urllib.parse.urlsplit(raw)
-    except ValueError:
-        return []
-    if not parts.scheme or not parts.hostname:
-        return []
-    if is_local_host(parts.hostname):
-        return []
-
-    original_path = parts.path or "/"
-    path = "/graphql" if original_path == "/" else original_path
-    host = parts.netloc
-    bare = host[4:] if host.lower().startswith("www.") else host
-    is_http = parts.scheme == "http"
-    out = []
-
-    def push(scheme, candidate_host):
-        candidate = "%s://%s%s" % (scheme, candidate_host, path)
-        if parts.query:
-            candidate += "?" + parts.query
-        if candidate != raw and candidate not in out:
-            out.append(candidate)
-
-    if path != original_path:
-        push("https" if is_http else parts.scheme, host)
-    if is_http:
-        push("https", host)
-    if bare != host:
-        push("https", bare)
-    return out
-
-
-def host_of(endpoint):
-    try:
-        return urllib.parse.urlsplit(str(endpoint or "")).netloc or str(endpoint or "")
-    except ValueError:
-        return str(endpoint or "")
-
-
-class SourceGate(object):
-    """按源排队：默认零间隔；被 429 打过之后 5 分钟惩罚期内间隔 1s。"""
-
-    def __init__(self, now_ms=None):
-        self._now = now_ms or (lambda: int(time.time() * 1000))
-        self._gates = {}
-        self._gaps = {}
-
-    def _state(self, key):
-        return self._gates.setdefault(key, {"last_at": 0, "penalize_until": 0})
-
-    def take(self, key):
-        state = self._state(key)
-        now = self._now()
-        base = self._gaps.get(key, 0)
-        gap = max(PENALTY_DELAY_MS, base) if now < state["penalize_until"] else base
-        wait = max(0, state["last_at"] + gap - now)
-        state["last_at"] = now + wait
-        return wait
-
-    def penalize(self, key):
-        self._state(key)["penalize_until"] = self._now() + PENALTY_MS
-
-    def gap_of(self, key):
-        return self._gaps.get(key, 0)
-
-    def set_gap(self, key, ms):
-        self._gaps[key] = max(0, int(ms))
-
-    def penalized_until(self, key):
-        return self._state(key)["penalize_until"]
-
-
-def retry_wait_for(error, attempt, deadline_ms, timeout_ms, now_ms, soft_wait_ms=None):
-    """返回要等的毫秒数；None = 放弃。"""
-    if not isinstance(error, SourceError):
-        return None
-    at = now_ms
-    if error.kind == "rate-limit":
-        if attempt >= MAX_RETRIES or at >= deadline_ms:
-            return None
-        retry_after = error.retry_after_ms
-        if retry_after is not None and retry_after > RETRY_AFTER_CAP_MS:
-            return None
-        want = retry_after if retry_after is not None else BACKOFF_BASE_MS * (2 ** attempt)
-        wait = min(want, RETRY_AFTER_CAP_MS)
-        if at + wait >= deadline_ms:
-            return None
-        return wait
-
-    if error.kind in ("unreachable", "timeout"):
-        if attempt >= 1:
-            return None
-        soft = SOFT_RETRY_MS if soft_wait_ms is None else soft_wait_ms
-        if soft_wait_ms is not None:
-            return None if at + soft + MIN_RETRY_ATTEMPT_MS >= deadline_ms else soft
-        return None if at + soft + timeout_ms >= deadline_ms else soft
-
-    return None
-
-
-def resolve_source(boxes, preferred_endpoint=None, preferred_box=None):
-    """首选源：endpoint 全等 → preferredBox 子串 → 第一个源（不看名字）。"""
-    usable = [b for b in (boxes or []) if b and b.get("endpoint")]
-    wanted = str(preferred_endpoint or "").strip().lower()
-    if wanted:
-        for box in usable:
-            if str(box.get("endpoint", "")).lower() == wanted:
-                return box
-    fragment = str(preferred_box or "").strip().lower()
-    if fragment:
-        for box in usable:
-            if fragment in str(box.get("endpoint", "")).lower():
-                return box
-    return usable[0] if usable else None
 
 
 # ─── HTTP ────────────────────────────────────────────────────────────────────
@@ -256,34 +103,6 @@ def _http_json(url, method, headers, body, timeout_ms):
         raise SourceError("unreachable", "non-JSON response") from error
 
 
-def request_json(url, method, headers, body, timeout_ms, gate, gate_key, now_ms=None,
-                 budget_ms=None, soft_wait_ms=None, http=None):
-    """带排队、超时与退避重试的 JSON 请求。"""
-    http = http or _http_json
-    now = now_ms or (lambda: int(time.time() * 1000))
-    deadline = now() + (RETRY_BUDGET_MS if budget_ms is None else budget_ms)
-    attempt = 0
-    while True:
-        wait = gate.take(gate_key) if gate is not None else 0
-        if wait:
-            _sleep_ms(wait)
-        remaining = deadline - now()
-        effective = min(timeout_ms, remaining) if remaining > 0 else timeout_ms
-        try:
-            return http(url, method, headers, body, effective)
-        except SourceError as error:
-            retry_in = retry_wait_for(error, attempt, deadline, timeout_ms, now(), soft_wait_ms)
-            if retry_in is None:
-                raise
-            attempt += 1
-            _sleep_ms(retry_in)
-
-
-def _sleep_ms(ms):
-    if ms > 0:
-        time.sleep(ms / 1000.0)
-
-
 # ─── stash-box GraphQL ──────────────────────────────────────────────────────
 BOX_SCENE_FIELDS = (
     "id title code details release_date production_date duration director "
@@ -295,52 +114,8 @@ BOX_SCENE_FIELDS = (
 )
 
 
-def box_gql(endpoint, api_key, query, variables, timeout_ms=DISCOVERY_TIMEOUT_MS, gate=None,
-            rewritten=None, now_ms=None, http=None):
-    """stash-box 查询；网络层失败时按等价端点重试（只改本次，不改用户配置）。
-
-    `rewritten` 是 dict：命中就把改写记进去，供后续调用优先使用。
-    """
-    http = http or _http_json
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["ApiKey"] = api_key
-    payload = json.dumps({"query": query, "variables": variables or {}})
-
-    def send(url, limit_ms):
-        return request_json(url, "POST", headers, payload, limit_ms, gate, endpoint,
-                            now_ms=now_ms, http=http)
-
-    try:
-        return _unwrap(send(endpoint, timeout_ms))
-    except SourceError as error:
-        if error.kind != "unreachable":
-            raise
-        candidates = []
-        known = (rewritten or {}).get(endpoint)
-        if known:
-            candidates.append(known)
-        candidates.extend([u for u in equivalent_endpoints(endpoint) if u not in candidates])
-        if not candidates:
-            raise
-        last = error
-        for candidate in candidates:
-            try:
-                data = send(candidate, min(timeout_ms, ENDPOINT_PROBE_TIMEOUT_MS))
-            except SourceError as retry_error:
-                last = retry_error
-                if retry_error.kind not in ("unreachable", "timeout"):
-                    if rewritten is not None:
-                        rewritten[endpoint] = candidate
-                    raise
-                continue
-            if rewritten is not None:
-                rewritten[endpoint] = candidate
-            return _unwrap(data)
-        raise last from error
-
-
 def _unwrap(body):
+    """剥掉 GraphQL 的两层包装：`errors` 抛 `source`，`data` 为空也抛。"""
     if isinstance(body, dict) and body.get("errors"):
         message = "; ".join(str(e.get("message", "unknown")) for e in body["errors"])
         raise SourceError("source", "graphql: " + message)
@@ -348,58 +123,6 @@ def _unwrap(body):
     if data is None:
         raise SourceError("source", "graphql: empty data")
     return data
-
-
-# ─── TPDB REST ──────────────────────────────────────────────────────────────
-TPDB_BASE = "https://api.theporndb.net"
-TPDB_GAP_MS = 900
-TPDB_NET_RETRY_MS = 10000
-PER_PAGE_CEIL = 100
-PER_PAGE_DEFAULT = 25
-
-
-def per_page_from_error(body):
-    """从 422 正文取上限：{"message":"The per page field must not be greater than 25"}"""
-    matched = re.search(r"not be greater than (\d+)", str(body or ""), re.I)
-    if matched:
-        value = int(matched.group(1))
-        if 0 < value <= PER_PAGE_CEIL:
-            return value
-    return PER_PAGE_DEFAULT
-
-
-def scene_per_page(want, learned=None):
-    """场景条数：学过就夹到学到的值；没学过按 100 试（让 422 教我们）。"""
-    wanted = max(1, min(PER_PAGE_CEIL, int(want or PER_PAGE_CEIL)))
-    return wanted if learned is None else min(wanted, int(learned))
-
-
-def tpdb_get(path, api_key, timeout_ms=TAB_PAGE_TIMEOUT_MS, gate=None, http=None, now_ms=None):
-    """TPDB REST 请求：带 900ms 间隔与更长的断连重试等待。"""
-    http = http or _http_json
-    headers = {"Accept": "application/json"}
-    if api_key:
-        headers["Authorization"] = "Bearer " + api_key
-    if gate is not None and gate.gap_of(TPDB_BASE) == 0:
-        gate.set_gap(TPDB_BASE, TPDB_GAP_MS)
-    return request_json(TPDB_BASE + path, "GET", headers, None, timeout_ms, gate, TPDB_BASE,
-                        now_ms=now_ms, soft_wait_ms=TPDB_NET_RETRY_MS, http=http)
-
-
-def tpdb_page(path, api_key, timeout_ms=TAB_PAGE_TIMEOUT_MS, gate=None, http=None, now_ms=None,
-              learned=None):
-    """单页直取：422 学到更小的页长后，把 URL 里的 per_page 换掉重发一次。"""
-    try:
-        return tpdb_get(path, api_key, timeout_ms, gate, http, now_ms)
-    except SourceError as error:
-        if error.status != 422:
-            raise
-        matched = re.search(r"(per_page=)(\d+)", path)
-        learned_value = per_page_from_error(error.body)
-        if not matched or int(matched.group(2)) <= learned_value:
-            raise
-        return tpdb_get(re.sub(r"per_page=\d+", "per_page=%d" % learned_value, path),
-                        api_key, timeout_ms, gate, http, now_ms)
 
 
 # ─── 运行环境：插件目录 / 数据中心 / 今天 ────────────────────────────────────
@@ -1316,6 +1039,7 @@ TPDB_PER_PAGE = 25
 TPDB_MAX_PAGES = 80
 TPDB_MAX_ROWS = 400
 TPDB_REST_TIMEOUT = 25
+TPDB_REST_GAP = 0.4          # 串行节流：原版实测「论坛说限速已取消，留一点余量」
 TPDB_REST_BATCH = 20
 
 SYNC_BOX_QUERY = ("query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{%s}}}"
@@ -1376,11 +1100,14 @@ def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers", h
 
 
 def _tpdb_api(api_key, path, timeout=None, tries=3, http=None):
+    """REST GET（Bearer 鉴权）。每次尝试前串行节流 0.4s，与原版一致。"""
     http = http or _http_json
     headers = {"Accept": "application/json", "Authorization": "Bearer %s" % (api_key or ""),
                "User-Agent": SYNC_BOX_UA}
     last = None
     for attempt in range(max(1, tries)):
+        if TPDB_REST_GAP:
+            time.sleep(TPDB_REST_GAP)
         try:
             return http(TPDB_REST_BASE + path, "GET", headers, None,
                         int((timeout or TPDB_REST_TIMEOUT) * 1000))
@@ -1860,10 +1587,12 @@ def do_search(args, root=None):
     url = _normalize_torznab_url(_arg_text(args, "jackettUrl"))
     key = _arg_text(args, "jackettApiKey")
     timeout = _int_arg(args, "jackettTimeout", 120, 10, 600)
-    if not url or not key:
-        raise ValueError("Jackett 未配置：请在插件设置里填写 API 地址与 API Key。")
+    # 原版在分发处先校验关键词（`_safe_text` 空 → 「没有搜索关键词。」），
+    # Jackett 配置在 do_search 里才校验：两项都缺时报的是关键词那条
     if not query:
-        raise ValueError("搜索词为空。")
+        raise ValueError("没有搜索关键词。")
+    if not url or not key:
+        raise ValueError("Jackett 未配置：请在插件设置里填写 Jackett 的 API 地址与 API Key。")
     sep = "&" if "?" in url else "?"
     full = "%s%sapikey=%s&cat=%s&q=%s" % (
         url, sep, urllib.parse.quote(key), ADULT_CATEGORY, urllib.parse.quote(query))
@@ -2164,7 +1893,11 @@ def _push_motrix(args, magnet, raw):
 def do_push_download(args, root=None):
     magnet = _arg_text(args, "magnet")
     link = _arg_text(args, "link")
-    dl_type = _arg_text(args, "downloaderType", "qbittorrent").lower()
+    dl_type = _arg_text(args, "downloaderType").lower() or "qbittorrent"
+    # 原版先校验下载器地址，再看种子/磁力（`stashDiscover.py:985-1001`）：
+    # 两样都缺时报的是地址那条，不是「没有拿到种子」
+    if not _arg_text(args, "downloaderUrl"):
+        raise ValueError("下载器地址未填写。")
     raw = _fetch_torrent(link)
     if not raw and not magnet:
         if link.startswith("magnet:"):
@@ -2178,50 +1911,312 @@ def do_push_download(args, root=None):
     raise ValueError("暂不支持下载器类型 %s，可选 qbittorrent 或 motrix。" % dl_type)
 
 
-def do_push_test(args, root=None):
-    """设置页「测试」：连不上就说清是地址、鉴权还是分类不存在。"""
-    target = _arg_text(args, "target", "qbittorrent").lower()
-    if target in ("qbittorrent", "qb", "qbit"):
-        base, headers = _qb_headers(args)
-        status, raw, _ = _http_raw(base + "/api/v2/app/version",
-                                   headers=headers, timeout_ms=10000)
-        if status != 200:
-            raise ValueError("qBittorrent 返回 HTTP %d" % status)
-        version = _text(raw).strip()
-        category = _arg_text(args, "downloaderCategory")
-        if category:
-            status, raw, _ = _http_raw(base + "/api/v2/torrents/categories",
-                                       headers=headers, timeout_ms=10000)
-            try:
-                categories = json.loads(_text(raw) or "{}")
-            except ValueError:
-                categories = {}
-            if status != 200 or not isinstance(categories, dict):
-                raise ValueError("读不到 qBittorrent 的分类列表")
-            if category not in categories:
-                raise ValueError("分类不存在：%s" % category)
-        return {"target": "qbittorrent", "ok": True, "version": version}
-    if target in ("motrix", "motrix2", "aria2"):
-        base = _arg_text(args, "downloaderUrl").rstrip("/")
-        secret = _arg_text(args, "downloaderPassword")
-        kind, why = _motrix_probe(base, secret)
-        if not kind:
-            raise ValueError("连不上 Motrix（%s）" % (why or "unknown"))
-        return {"target": "motrix", "ok": True, "kind": kind}
-    if target == "whisparr":
-        base = _arg_text(args, "whisparrUrl").rstrip("/")
-        key = _arg_text(args, "whisparrApiKey")
-        if not base or not key:
-            return {"target": "whisparr", "ok": True, "configured": False}
-        status, raw, _ = _whisparr_req(base, key, "GET", "/api/v3/system/status")
-        if status != 200:
-            raise ValueError(_whisparr_err(status, _text(raw)))
+# ─── 设置页「连接测试」（原版 do_test 同口径）─────────────────────────────
+# 三项在后端测（Jackett / 下载器 / Whisparr），stash-box 由前端直连 Stash 配置后
+# 追加 —— 浏览器本来就直连 Stash，不必为此在后端再开一条 GQL 通道。
+# 这些都是只读探测：分类不存在、保存目录不在白名单之类的问题，等真推的时候才
+# 发现就太晚了。
+
+def _t(args, zh, en):
+    """后端文案跟着前端语言走（runPluginOperation 每次都会带 lang）。"""
+    return en if _arg_text(args, "lang", "zh").lower().startswith("en") else zh
+
+
+def _host_label(url):
+    try:
+        netloc = urllib.parse.urlparse(url).netloc
+    except ValueError:
+        netloc = ""
+    return netloc or url
+
+
+def _reach(url, **kwargs):
+    """_http_raw 的连接失败折成 (0, 错误文本)：测试项要回报「连不上」，不是抛。"""
+    try:
+        status, raw, headers = _http_raw(url, **kwargs)
+        return status, _text(raw), headers
+    except ValueError as error:
+        return 0, str(error), {}
+
+
+def _test_item(key, label, detail, hint="", ok=False, state=""):
+    item = {"key": key, "label": label, "ok": ok, "detail": detail, "hint": hint}
+    if state:
+        item["state"] = state
+    return item
+
+
+def _test_jackett(args):
+    url = _normalize_torznab_url(_arg_text(args, "jackettUrl"))
+    key = _arg_text(args, "jackettApiKey")
+    if not url or not key:
+        return _test_item("jackett", "Jackett",
+                          _t(args, "URL 或 API Key 未填写", "URL or API key is missing"))
+    sep = "&" if "?" in url else "?"
+    caps = "%s%st=caps&apikey=%s" % (url, sep, urllib.parse.quote(key))
+    status, body, _ = _reach(caps, timeout_ms=15000, max_bytes=1024 * 1024)
+    host = _host_label(url)
+    if status == 200:
+        # caps 解析不出 indexer 列表（Jackett 的 caps 不含），只确认可达 + key 通过
+        detail = _t(args, "%s 可达" % host, "%s reachable" % host)
         try:
-            version = (json.loads(_text(raw)) or {}).get("version") or "?"
+            tree = ET.fromstring(body)
+        except ET.ParseError:
+            return _test_item("jackett", "Jackett", detail,
+                              _t(args, "返回内容不是 Torznab XML，确认地址指向 Jackett 的 Torznab 接口",
+                                 "The response is not Torznab XML — check that the URL points at "
+                                 "Jackett's Torznab endpoint"), True)
+        # 有的反代 / 版本会以 200 回 <error>，光看状态码会报「可达」
+        xerr = tree if _xml_local(tree.tag) == "error" else tree.find("error")
+        if xerr is not None:
+            code = (xerr.get("code") or "").strip()
+            desc = (xerr.get("description") or xerr.text or "").strip()
+            return _test_item("jackett", "Jackett",
+                              _t(args, "Jackett 返回错误" + ("（%s）" % code if code else ""),
+                                 "Jackett returned an error" + (" (%s)" % code if code else "")),
+                              desc)
+        server = tree.find("server")
+        title = (server.get("title") or "") if server is not None else ""
+        if title:
+            detail = "%s · %s" % (host, title)
+        return _test_item("jackett", "Jackett", detail, "", True)
+    if status in (401, 403):
+        return _test_item("jackett", "Jackett",
+                          _t(args, "API Key 无效（HTTP %d）" % status,
+                             "API key rejected (HTTP %d)" % status),
+                          _t(args, "用 Jackett 仪表盘右上角的 API Key；Prowlarr 的 key 不通用",
+                             "Use the API key from the top-right of the Jackett dashboard; "
+                             "a Prowlarr key will not work"))
+    if status == 0:
+        return _test_item("jackett", "Jackett",
+                          _t(args, "连不上 %s" % host, "Can't reach %s" % host), body[:150])
+    return _test_item("jackett", "Jackett", "HTTP %d" % status, body[:150])
+
+
+def _category_hint(args, url, headers, category):
+    """推送分类自检：读 qB 的分类表，确认设置里填的分类存在（只读，不创建）。
+    分类名写错不会报错 —— qB 会静默新建一个同名分类，下载规则于是不生效。"""
+    status, body, _ = _reach(url + "/api/v2/torrents/categories", headers=headers,
+                             timeout_ms=10000, max_bytes=1024 * 1024)
+    if status != 200:
+        return _t(args, "读不到分类列表（HTTP %d）" % status,
+                  "Could not read categories (HTTP %d)" % status)
+    try:
+        cats = json.loads(body or "{}")
+    except ValueError:
+        cats = {}
+    if not isinstance(cats, dict):
+        cats = {}
+    if category in cats:
+        path = str((cats.get(category) or {}).get("savePath") or "")
+        suffix = " → %s" % path if path else ""
+        return _t(args, "推送分类 %s%s" % (category, suffix),
+                  "Push category %s%s" % (category, suffix))
+    return _t(args, "推送分类「%s」在 qBittorrent 里不存在，先在那边建好" % category,
+              "Push category \"%s\" doesn't exist in qBittorrent yet; create it there first"
+              % category)
+
+
+def _test_qbittorrent(args):
+    url = _arg_text(args, "downloaderUrl").rstrip("/")
+    user = _arg_text(args, "downloaderUsername")
+    pwd = _arg_text(args, "downloaderPassword")
+    # 密码栏同时承载 qB 5.2+ 的 API 密钥（qbt_ 开头）
+    api_key = pwd if pwd.lower().startswith("qbt_") else ""
+    if not url:
+        return _test_item("qbittorrent", "qBittorrent", _t(args, "URL 未填写", "URL is missing"))
+    host = _host_label(url)
+    if api_key:
+        # 密钥方式没有登录往返，用版本查询同时验证密钥
+        hdr = {"Authorization": "Bearer %s" % api_key}
+        status, body, _ = _reach(url + "/api/v2/app/version", headers=hdr,
+                                 timeout_ms=10000, max_bytes=1024 * 1024)
+        if status == 0:
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "连不上 %s" % host, "Can't reach %s" % host), body[:150])
+        if status in (401, 403):
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "API 密钥被拒（HTTP %d）" % status,
+                                 "API key refused (HTTP %d)" % status),
+                              _t(args, "API 密钥需要 qB 5.2+；在 Web UI 设置的 API Key 处生成，以 qbt_ 开头",
+                                 "API keys need qB 5.2+; generate one in the Web UI settings, "
+                                 "it starts with qbt_"))
+        if status != 200:
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "API 密钥验证失败（HTTP %d）" % status,
+                                 "API key check failed (HTTP %d)" % status), body[:150])
+        version = body.strip() or "?"
+    else:
+        status, body, headers = _reach(
+            url + "/api/v2/auth/login", method="POST",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            body=_form_body({"username": user, "password": pwd}), timeout_ms=15000,
+            max_bytes=1024 * 1024)
+        if status == 403:
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "登录被拒（HTTP 403）", "Login refused (HTTP 403)"),
+                              _t(args, "连续登录失败后 qB 会临时封 IP，先在 Web UI 里登录一次解除",
+                                 "qB temporarily bans the IP after repeated failed logins — "
+                                 "log in once in the Web UI to clear it"))
+        if status == 0:
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "连不上 %s" % host, "Can't reach %s" % host), body[:150])
+        # ≤5.2 → 200 "Ok."；5.3.0 → 204 空 body（会话 cookie 仍在）
+        if not (status == 204 or (status == 200 and body.strip() == "Ok.")):
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "登录失败（HTTP %d）" % status,
+                                 "Login failed (HTTP %d)" % status),
+                              body[:150] or _t(args, "检查用户名与密码", "Check the username and password"))
+        cookie = _session_cookie(headers)
+        if not cookie:
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "登录成功但没有拿到会话 cookie",
+                                 "Logged in but no session cookie came back"),
+                              _t(args, "确认 Web UI 地址完整（含端口），且没有被反向代理吞掉 Set-Cookie",
+                                 "Check that the Web UI URL is complete (including the port) and "
+                                 "that no reverse proxy is dropping Set-Cookie"))
+        hdr = {"Cookie": cookie}
+        status, body, _ = _reach(url + "/api/v2/app/version", headers=hdr,
+                                 timeout_ms=10000, max_bytes=1024 * 1024)
+        if status != 200:
+            return _test_item("qbittorrent", "qBittorrent",
+                              _t(args, "会话无效（HTTP %d）" % status,
+                                 "Session rejected (HTTP %d)" % status),
+                              _t(args, "登录成功了但后续请求被拒，通常是反代没转发 cookie",
+                                 "Login worked but later requests were refused — usually a "
+                                 "reverse proxy not passing cookies through"))
+        version = body.strip() or "?"
+
+    status2, body2, _ = _reach(url + "/api/v2/app/preferences", headers=hdr,
+                               timeout_ms=10000, max_bytes=1024 * 1024)
+    save_path = ""
+    if status2 == 200:
+        try:
+            save_path = str((json.loads(body2) or {}).get("save_path") or "")
+        except (ValueError, AttributeError):
+            save_path = ""
+    detail = "%s · qBittorrent %s" % (host, version)
+    if api_key:
+        detail += _t(args, "（API 密钥）", " (API key)")
+    hints = []
+    if save_path:
+        hints.append(_t(args, "默认保存路径 %s" % save_path, "Default save path %s" % save_path))
+    category = _arg_text(args, "downloaderCategory")
+    if category:
+        hints.append(_category_hint(args, url, hdr, category))
+    return _test_item("qbittorrent", "qBittorrent", detail,
+                      " · ".join(h for h in hints if h), True)
+
+
+def _test_motrix(args):
+    base = _arg_text(args, "downloaderUrl").rstrip("/")
+    secret = _arg_text(args, "downloaderPassword")
+    if not base:
+        return _test_item("motrix", "Motrix",
+                          _t(args, "RPC 地址未填写", "RPC address is missing"),
+                          _t(args, "桌面版填 http://127.0.0.1:16800，服务端填 Web 地址",
+                             "Desktop: http://127.0.0.1:16800. Server: the Web UI address"))
+    host = _host_label(base)
+    kind, why = _motrix_probe(base, secret)
+    if kind == "aria2":
+        _, result, _ = _aria2_call(base, secret, "aria2.getVersion", [], timeout_ms=10000)
+        ver = str((result or {}).get("version") or "") if isinstance(result, dict) else ""
+        return _test_item("motrix", "Motrix", "%s · aria2 %s" % (host, ver or "?"),
+                          _t(args, "桌面版，保存目录用 Motrix 的默认设置",
+                             "Desktop build; downloads use Motrix's default folder"), True)
+    if kind == "web":
+        _, settings, _ = _rpc_call(base, secret, "query:getSettings", [{}])
+        save_dir = ""
+        if isinstance(settings, dict):
+            save_dir = str((settings.get("app") or {}).get("defaultSaveDir") or "").strip()
+        # Server 只肯写到 MOTRIX_ALLOWED_SAVE_DIRS 下面，提前问清楚，
+        # 免得第一次推送才报 outside roots
+        _, dirs, _ = _rpc_call(base, secret, "query:listAllowedSaveDirs", [{}])
+        roots = []
+        if isinstance(dirs, dict):
+            roots = [str(p.get("path") or "").rstrip("/")
+                     for p in (dirs.get("paths") or []) if p.get("path")]
+        detail = _t(args, "%s · 服务端" % host, "%s · server" % host)
+        if not roots:
+            return _test_item("motrix", "Motrix", detail,
+                              _t(args, "需要 Motrix Server 2.4 或更新版本",
+                                 "Motrix Server 2.4 or newer is required"), True)
+        inside = (not save_dir) or any(
+            save_dir == root or save_dir.startswith(root + "/") for root in roots)
+        if not inside:
+            return _test_item("motrix", "Motrix", detail,
+                              _t(args, "Server 只接受这些根目录下的路径：%s；把 Motrix 的默认下载目录改到其中"
+                                 % ", ".join(roots),
+                                 "The server only accepts paths under: %s — move Motrix's "
+                                 "default folder inside one" % ", ".join(roots)))
+        return _test_item("motrix", "Motrix", detail,
+                          _t(args, "默认保存路径 %s" % (save_dir or roots[0]),
+                             "Default save path %s" % (save_dir or roots[0])), True)
+
+    health_status, health_body, _ = _reach(base + "/healthz", timeout_ms=5000,
+                                           max_bytes=1024 * 1024)
+    if health_status == 200:
+        # /healthz 免鉴权，能通说明服务和端口都没问题，剩下的就是密钥
+        return _test_item("motrix", "Motrix",
+                          _t(args, "%s 拒绝了这个密钥" % host, "%s rejected the key" % host),
+                          _t(args, "服务正常。服务端填 operator token（不是 Web 登录密码）",
+                             "The server is fine. Use the operator token, not the Web login password"))
+    return _test_item("motrix", "Motrix",
+                      _t(args, "连不上 %s" % host, "Can't reach %s" % host),
+                      (why or health_body or "")[:150])
+
+
+def _test_downloader(args):
+    # 前端总会把没填的项当空串传上来，而原版是从插件配置读、缺省即 qbittorrent
+    # （`stashDiscover.py:1549` 的 `(cfg.get("downloaderType") or "qbittorrent")`）：
+    # 空串不兜底会变成「暂不支持 」（2026-12-15 双实例实测）
+    dl_type = _arg_text(args, "downloaderType").lower() or "qbittorrent"
+    if dl_type in ("motrix", "motrix2", "aria2"):
+        return _test_motrix(args)
+    if dl_type not in ("qbittorrent", "qb", "qbit"):
+        # 原版这一项永远叫 qBittorrent，类型只出现在 detail 里
+        return _test_item("qbittorrent", "qBittorrent",
+                          _t(args, "暂不支持 %s" % dl_type, "%s is not supported" % dl_type))
+    return _test_qbittorrent(args)
+
+
+def _test_whisparr(args):
+    base = _arg_text(args, "whisparrUrl").rstrip("/")
+    key = _arg_text(args, "whisparrApiKey")
+    # 没配不算失败：这是可选集成，配了才会出现发送按钮。但也别挂绿勾 ——
+    # 绿勾意味着「测过了、通的」，未配置只是「用不上」，前端按三态渲染成短横线。
+    if not base or not key:
+        return _test_item("whisparr", "Whisparr",
+                          _t(args, "未配置（可选）", "Not configured (optional)"),
+                          _t(args, "填 URL 与 API Key 后，stashdb 场景弹窗会出现发送按钮",
+                             "Fill in the URL and API key to get the send button on stashdb scenes"),
+                          True, "skip")
+    status, body, _ = _whisparr_req(base, key, "GET", "/api/v3/system/status")
+    if status != 200:
+        return _test_item("whisparr", "Whisparr", _whisparr_err(status, body))
+    version = "?"
+    try:
+        version = (json.loads(body) or {}).get("version") or "?"
+    except ValueError:
+        version = "?"
+    detail = "%s · Whisparr %s" % (_host_label(base), version)
+    root = ""
+    status, body, _ = _whisparr_req(base, key, "GET", "/api/v3/rootfolder")
+    if status == 200:
+        try:
+            rows = json.loads(body) or []
         except ValueError:
-            version = "?"
-        return {"target": "whisparr", "ok": True, "version": version}
-    raise ValueError("未知的测试目标：%s" % target)
+            rows = []
+        root = str((rows[0].get("path") or "") if rows else "")
+    hint = _t(args, "根目录 %s" % root, "Root folder %s" % root) if root \
+        else _t(args, "还没有根目录，发送会失败", "No root folder yet — sending will fail")
+    return _test_item("whisparr", "Whisparr", detail, hint, True)
+
+
+def do_test(args, root=None):
+    """设置页「测试」：一次全测，逐项回报（原版 do_test 同口径）。"""
+    items = [_test_jackett(args), _test_downloader(args), _test_whisparr(args)]
+    return {"mode": "test", "ok": all(item["ok"] for item in items), "items": items}
 
 
 # ─── Whisparr（仅 v3，仅 stashdb 源）─────────────────────────────────────────
@@ -2388,7 +2383,7 @@ OP_HANDLERS = {
     "meta_reset": do_meta_reset,
     "search": do_search,
     "push_download": do_push_download,
-    "push_test": do_push_test,
+    "test": do_test,
     "whisparr_profiles": do_whisparr_profiles,
     "whisparr_status": do_whisparr_status,
     "whisparr_push": do_whisparr_push,
