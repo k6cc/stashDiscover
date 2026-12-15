@@ -14,6 +14,10 @@ import { setLocale, tc } from "../core/i18n";
 import { banner, info, warn } from "../core/log";
 import { installThemeTokens } from "../core/theme";
 import { PREF_KEYS, readRaw, removeKey, writeRaw } from "../store/prefs-local";
+import { onImportPrefsWritten } from "../store/import-prefs";
+import { onPagePrefsWritten } from "../store/page-prefs";
+import { onSharedPrefsWarn, queueSharedPrefs, syncSharedPrefs } from "../store/shared-prefs";
+import { showToast } from "../ui/toast";
 import { startFollowPoll } from "../ui/follow-poll";
 import { SATELLITE_PATH } from "../ui/icons";
 import {
@@ -80,7 +84,37 @@ function start(pluginApi: PluginApi): void {
     // 任意页面打开都检查关注；节流 6 小时，失败静默
     void startFollowPoll();
   }
+  startSharedPrefs();
   refreshSettings(pluginApi);
+}
+
+/**
+ * 设置跨设备（meta-prefs）：挂写入监听 + 拉一次服务器那份。
+ * 不挂在发现页上 —— 标签两项作用在演员页的「发现」tab，发现页关着也可能被改过。
+ */
+function startSharedPrefs(): void {
+  onPagePrefsWritten((patch) => {
+    queueSharedPrefs({ prefs: patch as Record<string, unknown> });
+  });
+  onImportPrefsWritten((doc) => {
+    queueSharedPrefs({ import: doc });
+  });
+  onSharedPrefsWarn((message) => {
+    try {
+      showToast({
+        text: tc(
+          "设置已在本机生效，但没能同步到服务器：" + message + "（下次打开会以服务器版本为准）",
+          "Applied on this device, but not synced: " +
+            message +
+            " (the server copy wins next time you open)",
+        ),
+        duration: 8000,
+      });
+    } catch (error) {
+      warn("设置同步提示失败:", error);
+    }
+  });
+  void syncSharedPrefs().catch((error: unknown) => warn("设置同步失败:", error));
 }
 
 /** Stash 的 intl locale → tc()；首帧可能早于 locale 初始化，变化时广播重绘 */

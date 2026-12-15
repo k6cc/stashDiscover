@@ -29,6 +29,8 @@
   --ssd-accent-ink: #fff;
   /* 原版的浅红（关注未读、取消关注 tonal 按钮），主题无关的常量 */
   --ssd-danger: #ee9285;
+  /* 原版的成功绿（连接测试 ✓），主题无关的常量 */
+  --ssd-success: #37b24d;
   --ssd-radius: 6px;
   --ssd-gap: 0.5rem;
 }

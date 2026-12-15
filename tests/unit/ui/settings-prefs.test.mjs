@@ -14,7 +14,6 @@ import {
   overviewLayoutFromPrefs,
   setOverviewMerge,
   setOverviewRows,
-  toggleOverviewModule,
 } from "../../../src/domain/settings-prefs";
 
 const TODAY = "2026-12-13";
@@ -135,7 +134,7 @@ describe("总览模块布局", () => {
 
   it("关闭的模块不参与渲染；上移下移越界不变", () => {
     let layout = overviewLayoutFromPrefs({});
-    layout = toggleOverviewModule(layout, "trending", false);
+    layout = { ...layout, enabled: { ...layout.enabled, trending: false } };
     expect(enabledOverviewModules(layout)).toEqual([
       "actors",
       "latest",

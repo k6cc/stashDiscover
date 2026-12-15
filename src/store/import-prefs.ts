@@ -1,7 +1,11 @@
 /**
  * 入库默认字段（设备偏好）：`SSD:dp:import.v1`。
  *
- * 场景字段平铺在顶层；演员字段放在 `performer` 子对象（与旧实现同一份 JSON）。
+ * 文档结构与原版一致：`{ scene: {…场景字段…}, performer: {…演员字段…} }`
+ * （`stashDiscover.js:13205-13252` 的 `importDefaults` / `importStore` / `importWrite`）。
+ * 这份文档还会整段同步到 meta-prefs 的 `data.import`，所以结构必须同形；
+ * 3.0 开发版曾把场景字段平铺在顶层，读时自动折叠进 `scene`（一次性兼容）。
+ *
  * 弹窗里的临时改动不回写默认（用户勾了又取消不应该改明天的默认）；
  * 写入口在弹窗里逐项切换时调用。
  */
@@ -10,6 +14,10 @@ import { readJson, writeJson } from "./prefs-local";
 export const IMPORT_PREF_KEY = "SSD:dp:import.v1";
 
 export type ImportTriState = "all" | "existing" | "none";
+
+function isBag(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export interface SceneImportPrefs {
   code: boolean;
@@ -43,14 +51,58 @@ function tri(value: unknown, fallback: ImportTriState): ImportTriState {
   return value === "all" || value === "existing" || value === "none" ? value : fallback;
 }
 
-function readRaw(): Record<string, unknown> {
-  const raw = readJson<unknown>(IMPORT_PREF_KEY, {});
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-  return raw as Record<string, unknown>;
+export interface ImportDoc {
+  scene: Record<string, unknown>;
+  performer: Record<string, unknown>;
+}
+
+const SCENE_KEYS: readonly string[] = [
+  "code",
+  "title",
+  "date",
+  "details",
+  "director",
+  "cover",
+  "urlsWeb",
+  "urlsSrc",
+  "performers",
+  "tags",
+  "studio",
+];
+
+/** 任意形态 → 原版文档形态；`scene` 缺失时把平铺的旧字段折进 `scene` */
+export function normalizeImportDoc(raw: unknown): ImportDoc {
+  if (!isBag(raw)) return { scene: {}, performer: {} };
+  const performer = isBag(raw.performer) ? raw.performer : {};
+  if (isBag(raw.scene)) return { scene: raw.scene, performer };
+  const scene: Record<string, unknown> = {};
+  for (const key of SCENE_KEYS) {
+    if (key in raw) scene[key] = raw[key];
+  }
+  return { scene, performer };
+}
+
+export function readImportDoc(): ImportDoc {
+  return normalizeImportDoc(readJson<unknown>(IMPORT_PREF_KEY, {}));
+}
+
+/** 写入监听：跨设备同步（`store/shared-prefs`）在这里挂，这个模块本身不认识网络。 */
+let onWrite: ((doc: ImportDoc) => void) | null = null;
+
+export function onImportPrefsWritten(fn: (doc: ImportDoc) => void): void {
+  onWrite = fn;
+}
+
+/** 整份写回（同步来的服务器文档走这里）；`silent` = 回写镜像，不再往上传一遍 */
+export function writeImportDoc(doc: ImportDoc, options: { silent?: boolean } = {}): boolean {
+  const shape = normalizeImportDoc(doc);
+  const ok = writeJson(IMPORT_PREF_KEY, shape);
+  if (ok && options.silent !== true) onWrite?.(shape);
+  return ok;
 }
 
 export function readSceneImportPrefs(): SceneImportPrefs {
-  const raw = readRaw();
+  const raw = readImportDoc().scene;
   const bool = (value: unknown, fallback: boolean): boolean =>
     typeof value === "boolean" ? value : fallback;
   return {
@@ -68,12 +120,16 @@ export function readSceneImportPrefs(): SceneImportPrefs {
   };
 }
 
-/** 写场景默认值：先带上整份原始 JSON，别把 `performer` 子对象冲掉 */
+/** 结构化字段对象 → 文档用的普通对象（只为了过索引签名） */
+function plain(value: object): Record<string, unknown> {
+  return value as unknown as Record<string, unknown>;
+}
+
+/** 写场景默认值：重建整份文档，顺带把旧的平铺形态收敛成 `{scene, performer}` */
 export function writeSceneImportPrefs(patch: Partial<SceneImportPrefs>): boolean {
-  return writeJson(IMPORT_PREF_KEY, {
-    ...readRaw(),
-    ...readSceneImportPrefs(),
-    ...patch,
+  return writeImportDoc({
+    scene: { ...plain(readSceneImportPrefs()), ...plain(patch) },
+    performer: plain(readPerformerImportPrefs()),
   });
 }
 
@@ -133,12 +189,7 @@ export const DEFAULT_PERFORMER_IMPORT_PREFS: PerformerImportPrefs = {
 };
 
 export function readPerformerImportPrefs(): PerformerImportPrefs {
-  const raw = readRaw();
-  const bag = raw.performer;
-  const row =
-    typeof bag === "object" && bag !== null && !Array.isArray(bag)
-      ? (bag as Record<string, unknown>)
-      : {};
+  const row = readImportDoc().performer;
   const out = { ...DEFAULT_PERFORMER_IMPORT_PREFS };
   for (const key of PERFORMER_IMPORT_KEYS) {
     const value = row[key];
@@ -148,9 +199,8 @@ export function readPerformerImportPrefs(): PerformerImportPrefs {
 }
 
 export function writePerformerImportPrefs(patch: Partial<PerformerImportPrefs>): boolean {
-  return writeJson(IMPORT_PREF_KEY, {
-    ...readRaw(),
-    ...readSceneImportPrefs(),
-    performer: { ...readPerformerImportPrefs(), ...patch },
+  return writeImportDoc({
+    scene: plain(readSceneImportPrefs()),
+    performer: { ...plain(readPerformerImportPrefs()), ...plain(patch) },
   });
 }

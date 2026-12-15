@@ -5,6 +5,8 @@
  * 所有写入都通过外壳的 `onSettings`（或入库偏好自己保存），写完后不刷新页面即可生效。
  */
 
+import { readSettings } from "../../api/settings";
+import { type CheckItem, connectionTest } from "../../api/conn-test";
 import { boxBrandName } from "../../core/endpoints";
 import { describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
@@ -13,6 +15,7 @@ import {
   type BadgePos,
   type Caps,
   type DurationBadge,
+  moveOverviewModule,
   moveOverviewPair,
   setOverviewMerge,
   setOverviewRows,
@@ -177,14 +180,7 @@ function overviewBox(ctx: ViewContext): HTMLElement {
 }
 
 function move(ctx: ViewContext, id: OverviewModule, delta: number) {
-  const layout = ctx.settings.overview;
-  const order = layout.order.slice();
-  const index = order.indexOf(id);
-  const target = index + delta;
-  if (index < 0 || target < 0 || target >= order.length) return layout;
-  order.splice(index, 1);
-  order.splice(target, 0, id);
-  return { ...layout, order, enabled: { ...layout.enabled } };
+  return moveOverviewModule(ctx.settings.overview, id, delta);
 }
 
 /** 通用：关注提醒 / 预告统计 / 从收藏导入关注（查询源、镜像、回看在它之前拼进同一盒子） */
@@ -714,6 +710,65 @@ function capsBox(ctx: ViewContext): HTMLElement {
   return box;
 }
 
+function testRowNode(item: CheckItem): HTMLElement {
+  const state = item.state ?? (item.ok ? "ok" : "bad");
+  const row = el("div", "ssd-test-row is-" + state);
+  row.dataset.testKey = item.key;
+  const mark = el("span", "ssd-test-mark", state === "skip" ? "–" : state === "ok" ? "✓" : "✗");
+  const body = el("div", "ssd-test-body");
+  const name = el("div", "ssd-test-name");
+  name.textContent = item.label;
+  const detail = el("div", "ssd-test-detail");
+  detail.textContent = item.detail;
+  body.append(name, detail);
+  if (item.hint !== "") {
+    const tip = el("div", "ssd-test-hint");
+    tip.textContent = item.hint;
+    body.appendChild(tip);
+  }
+  row.append(mark, body);
+  return row;
+}
+
+async function runTests(out: HTMLElement, button: HTMLButtonElement): Promise<void> {
+  button.disabled = true;
+  out.replaceChildren(el("div", "ssd-test-row is-wait", tc("测试中…", "Testing…")));
+  try {
+    // force：用户可能刚在 yml 里改过地址，别拿 10s 缓存去测
+    const items = await connectionTest(await readSettings(true));
+    out.replaceChildren(...items.map(testRowNode));
+  } catch (error) {
+    out.replaceChildren(
+      el("div", "ssd-test-row is-bad", tc("测试失败：", "Test failed: ") + describeError(error)),
+    );
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function testBox(): HTMLElement {
+  const box = settingBox();
+  const out = el("div", "ssd-set-tests");
+  const run = actionButton({
+    label: tc("测试连接", "Test connections"),
+    onClick: () => {
+      void runTests(out, run);
+    },
+  });
+  const row = settingRow(tc("连接测试", "Connection test"));
+  row.control.appendChild(run);
+  box.append(row.row, out);
+  box.appendChild(
+    hint(
+      tc(
+        "测 Jackett、下载器、Whisparr 与每个 stash-box 的 Key 与本地链接数；都是只读探测，不发任何源站查询。",
+        "Checks Jackett, the downloader, Whisparr and each stash-box's key and local link count; all read-only, no source queries.",
+      ),
+    ),
+  );
+  return box;
+}
+
 function footSection(ctx: ViewContext): HTMLElement {
   const foot = el("div", "ssd-set-foot");
   const button = actionButton({
@@ -798,6 +853,9 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
 
   wrap.appendChild(sectionTitle(tc("总览模块", "Overview modules")));
   wrap.appendChild(overviewBox(ctx));
+
+  wrap.appendChild(sectionTitle(tc("连接测试", "Connection test")));
+  wrap.appendChild(testBox());
 
   wrap.appendChild(footSection(ctx));
   return wrap;

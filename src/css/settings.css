@@ -376,6 +376,60 @@
   margin-top: 2px;
 }
 
+/* ─── 连接测试结果（原版同名三态：is-ok / is-bad / is-skip）─────────────── */
+
+.ssd-set-tests {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ssd-test-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ssd-test-mark {
+  flex: none;
+  width: 1em;
+  font-weight: 700;
+}
+
+.ssd-test-row.is-ok .ssd-test-mark {
+  color: var(--ssd-success);
+}
+
+.ssd-test-row.is-bad .ssd-test-mark {
+  color: var(--ssd-danger);
+}
+
+.ssd-test-row.is-skip .ssd-test-mark {
+  color: var(--ssd-muted);
+}
+
+.ssd-test-row.is-wait {
+  color: var(--ssd-muted);
+}
+
+.ssd-test-name {
+  font-weight: 600;
+}
+
+.ssd-test-detail,
+.ssd-test-hint {
+  color: var(--ssd-muted);
+}
+
+.ssd-test-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
 /* ─── 页脚 ─────────────────────────────────────────────────────────────── */
 
 .ssd-set-foot {

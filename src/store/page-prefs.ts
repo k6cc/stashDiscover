@@ -2,8 +2,8 @@
  * 发现页的设备偏好：`SSD:dp:prefs`（与旧实现同一个键，一份 JSON）。
  *
  * 只放「这台设备怎么显示」：排序、每页、网格/列表、卡片大小、选中的源、
- * 标签按钮与「带标签问源站」。跨设备同步的偏好是另一份（`plugin-data` 的 meta-prefs），
- * P7/P11 再接；这里本地一份就够首屏同步读。
+ * 标签按钮与「带标签问源站」。其中查询源 / 回看窗口 / 标签按钮 / 入库问标签
+ * 这几项会再同步一份到服务器（`store/shared-prefs`），角标、上限、模块不跨设备。
  */
 import { readJson, writeJson } from "./prefs-local";
 
@@ -62,8 +62,20 @@ export function readPagePrefs(): PagePrefs {
   return raw as PagePrefs;
 }
 
-/** 逐键合并后整份写回；写失败返回 false（配额满时调用方只提示一次） */
-export function writePagePrefs(patch: PagePrefs): boolean {
+/** 写入监听：跨设备同步（`store/shared-prefs`）在这里挂，这个模块本身不认识网络。 */
+let onWrite: ((patch: PagePrefs) => void) | null = null;
+
+export function onPagePrefsWritten(fn: (patch: PagePrefs) => void): void {
+  onWrite = fn;
+}
+
+/**
+ * 逐键合并后整份写回；写失败返回 false（配额满时调用方只提示一次）。
+ * `silent` 留给「服务器 → 本地镜像」的回写：那次写不该再触发一轮上传。
+ */
+export function writePagePrefs(patch: PagePrefs, options: { silent?: boolean } = {}): boolean {
   const next: PagePrefs = { ...readPagePrefs(), ...patch };
-  return writeJson(PAGE_PREF_KEY, next);
+  const ok = writeJson(PAGE_PREF_KEY, next);
+  if (ok && options.silent !== true) onWrite?.(patch);
+  return ok;
 }

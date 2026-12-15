@@ -56,3 +56,33 @@ describe("入库默认字段", () => {
     expect(mod.readPerformerImportPrefs().aliases).toBe(true);
   });
 });
+
+describe("文档结构对齐原版（{scene, performer}）", () => {
+  it("写出的 localStorage 是嵌套结构，与原版 importStore 同形", async () => {
+    const mod = await import("../../../src/store/import-prefs");
+    mod.writeSceneImportPrefs({ date: false });
+    const raw = JSON.parse(store.get(mod.IMPORT_PREF_KEY));
+    expect(Object.keys(raw).sort()).toEqual(["performer", "scene"]);
+    expect(raw.scene).toMatchObject({ date: false, performers: "none" });
+    expect(typeof raw.scene.code).toBe("boolean");
+    expect(raw.performer).toMatchObject({ gender: true });
+    // 平铺的旧字段一个都不该残留
+    expect(raw.code).toBeUndefined();
+    expect(raw.title).toBeUndefined();
+  });
+
+  it("读到 3.0 开发版的平铺数据时折叠进 scene，下一次写入收敛成嵌套", async () => {
+    const mod = await import("../../../src/store/import-prefs");
+    store.set(
+      mod.IMPORT_PREF_KEY,
+      JSON.stringify({ code: false, studio: "none", performer: { urls: false } }),
+    );
+    expect(mod.readSceneImportPrefs()).toMatchObject({ code: false, studio: "none" });
+    expect(mod.readPerformerImportPrefs().urls).toBe(false);
+    mod.writeSceneImportPrefs({ title: false });
+    const raw = JSON.parse(store.get(mod.IMPORT_PREF_KEY));
+    expect(Object.keys(raw).sort()).toEqual(["performer", "scene"]);
+    expect(raw.scene).toMatchObject({ code: false, studio: "none", title: false });
+    expect(raw.performer).toMatchObject({ urls: false });
+  });
+});
