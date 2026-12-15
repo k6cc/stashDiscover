@@ -35,6 +35,8 @@
   align-items: center;
   justify-content: space-between;
   min-height: 0;
+  /* 原版同款：窄屏装不下就把控件组换到下一行（628 视口下逐项变「标题上、控件下」） */
+  flex-wrap: wrap;
   padding: 9px 0;
 }
 
@@ -440,9 +442,11 @@
   border-top: 1px solid var(--ssd-border);
 }
 
-/* ─── 移动端：设置行纵向排，控件铺满 ─────────────────────────────────── */
+/* ─── 窄屏（≤720px，原版同阈值）：设置行改纵向，控件跟着标题靠左 ────────
+   桌面端仍是「标题左、控件右」；原版 `stashDiscover.css:4945` 同一套规则，
+   开关单独靠右，避免和标题形成两个轴。 */
 
-@media (max-width: 480px) {
+@media (max-width: 720px) {
   .ssd-set {
     gap: 14px;
     padding: 0;
@@ -450,22 +454,17 @@
 
   .ssd-set-row {
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
     gap: 8px;
     padding: 9px 0;
   }
 
   .ssd-set-ctl {
+    align-self: flex-start;
     justify-content: flex-start;
   }
 
-  .ssd-set-select,
-  .ssd-set-valbtn {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .ssd-set-acts .ssd-set-btn {
-    flex: 1;
+  .ssd-set-row .ssd-set-switch {
+    align-self: flex-end;
   }
 }

@@ -209,8 +209,8 @@ function appendGeneralRows(box: HTMLElement, ctx: ViewContext): void {
   box.appendChild(
     hint(
       tc(
-        "预告关闭时：不计未读 / 角标 / 红框，列表照常显示；关闭提醒只影响角标，已读记录照常写。",
-        "Previews off: excluded from unread, badge and highlight, still listed. Alerts off: badge only; read marks still save.",
+        "关闭：预告不计未读与各类计数，列表照常显示（关注页排末尾）。开启：预告当已发布处理，点开即记为已读。",
+        "Off: previews don't count as unread or in any tally; still listed (sorted last on Follow). On: treated as released, opening one marks it read.",
       ),
     ),
   );
@@ -354,8 +354,8 @@ function appendLookbackRows(box: HTMLElement, ctx: ViewContext): void {
   box.appendChild(
     hint(
       tc(
-        "0 = 不限。只影响发现页；演员 / 工作室「发现」tab 的窗口在插件设置里。",
-        "0 = unlimited. Discover page only; the performer/studio Discover tabs use the plugin settings.",
+        "0 = 不限。只影响发现页；演员详情「发现」标签的窗口在设置的 Recent Window 调整。",
+        "0 = unlimited. Discover page only; the performer-detail Discover tab window is set by Recent Window in the plugin settings.",
       ),
     ),
   );
