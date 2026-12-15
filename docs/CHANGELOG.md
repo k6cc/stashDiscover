@@ -11,8 +11,8 @@
 | `3.0` | 开发完成，未发布 | 功能对齐原版 v2.10.1；106 个提交；清单 `version` 仍为 `0.1.0`，发布时统一提升 |
 | 原版 `2.10.1` | 已发布（基线） | 行为与视觉的对照标准，装在 9998 实例 |
 
-产物基线（`pnpm build`）：`stashDiscover.js` 约 602 KB、`stashDiscover.css` 约 118 KB、
-`stashDiscover.py` 约 98 KB、`stashDiscover.yml` 约 3.8 KB。
+产物基线（`pnpm build`）：`stashDiscover.js` 约 616 KB、`stashDiscover.css` 约 121 KB、
+`stashDiscover.py` 约 104 KB、`stashDiscover.yml` 约 3.9 KB。
 
 ## 一、阶段总表
 
@@ -297,6 +297,66 @@ D6/D7 的真机点击与真跨设备验证。
 未动（记入 BEHAVIOR §21）：`mergeErr`（3.0「发现演员」单数据集无落点）、后端信封多 `error`/`version`、
 `whisparr_status` 回报真实 `mode`；§21 三条历史欠账照旧。
 
+### 第四十三轮：排掉三条历史欠账（跨进程锁 / 截断保护 / 已读落盘）
+
+依据 `docs/dev/hardening-history-debts-plan.md`（用户 2026-12-15：「排一轮三条历史欠账」，
+即 BEHAVIOR §21 长期挂着的三项）。三条都是 3.0 自己的加固，不改原版对外契约。
+
+- **跨进程 meta 锁**：Stash 每个插件操作都可能起新进程，原来的 `threading.RLock` 跨不过去。
+  新增 `_CrossProcessLock`（POSIX `fcntl.flock` / Windows `msvcrt.locking`，锁文件
+  `.meta.lock` / `.sync.lock` 各一个字节，50 ms 轮询、10 s 超时后报「另一个插件进程正在写
+  这份数据」）；`_serialized(lock, cross)` 线程锁在外、文件锁在内，五个已串行的入口
+  （`ingest` / `meta_merge` / `meta_put` / `meta_patch` / `meta_reset`）全部接上。
+  两平台模块都不可用时退化成空上下文，不挡住写盘。
+- **TPDB 截断 + full 删除保护**：`full` 原本无条件把「本轮没出现的块」当源站已删。新增判据
+  `rows < 上一轮 rows × 0.5` 且上一轮 `rows ≥ 20`（`SYNC_TRUNC_RATIO` / `SYNC_TRUNC_MIN_ROWS`），
+  命中则保留旧块（分片级也保留），返回值加 `truncationSuspected` / `keptStale`，catalog 打
+  `truncated: true`；下一轮条数恢复后照常清理。窗口外按日期裁剪不变。
+- **markRead 崩溃窗口**：本机镜像原来 300 ms 去抖合并写，窗口内的记录只活在内存里。
+  `store/read.ts` 改为 `markRead` 返回前即时落盘、`markReadAll` 整批只写一次；
+  服务端 1.5 s 合并提交不变。
+
+测试：单测 324 → 328 例（新增 `tests/unit/store/read-write.test.mjs` 4 例）；
+`py` 59 → 66 例（新增 `tests/python/test_hardening.py` 7 例，锁的两例真起子进程）。
+产物：`js` 616465 → 616277、`py` 99960 → 104261 字节。
+
+### 第四十五轮：页面层计数口径对齐原版（三条建议 + 每演员上限）
+
+依据 `docs/dev/parity-align-plan-1215.md`，双实例（9999 = 3.0 / 9998 = 原版 2.10.1）实测对比后施工。
+
+- **镜像读取两道过滤**：`latestItems()` 补回看窗口下界（`since`）与性别偏好（TPDB 放行未知性别、
+  其它源严格）；纯本地计算，memo 按「源数组 + since + 性别 + 源类型」四项比对，零额外请求。
+- **页头计数**：`367 个场景` 改为「演员侧（去已拥有 / 已忽略）∪ 工作室侧，按 `endpoint:id` 去重」；
+  `124 位演员` 取本地关联条数（不是镜像里出现过的演员数）。
+- **任意 tab 都带 latest + studios**：`loadKeys()` 统一取数键，切到的每一页页头数字都一致。
+- **首屏打开即增量 pull**：`mirror.load()` 先按 catalog 指纹 `pull` 再读本机，拉取失败标 stale 退回本机拼装。
+- **每演员上限（本轮实测发现的真凶）**：`capPerKeys` 增加软上限模式——原版 `capByActor` 是
+  「任一库内演员还有名额就保留整条、全员 +1」，且**只给库内关联演员计名额**；3.0 原先按硬上限、
+  给所有演员计名额，所以最新列表少算了 40 多部。新增 `capPerLinkedPerformer`（`linked` 未读到时退回全员）。
+- **子 tab 与模块副标跟着上限走**：最新「已发布 / 预告」计数与「共 N 部」都取套完上限的那份列表
+  （已发布 date-desc、预告 date-asc 各裁一次）；总览「最新发布 / 即将发布」副标同理。
+- **总览「有新发布的演员」人次**：分组与「新作 N」都在「去已拥有 / 去已忽略」之后统计，预告不计入时整组剔除。
+
+测试：单测 328 → 335 例（`caps` 新增 7 例：软上限、库内计名额、`null` 兜底）。
+产物：`js` 616277 → 620160、`css` 120737 字节不变。
+
+### 第四十六轮：预告开关「向原版对齐」（排序 / 显示名 / 钻取头部）
+
+依据 `docs/dev/preview-stat-align-plan.md`。先确认 3.0 的「预告（未上映）也计入统计」开关（`prefs.notifyPreviewScenes`，
+内部字段 `previewCounted`）已覆盖页头、总览、最新子 tab、关注、演员分组，双实例同值下数字逐字一致；
+再把三处可见差异按原版改掉：
+
+- **演员卡排序**：`buildLocalPerformers` 由「最新日期 → 条数 → 名字」改为「条数降序 → 最新日期降序 → 插入序」，
+  对齐原版 `sortActorGroupsByStats`。开启态首屏因此从 `花守 43 / 佐藤 32` 变回原版的 `逢沢みゆ 61 / 北岡果林 54`。
+- **工作室分组名**：新增 `favoriteStudioRows()`（`findStudios(studio_filter:{favorite:true})`）+ `favoriteStudioNames()`，
+  用收藏工作室的本地名覆盖镜像名（`Prestige` 而非 `PRESTIGE`），查不到才退回镜像名——同原版 `studioByStashId[stId] || sc.studio.name`。
+- **工作室 chips**：按 `statItems` 条数降序 → 最新日期降序排；chip 文本与未读点都走 `statItems`
+  （关闭=只数已发布，开启=全量），合并网格也用 `statItems(group)` 再过滤 + 套上限。
+- **工作室钻取头部**：`N 部场景` 改为原版的 `N 部新作品 · M 部预告 · 最新 Y`；`最新` 取已发布侧最大值，
+  开关开启时不再单列预告段。列表本身照常给全量（含预告），未按开关裁剪——这一点原版也是照常显示。
+
+测试：单测 335 例保持全绿。产物：`js` 620160 → 621848。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。
@@ -321,17 +381,15 @@ D6/D7 的真机点击与真跨设备验证。
 
 | 项 | 原因 |
 |---|---|
-| 跨进程 meta 锁 | 只有进程内 RLock；跨进程需文件锁，改动面大 |
-| TPDB 截断 + full 的删除保护 | 继承原版行为：截断窗口外的块可能被当「已消失」删掉 |
-| `markRead` 300 ms 崩溃窗口 | 合并写的代价；要彻底解决得每条同步落盘 |
 | `docs/dev/architecture.md` 陈旧 | 仍提页面缓存与 `store/cache` |
 | 原版 `mergeErr` | 3.0「发现演员」模块只吃 `performers` 单数据集，无落点 |
 | 后端信封多 `error` / `version` | 3.0 统一信封的附加键，前端不读 |
 | `whisparr_status` 回报真实 `mode` | 原版硬写 `"whisparr"`；前端只读 `configured` |
 
+> 原「跨进程 meta 锁 / TPDB 截断保护 / `markRead` 崩溃窗口」三条已于第四十三轮实现，见 §三。
+
 ## 六、后续可选方向（尚未被要求）
 
-1. 文件锁 / 版本号条件写，补上跨进程 meta 并发。
-2. `ingest full` 增加「截断保护」：本轮行数明显少于上轮时保留未覆盖块。
-3. 设备偏好接 `meta-prefs` 做跨设备同步（原版轮询前会同步一次）。
-4. 已读写路径改成「先落盘再合并提交」，消掉 300 ms 窗口。
+1. 设备偏好接 `meta-prefs` 做跨设备同步（原版轮询前会同步一次）。
+2. 截断保护阈值（`SYNC_TRUNC_RATIO = 0.5`）目前是保守值，等有真实截断样本再校准。
+
