@@ -5,13 +5,15 @@
 import { tc } from "../../core/i18n";
 import type { DatasetKey } from "../../domain/datasets";
 import { clampPage, pageCount, sortItems, type UnreadSort } from "../../domain/list";
-import { isPreview, type SceneItem } from "../../domain/scene";
+import { formatDuration } from "../../domain/format";
+import type { SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import { isTagActive, tagMatches } from "../../domain/tags";
 import { buildSceneCard } from "../cards/scene-card";
 import { sceneKey } from "../cards/selection";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
+import { ICONS } from "../icons";
 import type { ViewContext } from "./context";
 
 /** 搜索 + 标签（顺序与旧实现一致：先搜索、标签计数以搜索后为准） */
@@ -65,25 +67,100 @@ export function cardGrid(
   return grid;
 }
 
+/** 原版表头（`stashDiscover.js` 列表模式 8 列，顺序即 DOM 顺序） */
+const LIST_COLUMNS: readonly [string, string][] = [
+  ["cover_image", "封面图片"],
+  ["title", "标题"],
+  ["date", "日期"],
+  ["scene_code", "工作室代码"],
+  ["duration", "时长"],
+  ["studio", "工作室"],
+  ["performers", "演员"],
+  ["tags", "标签"],
+];
+
+function listCell(name: string, text: string): HTMLElement {
+  const cell = el("td", `${name}-data`);
+  cell.textContent = text;
+  return cell;
+}
+
+function textSpan(text: string, className = ""): HTMLElement {
+  const node = el("span", className);
+  node.textContent = text;
+  return node;
+}
+
+/** 演员 / 标签格：`ul.comma-list.overflowable > li > span`（原版同一结构） */
+function commaCell(name: string, values: readonly string[]): HTMLElement {
+  const cell = el("td", `${name}-data`);
+  const list = el("ul", "comma-list overflowable");
+  for (const value of values) {
+    const li = el("li");
+    li.appendChild(textSpan(value));
+    list.appendChild(li);
+  }
+  cell.appendChild(list);
+  return cell;
+}
+
+/** 源站场景页：标题列跳源站（原版 `target=_blank`），没有源页时退化成不可点 */
+function sourceSceneUrl(item: SceneItem): string {
+  return item.urls.find((entry) => entry.url !== "")?.url ?? "";
+}
+
+/**
+ * 列表视图：原版是 Stash 原生表格（`table.table.table-striped.table-bordered`），
+ * 8 列 = 封面 / 标题 / 日期 / 番号 / 时长 / 工作室 / 演员 / 标签。
+ * 未读行加 `ssd-row-new`（淡红底 + 封面描边），与原版 `.ssd-scene-table` 同一套标记。
+ */
 export function sceneRows(
   items: readonly SceneItem[],
   ctx: ViewContext,
-  showRank = false,
+  _showRank = false,
 ): HTMLElement {
   const rows = el("div", "ssd-dp-rows is-list");
   rows.dataset.csize = String(ctx.csize);
+  const wrap = el("div", "table-list scene-table ssd-scene-table");
+  const table = el("table", "table table-striped table-bordered");
+
+  const thead = el("thead");
+  const headRow = el("tr");
+  for (const [name, label] of LIST_COLUMNS) {
+    headRow.appendChild(el("th", `${name}-head`, tc(label, label)));
+  }
+  const borderRow = el("tr");
+  const borderCell = el("th", "border-row");
+  borderCell.colSpan = 100;
+  borderRow.appendChild(borderCell);
+  thead.append(headRow, borderRow);
+  table.appendChild(thead);
+
+  const tbody = el("tbody");
   for (const item of items) {
-    const row = el("article", "ssd-dp-row") as ItemNode;
+    const row = el("tr", "ssd-dp-row") as ItemNode;
     row.dataset.key = `${item.host}:${item.id}`;
     row.__ssdItem = item;
     const selected = ctx.isSelected(item);
     row.classList.toggle("is-selecting", ctx.selecting);
     row.classList.toggle("is-selected", selected);
     row.classList.toggle("is-unread", ctx.isFollowUnread(item));
-    row.tabIndex = 0;
-    row.setAttribute("role", "button");
+    if (ctx.isFollowUnread(item)) row.classList.add("ssd-row-new");
     row.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
 
+    const cover = el("td", "cover_image-data");
+    const coverLink = el("a");
+    coverLink.href = "javascript:void(0)";
+    const url = item.images[0] ?? "";
+    if (url !== "") {
+      const img = el("img", "image-thumbnail");
+      img.src = url;
+      img.alt = item.title || item.code;
+      img.loading = "lazy";
+      coverLink.appendChild(img);
+    } else {
+      coverLink.appendChild(el("span", "ssd-card-cover-empty", ICONS.satellite));
+    }
     const check = el("span", "ssd-scene-card-check");
     check.setAttribute("role", "checkbox");
     check.setAttribute("aria-checked", selected ? "true" : "false");
@@ -91,53 +168,52 @@ export function sceneRows(
       event.stopPropagation();
       ctx.onToggleSelect(item);
     });
-    row.appendChild(check);
+    cover.append(coverLink, check);
+    row.appendChild(cover);
 
-    if (showRank && item.rank !== undefined) {
-      const rank = el("span", "ssd-dp-row-rank");
-      rank.textContent = "#" + item.rank;
-      row.appendChild(rank);
+    const titleCell = el("td", "title-data");
+    const title = item.title || item.code || tc("无标题", "Untitled");
+    const href = sourceSceneUrl(item);
+    let titleNode: HTMLElement;
+    if (href !== "") {
+      const link = el("a");
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.title = title;
+      titleNode = link;
+    } else {
+      titleNode = el("span");
     }
+    titleNode.appendChild(textSpan(title, "ellips-data"));
+    titleCell.appendChild(titleNode);
+    row.appendChild(titleCell);
 
-    const date = el("span", "ssd-dp-row-date");
-    date.textContent = item.releaseDate || "—";
-    const main = el("div", "ssd-dp-row-main");
-    const title = el("div", "ssd-dp-row-title");
-    title.textContent = item.title || item.code || tc("无标题", "Untitled");
-    const meta = el("div", "ssd-dp-row-meta");
-    meta.textContent = [
-      item.code,
-      item.studio,
-      item.performers
-        .map((performer) => performer.name)
-        .filter(Boolean)
-        .join(" / "),
-    ]
-      .filter((text) => text !== "")
-      .join(" · ");
-    const tags = el("div", "ssd-dp-row-tags");
-    tags.textContent = item.tags.slice(0, 8).join(" · ");
-    main.append(title, meta, tags);
-    row.append(date, main);
+    row.appendChild(listCell("date", item.releaseDate));
+    row.appendChild(listCell("scene_code", item.code));
+    row.appendChild(listCell("duration", formatDuration(item.duration)));
 
-    if (item.releaseDate !== "" && isPreview(item, ctx.today)) {
-      const badge = el("span", "ssd-dp-row-badge");
-      badge.textContent = tc("预告", "Preview");
-      row.appendChild(badge);
-    }
+    const studioCell = el("td", "studio-data");
+    studioCell.appendChild(textSpan(item.studio, "ellips-data"));
+    row.appendChild(studioCell);
+
+    row.appendChild(
+      commaCell(
+        "performers",
+        item.performers.map((performer) => performer.name).filter((name) => name !== ""),
+      ),
+    );
+    row.appendChild(commaCell("tags", item.tags));
 
     row.addEventListener("click", () => {
       if (ctx.selecting) ctx.onToggleSelect(item);
       else ctx.onOpen(item);
     });
-    row.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      if (ctx.selecting) ctx.onToggleSelect(item);
-      else ctx.onOpen(item);
-    });
-    rows.appendChild(row);
+    tbody.appendChild(row);
   }
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  rows.appendChild(wrap);
   return rows;
 }
 

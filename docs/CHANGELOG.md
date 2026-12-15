@@ -372,6 +372,29 @@ D6/D7 的真机点击与真跨设备验证。
 实测（同一镜像、两边开关同值）：关闭态 chips `S1 No.1 Style · 39 / 本中 · 11 / Prestige · 6`、
 本中钻取 `11 部新作品 · 6 部预告 · 最新 2026-12-15`；开启态 chips `75 / 17 / 14`——均与原版逐字一致。
 
+### 第四十八轮：列表视图改为原版表格
+
+接页面分批对拍的第 ① 项差异：3.0 的列表是自造紧凑文本行，原版是 Stash 原生表格。
+
+- **DOM 换成原版那套**：`sceneRows()` 现在输出 `div.table-list.scene-table.ssd-scene-table` >
+  `table.table.table-striped.table-bordered`，表头 8 列（封面图片 / 标题 / 日期 / 工作室代码 /
+  时长 / 工作室 / 演员 / 标签）+ `th.border-row[colspan=100]`；行是 `tr`，单元格 class 与原版同名
+  （`cover_image-data` / `title-data` / …），未读行加 `ssd-row-new`。
+- **跳源站**：标题格是 `a[href=源站场景页][target=_blank][rel=noopener noreferrer]`，指向镜像里记录的
+  源站 url（实测是 `r18.dev` 的详情页）；封面格是 `a[href=javascript:void(0)]` + `img.image-thumbnail`。
+- **去掉两样东西**：列表里的「预告」角标与 `#N` 名次号——原版表格没有这两列。热门列表因此不再有排名号，
+  与 9998 一致；名次仍只在卡片角标里出现（第 ② 项处理跳号口径）。
+- **样式按原版实测值**：封面 133×100、行高 100、`td` padding `3.5px 10.5px`（封面格 0）、
+  表头 `14px/700` 居中、奇偶条纹、无内部分隔线；列最小宽 160/211/90/95/67/197/211/211，
+  表格 `min-width: 1240px` 窄屏横向滚动（实测渲染 1248px，原版 1242px）。
+- **未读底**：用 `--ssd-danger` 的淡红底 + 封面 2px 描边，对应原版 `--sx-re` 那套标记。
+- **多选勾**：画在封面左上（原版同位置），进多选态才显示。
+- **死代码**：删掉旧 flex 行样式（`.ssd-dp-row-date/-main/-title/-meta/-tags/-rank/-badge`、
+  `.ssd-dp-row .ssd-scene-card-check` 那组特例）与 `views.css` 里的 `.ssd-dp-row-rank`。
+
+实测（9999 vs 9998，同 tab 同开关）：最新页列宽逐项 160/211/94/97/67/197/211/211、行高 100、
+封面 133×100；关注页未读行 2 条淡红底；多选「已选 1 · 本页 10 项」正常。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

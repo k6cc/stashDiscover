@@ -1,97 +1,195 @@
-/* 「最新」视图的行式列表（卡片大小滑块同样作用于列表）。
-   行里给的是日期 / 标题（搜索命中高亮）/ 番号 · 工作室 · 演员 / 标签，
-   用 data-csize 控制字号与行高。 */
+/* 列表视图：向原版对齐，用 Stash 原生表格（`table.table.table-striped.table-bordered`）。
+   8 列 = 封面图片 / 标题 / 日期 / 工作室代码 / 时长 / 工作室 / 演员 / 标签；
+   行高 100px（封面 133×100）、奇偶条纹、无内部分隔线；未读行 `tr.ssd-row-new` 淡红底 + 封面描边。
+   卡片大小滑块只改标题字号。规则按「基础 → 列宽 → 字号档位 → 行状态」排，避免特异性倒挂。 */
 
-.ssd-dp-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.ssd-dp-rows.is-list .ssd-scene-table {
+  overflow-x: auto;
 }
 
-.ssd-dp-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 8px 10px;
-  background: color-mix(in srgb, var(--ssd-fg) 4%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 8px;
-}
-
-.ssd-dp-row:hover {
-  border-color: color-mix(in srgb, var(--ssd-accent) 45%, var(--ssd-border));
-}
-
-.ssd-dp-row-date {
-  flex: none;
-  width: 5.4rem;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ssd-muted);
-}
-
-.ssd-dp-row-main {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.ssd-dp-row-title {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssd-dp-row-title mark {
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-accent) 30%, transparent);
-  border-radius: 3px;
-}
-
-.ssd-dp-row-meta,
-.ssd-dp-row-tags {
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--ssd-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssd-dp-row-tags {
-  color: color-mix(in srgb, var(--ssd-muted) 80%, transparent);
-}
-
-.ssd-dp-row-badge {
-  flex: none;
-  align-self: center;
-  padding: 2px 8px;
-  font-size: 11px;
-  color: color-mix(in srgb, #facc15 85%, var(--ssd-fg));
-  border: 1px solid color-mix(in srgb, #facc15 45%, transparent);
-  border-radius: 999px;
-}
-
-/* 卡片大小三档：只改文字尺度，行高跟着走 */
-.ssd-dp-rows[data-csize="0"] .ssd-dp-row-title {
-  font-size: 13px;
-}
-
-.ssd-dp-rows[data-csize="1"] .ssd-dp-row-title {
+.ssd-dp-rows.is-list table.table {
+  width: 100%;
+  min-width: 1240px;
+  margin: 0;
   font-size: 14px;
 }
 
-.ssd-dp-rows[data-csize="2"] .ssd-dp-row-title {
+.ssd-dp-rows.is-list thead th {
+  padding: 10.5px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ssd-fg);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ssd-dp-rows.is-list thead th.border-row {
+  height: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ssd-dp-rows.is-list tbody td {
+  padding: 3.5px 10.5px;
+  vertical-align: middle;
+  border: 0;
+}
+
+/* 单行省略（原版 `span.ellips-data`） */
+.ssd-dp-rows.is-list .ellips-data {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 封面：缩略图 133×100（原版实测同尺寸），多选勾画在封面左上 */
+.ssd-dp-rows.is-list td.cover_image-data {
+  padding: 0;
+  position: relative;
+}
+
+.ssd-dp-rows.is-list td.cover_image-data a {
+  display: block;
+  line-height: 0;
+}
+
+.ssd-dp-rows.is-list .image-thumbnail {
+  width: 133px;
+  height: 100px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.ssd-dp-rows.is-list .ssd-scene-card-check {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+.ssd-dp-rows.is-list tr.is-selecting .ssd-scene-card-check {
+  display: flex;
+}
+
+/* 列宽（原版同一顺序；auto layout 下当最小宽度用） */
+.ssd-dp-rows.is-list th.cover_image-head,
+.ssd-dp-rows.is-list td.cover_image-data {
+  min-width: 160px;
+}
+
+.ssd-dp-rows.is-list th.title-head,
+.ssd-dp-rows.is-list td.title-data {
+  min-width: 211px;
+}
+
+.ssd-dp-rows.is-list th.date-head,
+.ssd-dp-rows.is-list td.date-data {
+  min-width: 90px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ssd-dp-rows.is-list th.scene_code-head,
+.ssd-dp-rows.is-list td.scene_code-data {
+  min-width: 95px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ssd-dp-rows.is-list th.duration-head,
+.ssd-dp-rows.is-list td.duration-data {
+  min-width: 67px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ssd-dp-rows.is-list th.studio-head,
+.ssd-dp-rows.is-list td.studio-data {
+  min-width: 197px;
+}
+
+.ssd-dp-rows.is-list th.performers-head,
+.ssd-dp-rows.is-list td.performers-data {
+  min-width: 211px;
+}
+
+.ssd-dp-rows.is-list th.tags-head,
+.ssd-dp-rows.is-list td.tags-data {
+  min-width: 211px;
+}
+
+/* 卡片大小三档：列表模式下只放大标题字号 */
+.ssd-dp-rows[data-csize="0"] .title-data .ellips-data {
+  font-size: 13px;
+}
+
+.ssd-dp-rows[data-csize="1"] .title-data .ellips-data {
+  font-size: 14px;
+}
+
+.ssd-dp-rows[data-csize="2"] .title-data .ellips-data {
   font-size: 16px;
 }
 
-/* 列表模式：更紧凑，去掉圆角背景感 */
-.ssd-dp-rows.is-list .ssd-dp-row {
-  padding: 4px 6px;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--ssd-border) 70%, transparent);
-  border-radius: 0;
+.ssd-dp-rows.is-list tbody tr {
+  cursor: pointer;
+}
+
+/* 条纹：原版奇数行 `rgba(92,112,128,0.15)`，偶数透明 */
+.ssd-dp-rows.is-list tbody tr:nth-child(odd) > td {
+  background: color-mix(in srgb, var(--ssd-fg) 9%, transparent);
+}
+
+.ssd-dp-rows.is-list tbody tr:hover > td {
+  background: color-mix(in srgb, var(--ssd-fg) 14%, transparent);
+}
+
+/* 未读：原版是淡红底 + 封面描边（`--sx-re` 在本版对应强调色） */
+.ssd-dp-rows.is-list tbody tr.ssd-row-new > td {
+  background: color-mix(in srgb, var(--ssd-danger) 22%, transparent);
+}
+
+.ssd-dp-rows.is-list tbody tr.ssd-row-new > td.cover_image-data {
+  outline: 2px solid color-mix(in srgb, var(--ssd-danger) 80%, transparent);
+  outline-offset: -2px;
+}
+
+.ssd-dp-rows.is-list tbody tr.is-selected > td {
+  background: color-mix(in srgb, var(--ssd-accent) 18%, transparent);
+}
+
+.ssd-dp-rows.is-list td.title-data a {
+  font-weight: 600;
+  color: var(--ssd-fg);
+  text-decoration: none;
+}
+
+.ssd-dp-rows.is-list td.title-data a:hover .ellips-data {
+  color: var(--ssd-accent);
+  text-decoration: underline;
+}
+
+/* 演员 / 标签：逗号分隔、溢出裁掉（原版 `ul.comma-list.overflowable`） */
+.ssd-dp-rows.is-list .comma-list {
+  display: block;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ssd-muted);
+  list-style: none;
+}
+
+.ssd-dp-rows.is-list .comma-list li {
+  display: inline;
+}
+
+.ssd-dp-rows.is-list .comma-list li:not(:last-child)::after {
+  content: ", ";
 }

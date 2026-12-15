@@ -259,38 +259,6 @@
   border-radius: 5px;
 }
 
-/* 列表行里的勾：与卡片同款，靠左排在日期前 */
-.ssd-dp-row .ssd-scene-card-check {
-  position: static;
-  display: none;
-  flex: none;
-  align-self: center;
-  background: color-mix(in srgb, var(--ssd-fg) 8%, transparent);
-  border-color: var(--ssd-border);
-}
-
-.ssd-dp-row.is-selecting .ssd-scene-card-check {
-  display: inline-flex;
-}
-
-.ssd-dp-row.is-selecting .ssd-scene-card-check::after {
-  border-color: var(--ssd-fg);
-}
-
-.ssd-dp-row.is-selected .ssd-scene-card-check {
-  background: var(--ssd-accent);
-  border-color: var(--ssd-accent);
-}
-
-.ssd-dp-row.is-selected .ssd-scene-card-check::after {
-  opacity: 1;
-  border-color: var(--ssd-accent-ink);
-}
-
-.ssd-dp-row.is-selected {
-  border-color: var(--ssd-accent);
-}
-
 /* 多选态不翻页（原版同款）：选中集跨页累积，这时翻页会让「已选 N 项」指向另一批 */
 .ssd-dp-page.is-selecting .ssd-dp-headrow,
 .ssd-dp-page.is-selecting .ssd-pager {

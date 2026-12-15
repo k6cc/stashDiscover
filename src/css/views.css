@@ -936,16 +936,6 @@
   color: var(--ssd-muted);
 }
 
-/* 列表模式的名次 */
-.ssd-dp-row-rank {
-  flex: none;
-  min-width: 2.6rem;
-  font-size: 12px;
-  font-weight: 700;
-  color: #c2410c;
-  font-variant-numeric: tabular-nums;
-}
-
 /* ─── 演员详情弹窗（原版 .ssd-dp-modal：共演 / 热门榜 / 总览发现演员） ──────
    760 宽、86vh 上限，头与钻取页共用 pfhead，只去掉卡片底与描边；
    动作行沿用 pfactions，场景区标题 13/700。 */

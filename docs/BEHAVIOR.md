@@ -337,6 +337,21 @@ items
 - 页数 = `max(1, ceil(total / perPage))`；请求页夹到 `1..pages`。
 - 越界不报错，直接夹取；空列表也有第 1 页。
 
+### 8.5 列表模式（列表视图的 DOM 与尺寸）
+
+第四十八轮起，列表模式渲染原版那套 Stash 原生表格，不再用自造的行：
+
+| 项 | 口径 |
+|---|---|
+| 容器 | `div.table-list.scene-table.ssd-scene-table` > `table.table.table-striped.table-bordered` |
+| 表头 | 8 列：封面图片 / 标题 / 日期 / 工作室代码 / 时长 / 工作室 / 演员 / 标签，再加一行 `th.border-row[colspan=100]`；`14px/700`、居中、padding `10.5px` |
+| 行 | `tr`（多选要用的 `ssd-dp-row` 类保留在行上）；未读行补 `ssd-row-new`（淡红底 + 封面 2px 描边） |
+| 单元格 | class 与原版同名：`cover_image-data` / `title-data` / `date-data` / `scene_code-data` / `duration-data` / `studio-data` / `performers-data` / `tags-data`；`td` padding `3.5px 10.5px`（封面格 0） |
+| 尺寸 | 封面 133×100、行高 100；列最小宽 160/211/90/95/67/197/211/211，表格 `min-width: 1240px`（窄屏横向滚动） |
+| 链接 | 标题格跳源站场景页（`target=_blank`）；封面格 `javascript:void(0)` |
+| 不画 | 「预告」角标与 `#N` 名次号（原版表格没有这两列）；名次只在卡片角标里出现 |
+| 多选 | 勾画在封面左上，进多选态才显示；点击行=打开（多选态=切换选中） |
+
 ## 9. 视图口径
 
 ### 9.1 总览
