@@ -182,7 +182,11 @@ export function createMirrorData(): DiscoverData {
       // 服务端不可达 / 还没建镜像 → 退回纯本机拼装，并标 stale（页头照实说）。
       let stale = false;
       try {
-        await pull(await mirrorDeps(), target, { scope: "perf" });
+        const deps = await mirrorDeps();
+        await pull(deps, target, { scope: "perf" });
+        // 工作室块也要一起拉：工作室 tab 的分组、chips 与钻取全吃这份数据，
+        // 只拉 perf 会让工作室视图停在上一次（原版每次刷新会把两侧都读一遍）。
+        await pull(deps, target, { scope: "studios" });
       } catch {
         stale = true;
       }

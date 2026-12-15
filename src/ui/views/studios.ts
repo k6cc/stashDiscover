@@ -13,15 +13,27 @@ function statItems(group: StudioGroup, ctx: ViewContext): readonly SceneItem[] {
   return group.items.filter((item) => !isPreview(item, ctx.today));
 }
 
-function statCount(group: StudioGroup, ctx: ViewContext): number {
-  return statItems(group, ctx).length;
+/**
+ * chips 的可见列表 = statItems 再走一遍视图过滤（去已拥有 / 去已忽略 / 标签筛选）。
+ * 原版 chip 上的数字也是过滤后的：实测 PRESTIGE 镜像 8 部已发布、chip 显示 6，
+ * 差的正是库里已经有的 ABF-397 / ABF-398。
+ */
+function statList(group: StudioGroup, ctx: ViewContext): readonly SceneItem[] {
+  return filterScenes(statItems(group, ctx), ctx);
 }
 
-function newestOf(group: StudioGroup): string {
-  return group.items[0]?.releaseDate ?? "";
+function statCount(group: StudioGroup, ctx: ViewContext): number {
+  return statList(group, ctx).length;
+}
+
+function newestOf(group: StudioGroup, ctx: ViewContext): string {
+  const sorted = [...statList(group, ctx)].sort((a, b) =>
+    a.releaseDate === b.releaseDate ? 0 : a.releaseDate < b.releaseDate ? 1 : -1,
+  );
+  return sorted[0]?.releaseDate ?? "";
 }
 function chipNode(group: StudioGroup, ctx: ViewContext): HTMLElement {
-  const unread = statItems(group, ctx).filter((item) => ctx.isFollowUnread(item));
+  const unread = statList(group, ctx).filter((item) => ctx.isFollowUnread(item));
   const chip = el("button", "ssd-dp-grpchip" + (unread.length > 0 ? " has-unread" : ""));
   chip.type = "button";
   const namewrap = el("span", "ssd-dp-grpchip-namewrap");
@@ -68,11 +80,11 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
     const na = statCount(a, ctx);
     const nb = statCount(b, ctx);
     if (nb !== na) return nb - na;
-    return newestOf(b).localeCompare(newestOf(a));
+    return newestOf(b, ctx).localeCompare(newestOf(a, ctx));
   });
   for (const group of ordered) {
     strip.appendChild(chipNode(group, ctx));
-    merged.push(...filterScenes(statItems(group, ctx), ctx).slice(0, ctx.caps.studioListCapPerStudio));
+    merged.push(...statList(group, ctx).slice(0, ctx.caps.studioListCapPerStudio));
   }
   const head = el("div", "ssd-dp-headrow");
   head.appendChild(strip);
@@ -84,4 +96,5 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
   );
   return wrap;
 }
+
 
