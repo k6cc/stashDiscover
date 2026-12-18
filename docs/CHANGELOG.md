@@ -524,6 +524,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **P3 入口/设置/胶囊**：详情弹窗按钮随 `enableDiscoverPage` 切「订阅 / 入库」（订阅默认只入队；开 `saveBackfillMeta` 时先建无文件场景再 A 型订阅）；工具栏场景批量改「订阅」；设置页增「补档」区（自动搜索/自动推送/自动关联 + 四项限额，连接/路径走 Stash 原生插件设置页）；tab 栏右侧胶囊（订阅/下载/记录 + 红点，仅下载唯一非零时 3s 轮播任务数↔速度，点击进补档落上次子 tab），宽/中/窄三档布局。
 - 口径与实现细节见 `docs/BEHAVIOR.md` §22；施工偏差见 `docs/dev/backfill-work-checklist-1218.md`。
 
+### 第五十九轮：补档页 UI 对齐发现页 + 搬 SB 卡片/列表设计
+
+按用户 2026-12-18 要求与 `docs/dev/backfill-ui-sb-style-1218.md` 清单：
+
+- **子 tab**：补档子 tab 改用发现页同款分段胶囊（复用 `views/shared.ts` 的 `subtabs()`，`.ssd-dp-tabs.ssd-dp-subtabs`）；去掉原顶部标题、自写 `.ssd-bf-tabs` 与重复胶囊。
+- **工具栏**：移除外壳对 `backfill` 隐藏工具栏的逻辑；新增 `bfSearch`，补档视图复用 `mountToolbar`（搜索 + 网格/列表 + 卡片大小），排序 / 每页 / 多选 / 标签筛选 / 数据源按 `ToolbarState` 能力开关隐藏；搜索同时过滤当前子 tab，记录页原本地搜索框移除；`toolbar.css` 补 `[hidden]` 显式隐藏规则。
+- **SB 卡片 / 列表**：重写 `ui/views/backfill.ts` 渲染层与 `css/backfill.css`：订阅三组「待推送 / 待判断 / 待搜索」、下载四组「下载中 / 暂停 / 待关联 / 失败」使用 SB 可折叠分组头（仅显示非空分组），组内按模式渲染 `.sb-cards` / `.sb-rows`；卡片含封面状态 pill、番号/搜索方式、日期或进度条、判定徽章、最佳候选凹块与操作；列表行为封面+进度条 | 详情 | 状态 | 其他徽章 | 操作，并对齐 SB 的 1100 / 759 / 640 响应式断点；记录子 tab 使用同一套 tile / row 外壳、日期分组头与分段筛选；导入 / 确认弹窗与轮询、推送 / 确认 / 重试 / 删除 / 重订阅防重、记录已读基线、胶囊逻辑保持不变。
+- **领域纯函数**：`domain/backfill.ts` 新增 `BackfillCandidate` 类型、`verdictCounts`、`bestCandidate`、`filterScenesByQuery`、`filterProgressByQuery` 并补单测；视觉变量映射到 3.0 `--ssd-*` 令牌（`color-mix` 派生半透明底/边），作用域 `.ssd-bf` / `.ssd-bf-dialog`。
+- 文档同步 `docs/BEHAVIOR.md` §22.5 / §22.6；施工清单见 `docs/dev/backfill-ui-sb-style-1218.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

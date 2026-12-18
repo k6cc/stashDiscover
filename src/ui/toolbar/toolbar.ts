@@ -46,6 +46,13 @@ export interface ToolbarState {
   selecting: boolean;
   /** 当前视图没有「排序」这个概念（总览 / 演员榜）时禁用下拉 */
   sortDisabled?: boolean;
+  /** 能力开关：补档页只留搜索 / 视图切换 / 卡片大小，其余控件隐藏 */
+  showSort?: boolean;
+  showPerPage?: boolean;
+  showSelect?: boolean;
+  showSource?: boolean;
+  /** 搜索框占位文案（补档页可覆盖） */
+  searchPlaceholder?: string;
 }
 
 export interface ToolbarEvents {
@@ -258,7 +265,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
 
   function syncSourceSelect(): void {
     if (state === null) return;
-    const sources = state.sources;
+    const sources = state.showSource === false ? [] : state.sources;
     if (sources.length < 2) {
       sourceWrap.hidden = true;
       sourceWrap.replaceChildren();
@@ -361,6 +368,12 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
         search.value = next.search;
         syncClear();
       }
+      search.placeholder =
+        next.searchPlaceholder ??
+        tc("搜索场景 / 演员 / 工作室…", "Search scenes / performers / studios…");
+      sort.hidden = next.showSort === false;
+      perPage.hidden = next.showPerPage === false;
+      selectButton.hidden = next.showSelect === false;
       sort.value = next.sort || DEFAULT_SORT;
       perPage.value = String(next.perPage || DEFAULT_PER_PAGE);
       const mode: ViewMode = next.mode || DEFAULT_MODE;

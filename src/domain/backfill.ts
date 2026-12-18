@@ -7,6 +7,24 @@ export type BackfillSubTab = "subs" | "downloads" | "history";
 export type SubGroupId = "push" | "judge" | "seek";
 export type HistoryKind = "linked" | "deleted";
 
+export interface BackfillCandidate {
+  title?: string;
+  resolution?: string;
+  size?: number;
+  seeders?: number;
+  indexer?: string;
+  freeleech?: boolean;
+  tag?: string;
+  verdict?: string;
+  score?: number;
+  infohash?: string;
+  isMagnet?: boolean;
+  prefetched?: boolean;
+  overQuota?: boolean;
+  hasContent?: boolean;
+  failed?: string[];
+}
+
 export interface BackfillScene {
   id: string;
   status?: string;
@@ -19,13 +37,21 @@ export interface BackfillScene {
   performers?: string[];
   date?: string;
   image?: string;
-  links?: string[];
+  shot?: string;
   query?: string;
+  queryKind?: string;
   error?: string;
   importError?: string;
   importFails?: number;
-  candidates?: unknown[];
-  chosen?: { hash?: string; title?: string; size?: number; resolution?: string };
+  candidates?: BackfillCandidate[];
+  chosen?: {
+    hash?: string;
+    title?: string;
+    size?: number;
+    resolution?: string;
+    seeders?: number;
+    freeleech?: boolean;
+  };
   subscribedAt?: number;
   searchedAt?: number;
   readyAt?: number;
@@ -70,6 +96,7 @@ export interface BackfillProgressRow {
   ready?: boolean;
   status?: string;
   resolution?: string;
+  release?: string;
   importError?: string;
   importFails?: number;
   error?: string;
@@ -159,6 +186,106 @@ export function groupSubscriptions(
 
 export function groupSubscriptionsForDisplay(scenes: readonly BackfillScene[]): BackfillScene[] {
   return scenes.filter((scene) => subGroupOf(scene.status) !== null);
+}
+
+/** 候选判定计数（SB 卡片 / 列表的判定徽章：通过 / 待定 / 未知 / 淘汰） */
+export function verdictCounts(scene: BackfillScene): {
+  pass: number;
+  pending: number;
+  unknown: number;
+  fail: number;
+} {
+  const out = { pass: 0, pending: 0, unknown: 0, fail: 0 };
+  for (const candidate of scene.candidates ?? []) {
+    if (candidate.verdict === "pass") out.pass += 1;
+    else if (candidate.verdict === "pending") out.pending += 1;
+    else if (candidate.verdict === "fail") out.fail += 1;
+    else out.unknown += 1;
+  }
+  return out;
+}
+
+/** 最佳候选：与 SB 同口径（pass + pending，按分数、做种倒序） */
+export function bestCandidate(
+  scene: BackfillScene,
+): { candidate: BackfillCandidate; index: number } | null {
+  const all = scene.candidates ?? [];
+  let bestIndex = -1;
+  let best: BackfillCandidate | null = null;
+  for (let index = 0; index < all.length; index += 1) {
+    const candidate = all[index];
+    if (!candidate) continue;
+    if (candidate.verdict !== "pass" && candidate.verdict !== "pending") continue;
+    if (
+      best === null ||
+      (candidate.score ?? 0) > (best.score ?? 0) ||
+      ((candidate.score ?? 0) === (best.score ?? 0) &&
+        (candidate.seeders ?? 0) > (best.seeders ?? 0))
+    ) {
+      best = candidate;
+      bestIndex = index;
+    }
+  }
+  return best === null ? null : { candidate: best, index: bestIndex };
+}
+
+function hasQuery(fields: readonly (string | undefined)[], q: string): boolean {
+  if (q === "") return true;
+  return fields.some((field) => typeof field === "string" && field.toLowerCase().includes(q));
+}
+
+/** 订阅子 tab 搜索：番号 / 标题 / 演员 / 工作室 / 日期 / 搜索词 / 候选标题 */
+export function filterScenesByQuery(
+  scenes: readonly BackfillScene[],
+  query: string,
+): BackfillScene[] {
+  const q = query.trim().toLowerCase();
+  if (q === "") return scenes.slice();
+  return scenes.filter((scene) =>
+    hasQuery(
+      [
+        scene.code,
+        scene.title,
+        scene.studio,
+        scene.date,
+        scene.query,
+        (scene.performers ?? []).join(" "),
+        scene.error,
+        scene.importError,
+        ...(scene.candidates ?? []).map((candidate) => candidate.title),
+      ],
+      q,
+    ),
+  );
+}
+
+/** 下载子 tab 搜索：种子名 / 解析标题 / 番号与关联的场景元数据 */
+export function filterProgressByQuery(
+  rows: readonly BackfillProgressRow[],
+  sceneById: Readonly<Record<string, BackfillScene>>,
+  query: string,
+): BackfillProgressRow[] {
+  const q = query.trim().toLowerCase();
+  if (q === "") return rows.slice();
+  return rows.filter((row) => {
+    const scene = sceneById[row.sceneId];
+    return hasQuery(
+      [
+        row.sceneId,
+        row.code,
+        row.name,
+        row.release,
+        row.resolution,
+        row.error,
+        row.importError,
+        scene?.code,
+        scene?.title,
+        scene?.studio,
+        (scene?.performers ?? []).join(" "),
+      ],
+      q,
+    );
+  });
 }
 
 export function sceneDisplayTitle(scene: {

@@ -767,3 +767,8 @@
   line-height: 1.5;
   color: var(--ssd-tx);
 }
+
+/* 能力开关隐藏控件时显式压掉自身 display（多选按钮/下拉曾被工具栏样式撑开） */
+.ssd-dp-toolbar [hidden] {
+  display: none !important;
+}

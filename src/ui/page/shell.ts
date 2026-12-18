@@ -453,6 +453,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   state.sortByView[state.view] = defaultSort(state.view, prefs.sort);
   state.pageByView[state.view] = restored?.page ?? 1;
+  /** 补档页搜索词（与发现页各视图的 state.search 分开，避免切 tab 串词） */
+  let bfSearch = "";
 
   const data: ViewData = options.data ?? createViewData();
   const watchdog = createWatchdog();
@@ -510,6 +512,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   const toolbar = mountToolbar({
     onSearch: (value) => {
+      if (state.view === "backfill") {
+        bfSearch = value;
+        renderContent();
+        return;
+      }
       state.search = value;
       state.pageByView[state.view] = 1;
       render();
@@ -2593,8 +2600,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.view === "studios";
     const raw = currentItemsRaw();
     const searched = raw.filter((item) => matchesQuery(item, state.search));
+    const isBf = state.view === "backfill";
     toolbar.update({
-      search: state.search,
+      search: isBf ? bfSearch : state.search,
       sort: state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
       perPage: state.perPage,
       mode: state.mode,
@@ -2607,9 +2615,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.tags,
       ),
       // 列表类视图才吃标签规则；规则仍生效时按钮不藏，否则找不到取消入口
-      showTags: state.tagButton && (tagViews || isTagActive(state.tags)),
+      showTags: !isBf && state.tagButton && (tagViews || isTagActive(state.tags)),
+      showSort: !isBf,
+      showPerPage: !isBf,
+      showSelect: !isBf,
+      showSource: !isBf,
       selecting: picker.isOn(),
-      sortDisabled: !sortable,
+      sortDisabled: isBf || !sortable,
+      ...(isBf
+        ? {
+            searchPlaceholder: tc(
+              "搜索番号 / 标题 / 演员 / 工作室…",
+              "Search code / title / performer / studio…",
+            ),
+          }
+        : {}),
     });
   }
 
@@ -2638,7 +2658,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         content.appendChild(renderTrendingView(ctx));
         break;
       case "backfill":
-        content.appendChild(renderBackfillView());
+        content.appendChild(
+          renderBackfillView({ mode: state.mode, csize: state.csize, query: bfSearch }),
+        );
         break;
       case "performers":
         content.appendChild(renderPerformersView(ctx));
@@ -3531,8 +3553,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
     host.classList.toggle("is-selecting", selecting);
-    toolbar.el.hidden =
-      state.view === "ignored" || state.view === "settings" || state.view === "backfill";
+    toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
     if (!selecting) {
       if (selectedPerfs.size > 0) selectedPerfs.clear();
       if (selectedScenes.size > 0) selectedScenes.clear();

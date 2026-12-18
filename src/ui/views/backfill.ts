@@ -3,7 +3,8 @@
  *
  * 自包含：自己取数（api/backfill.ts）、自己轮询（可见 15s，不可见停，
  * 结果连续相同降到 60s）、自己记忆上次停留的子 tab（SSD:backfillSub）。
- * 外壳只负责把本视图挂进 content（P3 再加胶囊与入口）。
+ * 外壳把发现页的工具栏状态（搜索 / 网格或列表 / 卡片大小）传进来；
+ * 子 tab 沿用发现页 `.ssd-dp-subtabs`，卡片与列表行沿用原 SB 设计。
  */
 import {
   confirmBackfill,
@@ -22,16 +23,22 @@ import {
 import { tc } from "../../core/i18n";
 import {
   SUB_GROUPS,
+  bestCandidate,
   capsuleCounts,
   downloadBucketOf,
   filterHistory,
+  filterProgressByQuery,
+  filterScenesByQuery,
   formatSize,
   formatSpeed,
   groupHistoryByDate,
   groupSubscriptions,
   historyCounts,
+  historyKeyOf,
   isAlreadySubscribed,
   sceneDisplayTitle,
+  verdictCounts,
+  type BackfillCandidate,
   type BackfillControl,
   type BackfillHistoryEntry,
   type BackfillProgressRow,
@@ -39,13 +46,22 @@ import {
   type BackfillSubTab,
   type SubGroupId,
 } from "../../domain/backfill";
+import { type CardSize, DEFAULT_CARD_SIZE, DEFAULT_MODE, type ViewMode } from "../../domain/list";
 import { readRaw, writeRaw } from "../../store/prefs-local";
-import { el } from "../dom";
 import { openDialog } from "../dialogs/base";
+import { el } from "../dom";
+import { ICONS } from "../icons";
 import { showToast } from "../toast";
+import { subtabs } from "./shared";
 
 const SUBTAB_KEY = "SSD:backfillSub";
 const HISTORY_PAGE = 50;
+
+export interface BackfillViewOptions {
+  mode?: ViewMode;
+  csize?: CardSize;
+  query?: string;
+}
 
 interface BfState {
   tab: BackfillSubTab;
@@ -54,14 +70,18 @@ interface BfState {
   control: BackfillControl;
   progress: BackfillProgressRow[];
   connError: string;
+  connOk: boolean;
   history: BackfillHistoryEntry[];
   historyKind: "all" | "linked" | "deleted";
-  historyQuery: string;
   historyShown: number;
   capsule: { sub: number; dl: number; warn: boolean };
   loading: boolean;
   error: string;
   busy: boolean;
+  mode: ViewMode;
+  csize: CardSize;
+  query: string;
+  folded: Record<string, boolean>;
 }
 
 const state: BfState = {
@@ -71,14 +91,18 @@ const state: BfState = {
   control: {},
   progress: [],
   connError: "",
+  connOk: true,
   history: [],
   historyKind: "all",
-  historyQuery: "",
   historyShown: HISTORY_PAGE,
   capsule: { sub: 0, dl: 0, warn: false },
   loading: true,
   error: "",
   busy: false,
+  mode: DEFAULT_MODE,
+  csize: DEFAULT_CARD_SIZE,
+  query: "",
+  folded: {},
 };
 
 function readTab(): BackfillSubTab {
@@ -110,6 +134,7 @@ async function refreshData(): Promise<void> {
     state.progress = progress.torrents ?? [];
     state.connError =
       progress.conn && progress.conn.ok === false ? (progress.conn.error ?? "") : "";
+    state.connOk = progress.conn ? progress.conn.ok !== false : true;
     state.history = history.items ?? [];
     const counts = status.counts ?? {};
     const cap = capsuleCounts(counts);
@@ -158,17 +183,22 @@ function onVisibility(): void {
 }
 
 /** 视图入口：外壳每次重绘都会调用；旧轮询自动收掉 */
-export function renderBackfillView(): HTMLElement {
-  if (viewHost !== null && viewHost.isConnected) {
-    viewHost.replaceChildren();
-  } else {
-    viewHost = el("div", "ssd-bf");
-  }
+export function renderBackfillView(options: BackfillViewOptions = {}): HTMLElement {
+  const nextMode = options.mode ?? DEFAULT_MODE;
+  const nextCsize = options.csize ?? DEFAULT_CARD_SIZE;
+  const nextQuery = options.query ?? "";
+  const queryChanged = nextQuery !== state.query;
+  state.mode = nextMode;
+  state.csize = nextCsize;
+  state.query = nextQuery;
+  if (queryChanged) state.historyShown = HISTORY_PAGE;
+  if (viewHost === null) viewHost = el("div", "ssd-view ssd-bf");
+  viewHost.replaceChildren();
+  const firstMount = !mounted;
   mounted = true;
-  window.clearTimeout(pollTimer);
   paint();
-  if (state.loading) void refreshData().then(schedulePoll);
-  else {
+  if (firstMount) {
+    // 离开补档页后由下一次轮询发现断连并置 mounted=false；回来时重新取数
     void refreshData().then(schedulePoll);
   }
   window.removeEventListener("visibilitychange", onVisibility);
@@ -210,131 +240,611 @@ async function runAction(fn: () => Promise<unknown>, okText?: string): Promise<v
   }
 }
 
-function btn(label: string, className: string, onClick: () => void): HTMLButtonElement {
-  const b = el("button", "ssd-bf-btn " + className);
+// ── DOM 小件（搬 SB 的 pill / badge / 按钮 / 分组头）──────────────────────────
+
+function iconSpan(icon: string, className = "sb-ico"): HTMLElement {
+  const node = el("span", className);
+  node.innerHTML = icon;
+  return node;
+}
+
+function pill(hue: string, icon: string, label: string, title = ""): HTMLElement {
+  const node = el("span", `sb-pill is-h-${hue}`);
+  if (title !== "") node.title = title;
+  if (icon !== "") node.appendChild(iconSpan(icon));
+  node.appendChild(document.createTextNode(label));
+  return node;
+}
+
+function badge(hue: string, text: string, title = ""): HTMLElement {
+  const node = el("span", `sb-badge${hue === "" ? " is-mute" : ` is-h-${hue}`}`);
+  if (title !== "") node.title = title;
+  if (text !== "") {
+    const span = el("span", "sb-badge-t");
+    span.textContent = text;
+    node.appendChild(span);
+  }
+  return node;
+}
+
+type BtnVariant = "" | "primary" | "danger";
+
+function btn(label: string, variant: BtnVariant, onClick: () => void): HTMLButtonElement {
+  const cls =
+    variant === "primary"
+      ? "sb-btn sb-btn-md"
+      : variant === "danger"
+        ? "sb-btn sb-btn-md sb-btn-ghost is-warn"
+        : "sb-btn sb-btn-md sb-btn-ghost";
+  const b = el("button", cls);
   b.type = "button";
   b.textContent = label;
+  b.disabled = state.busy;
   b.addEventListener("click", onClick);
   return b;
 }
 
-function confirmDialog(title: string, text: string, okLabel: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const body = el("div", "ssd-bf-confirm");
-    const h = el("div", "ssd-bf-confirm-title");
-    h.textContent = title;
-    const p = el("div", "ssd-bf-confirm-text");
-    p.textContent = text;
-    const row = el("div", "ssd-bf-confirm-row");
-    let done = false;
-    const dialog = openDialog({
-      label: title,
-      className: "ssd-bf-dialog",
-      body,
-      onClose: () => {
-        if (!done) resolve(false);
-      },
-    });
-    const finish = (value: boolean): void => {
-      done = true;
-      dialog.close();
-      resolve(value);
-    };
-    row.append(
-      btn(tc("取消", "Cancel"), "", () => finish(false)),
-      btn(okLabel, "danger", () => finish(true)),
-    );
-    body.append(h, p, row);
+function linkBtn(label: string, href: string): HTMLAnchorElement {
+  const link = el("a", "sb-btn sb-btn-md sb-btn-ghost");
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = label;
+  return link;
+}
+
+function iconBtn(
+  icon: string,
+  title: string,
+  onClick: () => void,
+  extraClass = "",
+  disabled = false,
+): HTMLButtonElement {
+  const b = el("button", "sb-icb" + (extraClass === "" ? "" : " " + extraClass));
+  b.type = "button";
+  b.title = title;
+  b.setAttribute("aria-label", title);
+  b.disabled = state.busy || disabled;
+  b.appendChild(iconSpan(icon));
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function groupHead(
+  foldKey: string,
+  hue: string,
+  icon: string,
+  label: string,
+  count: number,
+): HTMLElement {
+  const folded = state.folded[foldKey] === true;
+  const head = el("button", `sb-gh is-h-${hue}${folded ? " is-fold" : ""}`);
+  head.type = "button";
+  head.setAttribute("aria-expanded", folded ? "false" : "true");
+  head.append(iconSpan(icon), el("span", "sb-gh-name"), el("span", "sb-gn"));
+  const name = head.querySelector(".sb-gh-name");
+  if (name) name.textContent = label;
+  const countNode = head.querySelector(".sb-gn");
+  if (countNode) countNode.textContent = String(count);
+  head.appendChild(el("span", "sb-gh-tail"));
+  head.appendChild(iconSpan(ICONS.caretDown, "sb-gh-caret"));
+  head.addEventListener("click", () => {
+    state.folded[foldKey] = !folded;
+    paint();
   });
+  return head;
+}
+
+function listBar(meta: Node | string, actions: Node[] = []): HTMLElement {
+  const bar = el("div", "sb-listbar sb-listbar--wide");
+  const left = el("div", "sb-listbar-meta");
+  if (typeof meta === "string") {
+    const text = el("span", "sb-meta");
+    text.textContent = meta;
+    left.appendChild(text);
+  } else {
+    left.appendChild(meta);
+  }
+  bar.appendChild(left);
+  if (actions.length > 0) {
+    const right = el("div", "sb-listbar-btns");
+    right.append(...actions);
+    bar.appendChild(right);
+  }
+  return bar;
+}
+
+// ── 状态 → 徽章 / 色 / 文案（对齐 SB SMETA）────────────────────────────────
+
+interface StatusMeta {
+  hue: string;
+  icon: string;
+  zh: string;
+  en: string;
+}
+
+const SMETA: Record<string, StatusMeta> = {
+  captured: { hue: "tx3", icon: ICONS.backfill, zh: "待搜索", en: "New" },
+  searching: { hue: "bl", icon: ICONS.refresh, zh: "搜索中", en: "Searching" },
+  matched: { hue: "gr", icon: ICONS.check, zh: "有结果", en: "Found" },
+  low_confidence: { hue: "ye", icon: ICONS.edit, zh: "需确认", en: "Check" },
+  no_result: { hue: "tx3", icon: ICONS.ban, zh: "无结果", en: "No result" },
+  pushed: { hue: "bl", icon: ICONS.backfill, zh: "下载中", en: "Downloading" },
+  downloaded: { hue: "bl", icon: ICONS.backfill, zh: "待关联", en: "To link" },
+  importing: { hue: "bl", icon: ICONS.refresh, zh: "关联中", en: "Linking" },
+  imported: { hue: "gr", icon: ICONS.check, zh: "已关联", en: "Linked" },
+  missing: { hue: "re", icon: ICONS.close, zh: "任务丢失", en: "Lost" },
+  ignored: { hue: "tx3", icon: ICONS.ban, zh: "已搁置", en: "Parked" },
+  linked: { hue: "gr", icon: ICONS.check, zh: "已关联", en: "Linked" },
+  deleted: { hue: "re", icon: ICONS.ban, zh: "已删除", en: "Deleted" },
+};
+
+function metaOf(status: string | undefined, fallback = "captured"): StatusMeta {
+  return SMETA[status ?? ""] ?? SMETA[fallback] ?? (SMETA.captured as StatusMeta);
+}
+
+function statusPill(status: string | undefined, fallback = "captured"): HTMLElement {
+  const meta = metaOf(status, fallback);
+  return pill(meta.hue, meta.icon, tc(meta.zh, meta.en));
+}
+
+const SUB_HUE: Record<SubGroupId, string> = { push: "gr", judge: "ye", seek: "tx3" };
+const SUB_ICON: Record<SubGroupId, string> = {
+  push: ICONS.check,
+  judge: ICONS.edit,
+  seek: ICONS.backfill,
+};
+
+// ── 封面 / 卡片 / 行外壳 ────────────────────────────────────────────────────
+
+function mediaUrl(value: string | undefined): string {
+  const url = (value ?? "").trim();
+  return url;
+}
+
+function coverOf(options: {
+  shot: string;
+  placeholder: string;
+  pillNode: HTMLElement | null;
+  term: string;
+  termTitle?: string;
+  prog?: number | null;
+  date?: string;
+}): HTMLElement {
+  const hasProg = typeof options.prog === "number";
+  const cover = el("div", "sb-shot" + (hasProg ? " has-prog" : ""));
+  const ph = el("span", "sb-shot-ph ");
+  ph.textContent = options.placeholder || "—";
+  cover.appendChild(ph);
+  if (options.shot !== "") {
+    const img = document.createElement("img");
+    img.src = options.shot;
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.remove());
+    cover.appendChild(img);
+  }
+  if (options.pillNode !== null) cover.appendChild(options.pillNode);
+  if (options.term !== "") {
+    const code = el("span", "sb-shot-code ");
+    code.textContent = options.term;
+    if (options.termTitle) code.title = options.termTitle;
+    cover.appendChild(code);
+  }
+  if (hasProg && typeof options.prog === "number") {
+    const prog = el("div", "sb-shot-prog");
+    const fill = el("i");
+    fill.style.width = `${options.prog}%`;
+    prog.appendChild(fill);
+    cover.appendChild(prog);
+    const pct = el("span", "sb-shot-pct");
+    pct.textContent = `${options.prog}%`;
+    cover.appendChild(pct);
+  } else if (options.date) {
+    const date = el("span", "sb-shot-date ");
+    date.textContent = options.date;
+    date.title = tc("发行日期", "Release date");
+    cover.appendChild(date);
+  }
+  return cover;
+}
+
+function tile(cover: HTMLElement, body: Node[], foot: Node[]): HTMLElement {
+  const node = el("div", "sb-tile");
+  node.appendChild(cover);
+  const bodyWrap = el("div", "sb-tile-body");
+  bodyWrap.append(...body.filter((item) => item !== null));
+  node.appendChild(bodyWrap);
+  const footItems = foot.filter((item) => item !== null);
+  if (footItems.length > 0) {
+    const footWrap = el("div", "sb-tile-foot");
+    footWrap.append(...footItems);
+    node.appendChild(footWrap);
+  }
+  return node;
+}
+
+interface RowSpec {
+  shot: string;
+  code: string;
+  title: string;
+  sub: string;
+  release: string;
+  prog?: number | null;
+  state: Node | null;
+  badges: Node[];
+  actions: Node[];
+}
+
+function rowOf(spec: RowSpec): HTMLElement {
+  const row = el("div", "sb-row");
+  const shotWrap = el("div", "sb-row-shotwrap");
+  const shot = el("div", "sb-row-shot");
+  const ph = el("span", "sb-shot-ph ");
+  ph.textContent = spec.code || "—";
+  shot.appendChild(ph);
+  if (spec.shot !== "") {
+    const img = document.createElement("img");
+    img.src = spec.shot;
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.remove());
+    shot.appendChild(img);
+  }
+  shotWrap.appendChild(shot);
+  if (typeof spec.prog === "number") {
+    const bar = el("div", "sb-row-bar");
+    const fill = el("i");
+    fill.style.width = `${spec.prog}%`;
+    bar.appendChild(fill);
+    shotWrap.appendChild(bar);
+  }
+  row.appendChild(shotWrap);
+
+  const main = el("div", "sb-row-main");
+  const title = el("div", "sb-row-title ");
+  title.textContent = spec.title;
+  title.title = spec.title;
+  main.appendChild(title);
+  if (spec.sub !== "") {
+    const sub = el("div", "sb-row-sub");
+    sub.textContent = spec.sub;
+    main.appendChild(sub);
+  }
+  if (spec.release !== "") {
+    const release = el("div", "sb-row-release ");
+    release.textContent = spec.release;
+    release.title = spec.release;
+    main.appendChild(release);
+  }
+  row.appendChild(main);
+
+  if (spec.state !== null) {
+    const stateCol = el("div", "sb-row-state");
+    stateCol.appendChild(spec.state);
+    row.appendChild(stateCol);
+  }
+  if (spec.badges.length > 0) {
+    const others = el("div", "sb-row-others");
+    others.append(...spec.badges);
+    row.appendChild(others);
+  }
+  const acts = el("div", "sb-row-act");
+  acts.append(...spec.actions);
+  row.appendChild(acts);
+  return row;
+}
+
+function cardsContainer(): HTMLElement {
+  const grid = el("div", "sb-cards");
+  grid.dataset.csize = String(state.csize);
+  return grid;
+}
+
+function rowsContainer(): HTMLElement {
+  return el("div", "sb-rows");
+}
+
+function sceneSub(scene: BackfillScene): string {
+  return (
+    [(scene.performers ?? []).join(" / "), scene.date, scene.studio]
+      .filter((x) => typeof x === "string" && x !== "")
+      .join(" · ") || "—"
+  );
+}
+
+function sceneLine(scene: BackfillScene, noDate: boolean): HTMLElement {
+  const bits = [
+    (scene.performers ?? []).join(" / "),
+    noDate ? "" : (scene.date ?? ""),
+    scene.studio ?? "",
+  ].filter((x) => x !== "");
+  const line = el("div", "sb-meta" + (bits.length > 0 ? " " : ""));
+  line.textContent = bits.join(" · ") || "—";
+  return line;
+}
+
+/** 封面左下角：与 SB searchBadge 同口径（旧记录退回显示搜索词） */
+function searchBadge(scene: BackfillScene): string {
+  const q = scene.query ?? "";
+  const kind = scene.queryKind ?? "";
+  const code = scene.code ?? "";
+  if (kind === "code" || (q !== "" && q === code)) return code || q;
+  if (kind === "title") return tc("标题", "Title");
+  if (kind === "studio_perf") return tc("片商+演员", "Studio + performer");
+  if (kind === "date_perf") return tc("日期+演员", "Date + performer");
+  if (kind === "performer") return tc("演员+日期", "Performer + date");
+  if (kind === "studio") return tc("工作室+日期", "Studio + date");
+  if (q !== "") return q.length > 18 ? q.slice(0, 18) + "…" : q;
+  return code;
+}
+
+function allFree(scene: BackfillScene): boolean {
+  const list = scene.candidates ?? [];
+  return list.length > 0 && list.every((c) => c.freeleech === true);
+}
+
+function releaseBadges(candidate: BackfillCandidate, hideFree: boolean): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  if (candidate.resolution) {
+    out.push(badge("tx2", candidate.resolution, tc("分辨率", "Resolution")));
+  }
+  if (candidate.size) out.push(badge("", formatSize(candidate.size), tc("文件大小", "Size")));
+  if (candidate.seeders !== undefined) {
+    out.push(badge("", tc("做种 ", "Seeds ") + candidate.seeders, tc("做种数", "seeders")));
+  }
+  if (candidate.freeleech === true && !hideFree) {
+    out.push(
+      badge(
+        "gr",
+        tc("免比率", "Freeleech"),
+        tc(
+          "站点把这条标为免费：下载量不计入分享率",
+          "The tracker marks this freeleech: the download does not count against your ratio",
+        ),
+      ),
+    );
+  }
+  if (candidate.tag) {
+    out.push(
+      badge("or", candidate.tag, tc("标题里带着这个词", "This word appears in the release name")),
+    );
+  }
+  return out;
+}
+
+function verdictBadges(scene: BackfillScene): HTMLElement[] {
+  if ((scene.candidates ?? []).length === 0) return [];
+  const counts = verdictCounts(scene);
+  const out: HTMLElement[] = [];
+  if (counts.pass > 0) out.push(badge("gr", tc("通过 ", "Pass ") + counts.pass));
+  if (counts.pending > 0) out.push(badge("bl", tc("待定 ", "Wait ") + counts.pending));
+  if (counts.unknown > 0) out.push(badge("", tc("未知 ", "Unknown ") + counts.unknown));
+  if (counts.fail > 0) out.push(badge("re", tc("淘汰 ", "Fail ") + counts.fail));
+  return out;
+}
+
+function coverPillOf(scene: BackfillScene, fallback: string): HTMLElement | null {
+  const best = bestCandidate(scene)?.candidate;
+  if (best?.freeleech === true && !allFree(scene)) {
+    return pill(
+      "gr",
+      "",
+      tc("免比率", "Freeleech"),
+      tc(
+        "站点把这条标为免费：下载量不计入分享率",
+        "The tracker marks this freeleech: the download does not count against your ratio",
+      ),
+    );
+  }
+  if (best?.tag) return pill("or", "", best.tag);
+  return statusPill(scene.status, fallback);
 }
 
 // ── 订阅子 tab ──────────────────────────────────────────────────────────────
 
 function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
-  const card = el("div", "ssd-bf-card");
-  const title = el("div", "ssd-bf-card-title");
+  const best = bestCandidate(scene);
+  const meta = metaOf(
+    scene.status,
+    group === "judge" ? "low_confidence" : group === "push" ? "matched" : "captured",
+  );
+  const cover = coverOf({
+    shot: mediaUrl(scene.shot || scene.image),
+    placeholder: scene.code ?? "—",
+    pillNode: coverPillOf(
+      scene,
+      meta === SMETA.matched ? "matched" : group === "judge" ? "low_confidence" : "captured",
+    ),
+    term: searchBadge(scene),
+    termTitle: scene.query ?? "",
+    date: scene.date ?? "",
+  });
+  const body: Node[] = [];
+  const title = el("div", "sb-tile-title ");
   title.textContent = sceneDisplayTitle(scene);
-  const meta = el("div", "ssd-bf-card-meta");
-  meta.textContent = [
-    scene.code,
-    scene.studio,
-    scene.date,
-    (scene.performers ?? []).slice(0, 2).join(", "),
-  ]
-    .filter((x) => typeof x === "string" && x !== "")
-    .join(" · ");
-  card.append(title, meta);
-  if (scene.error) {
-    const err = el("div", "ssd-bf-card-err");
-    err.textContent = scene.error;
-    card.appendChild(err);
+  title.title = sceneDisplayTitle(scene);
+  body.push(title, sceneLine(scene, true));
+  const counts = verdictBadges(scene);
+  if (counts.length > 0) {
+    const score = el("div", "sb-score");
+    score.append(...counts);
+    body.push(score);
   }
-  const actions = el("div", "ssd-bf-card-actions");
+  if (scene.query && group === "seek") {
+    const line = el("div", "sb-meta");
+    line.textContent = tc("搜索词：", "Query: ") + scene.query;
+    line.title = scene.query;
+    body.push(line);
+  }
+  if (best) {
+    const bestBox = el("div", "sb-best");
+    const bestTitle = el("div", "sb-cand-title ");
+    bestTitle.textContent = best.candidate.title ?? "";
+    bestTitle.title = best.candidate.title ?? "";
+    const badges = el("div", "sb-row-badges");
+    badges.style.marginTop = "4px";
+    badges.append(...releaseBadges(best.candidate, allFree(scene)));
+    bestBox.append(bestTitle, badges);
+    body.push(bestBox);
+  }
+  if (scene.error) {
+    const err = el("div", "sb-meta sb-err");
+    err.textContent = scene.error;
+    body.push(err);
+  }
+
+  const foot: Node[] = [];
+  const bestIndex = best?.index ?? 0;
   if (group === "push") {
-    actions.appendChild(
+    foot.push(
       btn(tc("推送", "Push"), "primary", () => {
-        void runAction(() => pushBackfill(scene.id, 0), tc("已推送", "Pushed"));
+        void runAction(() => pushBackfill(scene.id, bestIndex), tc("已推送", "Pushed"));
       }),
     );
   } else if (group === "judge") {
-    actions.appendChild(
+    foot.push(
       btn(tc("确认", "Confirm"), "primary", () => {
-        void runAction(() => confirmBackfill(scene.id, 0), tc("已确认", "Confirmed"));
+        void runAction(() => confirmBackfill(scene.id, bestIndex), tc("已确认", "Confirmed"));
       }),
     );
   }
-  actions.appendChild(
-    btn(tc("重试", "Retry"), "", () => {
+  foot.push(
+    iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
       void runAction(() => retryBackfill(scene.id));
     }),
+    iconBtn(
+      ICONS.ban,
+      tc("删除", "Delete"),
+      () => {
+        void confirmDialog(
+          tc("删除这条订阅？", "Delete this subscription?"),
+          tc("删除后会进入「记录 · 已删除」。", "It will move to History · Deleted."),
+          tc("删除", "Delete"),
+        ).then((ok) => {
+          if (ok) void runAction(() => deleteBackfill([scene.id]), tc("已删除", "Deleted"));
+        });
+      },
+      "hv-warn",
+    ),
   );
-  actions.appendChild(
-    btn(tc("删除", "Delete"), "danger", () => {
-      void confirmDialog(
-        tc("删除这条订阅？", "Delete this subscription?"),
-        tc("删除后会进入「记录 · 已删除」。", "It will move to History · Deleted."),
-        tc("删除", "Delete"),
-      ).then((ok) => {
-        if (ok) void runAction(() => deleteBackfill([scene.id]), tc("已删除", "Deleted"));
-      });
+  return tile(cover, body, foot);
+}
+
+function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
+  const best = bestCandidate(scene);
+  const statusMeta = metaOf(
+    scene.status,
+    group === "judge" ? "low_confidence" : group === "push" ? "matched" : "captured",
+  );
+  const badges = [
+    ...verdictBadges(scene),
+    ...(best ? releaseBadges(best.candidate, allFree(scene)) : []),
+  ];
+  const bestIndex = best?.index ?? 0;
+  const actions: Node[] = [];
+  if (group === "push") {
+    actions.push(
+      iconBtn(
+        ICONS.check,
+        tc("推送", "Push"),
+        () => {
+          void runAction(() => pushBackfill(scene.id, bestIndex), tc("已推送", "Pushed"));
+        },
+        "is-acc",
+      ),
+    );
+  } else if (group === "judge") {
+    actions.push(
+      iconBtn(
+        ICONS.check,
+        tc("确认", "Confirm"),
+        () => {
+          void runAction(() => confirmBackfill(scene.id, bestIndex), tc("已确认", "Confirmed"));
+        },
+        "is-acc",
+      ),
+    );
+  }
+  actions.push(
+    iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
+      void runAction(() => retryBackfill(scene.id));
     }),
+    iconBtn(
+      ICONS.ban,
+      tc("删除", "Delete"),
+      () => {
+        void confirmDialog(
+          tc("删除这条订阅？", "Delete this subscription?"),
+          tc("删除后会进入「记录 · 已删除」。", "It will move to History · Deleted."),
+          tc("删除", "Delete"),
+        ).then((ok) => {
+          if (ok) void runAction(() => deleteBackfill([scene.id]), tc("已删除", "Deleted"));
+        });
+      },
+      "hv-warn",
+    ),
   );
-  card.appendChild(actions);
-  return card;
+  return rowOf({
+    shot: mediaUrl(scene.shot || scene.image),
+    code: scene.code ?? "",
+    title: sceneDisplayTitle(scene),
+    sub: sceneSub(scene),
+    release: best?.candidate.title ?? (scene.error || ""),
+    state: pill(statusMeta.hue, statusMeta.icon, tc(statusMeta.zh, statusMeta.en)),
+    badges,
+    actions,
+  });
 }
 
 function renderSubs(): HTMLElement {
   const wrap = el("div", "ssd-bf-panel");
-  const head = el("div", "ssd-bf-subhead");
-  const groups = groupSubscriptions(state.scenes);
-  const counts: Record<SubGroupId, number> = {
-    push: groups.push.length,
-    judge: groups.judge.length,
-    seek: groups.seek.length,
-  };
-  const summary = el("div", "ssd-bf-summary");
-  summary.textContent = SUB_GROUPS.map((g) => `${tc(g.zh, g.en)} ${counts[g.id]}`).join(" · ");
-  head.append(
-    summary,
-    btn(tc("导入", "Import"), "primary", () => {
-      void openImportDialog();
-    }),
+  const filtered = filterScenesByQuery(state.scenes, state.query);
+  const groups = groupSubscriptions(filtered);
+  const total = groups.push.length + groups.judge.length + groups.seek.length;
+  const summary = tc(
+    `待推送 ${groups.push.length} · 待判断 ${groups.judge.length} · 待搜索 ${groups.seek.length}`,
+    `Ready ${groups.push.length} · Review ${groups.judge.length} · To search ${groups.seek.length}`,
   );
-  wrap.appendChild(head);
+  wrap.appendChild(
+    listBar(summary, [
+      btn(tc("导入", "Import"), "primary", () => {
+        void openImportDialog();
+      }),
+    ]),
+  );
+  if (total === 0) {
+    const empty = el("div", "sb-empty");
+    empty.textContent =
+      state.query.trim() !== ""
+        ? tc("没有匹配的条目", "No matching items")
+        : tc("还没有订阅", "No subscriptions yet");
+    wrap.appendChild(empty);
+    return wrap;
+  }
   for (const group of SUB_GROUPS) {
     const items = groups[group.id];
-    const section = el("section", "ssd-bf-group");
-    const h = el("div", "ssd-bf-group-head");
-    h.textContent = `${tc(group.zh, group.en)} · ${items.length}`;
-    section.appendChild(h);
-    if (items.length === 0) {
-      const empty = el("div", "ssd-bf-empty");
-      empty.textContent = tc("暂无", "Nothing here");
-      section.appendChild(empty);
-    } else {
-      const list = el("div", "ssd-bf-cards");
-      for (const scene of items) list.appendChild(subCard(scene, group.id));
-      section.appendChild(list);
+    if (items.length === 0) continue;
+    const section = el("section", "sb-group");
+    section.appendChild(
+      groupHead(
+        `subs:${group.id}`,
+        SUB_HUE[group.id],
+        SUB_ICON[group.id],
+        tc(group.zh, group.en),
+        items.length,
+      ),
+    );
+    if (state.folded[`subs:${group.id}`] !== true) {
+      if (state.mode === "list") {
+        const list = rowsContainer();
+        for (const scene of items) list.appendChild(subRow(scene, group.id));
+        section.appendChild(list);
+      } else {
+        const list = cardsContainer();
+        for (const scene of items) list.appendChild(subCard(scene, group.id));
+        section.appendChild(list);
+      }
     }
     wrap.appendChild(section);
   }
@@ -431,106 +941,73 @@ async function openImportDialog(): Promise<void> {
   void load();
 }
 
+function confirmDialog(title: string, text: string, okLabel: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const body = el("div", "ssd-bf-confirm");
+    const h = el("div", "ssd-bf-confirm-title");
+    h.textContent = title;
+    const p = el("div", "ssd-bf-confirm-text");
+    p.textContent = text;
+    const row = el("div", "ssd-bf-confirm-row");
+    let done = false;
+    const dialog = openDialog({
+      label: title,
+      className: "ssd-bf-dialog",
+      body,
+      onClose: () => {
+        if (!done) resolve(false);
+      },
+    });
+    const finish = (value: boolean): void => {
+      done = true;
+      dialog.close();
+      resolve(value);
+    };
+    row.append(
+      btn(tc("取消", "Cancel"), "", () => finish(false)),
+      btn(okLabel, "danger", () => finish(true)),
+    );
+    body.append(h, p, row);
+  });
+}
+
 // ── 下载子 tab ──────────────────────────────────────────────────────────────
 
-function renderDownloads(): HTMLElement {
-  const wrap = el("div", "ssd-bf-panel");
-  if (state.connError !== "") {
-    const err = el("div", "ssd-bf-empty ssd-bf-err");
-    err.textContent = tc("下载器连接失败：", "Downloader error: ") + state.connError;
-    wrap.appendChild(err);
-  }
-  const buckets: {
-    downloading: BackfillProgressRow[];
-    paused: BackfillProgressRow[];
-    awaiting: BackfillProgressRow[];
-    failed: BackfillProgressRow[];
-  } = { downloading: [], paused: [], awaiting: [], failed: [] };
-  let totalSpeed = 0;
-  for (const row of state.progress) {
-    totalSpeed += Number(row.dlspeed) || 0;
-    const bucket = downloadBucketOf(row);
-    if (bucket === "paused") buckets.paused.push(row);
-    else if (bucket === "awaiting") buckets.awaiting.push(row);
-    else if (bucket === "failed" || bucket === "missing") buckets.failed.push(row);
-    else buckets.downloading.push(row);
-  }
-  const summary = el("div", "ssd-bf-summary");
-  summary.textContent = tc(
-    `下载中 ${buckets.downloading.length} · 暂停 ${buckets.paused.length} · 待关联 ${buckets.awaiting.length} · 失败 ${buckets.failed.length}`,
-    `Downloading ${buckets.downloading.length} · Paused ${buckets.paused.length} · To link ${buckets.awaiting.length} · Failed ${buckets.failed.length}`,
-  );
-  const speed = el("div", "ssd-bf-speed");
-  speed.textContent = tc("总速度 ", "Speed ") + formatSpeed(totalSpeed);
-  wrap.append(summary, speed);
-  const groups: [string, string, BackfillProgressRow[]][] = [
-    ["downloading", tc("下载中", "Downloading"), buckets.downloading],
-    ["paused", tc("暂停", "Paused"), buckets.paused],
-    ["awaiting", tc("待关联", "To link"), buckets.awaiting],
-    ["failed", tc("失败 / 任务丢失", "Failed / lost"), buckets.failed],
-  ];
-  for (const [id, label, rows] of groups) {
-    const section = el("section", "ssd-bf-group");
-    const h = el("div", "ssd-bf-group-head");
-    h.textContent = `${label} · ${rows.length}`;
-    section.appendChild(h);
-    if (rows.length === 0) {
-      const empty = el("div", "ssd-bf-empty");
-      empty.textContent = tc("暂无", "Nothing here");
-      section.appendChild(empty);
-    } else {
-      const list = el("div", "ssd-bf-cards");
-      for (const row of rows) list.appendChild(downloadCard(id, row));
-      section.appendChild(list);
-    }
-    wrap.appendChild(section);
-  }
-  return wrap;
-}
+const DL_GROUPS: readonly {
+  id: string;
+  hue: string;
+  icon: string;
+  zh: string;
+  en: string;
+}[] = [
+  { id: "downloading", hue: "bl", icon: ICONS.backfill, zh: "下载中", en: "Downloading" },
+  { id: "paused", hue: "ye", icon: ICONS.edit, zh: "暂停", en: "Paused" },
+  { id: "awaiting", hue: "bl", icon: ICONS.check, zh: "待关联", en: "To link" },
+  { id: "failed", hue: "re", icon: ICONS.close, zh: "失败 / 任务丢失", en: "Failed / lost" },
+];
 
-function downloadCard(bucket: string, row: BackfillProgressRow): HTMLElement {
-  const card = el("div", "ssd-bf-card");
-  const title = el("div", "ssd-bf-card-title");
-  title.textContent = row.name || row.code || row.sceneId;
+const PAUSED_STATES = new Set(["pausedDL", "pausedUP", "stoppedDL", "stoppedUP"]);
+
+function pctOf(row: BackfillProgressRow): number {
   const pct = Math.round((Number(row.progress) || 0) * 100);
-  const meta = el("div", "ssd-bf-card-meta");
-  meta.textContent = [
-    row.code,
-    row.resolution,
-    formatSize(row.size),
-    bucket === "downloading" ? `${pct}% · ${formatSpeed(row.dlspeed)}` : "",
-    row.importError || row.error || "",
-  ]
-    .filter((x) => x !== "")
-    .join(" · ");
-  card.append(title, meta);
-  const actions = el("div", "ssd-bf-card-actions");
-  if (bucket === "failed") {
-    actions.appendChild(
-      btn(tc("重试", "Retry"), "", () => {
-        void runAction(() => retryBackfill(row.sceneId));
-      }),
-    );
-  }
-  actions.appendChild(
-    btn(tc("删除", "Delete"), "danger", () => {
-      void confirmDialog(
-        tc("删除并移除种子？", "Delete and remove torrent?"),
-        tc(
-          "确认后会同时从下载器移除这个种子，并写入「记录 · 已删除」。",
-          "The torrent is removed from the downloader and the row moves to History · Deleted.",
-        ),
-        tc("删除", "Delete"),
-      ).then((ok) => {
-        if (ok) void runAction(() => deleteBackfill([row.sceneId]), tc("已删除", "Deleted"));
-      });
-    }),
-  );
-  card.appendChild(actions);
-  return card;
+  return Math.max(0, Math.min(100, pct));
 }
 
-// ── 记录子 tab ──────────────────────────────────────────────────────────────
+function fmtEta(eta: number | undefined): string {
+  const seconds = Number(eta) || 0;
+  if (seconds <= 0) return "—";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
+  return `${(seconds / 86400).toFixed(1)}d`;
+}
+
+function fmtDay(ms: number | undefined): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 function fmtAt(ms: number): string {
   if (!ms) return "—";
@@ -539,119 +1016,413 @@ function fmtAt(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function historyRow(entry: BackfillHistoryEntry): HTMLElement {
-  const row = el("div", "ssd-bf-hist" + (entry.kind === "deleted" ? " deleted" : ""));
-  const main = el("div", "ssd-bf-hist-main");
-  const title = el("div", "ssd-bf-hist-title");
-  title.textContent = sceneDisplayTitle({
+function dlStatePill(row: BackfillProgressRow, bucket: string): HTMLElement {
+  if (bucket === "failed") {
+    const meta = metaOf(row.state === "missing" ? "missing" : "missing");
+    if (row.importError || row.importFails) {
+      return pill("re", ICONS.close, tc("关联失败", "Link failed"));
+    }
+    if (row.state === "missing") return pill(meta.hue, meta.icon, tc("任务丢失", "Lost"));
+    return pill("re", ICONS.close, tc("失败", "Failed"));
+  }
+  if (bucket === "awaiting") return pill("bl", ICONS.backfill, tc("待关联", "To link"));
+  if (bucket === "paused") return pill("ye", ICONS.edit, tc("已暂停", "Paused"));
+  switch (row.state) {
+    case "queuedDL":
+      return pill("bl", ICONS.backfill, tc("排队中", "Queued"));
+    case "forcedMetaDL":
+    case "metaDL":
+      return pill("bl", ICONS.refresh, tc("取元数据", "Metadata"));
+    case "checkingDL":
+    case "checkingResumeData":
+    case "allocating":
+    case "moving":
+      return pill("tx2", ICONS.refresh, tc("校验中", "Checking"));
+    case "stalledDL":
+      return pill("ye", ICONS.edit, tc("无进度", "No progress"));
+    default:
+      return pill("bl", ICONS.backfill, tc("下载中", "Downloading"));
+  }
+}
+
+function dlBadgeList(row: BackfillProgressRow, bucket: string): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const ready = bucket === "awaiting";
+  if (!ready) {
+    out.push(
+      badge("bl", `${pctOf(row)}%`, tc(`已下载 ${pctOf(row)}%`, `${pctOf(row)}% downloaded`)),
+    );
+  }
+  if (row.resolution) out.push(badge("tx2", row.resolution, tc("分辨率", "Resolution")));
+  if (row.size) out.push(badge("", formatSize(row.size), tc("文件大小", "Size")));
+  if (!ready && (Number(row.dlspeed) || 0) > 0) {
+    out.push(badge("", formatSpeed(row.dlspeed), tc("下载速度", "Speed")));
+  }
+  if (!ready && (Number(row.eta) || 0) > 0) {
+    out.push(badge("", fmtEta(row.eta), tc("预计剩余", "Time left")));
+  }
+  if (row.seeders !== undefined) {
+    out.push(badge("", tc("做种 ", "Seeds ") + row.seeders, tc("做种数", "seeders")));
+  }
+  const at = ready ? Number(row.readyAt || row.pushedAt || 0) : Number(row.pushedAt || 0);
+  const day = fmtDay(at);
+  if (day !== "") {
+    out.push(
+      badge(
+        "",
+        day,
+        (ready ? tc("进入待关联：", "Ready: ") : tc("进入下载：", "Added: ")) + fmtAt(at),
+      ),
+    );
+  }
+  return out;
+}
+
+function downloadDelete(row: BackfillProgressRow): () => void {
+  return () => {
+    void confirmDialog(
+      tc("删除并移除种子？", "Delete and remove torrent?"),
+      tc(
+        "确认后会同时从下载器移除这个种子，并写入「记录 · 已删除」。",
+        "The torrent is removed from the downloader and the row moves to History · Deleted.",
+      ),
+      tc("删除", "Delete"),
+    ).then((ok) => {
+      if (ok) void runAction(() => deleteBackfill([row.sceneId]), tc("已删除", "Deleted"));
+    });
+  };
+}
+
+function downloadCard(
+  row: BackfillProgressRow,
+  bucket: string,
+  scene: BackfillScene | undefined,
+): HTMLElement {
+  const pct = pctOf(row);
+  const cover = coverOf({
+    shot: mediaUrl(row.shot || scene?.shot || scene?.image),
+    placeholder: row.code ?? "—",
+    pillNode: dlStatePill(row, bucket),
+    term: searchBadge(scene ?? { id: row.sceneId }),
+    termTitle: row.name ?? "",
+    prog: bucket === "awaiting" ? null : pct,
+    date: scene?.date ?? "",
+  });
+  const body: Node[] = [];
+  const title = el("div", "sb-tile-title ");
+  const head = scene?.title || row.code || row.name || row.sceneId;
+  title.textContent = head;
+  title.title = head;
+  body.push(title);
+  if (row.name) {
+    const name = el("div", "sb-meta ");
+    name.textContent = row.name;
+    name.title = row.name;
+    body.push(name);
+  }
+  const badges = el("div", "sb-score");
+  badges.append(...dlBadgeList(row, bucket));
+  body.push(badges);
+  if (row.error || row.importError) {
+    const fail = el("div", "sb-fail");
+    fail.textContent = row.importError || row.error || "";
+    fail.title = row.importError || row.error || "";
+    body.push(fail);
+  }
+  const foot: Node[] = [];
+  if (bucket === "failed") {
+    foot.push(
+      iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
+        void runAction(() => retryBackfill(row.sceneId));
+      }),
+    );
+  }
+  foot.push(iconBtn(ICONS.ban, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
+  return tile(cover, body, foot);
+}
+
+function downloadRow(
+  row: BackfillProgressRow,
+  bucket: string,
+  scene: BackfillScene | undefined,
+): HTMLElement {
+  const pct = pctOf(row);
+  const titleText = scene?.title || row.code || row.name || row.sceneId;
+  const actions: Node[] = [];
+  if (bucket === "failed") {
+    actions.push(
+      iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
+        void runAction(() => retryBackfill(row.sceneId));
+      }),
+    );
+  }
+  actions.push(iconBtn(ICONS.ban, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
+  return rowOf({
+    shot: mediaUrl(row.shot || scene?.shot || scene?.image),
+    code: row.code ?? "",
+    title: titleText,
+    sub: "",
+    release: row.importError || row.error || row.release || row.name || "",
+    prog: bucket === "awaiting" ? null : pct,
+    state: dlStatePill(row, bucket),
+    badges: dlBadgeList(row, bucket),
+    actions,
+  });
+}
+
+function renderDownloads(): HTMLElement {
+  const wrap = el("div", "ssd-bf-panel");
+  const sceneById: Record<string, BackfillScene> = {};
+  for (const scene of state.scenes) sceneById[scene.id] = scene;
+  const rows = filterProgressByQuery(state.progress, sceneById, state.query);
+  const buckets: Record<string, BackfillProgressRow[]> = {
+    downloading: [],
+    paused: [],
+    awaiting: [],
+    failed: [],
+  };
+  let totalSpeed = 0;
+  for (const row of rows) {
+    totalSpeed += Number(row.dlspeed) || 0;
+    const bucket = downloadBucketOf(row);
+    if (bucket === "missing" || bucket === "failed") buckets.failed?.push(row);
+    else buckets[bucket]?.push(row);
+  }
+  const conn = el("span", "sb-conn" + (state.connOk ? " is-ok" : " is-bad"));
+  conn.appendChild(el("span", "sb-dot"));
+  const connText = el("span", "sb-conn-text");
+  connText.textContent = state.connOk
+    ? tc("下载器已连接", "Downloader connected")
+    : tc("下载器连接失败：", "Downloader error: ") + (state.connError || "—");
+  conn.appendChild(connText);
+
+  const summary = tc(
+    `下载中 ${buckets.downloading?.length ?? 0} · 暂停 ${buckets.paused?.length ?? 0} · 待关联 ${buckets.awaiting?.length ?? 0} · 失败 ${buckets.failed?.length ?? 0} · 总速度 ${formatSpeed(totalSpeed)}`,
+    `Downloading ${buckets.downloading?.length ?? 0} · Paused ${buckets.paused?.length ?? 0} · To link ${buckets.awaiting?.length ?? 0} · Failed ${buckets.failed?.length ?? 0} · Speed ${formatSpeed(totalSpeed)}`,
+  );
+  const meta = el("div", "sb-listbar-meta");
+  meta.append(conn, textMeta(summary));
+  wrap.appendChild(listBar(meta));
+
+  const total = rows.length;
+  if (total === 0) {
+    const empty = el("div", "sb-empty");
+    empty.textContent =
+      state.query.trim() !== ""
+        ? tc("没有匹配的条目", "No matching items")
+        : tc("没有下载任务", "No downloads");
+    wrap.appendChild(empty);
+    return wrap;
+  }
+  for (const group of DL_GROUPS) {
+    const items = buckets[group.id] ?? [];
+    if (items.length === 0) continue;
+    const section = el("section", "sb-group");
+    section.appendChild(
+      groupHead(
+        `downloads:${group.id}`,
+        group.hue,
+        group.icon,
+        tc(group.zh, group.en),
+        items.length,
+      ),
+    );
+    if (state.folded[`downloads:${group.id}`] === true) {
+      wrap.appendChild(section);
+      continue;
+    }
+    if (state.mode === "list") {
+      const list = rowsContainer();
+      for (const row of items) list.appendChild(downloadRow(row, group.id, sceneById[row.sceneId]));
+      section.appendChild(list);
+    } else {
+      const list = cardsContainer();
+      for (const row of items)
+        list.appendChild(downloadCard(row, group.id, sceneById[row.sceneId]));
+      section.appendChild(list);
+    }
+    wrap.appendChild(section);
+  }
+  return wrap;
+}
+
+function textMeta(text: string): HTMLElement {
+  const node = el("span", "sb-meta");
+  node.textContent = text;
+  return node;
+}
+
+// ── 记录子 tab ──────────────────────────────────────────────────────────────
+
+function historyTitle(entry: BackfillHistoryEntry): string {
+  return sceneDisplayTitle({
     code: entry.code,
     title: entry.title,
-    id: entry.sceneId,
+    id: entry.sceneId || historyKeyOf(entry),
   });
-  const meta = el("div", "ssd-bf-hist-meta");
-  meta.textContent = [
-    entry.kind === "linked" ? tc("已关联", "Linked") : tc("已删除", "Deleted"),
-    entry.code,
-    entry.studio,
-    (entry.performers ?? []).join(", "),
-    formatSize(entry.size),
-    entry.resolution,
-    entry.release,
-    fmtAt(entry.at),
-    entry.deletedFrom ? tc("删除前：", "From: ") + entry.deletedFrom : "",
-  ]
-    .filter((x) => typeof x === "string" && x !== "")
-    .join(" · ");
-  main.append(title, meta);
-  row.appendChild(main);
-  const actions = el("div", "ssd-bf-hist-actions");
+}
+
+function historySub(entry: BackfillHistoryEntry): string {
+  return (
+    [(entry.performers ?? []).join(" / "), entry.date, entry.studio]
+      .filter((x) => typeof x === "string" && x !== "")
+      .join(" · ") || "—"
+  );
+}
+
+function historyBadges(entry: BackfillHistoryEntry): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  if (entry.resolution) out.push(badge("tx2", entry.resolution, tc("分辨率", "Resolution")));
+  if (entry.size) out.push(badge("", formatSize(entry.size), tc("文件大小", "Size")));
+  const day = fmtDay(entry.at);
+  if (day !== "") out.push(badge("", day, fmtAt(entry.at)));
+  if (entry.deletedFrom) {
+    out.push(badge("tx3", tc("删除前：", "From: ") + entry.deletedFrom));
+  }
+  return out;
+}
+
+function historyActions(entry: BackfillHistoryEntry): Node[] {
+  const actions: Node[] = [];
   if (entry.kind === "linked" && entry.sceneId) {
-    const link = el("a", "ssd-bf-btn");
-    link.href = "/scene/" + encodeURIComponent(entry.sceneId);
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.textContent = tc("打开场景", "Open scene");
-    actions.appendChild(link);
+    actions.push(
+      linkBtn(tc("打开场景", "Open scene"), "/scene/" + encodeURIComponent(entry.sceneId)),
+    );
   } else if (entry.kind === "deleted") {
     const dup = isAlreadySubscribed(entry, state.scenes);
     const again = btn(tc("重新订阅", "Resubscribe"), "primary", () => {
       if (dup) return;
       void runAction(() => resubscribeBackfill(entry), tc("已重新订阅", "Resubscribed"));
     });
-    again.disabled = dup;
+    again.disabled = state.busy || dup;
     again.title = dup ? tc("已在订阅中", "Already subscribed") : "";
-    actions.appendChild(again);
+    actions.push(again);
   }
-  row.appendChild(actions);
-  return row;
+  return actions;
+}
+
+function historyCover(entry: BackfillHistoryEntry): HTMLElement {
+  const kind = entry.kind === "linked" ? "linked" : "deleted";
+  const meta = metaOf(kind);
+  return coverOf({
+    shot: mediaUrl(entry.image),
+    placeholder: entry.code ?? "—",
+    pillNode: pill(meta.hue, meta.icon, tc(meta.zh, meta.en)),
+    term: entry.code ?? "",
+    date: entry.date ?? "",
+  });
+}
+
+function historyCard(entry: BackfillHistoryEntry): HTMLElement {
+  const body: Node[] = [];
+  const title = el("div", "sb-tile-title ");
+  title.textContent = historyTitle(entry);
+  title.title = historyTitle(entry);
+  body.push(title, textMeta(historySub(entry)));
+  if (entry.release) {
+    const release = el("div", "sb-meta ");
+    release.textContent = entry.release;
+    release.title = entry.release;
+    body.push(release);
+  }
+  const badges = historyBadges(entry);
+  if (badges.length > 0) {
+    const score = el("div", "sb-score");
+    score.append(...badges);
+    body.push(score);
+  }
+  return tile(historyCover(entry), body, historyActions(entry));
+}
+
+function historyRow(entry: BackfillHistoryEntry): HTMLElement {
+  const kind = entry.kind === "linked" ? "linked" : "deleted";
+  const meta = metaOf(kind);
+  return rowOf({
+    shot: mediaUrl(entry.image),
+    code: entry.code ?? "",
+    title: historyTitle(entry),
+    sub: historySub(entry),
+    release: entry.release ?? "",
+    state: pill(meta.hue, meta.icon, tc(meta.zh, meta.en)),
+    badges: historyBadges(entry),
+    actions: historyActions(entry),
+  });
 }
 
 function renderHistory(): HTMLElement {
   const wrap = el("div", "ssd-bf-panel");
   const counts = historyCounts(state.history);
-  const bar = el("div", "ssd-bf-hist-bar");
+  const bar = el("div", "sb-listbar");
+  const seg = el("div", "sb-seg");
   const segments: [string, "all" | "linked" | "deleted", string, number][] = [
     ["all", "all", tc("全部", "All"), counts.all],
     ["linked", "linked", tc("已关联", "Linked"), counts.linked],
     ["deleted", "deleted", tc("已删除", "Deleted"), counts.deleted],
   ];
   for (const [key, kind, label, n] of segments) {
-    const b = btn(`${label} ${n}`, state.historyKind === kind ? "on" : "", () => {
+    const b = el("button", "sb-segb" + (state.historyKind === kind ? " is-on" : ""));
+    b.type = "button";
+    b.dataset.kind = key;
+    b.append(document.createTextNode(label + " "), el("b"));
+    const strong = b.querySelector("b");
+    if (strong) strong.textContent = String(n);
+    b.addEventListener("click", () => {
       state.historyKind = kind;
       state.historyShown = HISTORY_PAGE;
       paint();
     });
-    b.dataset.kind = key;
-    bar.appendChild(b);
+    seg.appendChild(b);
   }
-  if (state.history.length >= 6) {
-    const input = document.createElement("input");
-    input.type = "search";
-    input.className = "ssd-bf-search";
-    input.placeholder = tc(
-      "搜索番号 / 标题 / 演员 / 工作室",
-      "Search code / title / performer / studio",
-    );
-    input.value = state.historyQuery;
-    input.addEventListener("input", () => {
-      state.historyQuery = input.value;
-      state.historyShown = HISTORY_PAGE;
-      paint();
-    });
-    bar.appendChild(input);
-  }
+  bar.appendChild(seg);
   wrap.appendChild(bar);
-  const filtered = filterHistory(state.history, state.historyKind, state.historyQuery);
+
+  const filtered = filterHistory(state.history, state.historyKind, state.query);
   if (filtered.length === 0) {
-    const empty = el("div", "ssd-bf-empty");
-    empty.textContent = tc("还没有记录", "No history yet");
+    const empty = el("div", "sb-empty");
+    empty.textContent =
+      state.history.length === 0
+        ? tc("还没有记录", "No history yet")
+        : tc("没有匹配的条目", "No matching items");
     wrap.appendChild(empty);
     return wrap;
   }
   const shown = filtered.slice(0, state.historyShown);
   for (const group of groupHistoryByDate(shown)) {
-    const section = el("section", "ssd-bf-group");
-    const h = el("div", "ssd-bf-group-head");
-    h.textContent = group.label;
-    section.appendChild(h);
-    const list = el("div", "ssd-bf-hist-list");
-    for (const entry of group.items) list.appendChild(historyRow(entry));
-    section.appendChild(list);
+    const section = el("section", "sb-group");
+    section.appendChild(
+      groupHead(`history:${group.label}`, "tx3", ICONS.calendar, group.label, group.items.length),
+    );
+    if (state.folded[`history:${group.label}`] === true) {
+      wrap.appendChild(section);
+      continue;
+    }
+    if (state.mode === "list") {
+      const list = rowsContainer();
+      for (const entry of group.items) list.appendChild(historyRow(entry));
+      section.appendChild(list);
+    } else {
+      const list = cardsContainer();
+      for (const entry of group.items) list.appendChild(historyCard(entry));
+      section.appendChild(list);
+    }
     wrap.appendChild(section);
   }
   if (filtered.length > shown.length) {
-    const more = btn(
-      tc(
-        `显示更多（还有 ${filtered.length - shown.length} 条）`,
-        `Show more (${filtered.length - shown.length} left)`,
+    const moreWrap = el("div", "ssd-bf-more");
+    moreWrap.appendChild(
+      btn(
+        tc(
+          `显示更多（还有 ${filtered.length - shown.length} 条）`,
+          `Show more (${filtered.length - shown.length} left)`,
+        ),
+        "",
+        () => {
+          state.historyShown += HISTORY_PAGE;
+          paint();
+        },
       ),
-      "",
-      () => {
-        state.historyShown += HISTORY_PAGE;
-        paint();
-      },
     );
-    wrap.appendChild(more);
+    wrap.appendChild(moreWrap);
   }
   return wrap;
 }
@@ -670,36 +1441,31 @@ function paint(): void {
   const host = viewHost;
   if (host === null) return;
   host.replaceChildren();
-  const head = el("div", "ssd-bf-head");
-  const h1 = el("div", "ssd-bf-title");
-  h1.textContent = tc("补档", "Backfill");
-  const capsule = el("div", "ssd-bf-capsule");
-  const parts: string[] = [];
-  if (state.capsule.sub > 0) parts.push(tc("订阅 ", "Subs ") + state.capsule.sub);
-  if (state.capsule.dl > 0) parts.push(tc("下载 ", "DL ") + state.capsule.dl);
-  if (parts.length > 0) capsule.textContent = parts.join(" · ");
-  capsule.hidden = parts.length === 0;
-  head.append(h1, capsule);
-  const tabs = el("div", "ssd-bf-tabs");
-  const tabDefs: [BackfillSubTab, string][] = [
-    ["subs", tc("订阅", "Subscriptions")],
-    ["downloads", tc("下载", "Downloads")],
-    ["history", tc("记录", "History")],
-  ];
-  for (const [id, label] of tabDefs) {
-    const b = btn(label, state.tab === id ? "on" : "", () => setTab(id));
-    b.dataset.tab = id;
-    tabs.appendChild(b);
-  }
-  host.append(head, tabs);
+
+  const head = el("div", "ssd-dp-headrow");
+  head.appendChild(
+    subtabs<BackfillSubTab>(
+      [
+        { id: "subs", label: tc("订阅", "Subscriptions") },
+        { id: "downloads", label: tc("下载", "Downloads") },
+        { id: "history", label: tc("记录", "History") },
+      ],
+      state.tab,
+      setTab,
+    ),
+  );
+  host.appendChild(head);
+
   if (state.error !== "") {
-    const err = el("div", "ssd-bf-empty ssd-bf-err");
+    const err = el("div", "sb-empty sb-err");
     err.textContent = tc("读取失败：", "Load failed: ") + state.error;
-    err.appendChild(
+    const retryWrap = el("div", "ssd-bf-more");
+    retryWrap.appendChild(
       btn(tc("重试", "Retry"), "", () => {
         void refreshData();
       }),
     );
+    err.appendChild(retryWrap);
     host.appendChild(err);
     return;
   }

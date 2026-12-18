@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  bestCandidate,
   capsuleCounts,
   downloadBucketOf,
   filterHistory,
+  filterProgressByQuery,
+  filterScenesByQuery,
   formatSize,
   formatSpeed,
   groupHistoryByDate,
@@ -11,6 +14,7 @@ import {
   historyDateBucket,
   isAlreadySubscribed,
   subGroupOf,
+  verdictCounts,
 } from "../../../src/domain/backfill";
 
 describe("补档 · 订阅分组", () => {
@@ -120,5 +124,66 @@ describe("补档 · 下载与胶囊", () => {
     expect(formatSpeed(1024 * 1024 * 150)).toBe("150 MB/s");
     expect(formatSize(0)).toBe("—");
     expect(formatSize(1024 ** 3 * 2.5)).toBe("2.5 GB");
+  });
+});
+
+describe("补档 · 卡片与列表派生", () => {
+  const scene = {
+    id: "src:tpdb:abc",
+    code: "ABC-123",
+    title: "Sunset Drive",
+    studio: "Studio X",
+    performers: ["Alice", "Bob"],
+    date: "2026-01-02",
+    query: "ABC-123",
+    candidates: [
+      { title: "fail one", verdict: "fail", score: 9 },
+      { title: "pending low", verdict: "pending", score: 4, seeders: 2 },
+      { title: "pass low seed", verdict: "pass", score: 8, seeders: 1 },
+      { title: "pass high seed", verdict: "pass", score: 8, seeders: 5 },
+      { title: "unknown one", verdict: "" },
+    ],
+  };
+
+  it("verdictCounts 四档计数", () => {
+    expect(verdictCounts(scene)).toEqual({ pass: 2, pending: 1, unknown: 1, fail: 1 });
+    expect(verdictCounts({ id: "empty" })).toEqual({ pass: 0, pending: 0, unknown: 0, fail: 0 });
+  });
+
+  it("bestCandidate 在 pass/pending 中按分数、做种倒序", () => {
+    const best = bestCandidate(scene);
+    expect(best?.index).toBe(3);
+    expect(best?.candidate.title).toBe("pass high seed");
+    expect(bestCandidate({ id: "none", candidates: [{ title: "x", verdict: "fail" }] })).toBeNull();
+  });
+
+  it("filterScenesByQuery 覆盖番号、演员、候选标题与错误", () => {
+    expect(filterScenesByQuery([scene], "").length).toBe(1);
+    expect(filterScenesByQuery([scene], "abc-123").length).toBe(1);
+    expect(filterScenesByQuery([scene], "bob").length).toBe(1);
+    expect(filterScenesByQuery([scene], "pass low").length).toBe(1);
+    expect(filterScenesByQuery([scene], "nope")).toEqual([]);
+  });
+
+  it("filterProgressByQuery 同时匹配任务字段与关联场景元数据", () => {
+    const rows = [
+      {
+        sceneId: "src:tpdb:abc",
+        name: "Some.Release.1080p",
+        release: "Release Title",
+        state: "downloading",
+      },
+      { sceneId: "other", name: "Other.Release", state: "pausedDL" },
+    ];
+    const byId = { "src:tpdb:abc": scene };
+    expect(filterProgressByQuery(rows, byId, "")).toHaveLength(2);
+    expect(filterProgressByQuery(rows, byId, "1080p").map((r) => r.sceneId)).toEqual([
+      "src:tpdb:abc",
+    ]);
+    expect(filterProgressByQuery(rows, byId, "alice").map((r) => r.sceneId)).toEqual([
+      "src:tpdb:abc",
+    ]);
+    expect(filterProgressByQuery(rows, byId, "other").map((r) => r.sceneId)).toEqual(["other"]);
+    expect(filterProgressByQuery(rows, byId, "zzz")).toEqual([]);
   });
 });
