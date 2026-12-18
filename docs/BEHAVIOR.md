@@ -711,3 +711,47 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 开启：页头 `558/124`、总览 `101 位演员 · 932 人次`、演员卡 `逢沢みゆ 61 / 北岡果林 54`、
 chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新作品 · 最新 2027-01-12 / 共 75 部`——与原版逐字一致。
 
+
+## 22. 补档（订阅 / 下载 / 记录）
+
+### 22.1 定位与数据目录
+
+- SceneBackfill（SB 1.3.2）并入 3.0，**默认 SB 不存在**、不迁 9999 旧数据、不做跨插件层。
+- 服务端数据目录：`plugin-data/stashDiscover/backfill/`（`state.json`、`history.json`、`locks/`）；引擎设 `PLUGIN_ID="stashDiscover"`、`DATA_SUBDIR="backfill"`。
+- 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` / `downloaderCategory` 共用。
+- 自动化开关与限额存服务端 control（`backfill_control`）：`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
+
+### 22.2 两类订阅与状态机
+
+- **A 型**（库内无文件场景）：主键为 Stash `sceneId`，沿用 SB merge 链路写 `sb_merge_to` / `sb_merge_at`；存量无文件场景不自动进订阅，需在补档「订阅」页点「导入」手动勾选（`backfill_import_scan` / `backfill_import`），仅扫描、不自动全库 capture。
+- **B 型**（源站订阅，发现页开启时详情弹窗/批量「订阅」产生）：主键 `src:<host>:<remoteId>`，`state["subs"]` 存快照，同一份工作记录落 `state["scenes"]` 复用引擎链路；下载完成后按番号/标题在 Stash 查新场景并 `sceneUpdate` 回填 title/date/code/studio/performers/urls，**不 merge、不写 `sb_merge_to`**；封面图不写入 Stash。
+- 状态机：
+  - 订阅：待搜索（`captured`/`no_result`）→ 搜索中 → 待判断（`low_confidence`）→ 待推送（`matched`）→ 移入下载；
+  - 下载：下载中（`pushed`/`importing`）→ 待关联（`downloaded`）→ 关联成功 → 记录·已关联；
+  - 任意活动态删除（`backfill_delete`）→ 记录·已删除，并尝试从下载器摘种子（`delete_files=False`）；
+  - 取消/搁置（parked）不写入记录。
+- 发现页开关对按钮的影响：开 →「订阅」（默认只入内嵌队列；全局 `saveBackfillMeta` 开启时先走现有入库预览建无文件场景再按 A 型订阅）；关 →「入库」（原流程不变）。工具栏场景批量同理改「订阅 / 批量订阅」。
+
+### 22.3 限额、退避与关联
+
+- 限额由引擎 tick 消耗 `maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；失败任务按引擎既有退避重试，失败/任务丢失在下载组展示错误并标红点（`capsule.warn`），不混入胶囊数字。
+- 下载完成后由 `backfill_progress` / tick 调 `subs.link_ready()` 扫新场景回填；未找到保持「待关联」等待下次重试，不主动触发 Stash 扫描。
+- 记录只收终态：`history.json` 由 `history.append_history` 追加、`trim` 到最多 1000 条循环删最旧、原子写；字段含 kind（linked/deleted）、title/code/studio/performers/size/resolution/release、at、sceneId 或 host+remoteId、deletedFrom、torrentRemoved 等；**不存「待关联」**。删除行「重新订阅」经 `backfill_resubscribe` 做防重（B 型按 `src:host:remoteId`，A 型按 `sceneId`）。
+
+### 22.4 胶囊与三档布局
+
+- 口径：订阅 = 第一个非零组（待推送 → 待判断 → 待搜索）；下载 = 第一个非零组（待关联 → 下载中）；记录 = 上次看过记录页后新增的已关联条数（基线 `SSD:backfillHistSeen` 存最新已关联 `at`，打开记录子 tab 即推进）。红点为任务丢失/下载失败告警。
+- 仅下载组是唯一非零组（订阅、记录均为 0）时，胶囊每 3 秒在「任务数 ↔ 下载速度」间轮播；速度取 `backfill_progress.torrents[].dlspeed` 之和（短文本）。
+- 布局：宽屏「补档」tab 与右侧胶囊同时显示；中屏（761–1100px）隐藏胶囊，把三组数值压进「补档」tab 文案；窄屏（≤760px）tab 栏 4 列网格、胶囊为第 8 格，三组全 0 时只显示「补档」文案；tab 栏显示胶囊不撑高。
+- 点击胶囊进入补档页，落在上次离开补档时的子 tab（`SSD:backfillSub`），无记录落「订阅」。不按组直达。
+
+### 22.5 前端轮询与记录页展示
+
+- 补档视图可见时 15s 刷新 `status/list/progress/history`，页面隐藏停轮询，结果连续相同两次降到 60s。
+- 记录页参照 Downloads Toolkit History：分段筛选（全部/已关联/已删除+计数）、搜索框（记录 ≥6 条出现）、日期分组（今天/昨天/近 7 天/月份）、每页 50 + 显示更多；已关联行打开 Stash 场景，已删除行「重新订阅」（已在订阅中则置灰提示）。
+
+### 22.6 与 SB 原版的已知有意差异
+
+- SB 原「搁置 / parked」tab 删除；库里无文件场景改由「订阅」页「导入」手动导入；原「待处理」更名「订阅」；「记录」为新增（仅终态）；发现页胶囊为原 SB 统计栏的简化版（只显示订阅/下载/记录）。
+- 设置页只承载自动化开关与限额；连接/路径等 yml 项由 Stash 原生插件设置页显示。
+

@@ -514,6 +514,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 `lint` 仍为 0 error / 57 warning，`typecheck`、`build`、335 个单测、`ruff` + 66 个 py 单测全绿。
 行为零变化。
 
+### 第五十八轮：SceneBackfill 并入 3.0（补档 tab / 引擎内嵌 / 入口与设置 / 胶囊）
+
+按 `docs/dev/backfill-integration-plan-1215.md` 第 3 版定稿，分 B → P1 → P2 → P3 → P4 施工：
+
+- **B 构建**：`build.mjs` 增拷 `backend/**` 与 `assets/**`，`selfCheck` 按 `architecture.md` §6.1 重写（入口注入版本、顶层白名单、禁 `__pycache__`/`tests/` 等）；`dev-install.mjs` 清 `dest/backend` 子树后逐文件拷贝；`zip.mjs` 按 dist 目录树打包。
+- **P1 后端**：新建 `backend/backfill/`：`engine.py`（SB 1.3.2 原样内嵌 + 头部适配：数据目录 `plugin-data/stashDiscover/backfill/`、yml 键名映射、版本从入口取、`src:` 搜索分支）、`history.py`（终态记录、1000 条环形裁剪、原子写）、`subs.py`（B 型订阅 `src:<host>:<remoteId>`、下载后扫新场景回填元数据，不 merge 不写 `sb_merge_to`）、`ops.py`（`backfill_*` / `task` / `progress` 分发）、`ticker.py`（常驻进程）；入口 `stashDiscover.py` 懒加载分发；yml 增三项 task 与 8 项补档设置 + `saveBackfillMeta`；`tests/python/test_backfill.py` 覆盖胶囊口径、记录裁剪、订阅/重订阅、删除写记录、list、yml tasks 一致。
+- **P2 补档页 UI**：新增一级 tab「补档」（热门之后、发现演员之前，`ICONS.backfill`）；`ui/views/backfill.ts` 含「订阅 / 下载 / 记录」三子 tab、导入弹窗（库内无文件场景勾选/全选/已订阅置灰）、推送/确认/重试/删除、下载分组与速度、记录筛选/搜索(≥6 条)/日期分组/每页 50/重新订阅防重、可见 15s 轮询（不可见停、连续相同降到 60s）；新增 `domain/backfill.ts`、`api/backfill.ts`、`css/backfill.css` 与前端单测。
+- **P3 入口/设置/胶囊**：详情弹窗按钮随 `enableDiscoverPage` 切「订阅 / 入库」（订阅默认只入队；开 `saveBackfillMeta` 时先建无文件场景再 A 型订阅）；工具栏场景批量改「订阅」；设置页增「补档」区（自动搜索/自动推送/自动关联 + 四项限额，连接/路径走 Stash 原生插件设置页）；tab 栏右侧胶囊（订阅/下载/记录 + 红点，仅下载唯一非零时 3s 轮播任务数↔速度，点击进补档落上次子 tab），宽/中/窄三档布局。
+- 口径与实现细节见 `docs/BEHAVIOR.md` §22；施工偏差见 `docs/dev/backfill-work-checklist-1218.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。
