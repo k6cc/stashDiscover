@@ -1492,6 +1492,17 @@ def run_plugin_operation(payload):
             result = dict(base)
             result.update(do_sync_fetch(args, gql=_server_gql(payload)) or {})
             return result
+        if mode.startswith("backfill_") or mode == "task":
+            # 补档引擎懒加载：没装/没启用补档功能的实例不付 import 代价。
+            entry_dir = os.path.dirname(os.path.abspath(__file__))
+            pkg_parent = os.path.dirname(entry_dir)
+            if pkg_parent not in sys.path:
+                sys.path.insert(0, pkg_parent)
+            from backend.backfill import ops as backfill_ops
+
+            result = dict(base)
+            result.update(backfill_ops.run(payload, PLUGIN_VERSION) or {})
+            return result
         handler = OP_HANDLERS.get(mode)
         if handler is None:
             return dict(base, ok=False, error="Unknown mode: %s" % mode)

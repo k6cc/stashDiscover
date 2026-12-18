@@ -1,0 +1,92 @@
+"""Backfill history (记录) storage.
+
+Only terminal states land here: kind "linked" (已关联) or "deleted" (已删除).
+The list is capped at HISTORY_LIMIT entries; oldest are dropped on append.
+"""
+
+import json
+import os
+import time
+
+from . import engine
+
+HISTORY_LIMIT = 1000
+
+
+def history_path(ctx):
+    return os.path.join(engine.data_dir(ctx), "history.json")
+
+
+def load_history(ctx):
+    path = history_path(ctx)
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as e:  # noqa: BLE001 - unreadable history behaves like empty
+        engine.log_warn("history unreadable, starting fresh: %s" % e)
+        return []
+    if isinstance(data, dict):
+        data = data.get("items")
+    if not isinstance(data, list):
+        return []
+    return [row for row in data if isinstance(row, dict)]
+
+
+def save_history(ctx, items):
+    path = history_path(ctx)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items[-HISTORY_LIMIT:], f, ensure_ascii=False, indent=1)
+    for attempt in range(6):
+        try:
+            os.replace(tmp, path)
+            return
+        except OSError as e:
+            if attempt == 5 or getattr(e, "winerror", 0) not in (5, 32):
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
+def append_history(ctx, entry):
+    """Append one terminal entry; keeps at most HISTORY_LIMIT rows."""
+    items = load_history(ctx)
+    items.append(entry)
+    if len(items) > HISTORY_LIMIT:
+        items = items[-HISTORY_LIMIT:]
+    save_history(ctx, items)
+    return entry
+
+
+def history_entry(kind, rec_or_snapshot, **extra):
+    """Build a history row from a state record or a source snapshot."""
+    src = rec_or_snapshot or {}
+    now_ms = int(time.time() * 1000)
+    entry = {
+        "kind": kind,
+        "at": now_ms,
+        "host": src.get("host") or "",
+        "remoteId": src.get("remoteId")
+        or (src.get("id") if str(src.get("id") or "").startswith("src:") else ""),
+        "sceneId": "" if str(src.get("id") or "").startswith("src:") else str(src.get("id") or ""),
+        "code": src.get("code") or "",
+        "title": src.get("title") or "",
+        "studio": src.get("studio") or "",
+        "performers": list(src.get("performers") or []),
+        "date": src.get("date") or "",
+        "image": src.get("image") or "",
+        "links": list(src.get("links") or []),
+        "size": int(src.get("size") or 0),
+        "resolution": src.get("resolution") or "",
+        "release": src.get("release") or ((src.get("chosen") or {}).get("title") or ""),
+        "subscribedAt": int(src.get("subscribedAt") or 0),
+        "readyAt": int(src.get("readyAt") or 0),
+        "linkedAt": 0,
+        "deletedFrom": "",
+        "torrentRemoved": False,
+    }
+    if kind == "linked":
+        entry["linkedAt"] = now_ms
+    entry.update(extra)
+    return entry

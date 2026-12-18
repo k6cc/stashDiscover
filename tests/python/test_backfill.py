@@ -1,0 +1,272 @@
+"""补档引擎已随 3.0 内嵌：入口分发、记录裁剪、重新订阅、任务声明的契约测试。"""
+
+import io
+import re
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from support import MANIFEST, ROOT, load_backend
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+class BackfillDispatchTests(unittest.TestCase):
+    def setUp(self):
+        self.backend = load_backend("9.9.9")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def _payload(self, mode, **args):
+        return {"server_connection": {}, "args": {"mode": mode, **args}}
+
+    def test_engine_imports_from_dist_layout(self):
+        from backend.backfill import engine, ops
+
+        self.assertIn("bootstrap", engine.OPS)
+        self.assertTrue(callable(ops.run))
+        self.assertEqual(engine.DATA_SUBDIR, "backfill")
+
+    def test_version_injected_into_engine(self):
+        from backend.backfill import engine, ops
+
+        with mock.patch.object(engine, "load_state", return_value={"control": {}}):
+            with mock.patch.object(engine, "data_dir", return_value=self.tmp.name):
+                ops.run(self._payload("backfill_control"), "9.9.9")
+        self.assertEqual(engine.PLUGIN_VERSION, "9.9.9")
+
+    def test_control_defaults_all_off(self):
+        from backend.backfill import engine, ops
+
+        with mock.patch.object(engine, "data_dir", return_value=self.tmp.name):
+            out = ops.run(self._payload("backfill_control"), "9.9.9")
+        ctrl = out["control"]
+        self.assertFalse(ctrl["autoSearch"])
+        self.assertFalse(ctrl["autoPush"])
+        self.assertFalse(ctrl["autoImport"])
+
+    def test_config_key_mapping(self):
+        from backend.backfill import engine
+
+        cfg = engine._normalize_config(
+            {
+                "downloaderType": "qB",
+                "downloaderPassword": "secret",
+                "downloaderUrl": "http://qb:8080",
+            }
+        )
+        self.assertEqual(cfg["downloader"], "qB")
+        self.assertEqual(cfg["downloaderKey"], "secret")
+        self.assertEqual(cfg["downloaderUrl"], "http://qb:8080")
+        cfg2 = engine._normalize_config({"downloader": "motrix", "downloaderKey": "k"})
+        self.assertEqual(cfg2["downloader"], "motrix")
+        self.assertEqual(cfg2["downloaderKey"], "k")
+
+    def test_entry_dispatches_backfill_mode(self):
+        from backend.backfill import ops
+
+        captured = {}
+
+        def fake_run(payload, version):
+            captured["version"] = version
+            return {"autoSearch": False}
+
+        with mock.patch.object(ops, "run", side_effect=fake_run):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                result = self.backend.run_plugin_operation(self._payload("backfill_control"))
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["autoSearch"])
+        self.assertEqual(captured["version"], "9.9.9")
+
+    def test_unknown_backfill_mode_returns_error_not_raise(self):
+        result = self.backend.run_plugin_operation(self._payload("backfill_nope"))
+        self.assertFalse(result["ok"])
+        self.assertIn("Unknown backfill mode", result["error"])
+
+    def test_unknown_task_is_reported(self):
+        result = self.backend.run_plugin_operation(
+            {"server_connection": {}, "args": {"mode": "task", "task": "Nope"}}
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("Unknown backfill task", result["error"])
+
+
+class BackfillStateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch("backend.backfill.engine.data_dir", return_value=self.tmp.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        from backend.backfill import engine
+
+        self.engine = engine
+        self.ctx = engine.Ctx({"server_connection": {}, "args": {}})
+
+    def test_history_trimmed_to_1000_oldest_dropped(self):
+        from backend.backfill import history
+
+        for i in range(1005):
+            history.append_history(self.ctx, {"kind": "deleted", "at": i, "sceneId": str(i)})
+        items = history.load_history(self.ctx)
+        self.assertEqual(len(items), 1000)
+        self.assertEqual(items[0]["at"], 5)
+        self.assertEqual(items[-1]["at"], 1004)
+
+    def test_subscribe_b_type_and_duplicate_skip(self):
+        from backend.backfill import engine, subs
+
+        st = engine.load_state(self.ctx)
+        item = {
+            "host": "tpdb",
+            "remoteId": "abc",
+            "code": "ABC-123",
+            "title": "Some Title",
+            "performers": ["Alice"],
+            "links": ["https://example.com/1"],
+        }
+        out = subs.subscribe(self.ctx, st, [item])
+        key = "src:tpdb:abc"
+        self.assertEqual(out["added"], [key])
+        self.assertIn(key, st["scenes"])
+        self.assertEqual(st["scenes"][key]["status"], "captured")
+        self.assertIn(key, st["subs"])
+        # 重复订阅被跳过
+        again = subs.subscribe(self.ctx, st, [item])
+        self.assertEqual(again["added"], [])
+        self.assertEqual(again["skipped"][0]["reason"], "already")
+
+    def test_b_type_search_terms_from_snapshot(self):
+        from backend.backfill import engine
+
+        terms = engine.search_terms(
+            {
+                "code": "ABC-123",
+                "title": "Some Title",
+                "date": "2026-01-02",
+                "studio": {"name": "Studio X"},
+                "performers": [{"name": "Alice"}],
+            }
+        )
+        self.assertEqual(terms[0], ("code", "ABC-123"))
+
+    def test_delete_writes_history_and_resubscribe_dedupes(self):
+        from backend.backfill import engine, history, ops, subs
+
+        st = engine.load_state(self.ctx)
+        subs.subscribe(self.ctx, st, [{"host": "tpdb", "remoteId": "r1", "code": "R-1"}])
+        engine.save_state(self.ctx, st)
+
+        args = self.ctx.args
+        args.update({"ids": ["src:tpdb:r1"]})
+        res = ops.do_delete(self.ctx)
+        self.assertEqual(res["removed"], ["src:tpdb:r1"])
+        items = history.load_history(self.ctx)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["kind"], "deleted")
+        self.assertEqual(items[0]["deletedFrom"], "待搜索")
+        self.assertFalse(items[0]["torrentRemoved"])
+
+        # 重新订阅：第一次成功，第二次因已在订阅中而置灰
+        args.clear()
+        args["item"] = items[0]
+        first = ops.do_resubscribe(self.ctx)
+        self.assertTrue(first["ok"])
+        second = ops.do_resubscribe(self.ctx)
+        self.assertFalse(second["ok"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(second["message"], "已在订阅中")
+
+    def test_capsule_takes_first_nonzero_group(self):
+        from backend.backfill import engine, ops
+
+        st = engine.load_state(self.ctx)
+        st["scenes"] = {
+            "1": {"id": "1", "status": "matched"},
+            "2": {"id": "2", "status": "low_confidence"},
+            "3": {"id": "3", "status": "captured"},
+            "4": {"id": "4", "status": "downloaded"},
+            "5": {"id": "5", "status": "pushed"},
+        }
+        engine.save_state(self.ctx, st)
+        with mock.patch.object(self.ctx, "gql", return_value={"configuration": {"plugins": {}}}):
+            out = ops.do_status(self.ctx)
+        self.assertEqual(out["counts"]["push"], 1)
+        self.assertEqual(out["counts"]["judge"], 1)
+        self.assertEqual(out["counts"]["seek"], 1)
+        # 订阅 = 第一个非零组（待推送 1）；下载 = 待关联优先于下载中（1）
+        self.assertEqual(out["capsule"]["sub"], 1)
+        self.assertEqual(out["capsule"]["dl"], 1)
+        self.assertFalse(out["capsule"]["warn"])
+
+    def test_list_returns_scenes_and_subs(self):
+        from backend.backfill import engine, ops
+
+        st = engine.load_state(self.ctx)
+        st["scenes"] = {
+            "src:tpdb:z": {"id": "src:tpdb:z", "status": "captured", "title": "Z"},
+            "7": {"id": "7", "status": "matched", "title": "Seven"},
+        }
+        st["subs"] = {"src:tpdb:z": {"host": "tpdb", "remoteId": "z"}}
+        engine.save_state(self.ctx, st)
+        with mock.patch.object(self.ctx, "gql", return_value={"configuration": {"plugins": {}}}):
+            out = ops.do_list(self.ctx)
+        ids = {r["id"] for r in out["scenes"]}
+        self.assertEqual(ids, {"src:tpdb:z", "7"})
+        self.assertIn("src:tpdb:z", out["subs"])
+
+    def test_history_returns_newest_first(self):
+        from backend.backfill import history, ops
+
+        history.append_history(self.ctx, {"kind": "linked", "at": 100})
+        history.append_history(self.ctx, {"kind": "deleted", "at": 200})
+        out = ops.do_history(self.ctx)
+        self.assertEqual([r["at"] for r in out["items"]], [200, 100])
+        self.assertEqual(out["total"], 2)
+
+    def test_subscribe_a_type_scene_id(self):
+        from backend.backfill import engine, ops
+
+        scene = {
+            "id": "42",
+            "title": "A scene",
+            "code": "A-42",
+            "performers": [{"name": "Bob"}],
+            "studio": {"name": "S"},
+            "paths": {"screenshot": "/x.jpg"},
+            "stash_ids": [],
+            "tags": [],
+        }
+        gql = mock.Mock(
+            return_value={"findScenes": {"scenes": [scene]}, "configuration": {"plugins": {}}}
+        )
+        self.ctx.args["items"] = [{"sceneId": "42"}]
+        with mock.patch.object(self.ctx, "gql", gql):
+            out = ops.do_subscribe(self.ctx)
+        self.assertIn("42", out["added"])
+        st = engine.load_state(self.ctx)
+        self.assertEqual(st["scenes"]["42"]["status"], "captured")
+        self.assertEqual(st["scenes"]["42"]["src"], "A")
+
+
+class BackfillManifestTests(unittest.TestCase):
+    def test_yml_tasks_match_ops_tasks(self):
+        from backend.backfill import ops
+
+        text = Path(MANIFEST).read_text(encoding="utf-8")
+        block = text.split("tasks:", 1)[1].split("\nui:", 1)[0]
+        names = re.findall(r'^\s{2}- name:\s*"([^"]+)"', block, re.M)
+        tasks = re.findall(r"^\s+task:\s*(\w+)", block, re.M)
+        self.assertEqual(len(names), 3)
+        self.assertEqual(len(tasks), 3)
+        self.assertEqual(tasks, list(ops.TASKS))
+        self.assertTrue(all(m == "task" for m in re.findall(r"^\s+mode:\s*(\w+)", block, re.M)))
+
+
+if __name__ == "__main__":
+    unittest.main()

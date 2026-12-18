@@ -23,6 +23,16 @@ export interface Settings {
   preferredBox: string;
   codeDedupe: boolean;
   enableDiscoverPage: boolean;
+  // 补档（SceneBackfill 并入）：引擎自有设置；与上方的 downloader*/whisparr* 同名项复用同一份
+  pipeline: string;
+  indexer: string;
+  indexerUrl: string;
+  indexerApiKey: string;
+  netTimeout: string;
+  whisparrStashRoot: string;
+  savePath: string;
+  stashPath: string;
+  saveBackfillMeta: boolean;
 }
 
 const STRING_KEYS = [
@@ -39,6 +49,14 @@ const STRING_KEYS = [
   "whisparrUrl",
   "whisparrApiKey",
   "preferredBox",
+  "pipeline",
+  "indexer",
+  "indexerUrl",
+  "indexerApiKey",
+  "netTimeout",
+  "whisparrStashRoot",
+  "savePath",
+  "stashPath",
 ] as const satisfies readonly (keyof Settings)[];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -59,6 +77,16 @@ export const DEFAULT_SETTINGS: Settings = {
   codeDedupe: false,
   // yml 默认开：装上去就该有发现页
   enableDiscoverPage: true,
+  pipeline: "",
+  indexer: "",
+  indexerUrl: "",
+  indexerApiKey: "",
+  netTimeout: "",
+  whisparrStashRoot: "",
+  savePath: "",
+  stashPath: "",
+  // 默认关：订阅默认只入补档队列，不建库内无文件场景
+  saveBackfillMeta: false,
 };
 
 /** 布尔开关：true/"true"/1 为真，false/"false"/0 为假，缺失用默认值 */
@@ -83,5 +111,6 @@ export function normalizeSettings(raw: unknown): Settings {
   }
   out.codeDedupe = toBool(map.codeDedupe, DEFAULT_SETTINGS.codeDedupe);
   out.enableDiscoverPage = toBool(map.enableDiscoverPage, DEFAULT_SETTINGS.enableDiscoverPage);
+  out.saveBackfillMeta = toBool(map.saveBackfillMeta, DEFAULT_SETTINGS.saveBackfillMeta);
   return out;
 }

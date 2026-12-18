@@ -65,12 +65,65 @@ settings:
     displayName: "Discover page"
     description: 'Master switch: off = no nav entry, no page, no follow notifications. Performer/studio Discover tabs are unaffected. To only hide the nav button, untick "Discover" in Settings → Interface → Menu Items. Refresh to apply.'
     type: BOOLEAN
+  pipeline:
+    displayName: "Backfill: Fill Mode (self / whisparr)"
+    description: "self: search with an indexer and push to a downloader. whisparr: hand the scene to Whisparr v3. Empty = self."
+    type: STRING
+  indexer:
+    displayName: "Backfill: Indexer (jackett / prowlarr)"
+    description: "self mode. Pick the one the URL and key below belong to."
+    type: STRING
+  indexerUrl:
+    displayName: "Backfill: Indexer URL"
+    description: "Jackett (port 9117) or Prowlarr (port 9696) base URL. Use the host IP in Docker, not localhost."
+    type: STRING
+  indexerApiKey:
+    displayName: "Backfill: Indexer API Key"
+    description: "API key of the indexer above."
+    type: STRING
+  netTimeout:
+    displayName: "Backfill: Network Timeout (seconds)"
+    description: "Indexer search and torrent prefetch timeout. Leave empty for 120; max 600."
+    type: STRING
+  whisparrStashRoot:
+    displayName: "Backfill: Whisparr Stash Root"
+    description: "Whisparr mode: the Stash-side path that maps to Whisparr's root folder, so finished files can be scanned."
+    type: STRING
+  savePath:
+    displayName: "Backfill: Downloader Save Path"
+    description: "Save path passed to the downloader when pushing. Leave empty for /downloads."
+    type: STRING
+  stashPath:
+    displayName: "Backfill: Stash-side Download Path"
+    description: "The path above as seen by Stash (when the downloader and Stash mount it differently). Empty = same as the save path."
+    type: STRING
+  saveBackfillMeta:
+    displayName: "Backfill: Save metadata-only scene on subscribe"
+    description: "Off: subscribing (and batch subscribe) only queues the backfill entry. On: also creates a metadata-only Stash scene through the existing import preview; its metadata is filled in after the file is linked. Default off."
+    type: BOOLEAN
 
 exec:
   - python
   - "{pluginDir}/stashDiscover.py"
 
 interface: raw
+
+tasks:
+  - name: "Backfill: Tick"
+    description: "One round of backfill automation (auto search / auto push / auto link, whichever switches are on)."
+    defaultArgs:
+      mode: task
+      task: BackfillTick
+  - name: "Backfill: Search"
+    description: "Backfill search pass: search queued subscriptions and screen candidates."
+    defaultArgs:
+      mode: task
+      task: BackfillSearch
+  - name: "Backfill: Link"
+    description: "Backfill link pass: link finished downloads to Stash scenes and fill their metadata."
+    defaultArgs:
+      mode: task
+      task: BackfillImport
 
 ui:
   javascript:
