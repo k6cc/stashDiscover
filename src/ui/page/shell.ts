@@ -10,7 +10,16 @@ import { initPlugin } from "../../api/maintenance";
 import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
+import {
+  fetchBackfillHistory,
+  fetchBackfillList,
+  fetchBackfillProgress,
+  fetchBackfillStatus,
+  subscribeBackfill,
+} from "../../api/backfill";
+import { formatSpeed } from "../../domain/backfill";
 import { readSettings } from "../../api/settings";
+import { readRaw } from "../../store/prefs-local";
 import { ownedSceneKeys, performerCreate } from "../../api/stash";
 import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
@@ -122,6 +131,7 @@ import type {
   SettingsPatch,
   ViewContext,
 } from "../views/context";
+import { renderBackfillView } from "../views/backfill";
 import { renderFollowView } from "../views/follow";
 import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
@@ -573,6 +583,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   selRead.addEventListener("click", () => batchReadSelected());
   selImport.addEventListener("click", () => {
     if (state.view === "performers") void batchImportSelected();
+    else if (discoverPageEnabled()) void batchSubscribeScenes();
     else void batchImportScenes();
   });
   selIgnore.addEventListener("click", () => batchIgnoreSelected());
@@ -603,8 +614,120 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   const content = el("div", "ssd-dp-content");
+  const capsule = el("button", "ssd-dp-capgroup");
+  capsule.type = "button";
+  const capSub = el("span", "ssd-dp-cap-grp");
+  const capDl = el("span", "ssd-dp-cap-grp");
+  const capRec = el("span", "ssd-dp-cap-grp");
+  const capDot = el("span", "ssd-dp-cap-dot");
+  const capLabel = el("span", "ssd-dp-cap-label");
+  capLabel.textContent = tc("补档", "Backfill");
+  capsule.append(capSub, capDl, capRec, capDot, capLabel);
+  capSub.hidden = true;
+  capDl.hidden = true;
+  capRec.hidden = true;
+  capDot.hidden = true;
+  capLabel.hidden = true;
+  capsule.hidden = true;
+  capsule.title = tc("打开补档", "Open Backfill");
+  capsule.addEventListener("click", () => setView("backfill"));
+  const tabbar = el("div", "ssd-dp-tabbar");
+  tabbar.append(tabs, capsule);
+  const bfTabCap = el("span", "ssd-dp-tab-cap");
+  tabButtons.get("backfill")?.appendChild(bfTabCap);
   toolbar.mountSelbar(selbar);
-  host.append(header.el, tabs, toolbar.el, content);
+  host.append(header.el, tabbar, toolbar.el, content);
+
+  // ── 补档胶囊（原 SB 统计栏简化版）──────────────────────────────────────
+  const bfCap = {
+    sub: 0,
+    dl: 0,
+    rec: 0,
+    tasks: 0,
+    speed: 0,
+    warn: false,
+    onlyDl: false,
+    rotate: false,
+  };
+  let bfCapTimer = 0;
+  let bfRotateTimer = 0;
+
+  function paintBackfillCapsule(): void {
+    const any = bfCap.sub + bfCap.dl + bfCap.rec > 0;
+    const onlyDl = bfCap.onlyDl;
+    capSub.hidden = bfCap.sub <= 0;
+    capSub.textContent = tc("订阅 ", "Subs ") + bfCap.sub;
+    capDl.hidden = bfCap.dl <= 0 && !onlyDl;
+    capDl.textContent = onlyDl
+      ? bfCap.rotate
+        ? tc("下载中 · ", "") + formatSpeed(bfCap.speed)
+        : tc("任务 ", "Tasks ") + bfCap.tasks
+      : tc("下载 ", "DL ") + bfCap.dl;
+    capRec.hidden = bfCap.rec <= 0;
+    capRec.textContent = tc("记录 ", "New ") + bfCap.rec;
+    capDot.hidden = !bfCap.warn;
+    capLabel.hidden = any;
+    bfTabCap.textContent = [
+      bfCap.sub > 0 ? tc("订 ", "S") + bfCap.sub : "",
+      bfCap.dl > 0 ? tc("下 ", "D") + bfCap.dl : "",
+      bfCap.rec > 0 ? tc("记 ", "R") + bfCap.rec : "",
+    ]
+      .filter((x) => x !== "")
+      .join(" ");
+    capsule.hidden = false;
+    capsule.classList.toggle("has-warn", bfCap.warn);
+    capsule.classList.toggle("only-dl", onlyDl);
+  }
+
+  async function refreshBackfillCapsule(): Promise<void> {
+    if (!discoverPageEnabled()) return;
+    try {
+      const [status, history] = await Promise.all([fetchBackfillStatus(), fetchBackfillHistory()]);
+      const counts = status.counts ?? {};
+      bfCap.sub = counts.push || counts.judge || counts.seek || 0;
+      bfCap.dl = counts.awaitLink || counts.downloading || 0;
+      bfCap.tasks = (counts.downloading || 0) + (counts.awaitLink || 0);
+      bfCap.warn = Boolean(status.capsule?.warn);
+      const seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
+      bfCap.rec = (history.items ?? []).filter(
+        (row) => row.kind === "linked" && (Number(row.at) || 0) > seen,
+      ).length;
+      bfCap.onlyDl = bfCap.sub === 0 && bfCap.rec === 0 && bfCap.dl > 0;
+      if (bfCap.onlyDl) {
+        try {
+          const progress = await fetchBackfillProgress();
+          bfCap.speed = (progress.torrents ?? []).reduce(
+            (sum, row) => sum + (Number(row.dlspeed) || 0),
+            0,
+          );
+        } catch {
+          bfCap.speed = 0;
+        }
+      }
+      paintBackfillCapsule();
+      if (bfCap.onlyDl && bfRotateTimer === 0) {
+        bfRotateTimer = window.setInterval(() => {
+          bfCap.rotate = !bfCap.rotate;
+          paintBackfillCapsule();
+        }, 3000);
+      } else if (!bfCap.onlyDl && bfRotateTimer !== 0) {
+        window.clearInterval(bfRotateTimer);
+        bfRotateTimer = 0;
+        bfCap.rotate = false;
+      }
+    } catch {
+      // 补档后端不可达：胶囊保持现状
+    }
+  }
+
+  function startBackfillCapsulePoll(): void {
+    window.clearInterval(bfCapTimer);
+    bfCapTimer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      void refreshBackfillCapsule();
+    }, 15000);
+    if (document.visibilityState !== "hidden") void refreshBackfillCapsule();
+  }
 
   // ── 视图上下文 ──────────────────────────────────────────────────────────
   function currentItemsRaw(): SceneItem[] {
@@ -849,6 +972,86 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       parts.push(tc(batch.failed.length + " 部失败", batch.failed.length + " failed"));
     }
     showToast({ text: parts.join(" · "), duration: batch.failed.length > 0 ? 8000 : 5000 });
+  }
+
+  /** 批量订阅（场景，发现页开启时）：默认只入补档队列（B 型）；开启「同时保存无文件场景元数据」时先建无文件场景再按 A 型订阅 */
+  async function batchSubscribeScenes(): Promise<void> {
+    const seen = new Set<string>();
+    const items: SceneItem[] = [];
+    for (const item of selectedScenes.values()) {
+      const key = sceneKey(item);
+      if (item.id === "" || endpointFor(item.host) === "" || seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
+    }
+    if (items.length === 0) return;
+    if (!beginImport()) return;
+    let settingsSaveMeta = false;
+    try {
+      settingsSaveMeta = (await readSettings()).saveBackfillMeta;
+    } catch {
+      settingsSaveMeta = false;
+    }
+    if (settingsSaveMeta) {
+      endImport();
+      await batchImportScenes();
+      // batchImportScenes 成功后会把已入库项写回 item.inLib；这里再按 A 型订阅
+      const ids = items
+        .map((item) => item.inLib?.id)
+        .filter((id): id is string => typeof id === "string" && id !== "");
+      if (ids.length === 0) return;
+      try {
+        await subscribeBackfill(ids.map((sceneId) => ({ sceneId })));
+      } catch (error) {
+        showToast({
+          text: tc("订阅失败：", "Subscribe failed: ") + describeError(error),
+          duration: 7000,
+        });
+      }
+      return;
+    }
+    setImportProgress(tc("订阅中…", "Subscribing…"));
+    let added = 0;
+    let skipped = 0;
+    let failed = 0;
+    const doneKeys: string[] = [];
+    for (const item of items) {
+      try {
+        const out = await subscribeBackfill([
+          {
+            host: item.host,
+            remoteId: item.id,
+            code: item.code,
+            title: item.title,
+            studio: item.studio,
+            performers: item.performers.map((p) => p.name),
+            date: item.releaseDate,
+            image: item.images[0] ?? "",
+            links: item.urls.map((u) => u.url),
+          },
+        ]);
+        if ((out.added ?? []).length > 0) added += 1;
+        else skipped += 1;
+        const endpoint = endpointFor(item.host);
+        markRead(endpoint, item.id);
+        selectedScenes.delete(sceneKey(item));
+        doneKeys.push(sceneKey(item));
+      } catch {
+        failed += 1;
+      }
+    }
+    endImport();
+    void flushRead();
+    rebuildFollow();
+    if (failed === 0) picker.setOn(false);
+    else {
+      picker.unselectAll(doneKeys);
+      render();
+    }
+    const parts = [tc("订阅 " + added + " 部", added + " subscribed")];
+    if (skipped > 0) parts.push(tc("跳过 " + skipped + " 部已在订阅", skipped + " already queued"));
+    if (failed > 0) parts.push(tc(failed + " 部失败", failed + " failed"));
+    showToast({ text: parts.join(" · "), duration: failed > 0 ? 8000 : 5000 });
   }
 
   /** 批量标记已读：只处理选中的场景；预告不计入统计时跳过（与角标同口径） */
@@ -1244,9 +1447,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             ignoreItem(item);
           },
         });
+        // 发现页开启 → 「订阅」（默认只入补档队列；开关「同时保存无文件场景元数据」时先建无文件场景再订阅）
+        // 发现页关闭 → 「入库」保存无文件场景元数据（原流程不变）
+        const subscribeMode = discoverPageEnabled();
         const importNode = createImportBtn({
           owned: isOwnedItem(item),
+          variant: subscribeMode ? "subscribe" : "import",
           onImport: () => {
+            if (subscribeMode) {
+              void startSceneSubscribe(item, importNode);
+              return;
+            }
             void startSceneImport(item, () => {
               // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
               if (!importNode.isConnected) return;
@@ -1256,6 +1467,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             });
           },
         });
+        if (subscribeMode) void markIfSubscribed(item, importNode);
         const whisperNode = createWhisparrAction(item, endpoint);
         dialog = openSceneDialog(item, {
           onPerformer: (performer) => jumpPerformer(performer),
@@ -2061,7 +2273,106 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return button;
   }
 
-  async function startSceneImport(item: SceneItem, onImported?: () => void): Promise<void> {
+  function discoverPageEnabled(): boolean {
+    return readRaw("SSD:discoverOn") !== "0";
+  }
+
+  function markSubscribed(node: HTMLButtonElement): void {
+    if (!node.isConnected) return;
+    node.textContent = tc("已订阅", "Subscribed");
+    node.disabled = true;
+    node.classList.add("is-owned");
+  }
+
+  async function markIfSubscribed(item: SceneItem, node: HTMLButtonElement): Promise<void> {
+    if (isOwnedItem(item)) {
+      const localId = item.inLib?.id;
+      if (localId === undefined) return;
+      try {
+        const list = await fetchBackfillList();
+        const hit = (list.scenes ?? []).some(
+          (scene) => scene.id === localId || scene.id === backfillKeyOf(item),
+        );
+        if (hit) markSubscribed(node);
+      } catch {
+        // 列表取不到就不抢先改按钮
+      }
+      return;
+    }
+    try {
+      const list = await fetchBackfillList();
+      const key = backfillKeyOf(item);
+      if ((list.scenes ?? []).some((scene) => scene.id === key)) markSubscribed(node);
+    } catch {
+      // 忽略：点击订阅时后端仍会判重
+    }
+  }
+
+  function backfillKeyOf(item: SceneItem): string {
+    return `src:${item.host}:${item.id}`;
+  }
+
+  async function startSceneSubscribe(item: SceneItem, node: HTMLButtonElement): Promise<void> {
+    try {
+      const settings = await readSettings();
+      if (settings.saveBackfillMeta) {
+        // 同时保存无文件场景元数据：走现有入库预览建无文件场景，再按 A 型订阅
+        await startSceneImport(item, (localId) => {
+          if (localId !== undefined) void subscribeSceneById(item, localId, node);
+        });
+        return;
+      }
+      const out = await subscribeBackfill([
+        {
+          host: item.host,
+          remoteId: item.id,
+          code: item.code,
+          title: item.title,
+          studio: item.studio,
+          performers: item.performers.map((p) => p.name),
+          date: item.releaseDate,
+          image: item.images[0] ?? "",
+          links: item.urls.map((u) => u.url),
+        },
+      ]);
+      if ((out.added ?? []).length > 0) {
+        markSubscribed(node);
+        showToast({ text: tc("已订阅", "Subscribed") });
+      } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
+        markSubscribed(node);
+        showToast({ text: tc("已在订阅中", "Already subscribed") });
+      } else {
+        showToast({ text: tc("订阅失败", "Subscribe failed"), duration: 6000 });
+      }
+    } catch (error) {
+      const message = error instanceof AppError ? error.message : describeError(error);
+      showToast({ text: tc("订阅失败：", "Subscribe failed: ") + message, duration: 7000 });
+    }
+  }
+
+  async function subscribeSceneById(
+    item: SceneItem,
+    sceneId: string,
+    node: HTMLButtonElement,
+  ): Promise<void> {
+    try {
+      const out = await subscribeBackfill([{ sceneId }]);
+      if ((out.added ?? []).length > 0) {
+        markSubscribed(node);
+        showToast({ text: tc("已订阅", "Subscribed") });
+      } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
+        markSubscribed(node);
+      }
+    } catch (error) {
+      const message = error instanceof AppError ? error.message : describeError(error);
+      showToast({ text: tc("订阅失败：", "Subscribe failed: ") + message, duration: 7000 });
+    }
+  }
+
+  async function startSceneImport(
+    item: SceneItem,
+    onImported?: (localId?: string) => void,
+  ): Promise<void> {
     const endpoint = endpointFor(item.host);
     try {
       const plan = await planSceneImport(item, endpoint, {
@@ -2073,7 +2384,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         item.inLib = { id: plan.existingId };
         rebuildFollow();
         render();
-        onImported?.();
+        onImported?.(plan.existingId);
         showToast({
           text: tc("该场景已在库中，未重复创建", "Already in library — nothing created"),
         });
@@ -2090,7 +2401,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           void flushRead();
           rebuildFollow();
           render();
-          onImported?.();
+          onImported?.(result.id);
           showToast({ text: tc("已加入库", "Added to library") });
         },
       });
@@ -2325,6 +2636,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         break;
       case "trending":
         content.appendChild(renderTrendingView(ctx));
+        break;
+      case "backfill":
+        content.appendChild(renderBackfillView());
         break;
       case "performers":
         content.appendChild(renderPerformersView(ctx));
@@ -3217,7 +3531,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
     host.classList.toggle("is-selecting", selecting);
-    toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
+    toolbar.el.hidden =
+      state.view === "ignored" || state.view === "settings" || state.view === "backfill";
     if (!selecting) {
       if (selectedPerfs.size > 0) selectedPerfs.clear();
       if (selectedScenes.size > 0) selectedScenes.clear();
@@ -3227,7 +3542,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selExit.setAttribute("aria-label", selExit.title);
       selFollow.textContent = tc("关注", "Follow");
       selRead.textContent = tc("已读", "Read");
-      selImport.textContent = tc("入库", "Add");
+      const sceneSubscribe = state.view !== "performers" && discoverPageEnabled();
+      selImport.textContent = sceneSubscribe ? tc("订阅", "Subscribe") : tc("入库", "Add");
       selIgnore.textContent = tc("忽略", "Ignore");
       // 演员动作按子源分流：本地有更新只关注；共同出演 / 热门榜只入库
       const perfView = state.view === "performers";
@@ -3249,7 +3565,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selRead.title = tc("标记选中的场景为已读", "Mark the selected scenes as read");
       selImport.title = perfView
         ? tc("把选中的演员加入库", "Add the selected performers to the library")
-        : tc("把选中的场景加入库", "Add the selected scenes to the library");
+        : sceneSubscribe
+          ? tc("把选中的场景加入补档订阅", "Subscribe the selected scenes to Backfill")
+          : tc("把选中的场景加入库", "Add the selected scenes to the library");
       selIgnore.title = tc("忽略选中的场景 / 演员", "Ignore the selected scenes / performers");
     } else {
       selFollow.hidden = true;
@@ -3541,7 +3859,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (state.view === view) return;
     state.view = view;
     state.drill = null;
-    if ((view === "settings" || view === "ignored") && picker.isOn()) picker.setOn(false);
+    if ((view === "settings" || view === "ignored" || view === "backfill") && picker.isOn()) {
+      picker.setOn(false);
+    }
     if (!(view in state.sortByView)) state.sortByView[view] = defaultSort(view, prefs.sort);
     if (!(view in state.pageByView)) state.pageByView[view] = 1;
     if (view !== "settings" && state.latest === null && !state.booting) {
@@ -3612,6 +3932,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   window.addEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
 
   let seenSearch = location.search;
+  startBackfillCapsulePoll();
   const poll = window.setInterval(() => {
     if (location.search === seenSearch) return;
     seenSearch = location.search;

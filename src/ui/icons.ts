@@ -21,6 +21,8 @@ export const ICONS = {
   trending: svg(
     '<path d="M12 3s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-5 .5 1.5 1.5 2 2.5 2C11 7 11 5 12 3z"/>',
   ),
+  /** 补档：向下箭头 + 托盘（3.0 新增的一级 tab） */
+  backfill: svg('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>'),
   performers: svg(
     '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.8 1.2 2 2 3.5 2s2.7-.8 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/>',
   ),

@@ -1,0 +1,122 @@
+/**
+ * 补档（SceneBackfill 并入）后端接口：统一走 runPluginOp 的 backfill_* 模式。
+ * 类型见 domain/backfill.ts；本层不做 UI 文案。
+ */
+import type {
+  BackfillControl,
+  BackfillHistoryEntry,
+  BackfillHistoryResult,
+  BackfillListResult,
+  BackfillProgressResult,
+  BackfillScene,
+  BackfillStatusResult,
+} from "../domain/backfill";
+import { runPluginOp } from "./plugin-op";
+
+export interface ImportScanScene {
+  id: string;
+  code: string;
+  title: string;
+  date: string;
+  studio: string;
+  performers: string[];
+  shot: string;
+  subscribed?: boolean;
+}
+
+export interface ImportScanResult {
+  ok?: boolean;
+  total?: number;
+  page?: number;
+  perPage?: number;
+  scenes?: ImportScanScene[];
+}
+
+export interface SubscribeItem {
+  host?: string;
+  remoteId?: string;
+  sceneId?: string;
+  code?: string;
+  title?: string;
+  studio?: string;
+  performers?: string[];
+  date?: string;
+  image?: string;
+  links?: string[];
+}
+
+export interface SubscribeResult {
+  ok?: boolean;
+  added?: string[];
+  skipped?: { key: string; reason: string }[];
+  duplicate?: boolean;
+  message?: string;
+}
+
+export function fetchBackfillStatus(): Promise<BackfillStatusResult> {
+  return runPluginOp<BackfillStatusResult>({ mode: "backfill_status" });
+}
+
+export function fetchBackfillList(): Promise<BackfillListResult> {
+  return runPluginOp<BackfillListResult>({ mode: "backfill_list" });
+}
+
+export function fetchBackfillProgress(): Promise<BackfillProgressResult> {
+  return runPluginOp<BackfillProgressResult>({ mode: "backfill_progress" });
+}
+
+export function fetchBackfillHistory(): Promise<BackfillHistoryResult> {
+  return runPluginOp<BackfillHistoryResult>({ mode: "backfill_history" });
+}
+
+export function scanBackfillImport(page = 1, perPage = 100): Promise<ImportScanResult> {
+  return runPluginOp<ImportScanResult>({ mode: "backfill_import_scan", page, perPage });
+}
+
+export function pickBackfillImport(
+  ids: readonly string[],
+): Promise<{ added?: string[]; skipped?: string[] }> {
+  return runPluginOp({ mode: "backfill_import", ids: [...ids] });
+}
+
+export function subscribeBackfill(items: readonly SubscribeItem[]): Promise<SubscribeResult> {
+  return runPluginOp<SubscribeResult>({ mode: "backfill_subscribe", items: [...items] });
+}
+
+export function deleteBackfill(
+  ids: readonly string[],
+): Promise<{ ok?: boolean; removed?: string[] }> {
+  return runPluginOp({ mode: "backfill_delete", ids: [...ids] });
+}
+
+export function retryBackfill(id: string): Promise<{ ok?: boolean; status?: string }> {
+  return runPluginOp({ mode: "backfill_retry", id });
+}
+
+export function resubscribeBackfill(entry: BackfillHistoryEntry): Promise<SubscribeResult> {
+  return runPluginOp<SubscribeResult>({ mode: "backfill_resubscribe", item: entry });
+}
+
+export function pushBackfill(
+  sceneId: string,
+  index = 0,
+  fileIndex = "",
+): Promise<Record<string, unknown>> {
+  return runPluginOp({ mode: "backfill_push", sceneId, index, fileIndex });
+}
+
+export function confirmBackfill(
+  sceneId: string,
+  index = 0,
+  fileIndex = "",
+): Promise<Record<string, unknown>> {
+  return runPluginOp({ mode: "backfill_confirm", sceneId, index, fileIndex });
+}
+
+export function saveBackfillControl(
+  patch: Partial<BackfillControl>,
+): Promise<Record<string, unknown>> {
+  return runPluginOp({ mode: "backfill_control", save: "1", ...patch });
+}
+
+export type { BackfillScene };

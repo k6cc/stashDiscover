@@ -118,17 +118,20 @@ describe("限流文案", () => {
 });
 
 describe("视图与 ?view=", () => {
-  it("六个内容视图 + 设置，顺序与旧实现一致", () => {
+  it("内容视图 + 设置，顺序与旧实现一致（3.0 在热门后新增补档）", () => {
     expect(VIEWS.map((view) => view.id)).toEqual([
       "overview",
       "follow",
       "latest",
       "trending",
+      "backfill",
       "performers",
       "studios",
       "settings",
     ]);
     expect(isViewId("settings")).toBe(true);
+    expect(isViewId("backfill")).toBe(true);
+    expect(viewFromSearch("?view=backfill")).toBe("backfill");
     expect(viewFromSearch("?view=settings")).toBe("settings");
   });
 

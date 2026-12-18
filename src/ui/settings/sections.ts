@@ -5,6 +5,7 @@
  * 所有写入都通过外壳的 `onSettings`（或入库偏好自己保存），写完后不刷新页面即可生效。
  */
 
+import { fetchBackfillList, saveBackfillControl } from "../../api/backfill";
 import { readSettings } from "../../api/settings";
 import { type CheckItem, connectionTest } from "../../api/conn-test";
 import { boxBrandName } from "../../core/endpoints";
@@ -746,6 +747,86 @@ async function runTests(out: HTMLElement, button: HTMLButtonElement): Promise<vo
   }
 }
 
+/** 补档控制区：自动化三开关 + 限额（服务端 control）；连接/路径等 yml 设置走 Stash 原生插件设置页 */
+function backfillBox(): HTMLElement {
+  const box = settingBox();
+  const rows = new Map<string, HTMLButtonElement>();
+  const inputs = new Map<string, HTMLInputElement>();
+  const switches: { key: "autoSearch" | "autoPush" | "autoImport"; zh: string; en: string }[] = [
+    { key: "autoSearch", zh: "自动搜索", en: "Auto search" },
+    { key: "autoPush", zh: "自动推送", en: "Auto push" },
+    { key: "autoImport", zh: "自动关联", en: "Auto link" },
+  ];
+  const nums: {
+    key: "maxTotalGB" | "maxPerDay" | "searchGap" | "searchPerHour";
+    zh: string;
+    en: string;
+  }[] = [
+    { key: "maxTotalGB", zh: "总容量上限 (GB)", en: "Total size limit (GB)" },
+    { key: "maxPerDay", zh: "每日推送上限", en: "Daily push limit" },
+    { key: "searchGap", zh: "搜索间隔 (秒)", en: "Search gap (s)" },
+    { key: "searchPerHour", zh: "每小时搜索上限", en: "Searches per hour" },
+  ];
+
+  const save = (patch: Record<string, number | boolean>): void => {
+    void saveBackfillControl(patch).catch((error: unknown) => {
+      showToast({ text: tc("保存失败：", "Save failed: ") + describeError(error), duration: 7000 });
+    });
+  };
+
+  for (const item of switches) {
+    const row = settingRow(tc(item.zh, item.en));
+    const toggle = switchToggle(false, (on) => save({ [item.key]: on }), tc(item.zh, item.en));
+    row.control.appendChild(toggle);
+    rows.set(item.key, toggle);
+    box.appendChild(row.row);
+  }
+  for (const item of nums) {
+    const row = settingRow(tc(item.zh, item.en));
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "0";
+    input.className = "ssd-set-input";
+    input.value = "";
+    input.addEventListener("change", () => {
+      const value = Number(input.value);
+      save({ [item.key]: Number.isFinite(value) && value >= 0 ? value : 0 });
+    });
+    row.control.appendChild(input);
+    inputs.set(item.key, input);
+    box.appendChild(row.row);
+  }
+  box.appendChild(
+    hint(
+      tc(
+        "补档的连接与路径设置（填档模式、Indexer、下载器、Whisparr、路径映射、「同时保存无文件场景元数据」）在 Stash 设置 → 插件 → stashDiscover 中配置。",
+        "Backfill connection and path settings (mode, Indexer, downloader, Whisparr, path mapping, save-metadata switch) live in Stash Settings → Plugins → stashDiscover.",
+      ),
+    ),
+  );
+
+  void fetchBackfillList()
+    .then((list) => {
+      const control = list.control ?? {};
+      for (const item of switches) {
+        const node = rows.get(item.key);
+        if (node instanceof HTMLButtonElement) {
+          const on = control[item.key] === true;
+          node.classList.toggle("on", on);
+          node.setAttribute("aria-checked", on ? "true" : "false");
+        }
+      }
+      for (const item of nums) {
+        const input = inputs.get(item.key);
+        if (input) input.value = String(control[item.key] ?? "");
+      }
+    })
+    .catch(() => {
+      // 后端不可达就留空，不挡住设置页其它部分
+    });
+  return box;
+}
+
 function testBox(): HTMLElement {
   const box = settingBox();
   const out = el("div", "ssd-set-tests");
@@ -853,6 +934,9 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
 
   wrap.appendChild(sectionTitle(tc("总览模块", "Overview modules")));
   wrap.appendChild(overviewBox(ctx));
+
+  wrap.appendChild(sectionTitle(tc("补档", "Backfill")));
+  wrap.appendChild(backfillBox());
 
   wrap.appendChild(sectionTitle(tc("连接测试", "Connection test")));
   wrap.appendChild(testBox());
