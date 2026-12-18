@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DIST, ROOT, SRC_MANIFEST, readVersion, runBuild } from "../../build.mjs";
@@ -20,6 +20,16 @@ const SETTINGS_KEYS = [
   "preferredBox",
   "codeDedupe",
   "enableDiscoverPage",
+  // 补档（SceneBackfill 并入）：与 3.0 共用 downloader*/whisparr* 同名项，下列为补档自有键
+  "pipeline",
+  "indexer",
+  "indexerUrl",
+  "indexerApiKey",
+  "netTimeout",
+  "whisparrStashRoot",
+  "savePath",
+  "stashPath",
+  "saveBackfillMeta",
 ];
 
 describe("插件清单", () => {
@@ -44,5 +54,21 @@ describe("构建产物", () => {
 
     const bundle = await readFile(path.join(DIST, "stashDiscover.js"), "utf8");
     expect(bundle).toContain(`var PLUGIN_VERSION = "${version}";`);
+  });
+
+  it("dist 顶层只有必需件 + backend/（+ assets/），且不含禁止项", async () => {
+    await runBuild();
+    const top = (await readdir(DIST)).sort();
+    const required = [
+      "stashDiscover.css",
+      "stashDiscover.js",
+      "stashDiscover.py",
+      "stashDiscover.yml",
+    ];
+    for (const name of required) expect(top).toContain(name);
+    for (const name of top) {
+      expect([...required, "backend", "assets"]).toContain(name);
+    }
+    expect(top).not.toContain("__pycache__");
   });
 });

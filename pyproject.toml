@@ -4,3 +4,7 @@ target-version = "py39"
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "W", "I", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# 补档引擎自 SceneBackfill 1.3.2 原样内嵌，只为便于后续与上游对照；风格类规则不在此文件返工。
+"backend/backfill/engine.py" = ["B007", "B904", "E741", "F841"]

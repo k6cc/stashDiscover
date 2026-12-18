@@ -9,12 +9,11 @@
  *   --api-key / STASH_API_KEY / {"apiKey": ...}
  *   --plugin-dir / STASH_PLUGIN_DIR / {"pluginDir": ...}
  */
-import { cp, mkdir, readdir, readFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { DIST, ROOT, runBuild } from "../build.mjs";
+import { DIST, ROOT, listDistFiles, runBuild } from "../build.mjs";
 
 const PLUGIN_ID = "stashDiscover";
-const DIST_FILES = [`${PLUGIN_ID}.yml`, `${PLUGIN_ID}.js`, `${PLUGIN_ID}.css`, `${PLUGIN_ID}.py`];
 const DEFAULTS = {
   url: "http://localhost:9999/graphql",
   pluginDir: "E:/stashAPP/plugins/k6cc",
@@ -100,8 +99,13 @@ async function main() {
 
   const dest = path.join(config.pluginDir, PLUGIN_ID);
   await mkdir(dest, { recursive: true });
-  for (const name of DIST_FILES) {
-    await cp(path.join(DIST, name), path.join(dest, name));
+  // 只清插件目录内的 backend/ 子树（避免旧模块残留）；不删插件根目录
+  // （整目录清空会被 Stash 当成卸载，从插件源装的插件会退化成「本地安装」）。
+  await rm(path.join(dest, "backend"), { recursive: true, force: true });
+  for (const rel of await listDistFiles()) {
+    const target = path.join(dest, rel);
+    await mkdir(path.dirname(target), { recursive: true });
+    await cp(path.join(DIST, rel), target);
   }
   console.log(`[1/3] 已覆盖 ${dest}（v${version}）`);
 

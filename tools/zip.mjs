@@ -5,22 +5,22 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { zipSync } from "fflate";
-import { DIST, ROOT, runBuild } from "../build.mjs";
+import { DIST, ROOT, listDistFiles, runBuild } from "../build.mjs";
 
 const PLUGIN_ID = "stashDiscover";
-const DIST_FILES = [`${PLUGIN_ID}.yml`, `${PLUGIN_ID}.js`, `${PLUGIN_ID}.css`, `${PLUGIN_ID}.py`];
 
 async function main() {
   const version = await runBuild();
 
+  const files = await listDistFiles();
   const entries = {};
-  for (const name of DIST_FILES) {
-    entries[name] = new Uint8Array(await readFile(path.join(DIST, name)));
+  for (const rel of files) {
+    entries[rel] = new Uint8Array(await readFile(path.join(DIST, rel)));
   }
 
   const out = path.join(ROOT, `${PLUGIN_ID}-v${version}.zip`);
   await writeFile(out, zipSync(entries, { level: 9 }));
-  console.log(`[ok] ${path.basename(out)}（${DIST_FILES.length} 个文件，扁平结构）`);
+  console.log(`[ok] ${path.basename(out)}（${files.length} 个文件，扁平结构）`);
 }
 
 main().catch((err) => {
