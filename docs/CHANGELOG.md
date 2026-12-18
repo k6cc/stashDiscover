@@ -534,6 +534,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **领域纯函数**：`domain/backfill.ts` 新增 `BackfillCandidate` 类型、`verdictCounts`、`bestCandidate`、`filterScenesByQuery`、`filterProgressByQuery` 并补单测；视觉变量映射到 3.0 `--ssd-*` 令牌（`color-mix` 派生半透明底/边），作用域 `.ssd-bf` / `.ssd-bf-dialog`。
 - 文档同步 `docs/BEHAVIOR.md` §22.5 / §22.6；施工清单见 `docs/dev/backfill-ui-sb-style-1218.md`。
 
+### 第六十轮：总览源站数据持久缓存 + 模块级局部刷新
+
+针对「刷新总览要等 7–8 秒」「3.0 封面逐张加载」两个现象：
+
+- **持久缓存（SWR）**：新增 `store/view-cache.ts`，复用原版 `ssdDiscoverCache`（store `cache`，记录键 `ssd3:` 前缀）；缓存 `trending` / `popular` / `performers` 与演员头像，缓存键带源 host 及性别 / 番号去重 / 累计热度日期条件。12h 内直接命中不查源站；陈旧（≤7d）先渲染缓存再后台刷新并回写；后台失败保留缓存画面；手动刷新 / 重试强制绕过缓存。`shell.ts` 用独立 `inFlight` 集合防重复请求。
+- **总览局部刷新**：`overview.ts` 模块根节点写 `data-mod` 并导出 `renderOverviewModule` / `flushOverviewTrims`；`shell.ts` 的 `afterDataset` 在总览只替换受该数据集影响的模块（`latest → actors/latest/preview`、`trending → trending`、`performers → performers`、`studios → studios`）；`ensurePerformerLibrary` 与 `doRefresh` 不再在总览整页清空重建，避免封面 `<img>` 被反复销毁重建。
+- **封面**：`scene-card.ts` 去掉 `decoding="async"`，保留 `loading="lazy"`。
+- 单测：新增 `tests/unit/store/view-cache.test.mjs`（5 项）；353 个前端单测、typecheck、build、biome format 全绿；9999 实机复测刷新总览 0 条 javstash GraphQL 请求、约 4.4s 出全量卡片（原约 10.9s），手动刷新仍触发源站请求且不立刻清空旧卡；施工清单 `docs/dev/overview-cache-repaint-1218.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。
@@ -550,7 +559,8 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
   全部沿用原版：**换装不需要迁移**。
 - 本地已读记录在服务端为空时用 `meta_put` 一次性上传（`SSD:dp:read.seeded.v1` 防重复）。
-- 已废弃：`ssdDiscoverCache`（页面缓存）、运行期脚本注入与 `?v=` 绕缓存、`assets: /: .` 全目录映射。
+- 页面源站数据集缓存复用原版 `ssdDiscoverCache` 库名 / store / 索引结构（记录键 `ssd3:` 前缀）。
+- 已废弃：运行期脚本注入与 `?v=` 绕缓存、`assets: /: .` 全目录映射。
 - 后端 `server_connection` 只认 `Scheme/Host/Port/SessionCookie/Dir/PluginDir`，不依赖
   `Endpoint/ApiKey`；本地调试才允许传 `Endpoint`。
 

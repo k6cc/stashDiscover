@@ -6,11 +6,11 @@
  */
 import { deleteDb } from "./idb";
 import { DB_NAME as MIRROR_DB } from "./mirror";
+import { VIEW_CACHE_DB } from "./view-cache";
 
 export const PLUGIN_PREFIX = "SSD:";
-/** 旧版页面缓存 / owned 快照库：已不再写入，初始化时仍要清掉残留 */
-const LEGACY_CACHE_DB = "ssdDiscoverCache";
-export const PLUGIN_DBS = [MIRROR_DB, LEGACY_CACHE_DB] as const;
+/** 旧版页面缓存库：3.0 复用同一库名保存发现页源站数据集缓存 */
+export const PLUGIN_DBS = [MIRROR_DB, VIEW_CACHE_DB] as const;
 
 function storages(): Storage[] {
   if (typeof window === "undefined") return [];

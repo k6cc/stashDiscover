@@ -45,7 +45,6 @@ function buildCover(item: SceneItem): HTMLElement {
   const img = document.createElement("img");
   img.className = "scene-card-preview-image";
   img.loading = "lazy";
-  img.decoding = "async";
   img.alt = item.title || item.code || "";
   img.src = url;
   img.addEventListener("error", () => {

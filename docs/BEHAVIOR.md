@@ -160,7 +160,14 @@ needsFullRefetch = !windowCovers
 - 容量：`max(96 MB, 配额 × 50%)`，上限 512 MB；超过上限按 `at` 从旧到新删，删到 85% 停。
 - **淘汰必须同步 meta 指纹**：删块后把对应 `ck` 从 `meta.chunks` 去掉，否则下次 `pull`
   认为「无变化」，缺块永远不会补回来。
-- 没有独立页面缓存层：`ssdDiscoverCache` 已废弃，只在初始化插件时清理。
+- **页面源站数据集缓存**：复用原版库 `ssdDiscoverCache`（版本 1，store `cache`，索引
+  `host` / `at`）；3.0 写入的记录键统一用 `ssd3:` 前缀，不与旧版 `SSD:dp:` 键冲突。
+  覆盖 `trending` / `popular` / `performers` 与演员头像（`ssd3:<endpoint>:portraits`）；
+  缓存键包含源 host 及会影响本地筛选的偏好维度（性别、番号去重、累计热度日期条件）。
+  - 新鲜期 12h：直接命中，不请求源站；
+  - 陈旧但不超过 7d：先渲染缓存内容，后台静默刷新并回写；刷新失败保留缓存画面，不把模块打成错误框；
+  - 手动刷新 / 重试：强制跳过缓存并重新请求；成功后覆盖缓存；
+  - `ssdDiscoverSync` 镜像的新鲜度与容量规则不变。
 
 ### 4.4 缓存失效清单
 
@@ -170,6 +177,7 @@ needsFullRefetch = !windowCovers
 | 手动刷新 | `refresh(host, { force: true })` → full |
 | 重建镜像 | `maintenance_reset` + full |
 | 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态 |
+| 性别 / 番号去重 / 累计热度条件变化 | 缓存键变化，按新键未命中重取（旧键保留供切回命中） |
 | 角标口径变化 | `UNREAD_VERSION` 变化 → 跳过 6h 节流立刻重算 |
 | 初始化插件 | 清本机 `SSD:*`、两个 IDB 库、服务端五份 meta 与 sync 目录 |
 

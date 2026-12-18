@@ -28,7 +28,7 @@ import { POLL_EVENT } from "../../core/poll";
 import { appUrl } from "../../core/url";
 import { type StorageLike, saveReturn, takeReturn } from "../../domain/back-stack";
 import { capPerPerformer } from "../../domain/caps";
-import { type DatasetKey, datasetsFor } from "../../domain/datasets";
+import { type DatasetKey, datasetsFor, type OverviewModule } from "../../domain/datasets";
 import { ageFromBirth, countryIso } from "../../domain/format";
 import { sceneFollowCandidates } from "../../domain/follow-batch";
 import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../domain/gender";
@@ -107,6 +107,7 @@ import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import { SHARED_PREFS_EVENT, queueSharedPrefs, syncSharedPrefs } from "../../store/shared-prefs";
 import { readPollState } from "../../store/poll";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
+import { getViewCache } from "../../store/view-cache";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
 import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
@@ -135,7 +136,7 @@ import { renderBackfillView } from "../views/backfill";
 import { renderFollowView } from "../views/follow";
 import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
-import { renderOverviewView } from "../views/overview";
+import { flushOverviewTrims, renderOverviewModule, renderOverviewView } from "../views/overview";
 import { genderIcon, genderLabel, renderPerformersView } from "../views/performers";
 import {
   cardGrid,
@@ -383,6 +384,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   // 片单写进新源（state.host 已被改掉，`??` 也不会纠正），还会挡住新源这一轮取数。
   let dataEpoch = 0;
   const loadEpoch = new Map<DatasetKey, number>();
+  /** 在途的数据集请求（缓存先出后，后台刷新仍算在途，避免重复发起） */
+  const inFlight = new Set<DatasetKey>();
 
   const state: ShellState = {
     view: options.initialView ?? restoredView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW,
@@ -1195,16 +1198,44 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       .finally(() => {
         perfLibTask = null;
         // 总览的「有新发布的演员」也吃这份锚点；页头「M 位演员」就是它的条数
-        if (state.view === "performers" || state.view === "overview") renderContent();
+        if (state.view === "overview" && state.drill === null) {
+          renderChrome();
+          renderHeaderAndToolbar();
+          if (!refreshOverviewModules(["latest", "performers"])) renderContent();
+          if (picker.isOn()) renderSelCount();
+          return;
+        }
+        if (state.view === "performers") renderContent();
         renderHeaderAndToolbar();
       });
   }
 
   const performerPortraitCache = new Map<string, string>();
+  const portraitCacheLoaded = new Set<string>();
+
+  function portraitCacheKey(endpoint: string): string {
+    return "ssd3:" + endpoint + ":portraits";
+  }
+
+  /** 当前源的头像缓存只读一次：命中后填进内存 Map，后续补图不再等 IDB */
+  async function loadPortraitCache(endpoint: string): Promise<void> {
+    if (portraitCacheLoaded.has(endpoint)) return;
+    portraitCacheLoaded.add(endpoint);
+    const cache = await getViewCache();
+    if (cache === null) return;
+    const hit = await cache.read<Record<string, string>>(portraitCacheKey(endpoint));
+    if (hit === null) return;
+    for (const [id, url] of Object.entries(hit.value ?? {})) {
+      if (typeof url !== "string" || url === "") continue;
+      const key = endpoint + "|" + id;
+      if (!performerPortraitCache.has(key)) performerPortraitCache.set(key, url);
+    }
+  }
 
   /** 卡片头像按需批量补（缓存键带源 endpoint） */
   async function performerImagesFor(ids: readonly string[]): Promise<Record<string, string>> {
     const endpoint = endpointFor(state.host).trim().toLowerCase();
+    await loadPortraitCache(endpoint);
     const out: Record<string, string> = {};
     const missing: string[] = [];
     for (const id of ids) {
@@ -1219,6 +1250,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       for (const [id, url] of Object.entries(fetched)) {
         performerPortraitCache.set(endpoint + "|" + id, url);
         out[id] = url;
+      }
+      if (Object.keys(fetched).length > 0) {
+        const cache = await getViewCache();
+        if (cache !== null) {
+          const map: Record<string, string> = {};
+          const prefix = endpoint + "|";
+          for (const [key, url] of performerPortraitCache) {
+            if (key.startsWith(prefix)) map[key.slice(prefix.length)] = url;
+          }
+          void cache.write(portraitCacheKey(endpoint), state.host, "portraits", map);
+        }
       }
     } catch {
       // 头像补不上不影响列表
@@ -2439,11 +2481,140 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return { genders: state.genders, codeDedupe: state.codeDedupe };
   }
 
+  const OVERVIEW_MODULES_OF_DATASET: Record<DatasetKey, readonly OverviewModule[]> = {
+    latest: ["actors", "latest", "preview"],
+    trending: ["trending"],
+    popular: [],
+    performers: ["performers"],
+    studios: ["studios"],
+  };
+
+  /** 就地替换总览里受某几份数据集影响的模块；返回 false = 当前 DOM 不能局部刷新 */
+  function refreshOverviewModules(keys: readonly DatasetKey[]): boolean {
+    if (state.view !== "overview" || state.drill !== null) return false;
+    const wrap = content.querySelector<HTMLElement>(".ssd-view-overview");
+    if (wrap === null) return false;
+    const ctx = viewContext();
+    let changed = false;
+    for (const key of keys) {
+      for (const id of OVERVIEW_MODULES_OF_DATASET[key]) {
+        const old = wrap.querySelector<HTMLElement>(`.ssd-overview-module[data-mod="${id}"]`);
+        if (old === null) continue;
+        old.replaceWith(renderOverviewModule(id, ctx));
+        changed = true;
+      }
+    }
+    if (changed) flushOverviewTrims();
+    return true;
+  }
+
+  /** 数据集落地后的刷新：总览只换受影响模块，其他视图保持整页重绘 */
+  function afterDataset(key: DatasetKey): void {
+    renderChrome();
+    renderHeaderAndToolbar();
+    if (state.view === "overview" && state.drill === null && refreshOverviewModules([key])) {
+      if (picker.isOn()) renderSelCount();
+      return;
+    }
+    renderContent();
+    if (picker.isOn()) renderSelCount();
+  }
+
+  function popularDateAfterFor(): string | undefined {
+    return state.popSince === ""
+      ? popularDateAfter(state.popRange, todayIso())
+      : popularSinceDateAfter(state.popSince);
+  }
+
+  /** 源站数据集的持久缓存键（含会影响本地筛选结果的偏好维度） */
+  function datasetCacheKey(key: DatasetKey): string | null {
+    if (state.host === null) return null;
+    const genders = [...state.genders].sort().join(",");
+    const base = `ssd3:${state.host}:${key}`;
+    if (key === "trending") return `${base}:${genders}:${state.codeDedupe ? "1" : "0"}`;
+    if (key === "popular") {
+      const dateAfter = popularDateAfterFor();
+      return `${base}:${genders}:${state.codeDedupe ? "1" : "0"}:${dateAfter ?? ""}`;
+    }
+    if (key === "performers") return `${base}:${genders}`;
+    return null;
+  }
+
+  function applyCachedDataset(key: DatasetKey, value: unknown): boolean {
+    if (typeof value !== "object" || value === null) return false;
+    if (key === "trending") {
+      const result = value as SceneDataset;
+      if (!Array.isArray(result.items)) return false;
+      state.trending = result;
+      state.degraded.trending = result.degraded === true;
+      return true;
+    }
+    if (key === "popular") {
+      const result = value as SceneDataset;
+      if (!Array.isArray(result.items)) return false;
+      state.popular = result;
+      state.degraded.popular = result.degraded === true;
+      return true;
+    }
+    if (key === "performers") {
+      const result = value as PerformerDataset;
+      if (!Array.isArray(result.items)) return false;
+      state.performers = result;
+      state.degraded.performers = result.degraded === true;
+      return true;
+    }
+    return false;
+  }
+
+  function writeDatasetCache(key: DatasetKey, cacheKey: string | null, value: unknown): void {
+    const host = state.host;
+    if (cacheKey === null || host === null) return;
+    void getViewCache().then((cache) => cache?.write(cacheKey, host, key, value));
+  }
+
   async function loadDataset(key: DatasetKey, force = false): Promise<void> {
-    if (loadEpoch.get(key) === dataEpoch && state.loading.has(key)) return;
+    if (loadEpoch.get(key) === dataEpoch && inFlight.has(key)) return;
     if (!force && isLoaded(key)) return;
     const myEpoch = dataEpoch;
     loadEpoch.set(key, myEpoch);
+    inFlight.add(key);
+    const requestCacheKey = datasetCacheKey(key);
+    let cacheShown = false;
+    let networkOk = false;
+
+    if (!force && requestCacheKey !== null) {
+      const cache = await getViewCache();
+      if (myEpoch !== dataEpoch) {
+        if (loadEpoch.get(key) === myEpoch) {
+          loadEpoch.delete(key);
+          inFlight.delete(key);
+        }
+        return;
+      }
+      if (cache !== null) {
+        const hit = await cache.read<unknown>(requestCacheKey);
+        if (myEpoch !== dataEpoch) {
+          if (loadEpoch.get(key) === myEpoch) {
+            loadEpoch.delete(key);
+            inFlight.delete(key);
+          }
+          return;
+        }
+        if (hit !== null && applyCachedDataset(key, hit.value)) {
+          delete state.errors[key];
+          cacheShown = true;
+          afterDataset(key);
+          if (hit.fresh) {
+            if (loadEpoch.get(key) === myEpoch) {
+              loadEpoch.delete(key);
+              inFlight.delete(key);
+            }
+            return;
+          }
+        }
+      }
+    }
+
     state.loading.add(key);
     delete state.errors[key];
     // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头永远停在「加载中」
@@ -2455,7 +2626,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
         "The source did not answer within " + Math.round(waited / 1000) + "s",
       );
-      render();
+      afterDataset(key);
     });
     renderHeaderAndToolbar();
     try {
@@ -2474,16 +2645,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           state.stale = local.generatedAt <= 0 || Date.now() - local.generatedAt > 12 * 3600 * 1000;
           rebuildFollow(true);
         }
+        networkOk = true;
       } else if (key === "trending") {
         const result = await data.trending(state.host, genderOptions());
         if (myEpoch !== dataEpoch) return;
         state.trending = result;
         state.degraded.trending = result.degraded;
+        writeDatasetCache(key, requestCacheKey, result);
+        networkOk = true;
       } else if (key === "popular") {
-        const dateAfter =
-          state.popSince === ""
-            ? popularDateAfter(state.popRange, todayIso())
-            : popularSinceDateAfter(state.popSince);
+        const dateAfter = popularDateAfterFor();
         const result = await data.popular(state.host, {
           ...genderOptions(),
           ...(dateAfter === undefined ? {} : { dateAfter }),
@@ -2491,11 +2662,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         if (myEpoch !== dataEpoch) return;
         state.popular = result;
         state.degraded.popular = result.degraded;
+        writeDatasetCache(key, requestCacheKey, result);
+        networkOk = true;
       } else if (key === "performers") {
         const result = await data.performers(state.host, { genders: state.genders });
         if (myEpoch !== dataEpoch) return;
         state.performers = result;
         state.degraded.performers = result.degraded;
+        writeDatasetCache(key, requestCacheKey, result);
+        networkOk = true;
       } else if (key === "studios") {
         const result = await data.studios(state.host, {
           windowDays: state.lookbackDays,
@@ -2503,17 +2678,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         });
         if (myEpoch !== dataEpoch) return;
         state.studios = result;
+        networkOk = true;
       }
     } catch (error) {
-      if (myEpoch === dataEpoch) {
+      // 陈旧缓存已经展示时，后台刷新失败不清掉画面，也不把模块打成错误框
+      if (myEpoch === dataEpoch && !cacheShown) {
         state.errors[key] = error instanceof AppError ? error.message : describeError(error);
       }
     } finally {
       watchdog.disarm("data:" + key);
       if (loadEpoch.get(key) === myEpoch) {
         loadEpoch.delete(key);
+        inFlight.delete(key);
         state.loading.delete(key);
-        render();
+        if (!cacheShown || networkOk) afterDataset(key);
+        else renderHeaderAndToolbar();
       }
     }
   }
@@ -3532,7 +3711,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     selCount.replaceChildren(...(isZh() ? [label, strong, mix] : [strong, label, mix]));
   }
 
-  function render(): void {
+  function renderChrome(): void {
     for (const [id, button] of tabButtons) {
       const active = id === state.view;
       button.classList.toggle("on", active);
@@ -3597,10 +3776,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selIgnore.hidden = true;
     }
     scheduleNoteExpiry();
+  }
+
+  function render(): void {
+    renderChrome();
     renderHeaderAndToolbar();
     renderContent();
     // 计数依赖本页实际渲染出的卡（本页 N 项），必须在 renderContent 之后算
-    if (selecting) renderSelCount();
+    if (picker.isOn()) renderSelCount();
   }
 
   // ── 刷新（镜像 + 当前视图的源站数据集）──────────────────────────────────
@@ -3638,7 +3821,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         text: tc("刷新超时：数据源没有响应", "Refresh timed out — the source did not answer"),
         fail: true,
       };
-      render();
+      renderHeaderAndToolbar();
     });
   }
 
@@ -3669,7 +3852,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.refreshTotal = 1;
     state.note = null;
     armRefreshWatch();
-    render();
+    renderHeaderAndToolbar();
 
     try {
       const outcome = await data.mirror.refresh(state.host, {
@@ -3679,7 +3862,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         // 刷新期间换了源：这一轮结果属于旧源，丢弃；刷新态收尾后重绘
         state.refreshing = false;
         watchdog.disarm("refresh");
-        render();
+        renderHeaderAndToolbar();
         return;
       }
       state.refreshing = false;
@@ -3700,15 +3883,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       };
       host.classList.remove("is-refresh-fail");
       if (options.silent !== true) {
-        // 刷新当前视图的源站数据集（镜像之外的）
+        // 手动刷新：强制绕过缓存重取当前视图的源站数据集（保留旧卡直到新数据到达）
         for (const key of loadKeys()) {
           if (key === "latest") continue;
-          state.trending = key === "trending" ? null : state.trending;
-          state.popular = key === "popular" ? null : state.popular;
-          state.performers = key === "performers" ? null : state.performers;
-          state.studios = key === "studios" ? null : state.studios;
+          void loadDataset(key, true);
         }
-        ensureDatasets();
       }
     } catch (error) {
       watchdog.disarm("refresh");
@@ -3740,7 +3919,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
     }
     state.refreshDone = 1;
-    render();
+    afterDataset("latest");
   }
 
   // ── 启动 / 切源 ─────────────────────────────────────────────────────────
@@ -3838,6 +4017,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     // 同时清空在途标记，让新源这一轮不必等旧请求跑完。
     dataEpoch += 1;
     loadEpoch.clear();
+    inFlight.clear();
     state.loading.clear();
     // 旧源的刷新也属于上一代：收回刷新态，别挡住新源的补拉
     state.refreshing = false;

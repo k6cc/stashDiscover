@@ -46,7 +46,8 @@ function trimGridRows(grid: HTMLElement, rows: number): void {
   for (const kid of kids.slice(keep)) kid.remove();
 }
 
-function flushTrims(): void {
+/** 把排队中的行数裁剪统一放到下一帧执行（局部刷新模块后由调用方触发） */
+export function flushOverviewTrims(): void {
   if (trimQueue.length === 0) return;
   const jobs = trimQueue.splice(0);
   requestAnimationFrame(() => {
@@ -421,6 +422,13 @@ const BLOCKS: Record<OverviewModule, (ctx: ViewContext) => HTMLElement> = {
   studios: studiosBlock,
 };
 
+/** 渲染单个总览模块：根节点带 data-mod，供外壳按数据集局部替换 */
+export function renderOverviewModule(id: OverviewModule, ctx: ViewContext): HTMLElement {
+  const section = BLOCKS[id](ctx);
+  section.dataset.mod = id;
+  return section;
+}
+
 export function renderOverviewView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-overview");
   const ids = enabledOverviewModules(ctx.overview);
@@ -436,13 +444,13 @@ export function renderOverviewView(ctx: ViewContext): HTMLElement {
       ((id === "trending" && next === "preview") || (id === "preview" && next === "trending"));
     if (paired && next !== undefined) {
       const duo = el("div", "ssd-dp-duo");
-      duo.appendChild(BLOCKS[id](ctx));
-      duo.appendChild(BLOCKS[next](ctx));
+      duo.appendChild(renderOverviewModule(id, ctx));
+      duo.appendChild(renderOverviewModule(next, ctx));
       wrap.appendChild(duo);
       index += 2;
       continue;
     }
-    wrap.appendChild(BLOCKS[id](ctx));
+    wrap.appendChild(renderOverviewModule(id, ctx));
     index += 1;
   }
   if (wrap.childElementCount === 0) {
@@ -455,7 +463,7 @@ export function renderOverviewView(ctx: ViewContext): HTMLElement {
       ),
     );
   }
-  flushTrims();
+  flushOverviewTrims();
   return wrap;
 }
 
