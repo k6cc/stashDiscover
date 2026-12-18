@@ -107,3 +107,39 @@ export function getViewCache(): Promise<ViewCache | null> {
   }
   return shared;
 }
+
+/** 启动最早阶段定位缓存键所需的同步提示（存 localStorage，`SSD:` 前缀随初始化一起清） */
+export interface ViewBootHint {
+  host: string;
+  endpoint: string;
+  codeDedupe: boolean;
+}
+
+export const BOOT_HINT_KEY = "SSD:dp:viewHint.v1";
+
+export function readBootHint(): ViewBootHint | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(BOOT_HINT_KEY);
+    if (raw === null) return null;
+    const value = JSON.parse(raw) as Partial<ViewBootHint> | null;
+    if (value === null || typeof value !== "object" || typeof value.host !== "string") return null;
+    if (value.host === "") return null;
+    return {
+      host: value.host,
+      endpoint: typeof value.endpoint === "string" ? value.endpoint : "",
+      codeDedupe: value.codeDedupe === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeBootHint(hint: ViewBootHint): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(BOOT_HINT_KEY, JSON.stringify(hint));
+  } catch {
+    // 隐私模式 / 配额满：下次启动最多回到异步读缓存路径
+  }
+}

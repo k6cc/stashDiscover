@@ -543,6 +543,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **封面**：`scene-card.ts` 去掉 `decoding="async"`，保留 `loading="lazy"`。
 - 单测：新增 `tests/unit/store/view-cache.test.mjs`（5 项）；353 个前端单测、typecheck、build、biome format 全绿；9999 实机复测刷新总览 0 条 javstash GraphQL 请求、约 4.4s 出全量卡片（原约 10.9s），手动刷新仍触发源站请求且不立刻清空旧卡；施工清单 `docs/dev/overview-cache-repaint-1218.md`。
 
+### 第六十一轮：总览刷新首屏直出缓存 + 一级 tab 栏加高
+
+- **一级 tab 栏加高**：`.ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs)` 桌面端 `min-height: 48px`、tab 高 38px（与原工具栏 48px 齐平）；宽屏补档胶囊高 38px；窄屏四列网格与子 tab 维持原紧凑高度。
+- **首屏缓存预填**：`store/view-cache.ts` 新增 `SSD:dp:viewHint.v1` 启动提示（host/endpoint/codeDedupe）；`shell.ts` 新增 `hydrateBootCache()`，在 boot 首次 `render()` 前按提示并行读取 IDB 缓存并预填数据集；`latest` / `studios` 纳入持久缓存、库内演员锚点缓存 `ssd3:<host>:perfLib`；启动前同步垫入本机关注镜像，使总览六个模块（含有新发布的演员）首屏不再显示「正在取数… / 还没有数据 / 这个列表是空的」。
+- **启动效率**：`loadDataset` 对预填键区分新鲜态（源站数据集新鲜则跳过请求与重绘；latest/studios 仍校验本机数据但不显示加载占位）；`data.sources()` / `readSettings()` 与 `syncSharedPrefs()` 并行，`loadFollow()` 与 `bootstrapRead()` 并行；boot 末尾只局部刷新 chrome/页头，总览不再整页重建；换源时清理预填状态并更新提示。
+- 验证：typecheck / format / 353 前端单测 / build 全绿；9999 实机连续刷新总览多次采样，模块出现即全部有缓存内容，无加载占位，且刷新后 0 条 javstash 源站请求；施工清单 `docs/dev/tabbar-height-cache-first-paint-1218.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

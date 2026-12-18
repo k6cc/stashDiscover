@@ -80,6 +80,7 @@ import {
   type FollowSync,
   importFollowing,
   loadFollow,
+  readFollowLocal,
   toggleFollow,
 } from "../../store/follow";
 import { dbExists } from "../../store/idb";
@@ -107,7 +108,7 @@ import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import { SHARED_PREFS_EVENT, queueSharedPrefs, syncSharedPrefs } from "../../store/shared-prefs";
 import { readPollState } from "../../store/poll";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
-import { getViewCache } from "../../store/view-cache";
+import { getViewCache, readBootHint, writeBootHint } from "../../store/view-cache";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
 import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
@@ -386,6 +387,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const loadEpoch = new Map<DatasetKey, number>();
   /** 在途的数据集请求（缓存先出后，后台刷新仍算在途，避免重复发起） */
   const inFlight = new Set<DatasetKey>();
+  /** 首屏渲染前从持久缓存预填的数据集（后续仍需做一次校验 / 后台刷新） */
+  const bootHydrated = new Map<DatasetKey, { cacheKey: string; fresh: boolean }>();
 
   const state: ShellState = {
     view: options.initialView ?? restoredView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW,
@@ -1188,6 +1191,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.perfLibIds = lib.ids;
         state.perfLibTotal = lib.total;
         state.perfLibEndpoint = endpoint;
+        void getViewCache().then((cache) =>
+          cache?.write(`ssd3:${host}:perfLib`, host, "perfLib", {
+            ids: [...lib.ids],
+            total: lib.total,
+          }),
+        );
       })
       .catch(() => {
         if (state.host !== host) return;
@@ -2527,14 +2536,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   /** 源站数据集的持久缓存键（含会影响本地筛选结果的偏好维度） */
-  function datasetCacheKey(key: DatasetKey): string | null {
-    if (state.host === null) return null;
+  function datasetCacheKey(
+    key: DatasetKey,
+    hostOverride?: string | null,
+    codeDedupeOverride?: boolean,
+  ): string | null {
+    const host = hostOverride === undefined ? state.host : hostOverride;
+    if (host === null) return null;
+    const codeDedupe = codeDedupeOverride === undefined ? state.codeDedupe : codeDedupeOverride;
     const genders = [...state.genders].sort().join(",");
-    const base = `ssd3:${state.host}:${key}`;
-    if (key === "trending") return `${base}:${genders}:${state.codeDedupe ? "1" : "0"}`;
+    const base = `ssd3:${host}:${key}`;
+    if (key === "latest") return base;
+    if (key === "studios") return `${base}:${state.lookbackDays}:${genders}`;
+    if (key === "trending") return `${base}:${genders}:${codeDedupe ? "1" : "0"}`;
     if (key === "popular") {
       const dateAfter = popularDateAfterFor();
-      return `${base}:${genders}:${state.codeDedupe ? "1" : "0"}:${dateAfter ?? ""}`;
+      return `${base}:${genders}:${codeDedupe ? "1" : "0"}:${dateAfter ?? ""}`;
     }
     if (key === "performers") return `${base}:${genders}`;
     return null;
@@ -2542,6 +2559,36 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function applyCachedDataset(key: DatasetKey, value: unknown): boolean {
     if (typeof value !== "object" || value === null) return false;
+    if (key === "latest") {
+      const result = value as {
+        items?: unknown;
+        sourceName?: unknown;
+        generatedAt?: unknown;
+        host?: unknown;
+      };
+      if (!Array.isArray(result.items)) return false;
+      if (
+        typeof result.sourceName !== "string" ||
+        typeof result.generatedAt !== "number" ||
+        typeof result.host !== "string"
+      ) {
+        return false;
+      }
+      state.latest = {
+        items: result.items as SceneItem[],
+        sourceName: result.sourceName,
+        generatedAt: result.generatedAt,
+        host: result.host,
+      };
+      if (result.generatedAt > 0) state.displayAt = Math.max(state.displayAt, result.generatedAt);
+      return true;
+    }
+    if (key === "studios") {
+      const result = value as StudioDataset;
+      if (!Array.isArray(result.groups)) return false;
+      state.studios = result;
+      return true;
+    }
     if (key === "trending") {
       const result = value as SceneDataset;
       if (!Array.isArray(result.items)) return false;
@@ -2566,6 +2613,60 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return false;
   }
 
+  /**
+   * 首屏渲染前用上次持久缓存把当前视图要的数据集填进 state。
+   * 只做同步状态填充（不触发布局计算）；后续仍由 loadDataset 校验新鲜度并刷新。
+   */
+  async function hydrateBootCache(): Promise<{ host: string; codeDedupe: boolean } | null> {
+    bootHydrated.clear();
+    if (state.view === "settings") return null;
+    const hint = readBootHint();
+    if (hint === null) return null;
+    const localSource = prefsNow().source;
+    if (
+      localSource !== "" &&
+      hint.endpoint !== "" &&
+      localSource.toLowerCase() !== hint.endpoint.toLowerCase()
+    ) {
+      return null;
+    }
+    const cache = await getViewCache();
+    if (cache === null) return null;
+    const keys = loadKeys();
+    const [entries, libHit] = await Promise.all([
+      Promise.all(
+        keys.map(async (key) => {
+          const ck = datasetCacheKey(key, hint.host, hint.codeDedupe);
+          if (ck === null) return null;
+          const hit = await cache.read<unknown>(ck);
+          return hit === null ? null : { key, ck, hit };
+        }),
+      ),
+      cache.read<{ ids?: unknown; total?: unknown }>(`ssd3:${hint.host}:perfLib`),
+    ]);
+    let applied = 0;
+    for (const entry of entries) {
+      if (entry === null) continue;
+      if (!applyCachedDataset(entry.key, entry.hit.value)) continue;
+      delete state.errors[entry.key];
+      bootHydrated.set(entry.key, { cacheKey: entry.ck, fresh: entry.hit.fresh });
+      applied += 1;
+    }
+    let libPrefilled = false;
+    const libIds = libHit?.value.ids;
+    if (Array.isArray(libIds) && libIds.every((id) => typeof id === "string")) {
+      state.perfLibIds = new Set(libIds as string[]);
+      state.perfLibTotal =
+        typeof libHit?.value.total === "number" && Number.isFinite(libHit.value.total)
+          ? libHit.value.total
+          : libIds.length;
+      // 不写 perfLibEndpoint：ensurePerformerLibrary 仍会向本地库校验并把最新结果回写缓存
+      state.perfLibEndpoint = "";
+      libPrefilled = true;
+    }
+    return applied > 0 || libPrefilled ? { host: hint.host, codeDedupe: hint.codeDedupe } : null;
+  }
+
   function writeDatasetCache(key: DatasetKey, cacheKey: string | null, value: unknown): void {
     const host = state.host;
     if (cacheKey === null || host === null) return;
@@ -2574,15 +2675,30 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   async function loadDataset(key: DatasetKey, force = false): Promise<void> {
     if (loadEpoch.get(key) === dataEpoch && inFlight.has(key)) return;
-    if (!force && isLoaded(key)) return;
+    const requestCacheKey = datasetCacheKey(key);
+    const prehit = !force ? bootHydrated.get(key) : undefined;
+    const cachePreApplied =
+      prehit !== undefined && requestCacheKey !== null && prehit.cacheKey === requestCacheKey;
+    if (cachePreApplied) bootHydrated.delete(key);
+    if (!force && !cachePreApplied && isLoaded(key)) return;
     const myEpoch = dataEpoch;
     loadEpoch.set(key, myEpoch);
     inFlight.add(key);
-    const requestCacheKey = datasetCacheKey(key);
     let cacheShown = false;
     let networkOk = false;
 
-    if (!force && requestCacheKey !== null) {
+    if (cachePreApplied && prehit !== undefined) {
+      cacheShown = true;
+      // 首屏已经用持久缓存画过：新鲜源站数据直接跳过源站请求与重绘；
+      // latest / studios 走本机镜像，仍要校验一次，但全程不出现加载占位。
+      if (prehit.fresh && key !== "latest" && key !== "studios") {
+        if (loadEpoch.get(key) === myEpoch) {
+          loadEpoch.delete(key);
+          inFlight.delete(key);
+        }
+        return;
+      }
+    } else if (!force && requestCacheKey !== null) {
       const cache = await getViewCache();
       if (myEpoch !== dataEpoch) {
         if (loadEpoch.get(key) === myEpoch) {
@@ -2604,7 +2720,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           delete state.errors[key];
           cacheShown = true;
           afterDataset(key);
-          if (hit.fresh) {
+          if (hit.fresh && key !== "latest" && key !== "studios") {
             if (loadEpoch.get(key) === myEpoch) {
               loadEpoch.delete(key);
               inFlight.delete(key);
@@ -2615,19 +2731,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
     }
 
-    state.loading.add(key);
+    if (!cacheShown) {
+      state.loading.add(key);
+      // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头永远停在「加载中」
+      const watchMs = isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS;
+      watchdog.arm("data:" + key, watchMs, (waited) => {
+        if (loadEpoch.get(key) !== myEpoch || !state.loading.has(key)) return;
+        state.loading.delete(key);
+        state.errors[key] = tc(
+          "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
+          "The source did not answer within " + Math.round(waited / 1000) + "s",
+        );
+        afterDataset(key);
+      });
+    }
     delete state.errors[key];
-    // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头永远停在「加载中」
-    const watchMs = isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS;
-    watchdog.arm("data:" + key, watchMs, (waited) => {
-      if (loadEpoch.get(key) !== myEpoch || !state.loading.has(key)) return;
-      state.loading.delete(key);
-      state.errors[key] = tc(
-        "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
-        "The source did not answer within " + Math.round(waited / 1000) + "s",
-      );
-      afterDataset(key);
-    });
     renderHeaderAndToolbar();
     try {
       if (key === "latest") {
@@ -2644,6 +2762,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           if (local.generatedAt > 0) state.displayAt = Math.max(state.displayAt, local.generatedAt);
           state.stale = local.generatedAt <= 0 || Date.now() - local.generatedAt > 12 * 3600 * 1000;
           rebuildFollow(true);
+          if (state.latest !== null) writeDatasetCache(key, requestCacheKey, state.latest);
         }
         networkOk = true;
       } else if (key === "trending") {
@@ -2678,6 +2797,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         });
         if (myEpoch !== dataEpoch) return;
         state.studios = result;
+        writeDatasetCache(key, requestCacheKey, result);
         networkOk = true;
       }
     } catch (error) {
@@ -2728,7 +2848,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function ensureDatasets(): void {
     for (const key of loadKeys()) {
-      if (!isLoaded(key) && !state.loading.has(key)) void loadDataset(key);
+      if (bootHydrated.has(key) || (!isLoaded(key) && !state.loading.has(key))) {
+        void loadDataset(key);
+      }
     }
   }
 
@@ -3939,8 +4061,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (data === null) return;
     state.booting = true;
     armBootWatch();
+    // 关注名单先拿本机镜像同步垫上，服务端那份随后覆盖；这样首屏演员模块不用等网络
+    state.follow = { store: readFollowLocal(), rev: 0 };
+    // 先同步读跨刷新缓存（IDB 本机读，几十毫秒），首屏第一次 render 就是缓存内容
+    const hydrated = await hydrateBootCache();
     render();
     try {
+      const initialLookback = state.lookbackDays;
+      // 源列表与设置读取不依赖共享偏好，先并行发起，别排在 syncSharedPrefs 后面
+      const sourcesPromise = data.sources().catch(() => []);
+      const settingsPromise = readSettings().catch(() => null);
       // 设置跨设备先落地：首屏选哪个源、回看窗口、标签两项都按服务器那份来
       await syncSharedPrefs().catch(() => false);
       const shared = prefsNow();
@@ -3949,20 +4079,47 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.previewCounted = shared.previewCounted;
       state.tagButton = shared.tagButton;
       state.askTags = shared.askTags;
-      try {
-        state.sources = await data.sources();
-      } catch {
-        state.sources = [];
-      }
+      state.sources = await sourcesPromise;
       const wanted = prefs.source;
       const picked =
         state.sources.find((source) => source.endpoint === wanted) ?? state.sources[0] ?? null;
       state.host = picked?.host ?? null;
-      try {
-        const settings = await readSettings();
-        state.codeDedupe = settings.codeDedupe;
-      } catch {
-        // 设置读不到就用默认值，不影响取数
+      const settings = await settingsPromise;
+      if (settings !== null) state.codeDedupe = settings.codeDedupe;
+      else if (hydrated !== null) state.codeDedupe = hydrated.codeDedupe;
+      if (state.host !== null) {
+        writeBootHint({
+          host: state.host,
+          endpoint: picked?.endpoint ?? "",
+          codeDedupe: state.codeDedupe,
+        });
+      }
+      // 实际源 / 番号去重 / 回看窗口与缓存预填时不一致：丢掉不适用的预填内容
+      if (hydrated !== null && state.host !== hydrated.host) {
+        state.latest = null;
+        state.trending = null;
+        state.popular = null;
+        state.performers = null;
+        state.studios = null;
+        state.perfLibIds = null;
+        state.perfLibTotal = null;
+        state.perfLibEndpoint = "";
+        state.errors = {};
+        state.degraded = { trending: false, popular: false, performers: false };
+        state.displayAt = 0;
+        bootHydrated.clear();
+        render();
+      } else {
+        if (hydrated !== null && state.codeDedupe !== hydrated.codeDedupe) {
+          state.trending = null;
+          state.popular = null;
+          bootHydrated.delete("trending");
+          bootHydrated.delete("popular");
+        }
+        if (state.lookbackDays !== initialLookback && bootHydrated.has("studios")) {
+          state.studios = null;
+          bootHydrated.delete("studios");
+        }
       }
 
       // 设置页不取源站：初始化后重载停在这里时，Network 里不应出现源站查询
@@ -3978,8 +4135,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
 
       // 关注名单与已读记录先就位：latest 落地后就能立刻算未读 / 红框
-      state.follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
-      await bootstrapRead(state.lookbackDays);
+      const followPromise = loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
+      const [follow] = await Promise.all([followPromise, bootstrapRead(state.lookbackDays)]);
+      state.follow = follow;
       state.notifyOn = !notifyMuted();
       state.pollGenAt = Math.max(state.pollGenAt, readPollState().genAt);
       // 库内拥有与忽略名单：异步对齐，不阻塞首屏
@@ -3992,7 +4150,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       watchdog.disarm("boot");
       // 首屏可能完全命中镜像缓存（不触发刷新与后续取数），这里必须自己重绘一次：
       // 否则页头的「刷新中」状态留在 DOM 上，品牌图标与刷新按钮会一直转圈。
-      render();
+      // 总览各模块已由预填 / loadDataset 局部替换，不再整页重建。
+      renderChrome();
+      renderHeaderAndToolbar();
+      if (state.view !== "overview" || state.drill !== null) renderContent();
+      if (picker.isOn()) renderSelCount();
       if (state.latest === null || state.stale) await doRefresh({ silent: true });
       ensureDatasets();
       restoreScroll();
@@ -4018,6 +4180,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     dataEpoch += 1;
     loadEpoch.clear();
     inFlight.clear();
+    bootHydrated.clear();
     state.loading.clear();
     // 旧源的刷新也属于上一代：收回刷新态，别挡住新源的补拉
     state.refreshing = false;
@@ -4034,6 +4197,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.followOpenKey = null;
     state.pageByView[state.view] = 1;
     state.host = nextHost;
+    const picked = state.sources.find((source) => source.host === nextHost);
+    writeBootHint({
+      host: nextHost,
+      endpoint: picked?.endpoint ?? "",
+      codeDedupe: state.codeDedupe,
+    });
     render();
     await loadDataset("latest");
     ensurePerformerLibrary();

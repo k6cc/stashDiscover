@@ -2,9 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { memoryDb } from "../../../src/store/idb";
 import {
+  BOOT_HINT_KEY,
   createViewCache,
+  readBootHint,
   VIEW_CACHE_FRESH_MS,
   VIEW_CACHE_MAX_MS,
+  writeBootHint,
 } from "../../../src/store/view-cache";
 
 function setup(start = 1_000_000) {
@@ -83,5 +86,35 @@ describe("view-cache", () => {
     const hit = await cache.read("k");
     expect(hit?.value).toEqual({ items: [2] });
     expect(hit?.age).toBe(0);
+  });
+
+  it("启动提示可往返读写，坏数据 / 缺字段按无提示处理", () => {
+    const store = new Map();
+    const previous = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+      removeItem: (key) => store.delete(key),
+      clear: () => store.clear(),
+      key: () => null,
+      get length() {
+        return store.size;
+      },
+    };
+    try {
+      const hint = {
+        host: "javstash.org",
+        endpoint: "https://javstash.org/graphql",
+        codeDedupe: true,
+      };
+      writeBootHint(hint);
+      expect(readBootHint()).toEqual(hint);
+      store.set(BOOT_HINT_KEY, "{bad json");
+      expect(readBootHint()).toBeNull();
+      store.set(BOOT_HINT_KEY, JSON.stringify({ host: "" }));
+      expect(readBootHint()).toBeNull();
+    } finally {
+      globalThis.localStorage = previous;
+    }
   });
 });

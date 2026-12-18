@@ -112,6 +112,20 @@
   box-shadow: 0 0 6px var(--ssd-re);
 }
 
+/* 一级 tab 栏与筛选行同高（工具栏 48px），只影响桌面端顶部主 tab，不放大子 tab / 窄屏网格 */
+@media (min-width: 761px) {
+  .ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) {
+    min-height: 48px;
+    align-items: center;
+  }
+
+  .ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab {
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+}
+
 /* ─── 子 tab（已发布 / 预告、场景 / 演员）：同一套分段胶囊 ────────────────
    桌面上按内容宽（原版 headrow 里 90px 一颗），窄屏才等分铺开。 */
 
