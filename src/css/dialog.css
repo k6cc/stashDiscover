@@ -151,6 +151,18 @@
   font-size: 12px;
 }
 
+/* 初始化确认按钮：红底白字 */
+.ssd-dlg-acts .ssd-dp-btn.primary.ssd-dp-btn-danger {
+  color: #fff;
+  background: #c0392b;
+  border-color: #c0392b;
+}
+
+.ssd-dlg-acts .ssd-dp-btn.primary.ssd-dp-btn-danger:hover:not(:disabled) {
+  background: #c0392b;
+  filter: brightness(1.08);
+}
+
 /* ─── 场景详情 ─────────────────────────────────────────────────────────── */
 
 /* 原版版式：封面通栏 → 动作 section → 信息 section（均 16px 20px 内边距） */

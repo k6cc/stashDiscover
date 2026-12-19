@@ -182,15 +182,6 @@ function overviewBox(ctx: ViewContext): HTMLElement {
     row.control.append(rowsLabel, rowsSelect, up, down);
     box.appendChild(row.row);
   });
-
-  box.appendChild(
-    hint(
-      tc(
-        "关闭的模块不参与总览渲染；顺序按这里的上下移动。",
-        "Disabled modules are hidden; order follows the arrows.",
-      ),
-    ),
-  );
   return box;
 }
 
@@ -737,6 +728,8 @@ function genderBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
   const row = settingRow(tc("性别偏好", "Gender preference"));
   const set = el("div", "ssd-set-gset");
+  let saving = false;
+  const buttons: HTMLButtonElement[] = [];
   for (const option of GENDER_OPTS) {
     const on = ctx.settings.genders.includes(option.value);
     const last = on && ctx.settings.genders.length === 1;
@@ -752,13 +745,17 @@ function genderBox(ctx: ViewContext): HTMLElement {
     button.disabled = last;
     button.innerHTML = genderIcon(option.value)?.innerHTML ?? "";
     button.addEventListener("click", () => {
-      if (button.disabled) return;
+      if (button.disabled || saving) return;
       const next = on
         ? ctx.settings.genders.filter((gender) => gender !== option.value)
         : [...ctx.settings.genders, option.value];
       if (next.length === 0) return;
+      // 服务端保存期间禁用整组，结果回来由重绘恢复（成功 / 失败 / stale 都会 render）
+      saving = true;
+      for (const b of buttons) b.disabled = true;
       ctx.onSettings({ genders: next });
     });
+    buttons.push(button);
     set.appendChild(button);
   }
   row.control.appendChild(set);
@@ -880,6 +877,7 @@ function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
         "只影响发现页和演员弹层的场景卡，演员详情「发现」标签不变。",
         "Affects Discover scene cards and performer overlays; the performer detail Discover tab keeps its own layout.",
       ),
+      "ssd-set-hint-gap",
     ),
   );
   return box;
@@ -901,14 +899,6 @@ function capsBox(ctx: ViewContext): HTMLElement {
     );
     box.appendChild(row.row);
   }
-  box.appendChild(
-    hint(
-      tc(
-        "上限只作用于总览、最新与工作室列表；钻取页仍显示全部。",
-        "Limits apply to Overview, Latest and the studio list; drill-down pages show everything.",
-      ),
-    ),
-  );
   return box;
 }
 
@@ -919,6 +909,7 @@ function showSettingsPanelDialog(
   subtitleZh: string,
   subtitleEn: string,
   mount: (content: HTMLElement) => void,
+  footerHint?: { zh: string; en: string },
 ): void {
   const title = tc(titleZh, titleEn);
   const body = el("div", "ssd-set-panel");
@@ -934,7 +925,14 @@ function showSettingsPanelDialog(
     primary: true,
     onClick: () => dialog?.close(),
   });
-  foot.appendChild(done);
+  if (footerHint !== undefined) {
+    foot.classList.add("ssd-set-panel-foot");
+    const tip = el("div", "ssd-set-panel-foot-hint");
+    tip.textContent = tc(footerHint.zh, footerHint.en);
+    foot.append(tip, done);
+  } else {
+    foot.appendChild(done);
+  }
   body.append(heading, sub, content, foot);
   dialog = openDialog({
     label: title,
@@ -950,6 +948,7 @@ function openLiveSettingsPanelDialog(
   titleZh: string,
   titleEn: string,
   build: (dialogCtx: ViewContext) => HTMLElement,
+  footerHint?: { zh: string; en: string },
 ): void {
   const settings = {
     ...ctx.settings,
@@ -979,6 +978,7 @@ function openLiveSettingsPanelDialog(
       };
       refresh();
     },
+    footerHint,
   );
 }
 
@@ -994,7 +994,10 @@ function capsModule(ctx: ViewContext, target?: HTMLElement): HTMLElement {
       label: tc("设置", "Configure"),
       icon: ICONS.settings,
       onClick: () => {
-        openLiveSettingsPanelDialog(ctx, "总览与列表上限", "Overview and list limits", capsBox);
+        openLiveSettingsPanelDialog(ctx, "总览与列表上限", "Overview and list limits", capsBox, {
+          zh: "上限只作用于总览、最新与工作室列表；钻取页仍显示全部。",
+          en: "Limits apply to Overview, Latest and the studio list; drill-down pages show everything.",
+        });
       },
     }),
   );
@@ -1018,7 +1021,10 @@ function overviewModule(ctx: ViewContext, target?: HTMLElement): HTMLElement {
       label: tc("管理", "Manage"),
       icon: ICONS.overview,
       onClick: () => {
-        openLiveSettingsPanelDialog(ctx, "总览模块", "Overview modules", overviewBox);
+        openLiveSettingsPanelDialog(ctx, "总览模块", "Overview modules", overviewBox, {
+          zh: "关闭的模块不参与总览渲染；顺序按这里的上下移动。",
+          en: "Disabled modules are hidden; order follows the arrows.",
+        });
       },
     }),
   );
@@ -1150,8 +1156,8 @@ function backfillModule(): HTMLElement {
   box.appendChild(
     hint(
       tc(
-        "关闭后隐藏补档页与胶囊，并停止后台自动搜索、自动推送与自动关联；已有订阅与记录保留，重新打开即可恢复。",
-        "Off hides the Backfill page and capsule and stops background auto search, auto push and auto link; subscriptions and history are kept and resume when turned back on.",
+        "关闭后隐藏补档页与胶囊，并停止后台自动搜索、自动推送与自动关联。",
+        "Off hides the Backfill page and capsule and stops background auto search, auto push and auto link.",
       ),
     ),
   );
@@ -1357,7 +1363,7 @@ function openInitConfirm(ctx: ViewContext): void {
   body.append(title, text);
 
   const acts = el("div", "ssd-dlg-acts");
-  const ok = el("button", "ssd-dp-btn primary");
+  const ok = el("button", "ssd-dp-btn primary ssd-dp-btn-danger");
   ok.type = "button";
   ok.textContent = tc("初始化", "Reset");
   const cancel = el("button", "ssd-dp-btn ghost");

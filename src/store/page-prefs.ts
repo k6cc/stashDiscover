@@ -27,7 +27,7 @@ export interface PagePrefs {
   popSince?: string;
   /** 热门视图子 tab：recent / popular（旧实现同名键，跨会话保留） */
   trendSub?: string;
-  /** 性别偏好（P11 设置页接线，当前只有默认值） */
+  /** 性别偏好本地镜像（真相在服务端 meta-gender.json，由 store/gender 同步） */
   genderFilter?: string[];
   /** 预告是否计入统计 / 未读（默认关） */
   notifyPreviewScenes?: boolean;

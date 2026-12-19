@@ -651,6 +651,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **存储归属核对**：界面（角标/上限/总览模块）、工具栏、网络状态均在浏览器本地 `SSD:dp:prefs` / `SSD:dp:network.v1`；自检只有内存 60s 缓存无持久化；跨设备项为 `meta-prefs.json` 白名单（查询源、回看窗口、通知总闸、预告统计、标签按钮、问源标签、Whisparr 档案、入库默认字段）+ 关注/忽略/已读 meta + 补档服务端 `control`。核对发现性别偏好当前仅写本地，尚未接 `meta-gender.json`（已记入 BEHAVIOR，本轮未改行为）。
 - 验证：lint / format:check / typecheck / build / 365 前端单测全绿；9999 实机 1280/390 验证：界面仅 1 个 box 且 5 行文案正确、旧文案消失、hint 与分隔线保留；网络模块计算样式含渐变底 + 2px 渐变顶条 + 13px 圆角；页脚自检→分隔线与分隔线→按钮均 14px；390 无横向溢出、控制台无异常。施工清单 `docs/dev/settings-interface-merge-net-gradient-1219.md`。
 
+### 第七十六轮：性别偏好服务端跨设备、文案与弹窗细节、初始化红按钮
+
+- **性别偏好跨设备**：新增 `src/store/gender.ts`（服务端 `meta-gender.json`，`{ filter: string[] }`）：启动 `syncGender()` 并行参与 `boot`，服务端有合法项即采用并回写本地 `genderFilter` 镜像，服务端为空才把本地值上传做迁移；若服务端值与本地镜像不同，丢弃按旧偏好预填的缓存并重取。`entry/index.ts` 启动同步也调用 `syncGender()` 覆盖演员/工作室「发现」tab。设置页点性别按钮改为先 `meta_put` 成功后落本地 + `applyGenders`，保存期间禁用整组防并发；`stale` 回拉服务端最新值、提示重试并采用；失败 toast 并还原界面。新增 `tests/unit/store/gender.test.mjs` 5 项测试。
+- **补档控制确认**：总开关、自动搜索/自动推送/自动关联、四项限额全部走服务端 `backfill_control` → `state.json` 的 `control`；设置弹窗打开从服务端读取，跨设备保存后另一台设备打开/轮询即同步。实机验证临时把「每小时搜索上限」60 改 61 写回服务端并恢复 60。
+- **文案/间距**：补档总开关说明删除「；已有订阅与记录保留，重新打开即可恢复。」；角标说明上方新增 6px 间距（`.ssd-set-hint-gap`）。
+- **弹窗说明外置**：「总览与列表上限」「总览模块」说明从框内移到弹窗 footer 左侧，与「完成」按钮同一行；弹窗内容框只保留设置行。
+- **初始化按钮**：「初始化插件？」弹窗「初始化」按钮改为红底 `#c0392b` 白字（`.ssd-dp-btn-danger`）。
+- 验证：lint / format:check / typecheck / build / 370 前端单测全绿；9999 实机 1280/390 验证：文案、角标 margin-top 6px、两个弹窗说明在框外且与完成按钮同一行、初始化按钮 computed `rgb(192,57,43)` / `rgb(255,255,255)`、无横向溢出；性别真机跨设备：本地镜像改成 MALE 后启动被服务端默认值覆盖，点选 MALE 后 `meta-gender.json` rev 3→4 写入，第二套独立 Chrome profile 打开设置页读到三项；测试后恢复默认偏好（rev 5/7）并把 searchPerHour 恢复 60。施工清单 `docs/dev/settings-gender-copy-dialog-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

@@ -96,6 +96,10 @@
   color: var(--ssd-tx2);
 }
 
+.ssd-set-hint.ssd-set-hint-gap {
+  margin-top: 6px;
+}
+
 /* ─── 性别偏好：五档按钮（原版 34×32，选中实色，最后一档禁用）───────────── */
 
 .ssd-set-gset {
@@ -766,6 +770,24 @@
 .ssd-set-fieldsfoot .ssd-set-btn.is-primary:hover:not(:disabled) {
   background: var(--ssd-accent);
   filter: brightness(1.07);
+}
+
+/* 弹窗外置说明：和「完成」按钮同一行，说明占左侧余宽 */
+.ssd-set-fieldsfoot.ssd-set-panel-foot {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ssd-set-panel-foot-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ssd-tx2);
+}
+
+.ssd-set-panel-foot .ssd-set-btn {
+  flex: 0 0 auto;
 }
 
 @media (max-width: 760px) {

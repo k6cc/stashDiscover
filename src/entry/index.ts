@@ -17,6 +17,7 @@ import { PREF_KEYS, readRaw, removeKey, writeRaw } from "../store/prefs-local";
 import { onImportPrefsWritten } from "../store/import-prefs";
 import { onPagePrefsWritten } from "../store/page-prefs";
 import { onSharedPrefsWarn, queueSharedPrefs, syncSharedPrefs } from "../store/shared-prefs";
+import { syncGender } from "../store/gender";
 import { showToast } from "../ui/toast";
 import { startFollowPoll } from "../ui/follow-poll";
 import { SATELLITE_PATH } from "../ui/icons";
@@ -115,6 +116,8 @@ function startSharedPrefs(): void {
     }
   });
   void syncSharedPrefs().catch((error: unknown) => warn("设置同步失败:", error));
+  // 性别偏好也走服务端（meta-gender），非发现页（演员/工作室「发现」tab）同样需要镜像
+  void syncGender();
 }
 
 /** Stash 的 intl locale → tc()；首帧可能早于 locale 初始化，变化时广播重绘 */

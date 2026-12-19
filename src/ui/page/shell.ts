@@ -118,6 +118,7 @@ import {
   recordNetworkModule,
 } from "../../store/network-stats";
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
+import { saveGenders, syncGender } from "../../store/gender";
 import { SHARED_PREFS_EVENT, queueSharedPrefs, syncSharedPrefs } from "../../store/shared-prefs";
 import { readPollState } from "../../store/poll";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
@@ -1826,8 +1827,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.durationBadge = patch.durationBadge;
     }
     if (patch.genders !== undefined) {
-      if (!persistPrefs({ genderFilter: patch.genders })) return;
-      applyGenders(patch.genders);
+      // 性别偏好也走服务端（meta-gender）：先写服务器，成功后再落本地并重载
+      void changeGenders(normalizeGenders(patch.genders));
       return;
     }
     if (patch.caps !== undefined) {
@@ -1860,6 +1861,37 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
    * （原版在 hydrateSyncScenes + filterPipeline 两处都按偏好剪），但那两道是纯本地
    * 过滤 —— 这里只让 memo 失效重算，不重发请求。
    */
+  async function changeGenders(next: string[]): Promise<void> {
+    const result = await saveGenders(next);
+    if (result.ok) {
+      if (!persistPrefs({ genderFilter: next })) return;
+      applyGenders(next);
+      return;
+    }
+    if (result.stale === true) {
+      showToast({
+        text: tc(
+          "另一台设备刚改过性别偏好，已同步最新版本，请再操作一次",
+          "Gender preference was changed on another device; synced the latest copy, please try again.",
+        ),
+        duration: 7000,
+      });
+      const server = result.genders ?? normalizeGenders(readPagePrefs().genderFilter);
+      if (!persistPrefs({ genderFilter: server })) return;
+      applyGenders(server);
+      return;
+    }
+    showToast({
+      text:
+        tc("性别偏好保存失败：", "Could not save gender preference: ") +
+        (result.error !== undefined && result.error !== ""
+          ? result.error
+          : tc("未知错误", "unknown error")),
+      duration: 7000,
+    });
+    render();
+  }
+
   function applyGenders(next: string[]): void {
     state.genders = next;
     state.trending = null;
@@ -4230,6 +4262,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (data === null) return;
     state.booting = true;
     armBootWatch();
+    const initialGenders = [...state.genders].sort().join(",");
     // 关注名单先拿本机镜像同步垫上，服务端那份随后覆盖；这样首屏演员模块不用等网络
     state.follow = { store: readFollowLocal(), rev: 0 };
     // 先同步读跨刷新缓存（IDB 本机读，几十毫秒），首屏第一次 render 就是缓存内容
@@ -4240,14 +4273,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       // 源列表与设置读取不依赖共享偏好，先并行发起，别排在 syncSharedPrefs 后面
       const sourcesPromise = data.sources().catch(() => []);
       const settingsPromise = readSettings().catch(() => null);
-      // 设置跨设备先落地：首屏选哪个源、回看窗口、标签两项都按服务器那份来
-      await syncSharedPrefs().catch(() => false);
+      // 设置与性别偏好跨设备先落地：首屏选哪个源、回看窗口、标签两项与性别都按服务器那份来
+      await Promise.all([syncSharedPrefs().catch(() => false), syncGender()]);
       const shared = prefsNow();
       prefs.source = shared.source;
       state.lookbackDays = shared.lookbackDays;
       state.previewCounted = shared.previewCounted;
       state.tagButton = shared.tagButton;
       state.askTags = shared.askTags;
+      state.genders = shared.genders;
+      const gendersChanged = [...state.genders].sort().join(",") !== initialGenders;
       state.sources = await sourcesPromise;
       const wanted = prefs.source;
       const picked =
@@ -4289,6 +4324,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           state.studios = null;
           bootHydrated.delete("studios");
         }
+      }
+      // 服务端性别偏好与本地镜像不同：预填缓存是按旧偏好取的，丢掉重取
+      if (gendersChanged) {
+        state.latest = null;
+        state.trending = null;
+        state.popular = null;
+        state.performers = null;
+        state.studios = null;
+        state.errors = {};
+        state.degraded = { trending: false, popular: false, performers: false };
+        state.displayAt = 0;
+        bootHydrated.clear();
+        if (hydrated !== null) render();
       }
 
       // 设置页不取源站：初始化后重载停在这里时，Network 里不应出现源站查询
