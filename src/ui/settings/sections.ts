@@ -1216,11 +1216,46 @@ function loadBackfillSelfCheck(force = false): Promise<BackfillSelfTestResult> {
   return request;
 }
 
+function selfCheckRowNode(item: CheckItem): HTMLElement {
+  const state = selfCheckState(item);
+  const row = el("div", "ssd-self-row is-" + state);
+  row.dataset.testKey = item.key;
+  const pill = el(
+    "span",
+    "ssd-self-pill",
+    state === "skip" ? "–" : state === "ok" ? "OK" : state === "unknown" ? "?" : "!",
+  );
+  const name = el("span", "ssd-self-name");
+  name.textContent = item.label;
+  const val = el("span", "ssd-self-val");
+  const detail = el("span", "ssd-self-detail");
+  detail.textContent = item.detail;
+  val.appendChild(detail);
+  if (item.hint !== "" && state !== "ok" && state !== "skip") {
+    const tip = el("span", "ssd-self-hint");
+    tip.textContent = " — " + item.hint;
+    val.appendChild(tip);
+  }
+  row.append(pill, name, val);
+  return row;
+}
+
 function selfCheckBox(): HTMLElement {
-  const box = settingBox("ssd-set-self");
-  const row = settingRow(tc("后端依赖与配置", "Backend dependencies & config"));
-  const status = el("div", "ssd-set-self-status is-wait");
-  const out = el("div", "ssd-set-tests");
+  const box = el("section", "ssd-set-self");
+  box.setAttribute("aria-label", tc("自检", "Self-check"));
+
+  const head = el("div", "ssd-set-self-head");
+  const title = el("div", "ssd-set-self-title");
+  const icon = el("span", "ssd-set-self-ico");
+  icon.innerHTML = ICONS.check;
+  const heading = el("h3", "ssd-set-self-h");
+  heading.textContent = tc("自检", "Self-check");
+  title.append(icon, heading);
+
+  const tools = el("div", "ssd-set-self-tools");
+  const status = el("span", "ssd-set-self-status is-wait");
+  status.setAttribute("role", "status");
+  status.textContent = tc("检测中…", "Checking…");
   let busy = false;
   let runSelfCheck: (force?: boolean) => Promise<void> = async () => {};
 
@@ -1231,15 +1266,32 @@ function selfCheckBox(): HTMLElement {
       if (!busy) void runSelfCheck(true);
     },
   });
-  row.control.appendChild(run);
-  box.append(row.row, status, out);
+  run.classList.add("ssd-set-self-run");
+  tools.append(status, run);
+  head.append(title, tools);
+
+  const note = el("div", "ssd-set-self-note");
+  note.textContent = tc(
+    "后端依赖与配置 · 只读检查补档配置、目录、索引器与下载器；未知项表示本机无法判断，不等于失败。",
+    "Backend dependencies & config · read-only checks for backfill config, folders, indexer and downloader; unknown means this machine cannot tell, not a failure.",
+  );
+
+  const out = el("div", "ssd-set-tests ssd-set-self-checks");
+  out.replaceChildren(el("div", "ssd-set-self-empty is-wait", tc("加载中…", "Loading…")));
+  box.append(head, note, out);
 
   const paint = (result: BackfillSelfTestResult): void => {
     const checks = Array.isArray(result.checks) ? result.checks : [];
     if (checks.length === 0) {
       status.className = "ssd-set-self-status is-bad";
-      status.textContent = tc("自检没有返回任何项目", "Self-check returned no items");
-      out.replaceChildren();
+      status.textContent = tc("没有结果", "No results");
+      out.replaceChildren(
+        el(
+          "div",
+          "ssd-set-self-empty is-bad",
+          tc("自检没有返回任何项目", "Self-check returned no items"),
+        ),
+      );
       return;
     }
     const bad = checks.filter((item) => selfCheckState(item) === "bad").length;
@@ -1250,45 +1302,39 @@ function selfCheckBox(): HTMLElement {
         tc(`${bad} 项需处理`, `${bad} need attention`) +
         (unknown > 0 ? tc(` · ${unknown} 项无法判断`, ` · ${unknown} unknown`) : "");
     } else if (unknown > 0) {
-      status.className = "ssd-set-self-status is-ok";
+      status.className = "ssd-set-self-status is-unknown";
       status.textContent = tc(`通过（${unknown} 项无法判断）`, `Passed (${unknown} unknown)`);
     } else {
       status.className = "ssd-set-self-status is-ok";
       status.textContent = tc("全部通过", "All passed");
     }
-    out.replaceChildren(...checks.map(testRowNode));
+    out.replaceChildren(...checks.map(selfCheckRowNode));
   };
 
   runSelfCheck = async (force = false): Promise<void> => {
     if (busy) return;
     busy = true;
     run.disabled = true;
-    if (force) {
+    if (force || out.querySelector(".ssd-self-row") === null) {
       status.className = "ssd-set-self-status is-wait";
       status.textContent = tc("检测中…", "Checking…");
-      out.replaceChildren();
+      out.replaceChildren(el("div", "ssd-set-self-empty is-wait", tc("加载中…", "Loading…")));
     }
     try {
       const result = await loadBackfillSelfCheck(force);
       paint(result);
     } catch (error) {
       status.className = "ssd-set-self-status is-bad";
-      status.textContent = tc("自检失败：", "Self-check failed: ") + describeError(error);
-      out.replaceChildren();
+      status.textContent = tc("检测失败", "Check failed");
+      const err = el("div", "ssd-set-self-empty is-bad");
+      err.textContent = tc("自检失败：", "Self-check failed: ") + describeError(error);
+      out.replaceChildren(err);
     } finally {
       busy = false;
       run.disabled = false;
     }
   };
 
-  box.appendChild(
-    hint(
-      tc(
-        "只读检查补档配置、目录、索引器与下载器；未知项表示本机无法判断，不等于失败。",
-        "Read-only checks for backfill config, folders, indexer and downloader; unknown means this machine cannot tell, not a failure.",
-      ),
-    ),
-  );
   void runSelfCheck(false);
   return box;
 }
@@ -1388,7 +1434,6 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   wrap.appendChild(sectionTitle(tc("网络状态", "Network status")));
   wrap.appendChild(networkStatusBox());
 
-  wrap.appendChild(sectionTitle(tc("SB 自检", "SB self-check")));
   wrap.appendChild(selfCheckBox());
 
   wrap.appendChild(footSection(ctx));

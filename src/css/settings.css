@@ -1052,25 +1052,269 @@
   color: var(--ssd-tx3, var(--ssd-muted));
 }
 
-/* ─── SB 自检状态行 ───────────────────────────────────────────────────── */
+/* ─── 自检面板（参考原版 checks panel：强调色顶边 + 渐变底 + 图标块 +
+   状态胶囊 + 左侧色条检查卡；手机按原版收成 36px + 1fr 两列）────────────── */
+
+.ssd-set-self {
+  --self-ok: var(--ssd-gr, var(--ssd-success));
+  --self-bad: var(--ssd-re, var(--ssd-danger));
+  --self-unk: var(--ssd-ye, #d0a215);
+  --self-accent: var(--self-ok);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  box-sizing: border-box;
+  padding: 14px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--self-accent) 8%, transparent), transparent 46%),
+    var(--ssd-bar);
+  border: 1px solid color-mix(in srgb, var(--ssd-ui3) 78%, transparent);
+  border-radius: 13px;
+}
+
+.ssd-set-self::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--self-accent), transparent 78%);
+  opacity: 0.75;
+}
+
+.ssd-set-self-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ssd-set-self-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.ssd-set-self-ico {
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--self-accent);
+  background: color-mix(in srgb, var(--self-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--self-accent) 25%, transparent);
+  border-radius: 7px;
+}
+
+.ssd-set-self-ico svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ssd-set-self-h {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ssd-hi, var(--ssd-tx));
+}
+
+.ssd-set-self-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+}
 
 .ssd-set-self-status {
-  padding: 2px 0 8px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ssd-tx2);
+  --self-c: var(--ssd-tx2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--self-c);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--self-c) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--self-c) 45%, transparent);
+  border-radius: 999px;
 }
 
 .ssd-set-self-status.is-ok {
-  color: var(--ssd-success);
+  --self-c: var(--self-ok);
+}
+
+.ssd-set-self-status.is-unknown {
+  --self-c: var(--self-unk);
 }
 
 .ssd-set-self-status.is-bad {
-  color: var(--ssd-danger);
+  --self-c: var(--self-bad);
 }
 
-.ssd-set-self-status.is-wait {
-  color: var(--ssd-muted);
+.ssd-set-self .ssd-set-self-run {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.ssd-set-self-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ssd-tx2);
+  overflow-wrap: anywhere;
+}
+
+.ssd-set-self-checks {
+  gap: 8px;
+}
+
+.ssd-self-row {
+  --self-c: var(--ssd-tx2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--ssd-panel-strong, var(--ssd-ui2));
+  border: 1px solid color-mix(in srgb, var(--ssd-ui3) 72%, transparent);
+  border-left-width: 3px;
+  border-radius: 9px;
+}
+
+.ssd-self-row.is-ok {
+  --self-c: var(--self-ok);
+  border-left-color: color-mix(in srgb, var(--self-ok) 60%, transparent);
+}
+
+.ssd-self-row.is-bad {
+  --self-c: var(--self-bad);
+  border-left-color: color-mix(in srgb, var(--self-bad) 70%, transparent);
+}
+
+.ssd-self-row.is-unknown,
+.ssd-self-row.is-skip {
+  --self-c: var(--self-unk);
+  border-left-color: color-mix(in srgb, var(--self-unk) 55%, transparent);
+}
+
+.ssd-self-row.is-skip {
+  --self-c: var(--ssd-tx2);
+  border-left-color: color-mix(in srgb, var(--ssd-tx2) 45%, transparent);
+}
+
+.ssd-self-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 34px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--self-c);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--self-c) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--self-c) 50%, transparent);
+  border-radius: 999px;
+}
+
+.ssd-self-name {
+  min-width: 128px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ssd-tx);
+}
+
+@media (min-width: 641px) {
+  .ssd-self-name {
+    flex: 0 0 196px;
+  }
+
+  .ssd-self-pill {
+    min-width: 42px;
+  }
+}
+
+.ssd-self-val {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ssd-tx2);
+  overflow-wrap: anywhere;
+}
+
+.ssd-self-detail,
+.ssd-self-hint {
+  display: inline;
+}
+
+.ssd-self-hint {
+  color: var(--self-unk);
+}
+
+.ssd-set-self-empty {
+  padding: 18px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ssd-tx2);
+  text-align: center;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--ssd-ui2) 55%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--ssd-ui3) 80%, transparent);
+  border-radius: 9px;
+}
+
+.ssd-set-self-empty.is-bad {
+  color: var(--self-bad);
+  border-color: color-mix(in srgb, var(--self-bad) 45%, transparent);
+}
+
+@media (max-width: 640px) {
+  .ssd-self-row {
+    display: grid;
+    grid-template-areas:
+      "pill name"
+      ". val";
+    grid-template-columns: 36px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 2px;
+    align-items: center;
+  }
+
+  .ssd-self-pill {
+    grid-area: pill;
+    align-self: start;
+    width: 100%;
+    padding: 3px 4px;
+  }
+
+  .ssd-self-name {
+    grid-area: name;
+    flex: none;
+    min-width: 0;
+    line-height: 1.35;
+  }
+
+  .ssd-self-val {
+    grid-area: val;
+  }
 }
 
 /* ─── 页脚 ─────────────────────────────────────────────────────────────── */
