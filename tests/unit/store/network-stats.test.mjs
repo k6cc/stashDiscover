@@ -1,4 +1,4 @@
-/** 网络状态统计：归一化、7 轮裁剪、占比与抖动/丢包指标 */
+/** 网络状态统计：归一化、7 轮裁剪、占比与抖动/失败率指标 */
 import { describe, expect, it } from "vitest";
 import {
   appendNetworkRound,
@@ -8,6 +8,7 @@ import {
   finishBackgroundRound,
   finishNetworkRoundMirror,
   NETWORK_ROUND_LIMIT,
+  NETWORK_SHARE_KEYS,
   networkModuleShares,
   normalizeNetworkStats,
   readNetworkStats,
@@ -91,7 +92,7 @@ describe("刷新轮次采样", () => {
     }
   }
 
-  it("镜像 + 所有任务完成后写入一轮；失败任务计入丢包", () => {
+  it("镜像 + 所有任务完成后写入一轮；失败任务计入失败率", () => {
     withMemoryStorage(() => {
       const token = beginNetworkRound();
       const finishA = claimNetworkRoundTask(token);
@@ -208,7 +209,7 @@ describe("网络状态指标", () => {
     expect(stats.rounds[6].totalMs).toBe(800);
   });
 
-  it("抖动 = 相邻总耗时差均值；丢包 = 失败请求 / 总请求", () => {
+  it("抖动 = 相邻总耗时差均值；失败率 = 失败请求 / 总请求（近 7 轮）", () => {
     const stats = normalizeNetworkStats({
       modules: { latest: { ms: 40, ok: true, at: 1 }, trending: { ms: 360, ok: true, at: 1 } },
       rounds: [
@@ -223,16 +224,16 @@ describe("网络状态指标", () => {
     expect(summary.jitterMs).toBe(200);
     expect(summary.requests).toBe(10);
     expect(summary.failures).toBe(2);
-    expect(summary.lossPct).toBe(20);
+    expect(summary.failPct).toBe(20);
     expect(summary.slowest).toEqual({ key: "trending", ms: 360 });
   });
 
-  it("单轮没有抖动；无请求时丢包为 null", () => {
+  it("单轮没有抖动；无请求时失败率为 null", () => {
     const summary = summarizeNetworkStats(
       normalizeNetworkStats({ rounds: [round(120, { requests: 0, failures: 0 })] }),
     );
     expect(summary.jitterMs).toBeNull();
-    expect(summary.lossPct).toBeNull();
+    expect(summary.failPct).toBeNull();
   });
 
   it("模块占比按耗时归一；全 0 耗时等份显示", () => {
@@ -254,5 +255,21 @@ describe("网络状态指标", () => {
     );
     expect(zero[0].pct).toBe(0);
     expect(zero[0].weight).toBeCloseTo(0.5, 6);
+  });
+
+  it("累计热门按需加载：不计入模块占比、最慢模块与占比键集合", () => {
+    expect(NETWORK_SHARE_KEYS).not.toContain("popular");
+    const stats = normalizeNetworkStats({
+      modules: {
+        latest: { ms: 100, ok: true, at: 1 },
+        popular: { ms: 5000, ok: true, at: 1 },
+        studios: { ms: 300, ok: true, at: 1 },
+      },
+    });
+    const shares = networkModuleShares(stats);
+    expect(shares.map((item) => item.key)).toEqual(["latest", "studios"]);
+    expect(shares[0].pct).toBe(25);
+    expect(shares[1].pct).toBe(75);
+    expect(summarizeNetworkStats(stats).slowest).toEqual({ key: "studios", ms: 300 });
   });
 });

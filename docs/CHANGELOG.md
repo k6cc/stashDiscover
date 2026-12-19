@@ -675,6 +675,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第九十二轮：忽略图标与已忽略管理对齐、网络状态口径修正
+
+- **忽略图标固定深红**：`ICONS.ban` 换回原版 512 实心禁止符；场景弹窗 `actionButton` / `adoptButton` 按按钮 class 把图标槽包成 `.ssd-dp-banico`（`ssd-dp-banbtn`）或 `.ssd-dp-bico`；关注页统一走 `openSceneDialog` 的 `actions.ignore`，删除 `ignore-btn.ts` 与 `.ssd-ignore-btn` 死代码；设置页「已忽略管理」按钮加 `ssd-set-ignbtn`，图标固定 `var(--ssd-re-d, #af3029)`。
+- **已忽略管理行内对齐**：`.ssd-dp-igntabs` 被 `shell.css` 的 `.ssd-dp-tabs.ssd-dp-subtabs`（含窄屏四列 grid / `margin-bottom`）按特异性压过；改为 `.ssd-dp-tabs.ssd-dp-subtabs.ssd-dp-igntabs` 复合规则（`display:flex; width:fit-content; grid-template-columns:none; height:30px; margin-bottom:0`，子 tab `flex:0 0 auto`），宽屏与搜索框/工具行同一水平线、390 窄屏仍为行内分段。
+- **已忽略卡片令牌对齐**：场景 / 演员卡背景 `--ssd-ui2 → --ssd-bg2`，缩略图 / 头像 / 国旗 / 封面占位 `--ssd-panel2 → --ssd-ui2`，与 V2 `--sx-bg2` / `--sx-ui2` 同语义。
+- **网络状态**：新增 `NETWORK_SHARE_KEYS`（排除按需加载的 `popular`），`networkModuleShares`、`slowest`、占比图例与「最近 N 个模块」徽章均不计累计热门；`lossPct` 更名 `failPct`，卡片「丢包」改「失败率」，副标 `x/y 次失败 · 最多 7 轮`（`rounds` 上限 7，失败/请求只汇总近 7 轮），hint 改为「失败率=近 7 次刷新失败请求占比」；`ensureDatasets()` 固定 `track: false`、`onPollUpdate` 重读 latest 也 `track: false`、设置页首次进入数据页的懒加载 `doRefresh` 传 `track: false`——只更新模块采样与 `side.server`，不再把数据集/服务端查询耗时写进 `rounds`（刷新网页与切页保持历史 rounds 不新增，手动刷新仍按整轮计入）。
+- 验证：typecheck / lint / format:check / 382 前端单测 / build 全绿；部署 9999 后新增 `tools/verify/verify-ignore-network.mjs` 18 项 PASS（场景弹窗忽略图标槽/色/512 viewBox、设置页已忽略管理图标红、已忽略管理宽屏搜索/tabs/工具同 top、窄屏 flex 不拉满、卡片/缩略图命令牌、失败率文案/副标/上限、popular 不进图例、徽章计数、刷新与切页 rounds 不增），`verify-backfill-ui.mjs` 32 项 PASS；无头实测手动刷新写 1 轮、刷新网页与 settings→热门 保持该轮不变。未改版本号、未 push。
+
 ### 第九十一轮：通信裁剪补齐原版口径（按需首读 / 忽略节流 / 4MB 分批 / 文件头 peek）
 
 - **首屏按需读取**：`entry/index.ts` 不再在任意 Stash 页面无条件 `primeBootstrap()`；只有发现页路径（以及 SPA 切入发现页 `DiscoverPage` 挂载）才调用 `primeDiscoverMeta()`（带忽略节流 / rev 参数）。共享设置与性别偏好只在发现页或演员/工作室详情页首拉，普通页面仅注册同步监听；关注轮询先判 `pollDue`，未到点连 prefs / follow / read 都不读，到点才并行同步 prefs + follow。`bootstrap.ts` 支持 `revs / skip` 参数与 `unchanged / skipped` 快照；`bootstrapMetaGet` 遇到无 data 条目安全回退实时 `meta_get`。

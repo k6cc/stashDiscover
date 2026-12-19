@@ -857,7 +857,7 @@
 /* 忽略演员：禁止图案深红，hover / 二次确认态整颗转红 */
 .ssd-dp-banbtn .ssd-dp-banico {
   display: inline-flex;
-  color: var(--ssd-re-d);
+  color: var(--ssd-re-d, #af3029);
 }
 
 .ssd-dp-banbtn .ssd-dp-banico svg {

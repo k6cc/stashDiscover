@@ -1,11 +1,11 @@
 /**
  * 设置页「网络状态」模块：分块棍状图（模块加载占比）+ 网格折线图（近 7 次刷新总耗时）
- * + 文字指标（本次/平均耗时、抖动、丢包、最慢模块）。只读本地 `SSD:dp:network.v1`。
+ * + 文字指标（本次/平均耗时、抖动、失败率、最慢模块）。只读本地 `SSD:dp:network.v1`。
  */
 import { tc } from "../../core/i18n";
 import type { DatasetKey } from "../../domain/datasets";
 import {
-  NETWORK_MODULE_KEYS,
+  NETWORK_SHARE_KEYS,
   type NetworkModuleShare,
   type NetworkRound,
   type NetworkSideKey,
@@ -336,22 +336,22 @@ export function networkStatusBox(): HTMLElement {
       sub: tc("相邻刷新耗时差均值", "Mean Δ between refreshes"),
     },
     {
-      key: "loss",
-      label: tc("丢包", "Packet loss"),
-      value: summary.lossPct === null ? "—" : fmtPct(summary.lossPct),
+      key: "fail",
+      label: tc("失败率", "Failure rate"),
+      value: summary.failPct === null ? "—" : fmtPct(summary.failPct),
       sub:
         summary.requests === 0
           ? tc("暂无请求记录", "No requests recorded")
           : tc(
-              `${summary.failures}/${summary.requests} 次模块请求失败`,
-              `${summary.failures}/${summary.requests} module requests failed`,
+              `${summary.failures}/${summary.requests} 次失败 · 最多 7 轮`,
+              `${summary.failures}/${summary.requests} failed · up to 7 rounds`,
             ),
     },
   ];
   for (const item of statItems) {
     const card = el(
       "div",
-      "ssd-net-stat" + (item.key === "loss" && summary.failures > 0 ? " is-bad" : ""),
+      "ssd-net-stat" + (item.key === "fail" && summary.failures > 0 ? " is-bad" : ""),
     );
     card.dataset.stat = item.key;
     const label = el("div", "ssd-net-stat-label");
@@ -365,7 +365,7 @@ export function networkStatusBox(): HTMLElement {
   }
   box.appendChild(cards);
 
-  const latestModule = NETWORK_MODULE_KEYS.map((key) => stats.modules[key]).filter(
+  const latestModule = NETWORK_SHARE_KEYS.map((key) => stats.modules[key]).filter(
     (item) => item !== undefined,
   );
   const barPanel = el("section", "ssd-net-panel");
@@ -405,8 +405,8 @@ export function networkStatusBox(): HTMLElement {
   box.appendChild(
     hint(
       tc(
-        "耗时取最近一次加载；丢包=失败请求占比，抖动=相邻刷新耗时差均值。",
-        "Times = latest load; loss = failed request share; jitter = mean Δ between refreshes.",
+        "耗时取最近一次加载；失败率=近 7 次刷新失败请求占比；抖动=相邻刷新耗时差均值。",
+        "Times = latest load; failure rate = failed request share over the last 7 refreshes; jitter = mean Δ between refreshes.",
       ) + (slowText === "" ? "" : " " + slowText),
     ),
   );

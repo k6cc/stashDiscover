@@ -722,6 +722,7 @@ function ignoredBox(ctx: ViewContext): HTMLElement {
     actionButton({
       label: tc("已忽略管理", "Manage ignored"),
       icon: ICONS.ban,
+      className: "ssd-set-ignbtn",
       onClick: () => ctx.onOpenIgnored(),
     }),
   );

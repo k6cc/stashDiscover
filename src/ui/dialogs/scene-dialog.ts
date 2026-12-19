@@ -78,6 +78,13 @@ function genderClass(gender: string): string {
   return "pf-u";
 }
 
+/** 忽略按钮的图标槽走 `.ssd-dp-banico`（深红），其余按钮走 `.ssd-dp-bico` */
+function iconSlotClass(className: string | undefined): string {
+  return className !== undefined && className.split(/\s+/).includes("ssd-dp-banbtn")
+    ? "ssd-dp-banico"
+    : "ssd-dp-bico";
+}
+
 /** 动作按钮：带图标 + 文案，样式走原版 `.ssd-dp-btn`（primary / solid / banbtn） */
 function actionButton(
   label: string,
@@ -92,7 +99,9 @@ function actionButton(
   );
   button.type = "button";
   button.innerHTML =
-    (options.icon === undefined ? "" : `<span class="ssd-dp-bico">${options.icon}</span>`) +
+    (options.icon === undefined
+      ? ""
+      : `<span class="${iconSlotClass(options.className)}">${options.icon}</span>`) +
     '<span class="ssd-dp-btxt"></span>';
   const text = button.querySelector(".ssd-dp-btxt");
   if (text) text.textContent = label;
@@ -104,7 +113,7 @@ function actionButton(
 function adoptButton(node: HTMLElement, className: string, icon: string): HTMLElement {
   const label = node.textContent ?? "";
   node.className = "ssd-dp-btn " + className;
-  node.innerHTML = `<span class="ssd-dp-bico">${icon}</span><span class="ssd-dp-btxt"></span>`;
+  node.innerHTML = `<span class="${iconSlotClass(className)}">${icon}</span><span class="ssd-dp-btxt"></span>`;
   const text = node.querySelector(".ssd-dp-btxt");
   if (text) text.textContent = label;
   return node;

@@ -1,36 +1,4 @@
-/* 忽略：卡片/弹窗按钮、轻提示、已忽略管理页。 */
-
-.ssd-ignore-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 8px;
-  font-size: 13px;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 5%, transparent);
-  border: 1px solid var(--ssd-border);
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.ssd-ignore-btn svg {
-  width: 14px;
-  height: 14px;
-}
-
-.ssd-ignore-btn:hover {
-  color: #dc2626;
-  border-color: color-mix(in srgb, #dc2626 55%, var(--ssd-border));
-}
-
-.ssd-ignore-btn.icon-only {
-  width: 26px;
-  min-width: 26px;
-  padding: 0;
-}
+/* 忽略：轻提示、已忽略管理页。 */
 
 /* ─── 轻提示 ───────────────────────────────────────────────────────────── */
 
@@ -133,16 +101,22 @@
   outline: 1px solid var(--ssd-acc);
 }
 
-.ssd-dp-igntabs {
+/* 已忽略管理的「场景 / 演员」是行内小分段，不是独立子 tab 导航：
+   压过 shell.css 的 `.ssd-dp-tabs.ssd-dp-subtabs`（下边距）与窄屏四列 grid。 */
+.ssd-dp-tabs.ssd-dp-subtabs.ssd-dp-igntabs {
+  display: flex;
   flex: 0 0 auto;
+  grid-template-columns: none;
   align-items: center;
+  width: fit-content;
   height: 30px;
   padding: 0 3px;
   margin-bottom: 0;
   border-radius: 8px;
 }
 
-.ssd-dp-igntabs .ssd-dp-tab {
+.ssd-dp-tabs.ssd-dp-igntabs .ssd-dp-tab {
+  flex: 0 0 auto;
   height: 24px;
   padding: 0 10px;
 }
@@ -239,7 +213,7 @@
   min-width: 0;
   padding: 8px;
   cursor: pointer;
-  background: var(--ssd-ui2);
+  background: var(--ssd-bg2);
   border: 1px solid var(--ssd-ui3);
   border-radius: 11px;
   transition:
@@ -259,7 +233,7 @@
   justify-content: center;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  background: var(--ssd-panel2);
+  background: var(--ssd-ui2);
   border-radius: 8px;
 }
 
@@ -328,7 +302,7 @@
   padding: 8px 10px;
   overflow: hidden;
   cursor: pointer;
-  background: var(--ssd-ui2);
+  background: var(--ssd-bg2);
   border: 1px solid var(--ssd-ui3);
   border-radius: 11px;
   transition:
@@ -346,7 +320,7 @@
   width: 38px;
   height: 38px;
   overflow: hidden;
-  background: var(--ssd-panel2);
+  background: var(--ssd-ui2);
   border-radius: 50%;
 }
 
@@ -391,7 +365,7 @@
   width: 16px;
   height: 11px;
   object-fit: cover;
-  background: var(--ssd-panel2);
+  background: var(--ssd-ui2);
   border-radius: 2px;
   box-shadow: 0 0 0 1px color-mix(in srgb, #fff 14%, transparent);
 }
@@ -419,7 +393,7 @@
   aspect-ratio: 16 / 9;
   margin-bottom: 10px;
   object-fit: cover;
-  background: var(--ssd-panel2);
+  background: var(--ssd-ui2);
   border-radius: 8px;
 }
 
@@ -443,7 +417,7 @@
   height: 198px;
   margin: 0;
   object-fit: cover;
-  background: var(--ssd-panel2);
+  background: var(--ssd-ui2);
   border-radius: 8px;
 }
 

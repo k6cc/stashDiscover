@@ -433,6 +433,11 @@
   height: 0.95rem;
 }
 
+/* 「已忽略管理」图标沿用原版固定深红（与场景 / 演员忽略按钮同色） */
+.ssd-set-btn.ssd-set-ignbtn svg {
+  color: var(--ssd-re-d, #af3029);
+}
+
 .ssd-set-btn:hover:not(:disabled) {
   filter: brightness(1.07);
 }

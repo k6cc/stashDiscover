@@ -8,10 +8,13 @@
  * 口径：
  *   · 命中新鲜缓存、直接跳过源站加载的那次不算采样；
  *   · 缓存先出后的后台刷新算一次真实加载；
- *   · 超时/失败/被新请求替换的加载都记为该模块失败（用于丢包估算）；
+ *   · 超时/失败/被新请求替换的加载都记为该模块失败（用于失败率估算）；
  *   · 刷新轮次从 `doRefresh` 开始计时：镜像刷新计入 latest，其余模块是这一轮
  *     手动刷新强制拉取的数据集（静默刷新只刷新镜像，因此只有 latest 一次请求）；
- *   · 抖动 = 相邻两次刷新总耗时之差的平均值；丢包 = 失败模块请求 / 总模块请求。
+ *   · 按需加载的数据集（`ensureDatasets` / 轮询重读）只更新模块采样与服务端侧项，
+ *     不写 `rounds`，不进入「本次耗时」与折线图；
+ *   · 累计热门（popular）按需加载，不计入模块耗时占比、最慢模块与占比图例；
+ *   · 抖动 = 相邻两次刷新总耗时之差的平均值；失败率 = 失败模块请求 / 总模块请求（近 7 轮）。
  */
 import type { DatasetKey } from "../domain/datasets";
 import { readJson, writeJson } from "./prefs-local";
@@ -25,6 +28,10 @@ export const NETWORK_MODULE_KEYS: readonly DatasetKey[] = [
   "performers",
   "studios",
 ];
+/** 参与「模块加载耗时占比」与最慢模块统计的键（累计热门仅按需加载，排除） */
+export const NETWORK_SHARE_KEYS: readonly DatasetKey[] = NETWORK_MODULE_KEYS.filter(
+  (key) => key !== "popular",
+);
 
 export interface NetworkModuleTiming {
   ms: number;
@@ -84,7 +91,8 @@ export interface NetworkSummary {
   jitterMs: number | null;
   requests: number;
   failures: number;
-  lossPct: number | null;
+  /** 近 7 轮失败模块请求占比（0–100） */
+  failPct: number | null;
   slowest: { key: DatasetKey; ms: number } | null;
   rounds: number;
 }
@@ -231,7 +239,7 @@ export function appendNetworkRound(stats: NetworkStats, round: NetworkRound): Ne
 
 export function networkModuleShares(stats: NetworkStats): NetworkModuleShare[] {
   const present: { key: DatasetKey; timing: NetworkModuleTiming }[] = [];
-  for (const key of NETWORK_MODULE_KEYS) {
+  for (const key of NETWORK_SHARE_KEYS) {
     const timing = stats.modules[key];
     if (timing !== undefined) present.push({ key, timing });
   }
@@ -263,7 +271,7 @@ export function summarizeNetworkStats(stats: NetworkStats): NetworkSummary {
     jitter = delta / (totals.length - 1);
   }
   let slowest: { key: DatasetKey; ms: number } | null = null;
-  for (const key of NETWORK_MODULE_KEYS) {
+  for (const key of NETWORK_SHARE_KEYS) {
     const timing = stats.modules[key];
     if (timing === undefined) continue;
     if (slowest === null || timing.ms > slowest.ms) slowest = { key, ms: timing.ms };
@@ -276,7 +284,7 @@ export function summarizeNetworkStats(stats: NetworkStats): NetworkSummary {
     jitterMs: jitter,
     requests,
     failures,
-    lossPct: requests > 0 ? (failures / requests) * 100 : null,
+    failPct: requests > 0 ? (failures / requests) * 100 : null,
     slowest,
     rounds: rounds.length,
   };

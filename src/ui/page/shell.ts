@@ -126,7 +126,6 @@ import { readPollState } from "../../store/poll";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
 import { getViewCache, readBootHint, writeBootHint } from "../../store/view-cache";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
-import { createIgnoreBtn } from "../components/ignore-btn";
 import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
 import { mountFindSection } from "../dialogs/find-dialog";
@@ -1650,13 +1649,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           rebuildFollow();
         }
         let dialog: ReturnType<typeof openSceneDialog> | null = null;
-        const ignoreNode = createIgnoreBtn({
-          label: tc("忽略", "Ignore"),
-          onIgnore: () => {
-            dialog?.close();
-            ignoreItem(item);
-          },
-        });
         // 发现页开启 → 「订阅」（默认只入补档队列；开关「同时保存无文件场景元数据」时先建无文件场景再订阅）
         // 发现页关闭 → 「入库」保存无文件场景元数据（原流程不变）
         const subscribeMode = discoverPageEnabled();
@@ -1681,12 +1673,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         const whisperNode = createWhisparrAction(item, endpoint);
         dialog = openSceneDialog(item, {
           onPerformer: (performer) => jumpPerformer(performer),
-          ignoreNode,
           addNode: importNode,
           source: { url: boxSceneUrl(endpoint, item.id), label: boxBrandName(endpoint) },
           ...(whisperNode === null ? {} : { whisperNode }),
           actions: {
             find: (host) => mountFindSection(host, { scene: item, endpoint }),
+            ignore: () => {
+              dialog?.close();
+              ignoreItem(item);
+            },
           },
           onClose: () => {
             rebuildFollow();
@@ -3158,11 +3153,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return keys;
   }
 
-  function ensureDatasets(options: { track?: boolean } = {}): void {
-    const round = beginNetworkRound({
-      background: true,
-      track: options.track !== false,
-    });
+  // 数据集按需加载只记模块耗时 + 服务端操作侧项，不计入刷新轮次
+  //（刷新耗时只来自手动刷新 / 后台 doRefresh，见 network-stats.ts 口径）
+  function ensureDatasets(): void {
+    const round = beginNetworkRound({ background: true, track: false });
     const loads: Promise<void>[] = [];
     for (const key of loadKeys()) {
       if (bootHydrated.has(key) || (!isLoaded(key) && !state.loading.has(key))) {
@@ -4558,7 +4552,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (state.view !== "overview" || state.drill !== null) renderContent();
       if (picker.isOn()) renderSelCount();
       if (state.latest === null || state.stale) await doRefresh({ silent: true, track: false });
-      ensureDatasets({ track: false });
+      ensureDatasets();
       restoreScroll();
     } catch (error) {
       state.booting = false;
@@ -4645,7 +4639,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           state.follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
         }
         await loadDataset("latest");
-        if (state.latest === null) await doRefresh({ silent: true });
+        if (state.latest === null) await doRefresh({ silent: true, track: false });
         ensureDatasets();
         render();
       })();
@@ -4674,7 +4668,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const genAt = Number(detail?.genAt ?? 0);
     if (!Number.isFinite(genAt) || genAt <= state.pollGenAt) return;
     state.pollGenAt = genAt;
-    const round = beginNetworkRound({ background: true });
+    // 关注轮询耗时由 side.followPoll 单列，重读镜像不写刷新轮次
+    const round = beginNetworkRound({ background: true, track: false });
     void loadDataset("latest", true, round)
       .then(() => {
         rebuildFollow(true);

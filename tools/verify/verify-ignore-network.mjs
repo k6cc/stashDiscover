@@ -1,0 +1,320 @@
+// 忽略图标 / 已忽略管理布局与令牌 / 网络状态口径回归（页面只读验证，不写真实服务端数据）。
+// 跑法：先部署当前 build 到 http://localhost:9999，再 `node tools/verify/verify-ignore-network.mjs`。
+// 可选环境变量：CHROME（Chrome 路径）、SSD_CDP_PORT（默认 9408）；临时 profile 建在系统 temp 并在 finally 清理。
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const CHROME = process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const results = [];
+const assert = (name, cond, extra = "") => {
+  results.push([name, !!cond]);
+  if (!cond) throw new Error(`FAIL ${name} ${extra}`);
+};
+
+const port = Number(process.env.SSD_CDP_PORT || 9408);
+const profile = path.join(os.tmpdir(), `ssd-chrome-ign-net-${process.pid}`);
+fs.rmSync(profile, { recursive: true, force: true });
+let proc = null;
+let ws = null;
+try {
+  proc = spawn(
+    CHROME,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--hide-scrollbars",
+      "--no-first-run",
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profile}`,
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  let tabs = null;
+  for (let i = 0; i < 80; i += 1) {
+    try {
+      tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      if (tabs?.length) break;
+    } catch {}
+    await sleep(200);
+  }
+  if (!tabs?.length) throw new Error("Chrome CDP 未就绪");
+  ws = new WebSocket(tabs.find((item) => item.type === "page").webSocketDebuggerUrl);
+  await new Promise((resolve) => ws.addEventListener("open", resolve));
+  let seq = 0;
+  const pending = new Map();
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id && pending.has(message.id)) {
+      pending.get(message.id)(message.result);
+      pending.delete(message.id);
+    }
+  });
+  const send = (method, params = {}) => {
+    const id = ++seq;
+    ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve) => pending.set(id, resolve));
+  };
+  const ev = async (expression) => {
+    const result = await send("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(
+        result.exceptionDetails.exception?.description || result.exceptionDetails.text,
+      );
+    }
+    return result.result?.value;
+  };
+  const waitFor = async (fn, timeout = 20000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const value = await fn();
+      if (value) return value;
+      await sleep(150);
+    }
+    return null;
+  };
+
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const seeded = {
+    modules: {
+      latest: { ms: 100, ok: true, at: 1 },
+      popular: { ms: 5000, ok: true, at: 1 },
+      studios: { ms: 300, ok: true, at: 1 },
+    },
+    rounds: [
+      {
+        at: 1,
+        totalMs: 580,
+        ok: false,
+        requests: 2,
+        failures: 1,
+        modules: { latest: { ms: 100, ok: true }, studios: { ms: 300, ok: false } },
+      },
+    ],
+    side: {
+      server: { ms: 120, ok: true, at: 1 },
+      followPoll: { ms: 80, ok: true, at: 1 },
+    },
+  };
+  await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `try { if (!localStorage.getItem("SSD:dp:network.v1")) localStorage.setItem("SSD:dp:network.v1", ${JSON.stringify(JSON.stringify(seeded))}); } catch {}`,
+  });
+  await send("Page.navigate", { url: "http://localhost:9999/plugins/stashDiscover?view=overview" });
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-overview-module .ssd-scene-card')`),
+    25000,
+  );
+  await sleep(2500);
+
+  // 1) 场景弹窗「忽略」：实心 512 禁止符 + banico 深红
+  const opened = await ev(`(() => {
+    const modules = [...document.querySelectorAll('.ssd-overview-module')];
+    const trend = modules.find((node) =>
+      /热门|Trending/.test(node.querySelector('.ssd-sec-title')?.textContent || '')
+    );
+    const card = trend ? trend.querySelector('.ssd-scene-card') : null;
+    if (!card) return false;
+    card.click();
+    return true;
+  })()`);
+  assert("总览存在可打开的热门场景卡", opened);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-banbtn')`), 8000);
+  const ban = await ev(`(() => {
+    const button = document.querySelector('.ssd-dp-banbtn');
+    if (!button) return null;
+    const slot = button.querySelector('.ssd-dp-banico');
+    const svg = slot?.querySelector('svg');
+    return {
+      slot: slot?.className || '',
+      color: slot ? getComputedStyle(slot).color : '',
+      viewBox: svg?.getAttribute('viewBox') || '',
+    };
+  })()`);
+  assert("忽略按钮图标槽为 .ssd-dp-banico", ban?.slot === "ssd-dp-banico", JSON.stringify(ban));
+  assert("忽略图标固定深红", ban?.color === "rgb(175, 48, 41)", JSON.stringify(ban));
+  assert("忽略图标为原版实心禁止符", ban?.viewBox === "0 0 512 512", JSON.stringify(ban));
+  await ev(`document.querySelector('.ssd-dp-modal-close')?.click()`);
+  await sleep(300);
+
+  // 2) 设置页「已忽略管理」图标固定深红
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-tab')].find((node) => /设置|Settings/.test(node.textContent || ''))?.click()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-set-ignbtn')`));
+  const settingsIgn = await ev(`(() => {
+    const button = document.querySelector('.ssd-set-ignbtn');
+    const svg = button?.querySelector('svg');
+    return svg ? { color: getComputedStyle(svg).color, viewBox: svg.getAttribute('viewBox') } : null;
+  })()`);
+  assert(
+    "已忽略管理图标固定深红",
+    settingsIgn?.color === "rgb(175, 48, 41)",
+    JSON.stringify(settingsIgn),
+  );
+  assert(
+    "已忽略管理图标为实心禁止符",
+    settingsIgn?.viewBox === "0 0 512 512",
+    JSON.stringify(settingsIgn),
+  );
+
+  // 3) 已忽略管理：行内对齐 + 卡片主题令牌
+  await ev(`document.querySelector('.ssd-set-ignbtn')?.click()`);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-ignhead')`));
+  await sleep(1200);
+  const head = await ev(`(() => {
+    const box = (selector) => {
+      const node = document.querySelector(selector);
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        top: rect.top,
+        height: rect.height,
+        width: rect.width,
+        marginBottom: style.marginBottom,
+        display: style.display,
+      };
+    };
+    return {
+      search: box('.ssd-dp-ignsearch'),
+      tabs: box('.ssd-dp-igntabs'),
+      tools: box('.ssd-dp-igntools'),
+    };
+  })()`);
+  assert(
+    "已忽略管理桌面端搜索 / 场景演员 / 工具同一水平线",
+    head?.search &&
+      head?.tabs &&
+      head?.tools &&
+      Math.abs(head.search.top - head.tabs.top) < 0.5 &&
+      Math.abs(head.search.top - head.tools.top) < 0.5,
+    JSON.stringify(head),
+  );
+  assert(
+    "场景 / 演员按钮组无额外下边距且高度 30",
+    head?.tabs?.marginBottom === "0px" && Math.abs(head.tabs.height - 30) < 0.5,
+    JSON.stringify(head?.tabs),
+  );
+  const tokens = await ev(`(() => {
+    const root = getComputedStyle(document.documentElement);
+    const toRgb = (value) => {
+      const probe = document.createElement('span');
+      probe.style.color = value;
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const card = document.querySelector('.ssd-dp-igcard');
+    const thumb = document.querySelector('.ssd-dp-igthumb');
+    return {
+      bg2: toRgb(root.getPropertyValue('--ssd-bg2').trim()),
+      ui2: toRgb(root.getPropertyValue('--ssd-ui2').trim()),
+      card: card ? getComputedStyle(card).backgroundColor : null,
+      thumb: thumb ? getComputedStyle(thumb).backgroundColor : null,
+    };
+  })()`);
+  if (tokens?.card !== null || tokens?.thumb !== null) {
+    if (tokens.card !== null)
+      assert("已忽略场景卡背景 = --ssd-bg2", tokens.card === tokens.bg2, JSON.stringify(tokens));
+    if (tokens.thumb !== null)
+      assert("已忽略缩略图占位 = --ssd-ui2", tokens.thumb === tokens.ui2, JSON.stringify(tokens));
+  }
+
+  // 窄屏：场景/演员仍为行内分段，不被通用 .ssd-dp-tabs 四列 grid 拉满
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(500);
+  const narrow = await ev(`(() => {
+    const node = document.querySelector('.ssd-dp-igntabs');
+    if (!node) return null;
+    const rect = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    return { width: rect.width, display: style.display, marginBottom: style.marginBottom };
+  })()`);
+  assert(
+    "已忽略管理窄屏按钮组保持行内 flex 与零下边距",
+    narrow && narrow.display === "flex" && narrow.marginBottom === "0px" && narrow.width < 220,
+    JSON.stringify(narrow),
+  );
+
+  // 4) 网络状态：累计热门不计入占比；失败率替代丢包；自动加载不写 rounds
+  await send("Page.navigate", { url: "http://localhost:9999/plugins/stashDiscover?view=settings" });
+  await waitFor(() => ev(`!!document.querySelector('.ssd-net-box')`), 20000);
+  await sleep(1500);
+  const net = await ev(`(() => {
+    const box = document.querySelector('.ssd-net-box');
+    if (!box) return null;
+    return {
+      stats: [...box.querySelectorAll('.ssd-net-stat')].map((node) => ({
+        key: node.dataset.stat,
+        label: node.querySelector('.ssd-net-stat-label')?.textContent || '',
+        value: node.querySelector('.ssd-net-stat-value')?.textContent || '',
+        sub: node.querySelector('.ssd-net-stat-sub')?.textContent || '',
+      })),
+      legend: [...box.querySelectorAll('.ssd-net-legend-item')].map((node) => node.dataset.key),
+      badge: [...box.querySelectorAll('.ssd-net-badge')].map((node) => node.textContent || ''),
+      hint: box.querySelector('.ssd-set-hint')?.textContent || '',
+      stored: JSON.parse(localStorage.getItem('SSD:dp:network.v1') || '{}'),
+    };
+  })()`);
+  const failCard = net?.stats?.find((item) => item.key === "fail");
+  assert(
+    "网络状态不再显示「丢包」",
+    !net?.stats?.some((item) => /丢包|Packet loss/.test(item.label)),
+  );
+  assert("网络状态指标卡改为「失败率」", failCard?.label === "失败率", JSON.stringify(failCard));
+  assert(
+    "失败率展示近 7 轮上限与 x/y",
+    failCard?.sub.includes("最多 7 轮") && failCard?.sub.includes("1/2"),
+    JSON.stringify(failCard),
+  );
+  const shareKeys = (net?.legend || []).filter((key) => key !== "server" && key !== "followPoll");
+  assert(
+    "累计热门不进入模块占比图例",
+    net?.legend && !net.legend.includes("popular") && shareKeys.length > 0,
+    JSON.stringify(net?.legend),
+  );
+  assert(
+    "占比徽章只数参与占比的模块",
+    net?.badge?.[0]?.includes(`${shareKeys.length} 个模块`),
+    JSON.stringify(net?.badge),
+  );
+  assert("网络状态 hint 说明近 7 次失败率", net?.hint?.includes("失败率=近 7 次刷新"), net?.hint);
+  assert(
+    "刷新网页 / 切换设置页不新增 refresh rounds",
+    net?.stored?.rounds?.length === 1 && net?.stored?.rounds?.[0]?.at === 1,
+    JSON.stringify(net?.stored?.rounds),
+  );
+
+  for (const [name] of results) console.log("PASS", name);
+  console.log(`\n${results.length} PASS`);
+} finally {
+  try {
+    ws?.close();
+  } catch {}
+  try {
+    proc?.kill();
+  } catch {}
+  await sleep(300);
+  fs.rmSync(profile, { recursive: true, force: true });
+}
+process.exit(0);
