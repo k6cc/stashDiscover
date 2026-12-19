@@ -602,6 +602,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **原版间距分档**：`.ssd-dp-page` gap 桌面 `1.1rem` / `≤768px` 10px / `≤720px` 8px；`.ssd-dp-headrow` 与独立 `.ssd-dp-subhead` 恢复 `4/12`、`2/10`、`2/8` 三档 gap+margin；独立 `.ssd-dp-subtabs` 恢复 14/10/8 下边距（headrow 内归 0）；工具栏 `≤720px` gap 8px；总览模块 gap `0.6rem`、模块/duo 下边距 `2.1rem`、`≤900px` duo row-gap `2.1rem`；最新/热门/演员/工作室改块级流、补档 `.ssd-bf` gap 归 0，消除 flex gap 与 headrow 下边距叠加。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/768/720/390 实测 page gap 15.4/10/8/8px，最新与补档 headrow 下边距 12/10/8/8px 且子 tab 到内容同值，总览模块下边距 29.4px、模块内 gap 8.4px、duo row-gap 29.4px（≤900）；CDP 构造 24h 陈旧 trending 缓存并暂停源请求：模块 `is-busy=false`、内容 opacity 1、缓存卡正常显示；施工清单 `docs/dev/trending-busy-spacing-tiers-1219.md`。
 
+### 第七十轮：设置页复刻（值按钮对齐/图标 + 总览模块行 + 分组分隔线）
+
+- **回看窗口值按钮**：`.ssd-set-valbtn` 从 `space-between` / `min-width:8.5rem` 改为原版 88px 宽 + `justify-content:center` + `text-align:center` + tabular-nums + gap 6px；日历图标 `.ssd-set-valico` 13×13、颜色 `--ssd-tx2`，文字与图标整组居中。
+- **总览模块设置行**：改为原版结构——左侧 label 内「原生复选框 16×16 → 模块图标 14×14 → 文字」整块可点，右侧只留「行数」标签 + 行数下拉 + ↑↓；移除右侧滑块开关与 `.is-off` 压灰。图标勾选态用该模块原版 `--ssd-mod-c`（78% 混色），未选为 `--ssd-tx2`；行数标签 tx3 / nowrap。
+- **设置页箱体**：`.ssd-set-box` 补 flex column；补原版分隔线 `.ssd-set-row + .ssd-set-row` 与 `.ssd-set-hint + .ssd-set-row`（1px `--ssd-line`）。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/390 实测值按钮 88×31px、子项组严格居中、图标 13px gap 6px；模块行子元素顺序 INPUT→icon→text、无滑块开关、checkbox 16px accent 主色；取消勾选图标变 tx2、重新勾选恢复模块色且开关状态落盘；行间分隔 1px；390 窄屏行竖排、控件贴左；施工清单 `docs/dev/settings-align-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

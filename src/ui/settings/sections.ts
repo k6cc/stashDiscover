@@ -96,15 +96,29 @@ function overviewBox(ctx: ViewContext): HTMLElement {
     const isPair = paired && id === "trending";
     const meta = MODULE_META[id];
     const label = isPair ? tc("热门与即将发布", "Trending & Upcoming") : tc(meta.zh, meta.en);
-    const row = settingRow(label, "ssd-set-mod");
-    row.row.dataset.mod = id;
-    row.name.innerHTML = "";
-    const icon = el("span", "ssd-set-modico", meta.icon);
-    row.name.append(icon, document.createTextNode(label));
     const on = isPair
       ? layout.enabled.trending !== false && layout.enabled.preview !== false
       : layout.enabled[id] !== false;
-    row.setOff(!on);
+    // 原版样式：左侧「勾选框 + 模块图标 + 文字」整块可点，右侧只放行数 + 上下移
+    const row = settingRow(label, "ssd-set-mod");
+    row.row.dataset.mod = id;
+    row.name.remove();
+    const toggle = el("label", "ssd-set-toggle");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = on;
+    checkbox.addEventListener("change", () => {
+      const next = checkbox.checked;
+      const enabled = isPair
+        ? { ...layout.enabled, trending: next, preview: next }
+        : { ...layout.enabled, [id]: next };
+      ctx.onSettings({ overview: { ...layout, order: layout.order.slice(), enabled } });
+    });
+    const icon = el("span", "ssd-set-modico", meta.icon);
+    const text = el("span", "ssd-set-toggle-text");
+    text.textContent = label;
+    toggle.append(checkbox, icon, text);
+    row.row.insertBefore(toggle, row.control);
 
     const up = el("button", "ssd-set-move", "↑");
     up.type = "button";
@@ -150,22 +164,7 @@ function overviewBox(ctx: ViewContext): HTMLElement {
     );
     rowsSelect.classList.add("ssd-set-rows");
 
-    row.control.append(
-      switchToggle(
-        on,
-        (next) => {
-          const enabled = isPair
-            ? { ...layout.enabled, trending: next, preview: next }
-            : { ...layout.enabled, [id]: next };
-          ctx.onSettings({ overview: { ...layout, order: layout.order.slice(), enabled } });
-        },
-        label,
-      ),
-      rowsLabel,
-      rowsSelect,
-      up,
-      down,
-    );
+    row.control.append(rowsLabel, rowsSelect, up, down);
     box.appendChild(row.row);
   });
 

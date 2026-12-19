@@ -23,6 +23,8 @@
 }
 
 .ssd-set-box {
+  display: flex;
+  flex-direction: column;
   padding: 4px 14px;
   background: var(--ssd-bar);
   border: 0.667px solid var(--ssd-ui3);
@@ -38,6 +40,12 @@
   /* 原版同款：窄屏装不下就把控件组换到下一行（628 视口下逐项变「标题上、控件下」） */
   flex-wrap: wrap;
   padding: 9px 0;
+}
+
+/* 原版设置行之间的淡分隔线（提示行归上一条设置，所以线在提示后、下一条前） */
+.ssd-set-row + .ssd-set-row,
+.ssd-set-hint + .ssd-set-row {
+  border-top: 1px solid var(--ssd-line);
 }
 
 .ssd-set-row:last-child {
@@ -64,7 +72,9 @@
 /* 总览模块行的「行数」标签与窄下拉（原版同一行：开关 / 行数 / ↑ / ↓） */
 .ssd-set-rowlabel {
   font-size: 12px;
-  color: var(--ssd-muted);
+  color: var(--ssd-tx3, var(--ssd-muted));
+  white-space: nowrap;
+  user-select: none;
 }
 
 .ssd-set-ctl .ssd-set-rows {
@@ -145,49 +155,68 @@
   background: #20c997;
 }
 
-/* ─── 总览模块行：图标颜色跟着模块走，关闭时整行次要色 ───────────────── */
+/* ─── 总览模块行：勾选框 + 模块图标 + 文字，图标颜色跟着勾选态走 ───────── */
 
-.ssd-set-row.is-off .ssd-set-name,
-.ssd-set-row.is-off .ssd-set-modico {
-  color: rgb(135 133 128);
+/* 原版每个模块先挂 --ssd-mod-c（色相 78% 混正文色），勾上时图标吃它 */
+.ssd-set-row[data-mod="actors"] {
+  --ssd-mod-c: color-mix(in srgb, #f472b6 78%, var(--ssd-tx1b));
+}
+
+.ssd-set-row[data-mod="latest"] {
+  --ssd-mod-c: color-mix(in srgb, #34d399 78%, var(--ssd-tx1b));
+}
+
+.ssd-set-row[data-mod="trending"] {
+  --ssd-mod-c: color-mix(in srgb, #fb923c 78%, var(--ssd-tx1b));
+}
+
+.ssd-set-row[data-mod="preview"] {
+  --ssd-mod-c: color-mix(in srgb, #60a5fa 78%, var(--ssd-tx1b));
+}
+
+.ssd-set-row[data-mod="studios"] {
+  --ssd-mod-c: color-mix(in srgb, #22d3ee 78%, var(--ssd-tx1b));
+}
+
+.ssd-set-row[data-mod="performers"] {
+  --ssd-mod-c: color-mix(in srgb, #a78bfa 78%, var(--ssd-tx1b));
+}
+
+.ssd-set-toggle {
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ssd-tx);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ssd-set-toggle input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--ssd-accent);
 }
 
 .ssd-set-modico {
   display: inline-flex;
   flex: none;
-  width: 1.05rem;
-  height: 1.05rem;
-  color: var(--ssd-accent-text);
+  align-items: center;
+  width: auto;
+  height: auto;
+  color: var(--ssd-tx2);
 }
 
 .ssd-set-modico svg {
-  width: 100%;
-  height: 100%;
+  width: 14px;
+  height: 14px;
 }
 
-/* 模块图标配色与原版 [data-mod] 那套一致：粉 / 绿 / 橙 / 蓝 / 青 / 紫 */
-.ssd-set-row[data-mod="actors"] .ssd-set-modico {
-  color: #f472b6;
-}
-
-.ssd-set-row[data-mod="latest"] .ssd-set-modico {
-  color: #34d399;
-}
-
-.ssd-set-row[data-mod="trending"] .ssd-set-modico {
-  color: #fb923c;
-}
-
-.ssd-set-row[data-mod="preview"] .ssd-set-modico {
-  color: #60a5fa;
-}
-
-.ssd-set-row[data-mod="studios"] .ssd-set-modico {
-  color: #22d3ee;
-}
-
-.ssd-set-row[data-mod="performers"] .ssd-set-modico {
-  color: #a78bfa;
+.ssd-set-toggle input:checked ~ .ssd-set-modico {
+  color: var(--ssd-mod-c, var(--ssd-accent-text));
 }
 
 /* ─── 开关 ─────────────────────────────────────────────────────────────── */
@@ -242,15 +271,20 @@
   border-radius: 8px;
 }
 
+/* 原版只读值按钮（回看窗口）：外观沿用 .ssd-set-select，但整块可点、文字居中、
+   日历图标紧跟在右侧；宽度同原版 .ssd-dp-setsel.num 的 88px */
 .ssd-set-valbtn {
   display: inline-flex;
-  gap: 0.5rem;
+  gap: 6px;
   align-items: center;
-  justify-content: space-between;
-  min-width: 8.5rem;
+  justify-content: center;
+  width: 88px;
+  min-width: 88px;
   padding: 5px 8px;
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--ssd-tx);
+  text-align: center;
   cursor: pointer;
   background: var(--ssd-ui);
   border: 0.667px solid var(--ssd-ui3);
@@ -263,14 +297,14 @@
 
 .ssd-set-valico {
   display: inline-flex;
-  width: 0.95rem;
-  height: 0.95rem;
-  color: var(--ssd-tx3);
+  flex: none;
+  align-items: center;
+  color: var(--ssd-tx2);
 }
 
 .ssd-set-valico svg {
-  width: 100%;
-  height: 100%;
+  width: 13px;
+  height: 13px;
 }
 
 .ssd-set-btn {

@@ -683,6 +683,12 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 | `SSD:dp:notify` | 提醒开关（`"0"` = 关） |
 | `SSD:dp:import.v1` | 入库默认字段，**原版结构** `{scene:{…}, performer:{…}}`；读到 3.0 开发版的平铺数据时折叠进 `scene`，下一次写入收敛 |
 
+### 18.4 设置页视觉（对齐原版 2.10.1）
+
+- 分组卡片 `.ssd-set-box` 为 flex column；设置行之间用 `1px solid var(--ssd-line)` 淡分隔线，规则为 `.ssd-set-row + .ssd-set-row` 与 `.ssd-set-hint + .ssd-set-row`（提示行归属上一条设置，分隔线落在下一条前）。
+- 回看窗口值按钮（`.ssd-set-valbtn`）：宽 88px、高约 31px，`justify-content:center` + `text-align:center`，数字等宽；日历图标 `.ssd-set-valico` 13×13、颜色 `--ssd-tx2`，与文字 gap 6px 紧贴在右侧、整组居中。
+- 总览模块行：左侧 `label.ssd-set-toggle` 内顺序为原生复选框（16×16，accent 主色）→ 模块图标（14×14）→ 文字，整块可点；右侧 `.ssd-set-ctl` 只放「行数」标签（12px / tx3 / nowrap）+ 行数下拉（1–3）+ ↑ / ↓，不再放滑块开关。图标未勾选为 `--ssd-tx2`，勾选后取该模块 `--ssd-mod-c`（色相 78% 混 `--ssd-tx1b`），文字保持正文色；窄屏（≤720px）行改竖排，控件组靠左。
+
 ## 19. 初始化与重置
 
 - **初始化插件**：清本机 `SSD:*`、两个浏览器库（`ssdDiscoverSync`、遗留 `ssdDiscoverCache`）、
