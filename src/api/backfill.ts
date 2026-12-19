@@ -12,6 +12,7 @@ import type {
   BackfillStatusResult,
 } from "../domain/backfill";
 import type { CheckItem } from "./conn-test";
+import type { PluginOpArgs } from "./plugin-op";
 import { runPluginOp } from "./plugin-op";
 
 export interface ImportScanScene {
@@ -112,6 +113,110 @@ export function confirmBackfill(
   fileIndex = "",
 ): Promise<Record<string, unknown>> {
   return runPluginOp({ mode: "backfill_confirm", sceneId, index, fileIndex });
+}
+
+export interface BackfillDaemonInfo {
+  alive?: boolean;
+  ago?: number;
+  stopping?: boolean;
+  lastAction?: string;
+}
+
+export interface BackfillControlResult {
+  control?: BackfillControl;
+  daemon?: BackfillDaemonInfo;
+  gate?: { used?: number; limit?: number; open?: boolean; reason?: string };
+  search?: { hour?: number };
+}
+
+export function fetchBackfillControl(): Promise<BackfillControlResult> {
+  return runPluginOp<BackfillControlResult>({ mode: "backfill_control" });
+}
+
+export function runBackfillWorker(
+  action: "start" | "stop" | "auto",
+): Promise<{ ok?: boolean; daemon?: BackfillDaemonInfo; note?: string }> {
+  return runPluginOp({ mode: "backfill_worker", action });
+}
+
+export interface BackfillRuleError {
+  line: number;
+  text: string;
+  error: string;
+}
+
+export interface BackfillRules {
+  text?: string;
+  fileSelect?: string;
+  fileExclude?: string;
+  fileMinShare?: number;
+  unknown?: string;
+  preferSuffix?: boolean;
+  preferAdFile?: boolean;
+  suffixList?: string[];
+  adFileList?: string[];
+  prefetchLevel?: string;
+  fallbackVerify?: boolean;
+  fallbackCount?: number;
+}
+
+export interface BackfillRulesResult {
+  rules?: BackfillRules;
+  errors?: BackfillRuleError[];
+  defaults?: BackfillRules;
+}
+
+export function fetchBackfillRules(): Promise<BackfillRulesResult> {
+  return runPluginOp<BackfillRulesResult>({ mode: "backfill_rules" });
+}
+
+export function saveBackfillRules(patch: BackfillRules): Promise<BackfillRulesResult> {
+  const payload: PluginOpArgs = { mode: "backfill_rules", save: "1" };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) payload[key] = value;
+  }
+  return runPluginOp<BackfillRulesResult>(payload);
+}
+
+export interface BackfillPushSettings {
+  pipeline?: string;
+  downloader?: string;
+  whisparrProfile?: string;
+  pushTags?: string;
+  pushCategory?: string;
+  pushTagsOn?: boolean;
+  profiles?: { id?: string | number; name?: string }[];
+  profilesError?: string;
+  error?: string;
+}
+
+export function fetchBackfillSettings(): Promise<BackfillPushSettings> {
+  return runPluginOp<BackfillPushSettings>({ mode: "backfill_settings" });
+}
+
+export interface BackfillPushValues {
+  pushCategory: string;
+  pushTags: string;
+  pushTagsOn: boolean;
+  whisparrProfile: string;
+}
+
+export function saveBackfillSettings(
+  values: BackfillPushValues,
+): Promise<{ ok?: boolean; settings?: BackfillPushSettings }> {
+  return runPluginOp({ mode: "backfill_settings_update", values });
+}
+
+export function fetchBackfillQbTags(): Promise<{
+  supported?: boolean;
+  tags?: string[];
+  error?: string;
+}> {
+  return runPluginOp({ mode: "backfill_qb_tags" });
+}
+
+export function createBackfillQbTag(name: string): Promise<{ ok?: boolean; tags?: string[] }> {
+  return runPluginOp({ mode: "backfill_qb_tag_create", name });
 }
 
 export function saveBackfillControl(

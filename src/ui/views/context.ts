@@ -44,6 +44,8 @@ export interface SettingsViewState {
   /** 番号去重（决定场景入库弹窗里番号是否锁定为必填） */
   codeDedupe: boolean;
   ignored: { scenes: number; performers: number };
+  /** 「恢复默认布局」点击后的瞬时反馈态（绿色实心「已恢复」） */
+  uiResetFace: "ok" | null;
 }
 
 export interface SettingsPatch {

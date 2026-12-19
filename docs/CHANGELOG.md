@@ -660,6 +660,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **初始化按钮**：「初始化插件？」弹窗「初始化」按钮改为红底 `#c0392b` 白字（`.ssd-dp-btn-danger`）。
 - 验证：lint / format:check / typecheck / build / 370 前端单测全绿；9999 实机 1280/390 验证：文案、角标 margin-top 6px、两个弹窗说明在框外且与完成按钮同一行、初始化按钮 computed `rgb(192,57,43)` / `rgb(255,255,255)`、无横向溢出；性别真机跨设备：本地镜像改成 MALE 后启动被服务端默认值覆盖，点选 MALE 后 `meta-gender.json` rev 3→4 写入，第二套独立 Chrome profile 打开设置页读到三项；测试后恢复默认偏好（rev 5/7）并把 searchPerHour 恢复 60。施工清单 `docs/dev/settings-gender-copy-dialog-1219.md`。
 
+### 第八十一轮：恢复默认布局反馈、补档弹窗移植 SceneBackfill 三模块
+
+- **恢复默认布局点击动画**：`ShellState` 增加 `resetLayoutFace: "ok" | null` 与 1.4s 定时器（卸载清理）；`applySettingsPatch` 执行 `resetUiLayout` 回滚默认布局后置 `ok`；`SettingsViewState.uiResetFace` 下发；按钮改为 `.ssd-reset-layout`，点击后进入 `ok` 绿色实心「已恢复」 + `ssd-dp-pop` 弹跳，约 1.4s 后恢复 ghost，期间忽略重复点击。
+- **补档文案与弹窗**：设置页入口行「自动化开关与限额」改名「自动化开关与筛选」（英文 `Automation switches & filters`），弹窗副标题更新为「配置自动化、筛选规则与推送。」；`showSettingsPanelDialog` 支持可选额外 class，补档弹窗挂 `.ssd-sb-modal`（宽 820px、内容区最大 88vh 滚动、窄屏单列）。
+- **移植 SceneBackfill 三模块**：新增 `src/ui/settings/backfill-panels.ts`（全部 TS 渲染，不加载原版 JS/CSS），删除旧 `backfillBox` 简化控制区；自动化（三开关 + 四项限额 + 守护状态/占用/本小时搜索/最近动作 + 保存与启动停止守护，Whisparr 隐藏搜索项并改文案）、筛选规则（数字/分辨率与格式 chips/标题三栏/四个下拉/高级折叠排序表与偏好词表/取清单强度/磁力补取/规则原文/错误行/保存与恢复默认，完整移植 parseForm/buildText/prefTokens 等）、推送（Whisparr 档案下拉 / Motrix 不支持提示 / qB 分类 + 推送标签开关与 fixed 悬浮多选，输入过滤、回车新建或选择、上下键、Esc 只关浮层、点击外部关闭；保存走 `values` 批量入参）。`src/api/backfill.ts` 补齐 control/worker/rules/settings/qb_tags 包装与类型；`settings.css` 新增 `.ssd-sb-*` 样式映射 `--ssd-*` 令牌。
+- 验证：biome format / lint / format:check / typecheck / build 通过，374 前端单测全绿；9999 实机 CDP（1280/390，保存类请求用页面 fetch mock 避免写用户真实配置）验证：恢复默认布局 ok 绿色实心「已恢复」+ `ssd-dp-pop` → 1.4s 恢复；配置行改名；弹窗 820px、三面板真实加载（橙/蓝/绿强调色）；自动化浅色改动→保存 payload 7 项不含 `enabled`；规则 chip 改动→保存 payload 含文本与 `suffixList/adFileList` 数组及高级字段、高级折叠 4 偏好卡 + 5 行排序表；推送改分类 + 新建标签 `backfill_qb_tag_create` + 浮层 Esc 不关闭弹窗 + 保存 `values` 带选中标签与 `pushTagsOn=true`；390 窄屏无横向溢出，控制台无异常。施工清单 `docs/dev/reset-fx-backfill-panels-1220.md`。
+
 ### 第七十八轮：软底按钮、网络状态侧项耗时与后台更新轮次、宽屏即时生效
 
 - **软底按钮**：`actionButton` 增加 `soft` → `.ssd-set-btn.is-soft`（accent 13% 半透明底 + 38% 描边，hover 20%，非实心）；设置页「从收藏导入关注」「恢复默认布局」均改用软底。

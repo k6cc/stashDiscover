@@ -7,7 +7,6 @@
 
 import {
   type BackfillSelfTestResult,
-  fetchBackfillList,
   fetchBackfillStatus,
   runBackfillSelfTest,
   saveBackfillControl,
@@ -46,6 +45,7 @@ import { ICONS } from "../icons";
 import { showToast } from "../toast";
 import type { ViewContext } from "../views/context";
 import { genderIcon } from "../views/performers";
+import { mountBackfillPanels } from "./backfill-panels";
 import {
   actionButton,
   closeSettingSelect,
@@ -894,9 +894,17 @@ function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
       ),
     ),
     actionButton({
-      label: tc("恢复默认布局", "Reset default layout"),
+      label:
+        ctx.settings.uiResetFace === "ok"
+          ? tc("已恢复", "Reset")
+          : tc("恢复默认布局", "Reset default layout"),
       soft: true,
-      onClick: () => ctx.onSettings({ resetUiLayout: true }),
+      face: ctx.settings.uiResetFace,
+      className: "ssd-reset-layout",
+      onClick: () => {
+        if (ctx.settings.uiResetFace === "ok") return;
+        ctx.onSettings({ resetUiLayout: true });
+      },
     }),
   );
   box.appendChild(foot);
@@ -945,6 +953,7 @@ function showSettingsPanelDialog(
   subtitleEn: string,
   mount: (content: HTMLElement) => void,
   footerHint?: { zh: string; en: string },
+  extraClass = "",
 ): void {
   const title = tc(titleZh, titleEn);
   const body = el("div", "ssd-set-panel");
@@ -972,7 +981,7 @@ function showSettingsPanelDialog(
   dialog = openDialog({
     label: title,
     body,
-    className: "ssd-set-panel-modal",
+    className: "ssd-set-panel-modal" + (extraClass === "" ? "" : " " + extraClass),
   });
   mount(content);
 }
@@ -1067,92 +1076,12 @@ function overviewModule(ctx: ViewContext, target?: HTMLElement): HTMLElement {
   return box;
 }
 
-/** 补档控制区：自动化三开关 + 限额（服务端 control）；连接/路径等 yml 设置走 Stash 原生插件设置页 */
-function backfillBox(): HTMLElement {
-  const box = settingBox();
-  const rows = new Map<string, HTMLButtonElement>();
-  const inputs = new Map<string, HTMLInputElement>();
-  const switches: { key: "autoSearch" | "autoPush" | "autoImport"; zh: string; en: string }[] = [
-    { key: "autoSearch", zh: "自动搜索", en: "Auto search" },
-    { key: "autoPush", zh: "自动推送", en: "Auto push" },
-    { key: "autoImport", zh: "自动关联", en: "Auto link" },
-  ];
-  const nums: {
-    key: "maxTotalGB" | "maxPerDay" | "searchGap" | "searchPerHour";
-    zh: string;
-    en: string;
-  }[] = [
-    { key: "maxTotalGB", zh: "总容量上限 (GB)", en: "Total size limit (GB)" },
-    { key: "maxPerDay", zh: "每日推送上限", en: "Daily push limit" },
-    { key: "searchGap", zh: "搜索间隔 (秒)", en: "Search gap (s)" },
-    { key: "searchPerHour", zh: "每小时搜索上限", en: "Searches per hour" },
-  ];
-
-  const save = (patch: Record<string, number | boolean>): void => {
-    void saveBackfillControl(patch).catch((error: unknown) => {
-      showToast({ text: tc("保存失败：", "Save failed: ") + describeError(error), duration: 7000 });
-    });
-  };
-
-  for (const item of switches) {
-    const row = settingRow(tc(item.zh, item.en));
-    const toggle = switchToggle(false, (on) => save({ [item.key]: on }), tc(item.zh, item.en));
-    row.control.appendChild(toggle);
-    rows.set(item.key, toggle);
-    box.appendChild(row.row);
-  }
-  for (const item of nums) {
-    const row = settingRow(tc(item.zh, item.en));
-    const input = document.createElement("input");
-    input.type = "number";
-    input.min = "0";
-    input.className = "ssd-set-input";
-    input.value = "";
-    input.addEventListener("change", () => {
-      const value = Number(input.value);
-      save({ [item.key]: Number.isFinite(value) && value >= 0 ? value : 0 });
-    });
-    row.control.appendChild(input);
-    inputs.set(item.key, input);
-    box.appendChild(row.row);
-  }
-  box.appendChild(
-    hint(
-      tc(
-        "补档的连接与路径设置（填档模式、Indexer、下载器、Whisparr、路径映射、「同时保存无文件场景元数据」）在 Stash 设置 → 插件 → stashDiscover 中配置。",
-        "Backfill connection and path settings (mode, Indexer, downloader, Whisparr, path mapping, save-metadata switch) live in Stash Settings → Plugins → stashDiscover.",
-      ),
-    ),
-  );
-
-  void fetchBackfillList()
-    .then((list) => {
-      const control = list.control ?? {};
-      for (const item of switches) {
-        const node = rows.get(item.key);
-        if (node instanceof HTMLButtonElement) {
-          const on = control[item.key] === true;
-          node.classList.toggle("on", on);
-          node.setAttribute("aria-checked", on ? "true" : "false");
-        }
-      }
-      for (const item of nums) {
-        const input = inputs.get(item.key);
-        if (input) input.value = String(control[item.key] ?? "");
-      }
-    })
-    .catch(() => {
-      // 后端不可达就留空，不挡住设置页其它部分
-    });
-  return box;
-}
-
 function paintSwitch(button: HTMLButtonElement, on: boolean): void {
   button.classList.toggle("on", on);
   button.setAttribute("aria-checked", on ? "true" : "false");
 }
 
-/** 补档入口：总开关 + 自动化开关与限额（弹窗内保留原控制区） */
+/** 补档入口：总开关 + 自动化开关与筛选（弹窗内为 SceneBackfill 的自动化/筛选规则/推送三模块） */
 function backfillModule(): HTMLElement {
   const box = settingBox();
   let saving = false;
@@ -1197,7 +1126,7 @@ function backfillModule(): HTMLElement {
     ),
   );
 
-  const row = settingRow(tc("自动化开关与限额", "Automation switches and limits"));
+  const row = settingRow(tc("自动化开关与筛选", "Automation switches & filters"));
   row.control.appendChild(
     actionButton({
       label: tc("配置", "Configure"),
@@ -1206,9 +1135,11 @@ function backfillModule(): HTMLElement {
         showSettingsPanelDialog(
           "补档",
           "Backfill",
-          "配置自动搜索 / 自动推送 / 自动关联与限额。",
-          "Configure auto search, auto push, auto link and limits.",
-          (content) => content.appendChild(backfillBox()),
+          "配置自动化、筛选规则与推送。",
+          "Configure automation, selection rules and pushes.",
+          (content) => mountBackfillPanels(content),
+          undefined,
+          "ssd-sb-modal",
         );
       },
     }),

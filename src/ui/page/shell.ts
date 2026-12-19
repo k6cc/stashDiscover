@@ -325,6 +325,7 @@ interface ShellState {
   followNote: string | null;
   followImportFace: "busy" | "ok" | "err" | null;
   followImportLabel: string | null;
+  resetLayoutFace: "ok" | null;
   previewCounted: boolean;
   notifyOn: boolean;
   tagButton: boolean;
@@ -477,6 +478,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     followNote: null,
     followImportFace: null,
     followImportLabel: null,
+    resetLayoutFace: null,
     previewCounted: prefs.previewCounted,
     notifyOn: !notifyMuted(),
     tagButton: prefs.tagButton,
@@ -511,6 +513,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   let noteExpiryAt = 0;
   let followNoteTimer = 0;
   let followImportTimer = 0;
+  let resetLayoutTimer = 0;
   let ignoredSeq = 0;
   let ignoredSearchTimer = 0;
   function scheduleNoteExpiry(): void {
@@ -1580,6 +1583,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           scenes: ignoredKeys.scenes.length,
           performers: ignoredKeys.performers.length,
         },
+        uiResetFace: state.resetLayoutFace,
       },
       onSettings: applySettingsPatch,
       onSource: changeSource,
@@ -1853,6 +1857,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.wideLayout = false;
       state.caps = capsFromPrefs(defaults as Record<string, unknown>);
       state.overview = overviewLayoutFromPrefs(defaults);
+      state.resetLayoutFace = "ok";
+      if (resetLayoutTimer !== 0) window.clearTimeout(resetLayoutTimer);
+      resetLayoutTimer = window.setTimeout(() => {
+        resetLayoutTimer = 0;
+        state.resetLayoutFace = null;
+        render();
+      }, 1400);
       render();
       return;
     }
@@ -4655,6 +4666,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearTimeout(noteTimer);
       window.clearTimeout(followNoteTimer);
       window.clearTimeout(followImportTimer);
+      window.clearTimeout(resetLayoutTimer);
       window.clearTimeout(ignoredSearchTimer);
       window.removeEventListener("resize", syncStickTop);
       window.removeEventListener("ssd:locale-changed", syncLabels);
