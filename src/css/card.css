@@ -4,7 +4,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--ssd-card-min, 210px), 1fr));
   gap: 10px;
-  align-items: start;
+  align-items: stretch;
 }
 
 /* 卡片档位：滑块只改 --ssd-card-min，auto-fill 自行调列数 */

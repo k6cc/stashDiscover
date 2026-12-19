@@ -95,6 +95,7 @@
 }
 
 .ssd-dp-tab.on {
+  font-weight: 700;
   background: color-mix(in srgb, var(--ssd-acc) 26%, var(--ssd-ui2));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
@@ -112,17 +113,39 @@
   box-shadow: 0 0 6px var(--ssd-re);
 }
 
-/* 一级 tab 栏与筛选行同高（工具栏 48px），只影响桌面端顶部主 tab，不放大子 tab / 窄屏网格 */
+/* 一级 tab 栏与筛选行同高（工具栏实测 49.5px），只影响桌面端顶部主 tab，
+   不放大子 tab / 窄屏网格。文字与图标同步放大一档，选中态在下方单独加粗。 */
 @media (min-width: 761px) {
   .ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) {
-    min-height: 48px;
+    min-height: 50px;
     align-items: center;
   }
 
   .ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab {
-    min-height: 38px;
-    padding: 0 14px;
-    font-size: 13px;
+    gap: 0.45rem;
+    min-height: 40px;
+    padding: 0 16px;
+    font-size: 14.5px;
+  }
+
+  .ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* 平板窄宽（761–840）：保持 50px 栏高与 40px tab，只收小内边距/字号/图标，
+   避免 8 个一级 tab 在 768 宽度下换行成两行。 */
+@media (min-width: 761px) and (max-width: 840px) {
+  .ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab {
+    gap: 0.35rem;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+
+  .ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab svg {
+    width: 16px;
+    height: 16px;
   }
 }
 
