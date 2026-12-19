@@ -168,8 +168,16 @@
 }
 
 .ssd-dp-fgrp-body {
+  --ssd-grid-pad: 14px;
   padding: 4px 14px 14px;
   background: var(--ssd-sheet);
+}
+
+/* 分组卡自带的 body 左右内缩会让内部网格比其它页签窄，临界视口少一列；
+   与页面内边距同步把网格拉到分组卡内沿，列数判定与其它页签一致（原版同款）。 */
+.ssd-dp-fgrp-body .ssd-card-grid {
+  margin-right: calc(-1 * var(--ssd-grid-pad));
+  margin-left: calc(-1 * var(--ssd-grid-pad));
 }
 
 /* ─── 关注按钮（组头 / 卡片演员浮窗共用）──────────────────────────────── */

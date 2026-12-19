@@ -605,6 +605,7 @@ items
   - 检测方式：`closest('.sticky-tab')` / `closest('.sticky-more')` / 存在 `nav.top-nav .sticky-probe`；
   - 不要用 `getComputedStyle(dot).right !== "auto"` 判断接管（绝对定位的 used value 也是 px）。
 - 样式必须覆盖：默认、Sticky 与其余四套主题、340–480 窄屏。
+- 窄屏（≤760px / ≤480px）布局：页面两侧内边距 6px / `max(4px, env(safe-area-inset-*))`；≤480 卡片档位直接映射列数 3 / 2 / 1（`data-csize=0/1/2`，排除忽略页 `.ssd-dp-iggrid`）；关注分组网格用 `--ssd-grid-pad`（桌面 14 / 窄屏 6）负 margin 贴齐分组卡内沿；外部演员弹窗窄屏 overlay 4 / body 8 / head `8px 36px 8px 8px` / close `top:8px; right:10px`，弹窗内网格 `column-gap:6px; row-gap:10px`。
 - `svg { margin: 0 }` 在五个根容器上统一清零，避免 FontAwesome 运行时写内联 `margin`。
 
 ## 17. 双语与文案

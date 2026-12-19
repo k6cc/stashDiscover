@@ -84,22 +84,31 @@
     padding: 12px;
   }
 
-  /* 演员详情弹窗：铺满可用宽度，内边距收一档（原版 overlay 10 / body 14 / head 12） */
+  /* 演员详情 / 外部演员弹窗：铺满可用宽度，两侧留白再收紧一档 */
   .ssd-dp-modal-overlay {
-    padding: 10px;
+    padding: 4px;
   }
 
   .ssd-dp-modal-body {
-    padding: 14px;
+    padding: 8px;
   }
 
   .ssd-dp-modal-head {
-    padding: 12px;
+    padding: 8px 36px 8px 8px;
   }
 
   .ssd-dp-modal-close {
-    top: 10px;
-    right: 13px;
+    top: 8px;
+    right: 10px;
+  }
+
+  .ssd-dp-modal-scenes .ssd-card-grid {
+    column-gap: 6px;
+    row-gap: 10px;
+  }
+
+  .ssd-dp-modal-scenes .ssd-card-grid .scene-card {
+    margin: 0;
   }
 
   .ssd-dp-pfinfo {
@@ -157,7 +166,8 @@
   }
 
   .ssd-dp-fgrp-body {
-    padding: 2px 10px 10px;
+    --ssd-grid-pad: 6px;
+    padding: 2px 6px 10px;
   }
 
   /* 演员卡：窄屏格子最小 140，390 下正好两列（原版档） */
@@ -202,13 +212,23 @@
 }
 
 @media (max-width: 480px) {
+  .ssd-dp-page {
+    padding-right: max(4px, env(safe-area-inset-right));
+    padding-left: max(4px, env(safe-area-inset-left));
+  }
+
   .ssd-card-grid {
     --ssd-card-min: 150px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 6px;
   }
 
-  .ssd-card-grid[data-csize="2"] {
+  /* 窄屏三档直接映射列数 3 / 2 / 1（原版同款） */
+  .ssd-card-grid[data-csize="0"]:not(.ssd-dp-iggrid) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ssd-card-grid[data-csize="2"]:not(.ssd-dp-iggrid) {
     grid-template-columns: minmax(0, 1fr);
   }
 

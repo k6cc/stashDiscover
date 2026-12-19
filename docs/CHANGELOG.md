@@ -556,6 +556,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **刷新旋转态**：新增 `.ssd-overview-module.is-busy` 样式——标题 `::before` 用 `repeating-conic-gradient` + 环形 mask 画模块色发散条纹旋转圈，原图标淡出、内容降半透明，`prefers-reduced-motion` 下不转；`ViewContext.busyModules` 由 `shell.ts` 按 `state.loading` / `inFlight` / `state.refreshing` 汇总各模块依赖数据集，`renderOverviewModule` 与 `syncOverviewBusy()` 同步类名，数据落地后自动恢复。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机检查六模块图标 computed color 为各自模块色、刷新中带 `is-busy` 且伪元素 `ssd-mod-spin` 生效、落地后恢复；施工清单 `docs/dev/overview-module-icon-busy-1219.md`。
 
+### 第六十三轮：移动端窄屏收紧两侧留白 + 小档恢复三列
+
+- **窄屏留白**：`shell.css` ≤760 页面左右 padding 8→6；`mobile.css` ≤480 页面左右 padding 改 `max(4px, env(safe-area-inset-left/right))`。关注分组补齐原版 `--ssd-grid-pad` 负 margin 机制（桌面 14 / 窄屏 6），窄屏 body `2px 6px 10px`，网格贴齐分组卡内沿；外部演员弹窗窄屏 overlay 10→4、body 14→8、head `8px 36px 8px 8px`、关闭按钮 `top:8px; right:10px`，弹窗网格 `column-gap:6px; row-gap:10px`。
+- **小档三列**：3.0 的 `data-csize` 挂在网格自身，移动端补 `.ssd-card-grid[data-csize="0"]:not(.ssd-dp-iggrid)` 三列规则（`[data-csize="2"]` 单列保持不变），中档两列；忽略页定宽 flex 网格排除在外。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 390px 视口确认页面左右 padding 4px、关注分组网格贴齐（grid x=20 / 分组卡 x=19）、外部演员弹窗 overlay 4 / body 8 / 网格 gap `10px 6px`、`data-csize` 0/1/2 计算列数分别为 3/2/1 列；施工清单 `docs/dev/mobile-narrow-spacing-grid-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

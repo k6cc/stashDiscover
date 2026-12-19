@@ -186,8 +186,8 @@
 @media (max-width: 760px) {
   .ssd-dp-page {
     gap: 8px;
-    padding-left: 8px;
-    padding-right: 8px;
+    padding-left: 6px;
+    padding-right: 6px;
   }
 
   .ssd-dp-tabs {
