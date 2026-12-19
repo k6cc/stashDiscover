@@ -102,13 +102,11 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
     status.textContent = text;
   }
 
-  function cacheBuster(): Promise<
-    Pick<SearchArgs, "jackettUrl" | "jackettApiKey" | "jackettTimeout">
-  > {
+  function cacheBuster(): Promise<Pick<SearchArgs, "indexerUrl" | "indexerApiKey" | "netTimeout">> {
     return readSettings().then((settings) => ({
-      jackettUrl: settings.jackettUrl,
-      jackettApiKey: settings.jackettApiKey,
-      jackettTimeout: settings.jackettTimeout,
+      indexerUrl: settings.indexerUrl,
+      indexerApiKey: settings.indexerApiKey,
+      netTimeout: settings.netTimeout,
     }));
   }
 

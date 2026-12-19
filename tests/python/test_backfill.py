@@ -368,6 +368,38 @@ class BackfillStateTests(unittest.TestCase):
         self.assertEqual(st["scenes"]["42"]["src"], "A")
 
 
+class BackfillMergedSettingsTests(unittest.TestCase):
+    def test_normalize_config_falls_back_to_legacy_jackett(self):
+        from backend.backfill import engine
+
+        cfg = engine._normalize_config({
+            "jackettUrl": "http://h:9117",
+            "jackettApiKey": "old",
+            "jackettTimeout": "75",
+        })
+        self.assertEqual(engine.indexer_url(cfg), "http://h:9117")
+        self.assertEqual(engine.indexer_kind(cfg), "jackett")
+        self.assertEqual(cfg["indexerApiKey"], "old")
+        self.assertEqual(engine.net_timeout(cfg), 75)
+
+    def test_normalize_config_prefers_merged_fields(self):
+        from backend.backfill import engine
+
+        cfg = engine._normalize_config({
+            "jackettUrl": "http://old:9117",
+            "jackettApiKey": "old",
+            "jackettTimeout": "75",
+            "indexer": "prowlarr",
+            "indexerUrl": "http://prowlarr:9696",
+            "indexerApiKey": "new",
+            "netTimeout": "60",
+        })
+        self.assertEqual(engine.indexer_url(cfg), "http://prowlarr:9696")
+        self.assertEqual(engine.indexer_kind(cfg), "prowlarr")
+        self.assertEqual(cfg["indexerApiKey"], "new")
+        self.assertEqual(engine.net_timeout(cfg), 60)
+
+
 class BackfillManifestTests(unittest.TestCase):
     def test_yml_tasks_match_ops_tasks(self):
         from backend.backfill import ops

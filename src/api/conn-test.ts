@@ -124,8 +124,8 @@ export async function stashBoxChecks(): Promise<CheckItem[]> {
 export async function connectionTest(settings: Settings): Promise<CheckItem[]> {
   const backend = await runPluginOp<{ items?: CheckItem[] | null }>({
     mode: "test",
-    jackettUrl: settings.jackettUrl,
-    jackettApiKey: settings.jackettApiKey,
+    indexerUrl: settings.indexerUrl,
+    indexerApiKey: settings.indexerApiKey,
     downloaderType: settings.downloaderType,
     downloaderUrl: settings.downloaderUrl,
     downloaderUsername: settings.downloaderUsername,

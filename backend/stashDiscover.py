@@ -1709,26 +1709,32 @@ def _parse_torznab(xml_text):
     return results, None
 
 
+def _indexer_arg(args, new_key, legacy_key):
+    """合并后的 Indexer 字段优先，旧版 jackett* 字段兜底。"""
+    return _arg_text(args, new_key) or _arg_text(args, legacy_key)
+
+
 def do_search(args, root=None):
     query = _arg_text(args, "query")
-    url = _normalize_torznab_url(_arg_text(args, "jackettUrl"))
-    key = _arg_text(args, "jackettApiKey")
-    timeout = _int_arg(args, "jackettTimeout", 120, 10, 600)
+    url = _normalize_torznab_url(_indexer_arg(args, "indexerUrl", "jackettUrl"))
+    key = _indexer_arg(args, "indexerApiKey", "jackettApiKey")
+    timeout_raw = _indexer_arg(args, "netTimeout", "jackettTimeout")
+    timeout = _int_arg({"timeout": timeout_raw}, "timeout", 120, 10, 600)
     # 原版在分发处先校验关键词（`_safe_text` 空 → 「没有搜索关键词。」），
     # Jackett 配置在 do_search 里才校验：两项都缺时报的是关键词那条
     if not query:
         raise ValueError("没有搜索关键词。")
     if not url or not key:
-        raise ValueError("Jackett 未配置：请在插件设置里填写 Jackett 的 API 地址与 API Key。")
+        raise ValueError("Indexer 未配置：请在插件设置里填写 Indexer 的 API 地址与 API Key。")
     sep = "&" if "?" in url else "?"
     full = "%s%sapikey=%s&cat=%s&q=%s" % (
         url, sep, urllib.parse.quote(key), ADULT_CATEGORY, urllib.parse.quote(query))
     try:
         status, raw, _ = _http_raw(full, timeout_ms=timeout * 1000, max_bytes=8 * 1024 * 1024)
     except ValueError as error:
-        raise ValueError("Jackett 搜索失败：%s（%d 秒超时）" % (error, timeout)) from error
+        raise ValueError("Indexer 搜索失败：%s（%d 秒超时）" % (error, timeout)) from error
     if status != 200:
-        raise ValueError("Jackett 请求失败（HTTP %d）：%s" % (status, _text(raw)[:200]))
+        raise ValueError("Indexer 请求失败（HTTP %d）：%s" % (status, _text(raw)[:200]))
     results, error = _parse_torznab(_text(raw))
     if error:
         raise ValueError(error)
@@ -2074,8 +2080,8 @@ def _test_item(key, label, detail, hint="", ok=False, state=""):
 
 
 def _test_jackett(args):
-    url = _normalize_torznab_url(_arg_text(args, "jackettUrl"))
-    key = _arg_text(args, "jackettApiKey")
+    url = _normalize_torznab_url(_indexer_arg(args, "indexerUrl", "jackettUrl"))
+    key = _indexer_arg(args, "indexerApiKey", "jackettApiKey")
     if not url or not key:
         return _test_item("jackett", "Jackett",
                           _t(args, "URL 或 API Key 未填写", "URL or API key is missing"))

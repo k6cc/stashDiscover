@@ -205,6 +205,15 @@ def _normalize_config(raw):
         cfg["downloader"] = str(cfg.get("downloaderType") or "").strip()
     if not str(cfg.get("downloaderKey") or "").strip():
         cfg["downloaderKey"] = str(cfg.get("downloaderPassword") or "").strip()
+    # 旧版 Jackett 字段已合并进 Indexer / Network Timeout：新字段为空时回退旧值
+    if not _settings_str(cfg, "indexerUrl") and _settings_str(cfg, "jackettUrl"):
+        cfg["indexerUrl"] = _settings_str(cfg, "jackettUrl")
+    if not _settings_str(cfg, "indexerApiKey") and _settings_str(cfg, "jackettApiKey"):
+        cfg["indexerApiKey"] = _settings_str(cfg, "jackettApiKey")
+    if not _settings_str(cfg, "netTimeout") and _settings_str(cfg, "jackettTimeout"):
+        cfg["netTimeout"] = _settings_str(cfg, "jackettTimeout")
+    if not _settings_str(cfg, "indexer") and _settings_str(cfg, "indexerUrl"):
+        cfg["indexer"] = "jackett"
     return cfg
 
 

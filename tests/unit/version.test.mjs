@@ -7,9 +7,6 @@ import { DIST, ROOT, SRC_MANIFEST, readVersion, runBuild } from "../../build.mjs
 const SETTINGS_KEYS = [
   "recentDays",
   "previewDays",
-  "jackettUrl",
-  "jackettApiKey",
-  "jackettTimeout",
   "downloaderType",
   "downloaderUrl",
   "downloaderUsername",

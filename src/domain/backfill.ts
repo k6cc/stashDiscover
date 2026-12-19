@@ -43,6 +43,11 @@ export interface BackfillScene {
   error?: string;
   importError?: string;
   importFails?: number;
+  details?: string;
+  rating?: number;
+  tags?: string[];
+  reject?: { title?: string; rules?: string[] } | null;
+  hold?: boolean;
   candidates?: BackfillCandidate[];
   chosen?: {
     hash?: string;

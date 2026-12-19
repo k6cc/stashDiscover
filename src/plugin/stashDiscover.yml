@@ -13,18 +13,24 @@ settings:
     displayName: "Preview Window (days)"
     description: "Future-dated scenes are previews: -1 = hide, 0 = all, N = within N days. Default 7. Applies to performer/studio tabs only."
     type: STRING
-  jackettUrl:
-    displayName: "Jackett API URL"
-    description: "Jackett base URL or Torznab endpoint, e.g. http://127.0.0.1:9117. In Docker use the host IP or host.docker.internal, not localhost."
+  # 索引器（找资源 + 补档共用同一套）
+  indexer:
+    displayName: "Indexer (jackett / prowlarr)"
+    description: "Indexer used by resource search and backfill. Pick the one the URL and API key below belong to. Empty = jackett."
     type: STRING
-  jackettApiKey:
-    displayName: "Jackett API Key"
-    description: "Jackett API key (Jackett dashboard, top right)."
+  indexerUrl:
+    displayName: "Indexer URL"
+    description: "Jackett (port 9117) or Prowlarr (port 9696) base URL. Shared by resource search and backfill. In Docker use the host IP or host.docker.internal, not localhost."
     type: STRING
-  jackettTimeout:
-    displayName: "Jackett Timeout (seconds)"
-    description: "Jackett search timeout in seconds. Raise it for a slow NAS or many indexes. Leave empty for the default (120), max 600."
+  indexerApiKey:
+    displayName: "Indexer API Key"
+    description: "API key of the indexer above (Jackett dashboard top right, or Prowlarr → Settings → General)."
     type: STRING
+  netTimeout:
+    displayName: "Network Timeout (seconds)"
+    description: "Indexer search and torrent prefetch timeout. Leave empty for the default (120), max 600."
+    type: STRING
+  # 下载器（包含补档推送保存路径）
   downloaderType:
     displayName: "Downloader (qb / motrix)"
     description: "qb = qBittorrent, motrix = Motrix (desktop, or Server/NAS 2.4+). Empty = qb."
@@ -45,13 +51,30 @@ settings:
     displayName: "Downloader Category"
     description: "qBittorrent only. Category for pushed torrents, e.g. movies. Empty = none. The connection test checks it exists."
     type: STRING
+  savePath:
+    displayName: "Downloader Save Path"
+    description: "Backfill: save path passed to the downloader when pushing. Leave empty for /downloads."
+    type: STRING
+  stashPath:
+    displayName: "Stash-side Download Path"
+    description: "Backfill: the save path above as seen by Stash (when the downloader and Stash mount it differently). Empty = same as the save path."
+    type: STRING
+  # Whisparr（下载器流水线的另一种模式）
+  pipeline:
+    displayName: "Fill Mode (self / whisparr)"
+    description: "self: search with the indexer above and push to the downloader. whisparr: hand the scene to Whisparr v3. Empty = self."
+    type: STRING
   whisparrUrl:
     displayName: "Whisparr URL"
-    description: "Whisparr v3 base URL, e.g. http://127.0.0.1:6969. Leave empty to hide the Whisparr button."
+    description: "Whisparr v3 base URL, e.g. http://127.0.0.1:6969. Leave empty to hide Whisparr options."
     type: STRING
   whisparrApiKey:
     displayName: "Whisparr API Key"
     description: "Whisparr → Settings → General → API Key."
+    type: STRING
+  whisparrStashRoot:
+    displayName: "Whisparr Stash Root"
+    description: "Whisparr mode: the Stash-side path that maps to Whisparr's root folder, so finished files can be scanned."
     type: STRING
   preferredBox:
     displayName: "Preferred stash-box"
@@ -65,38 +88,6 @@ settings:
     displayName: "Discover page"
     description: 'Master switch: off = no nav entry, no page, no follow notifications. Performer/studio Discover tabs are unaffected. To only hide the nav button, untick "Discover" in Settings → Interface → Menu Items. Refresh to apply.'
     type: BOOLEAN
-  pipeline:
-    displayName: "Backfill: Fill Mode (self / whisparr)"
-    description: "self: search with an indexer and push to a downloader. whisparr: hand the scene to Whisparr v3. Empty = self."
-    type: STRING
-  indexer:
-    displayName: "Backfill: Indexer (jackett / prowlarr)"
-    description: "self mode. Pick the one the URL and key below belong to."
-    type: STRING
-  indexerUrl:
-    displayName: "Backfill: Indexer URL"
-    description: "Jackett (port 9117) or Prowlarr (port 9696) base URL. Use the host IP in Docker, not localhost."
-    type: STRING
-  indexerApiKey:
-    displayName: "Backfill: Indexer API Key"
-    description: "API key of the indexer above."
-    type: STRING
-  netTimeout:
-    displayName: "Backfill: Network Timeout (seconds)"
-    description: "Indexer search and torrent prefetch timeout. Leave empty for 120; max 600."
-    type: STRING
-  whisparrStashRoot:
-    displayName: "Backfill: Whisparr Stash Root"
-    description: "Whisparr mode: the Stash-side path that maps to Whisparr's root folder, so finished files can be scanned."
-    type: STRING
-  savePath:
-    displayName: "Backfill: Downloader Save Path"
-    description: "Save path passed to the downloader when pushing. Leave empty for /downloads."
-    type: STRING
-  stashPath:
-    displayName: "Backfill: Stash-side Download Path"
-    description: "The path above as seen by Stash (when the downloader and Stash mount it differently). Empty = same as the save path."
-    type: STRING
   saveBackfillMeta:
     displayName: "Backfill: Save metadata-only scene on subscribe"
     description: "Off: subscribing (and batch subscribe) only queues the backfill entry. On: also creates a metadata-only Stash scene through the existing import preview; its metadata is filled in after the file is linked. Default off."

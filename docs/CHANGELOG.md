@@ -675,6 +675,21 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第八十六轮：补档自动化状态药丸化、卡片弹窗移植与设置项合并
+
+- **自动化状态药丸化**：订阅页三个只读状态由 28×28 深底方块改为药丸形（`height:26px`、`padding:0 9px`、`gap:5px`、`border-radius:999px`），结构改为 `.sb-auto-dot` 圆点在前 + `.sb-auto-ico` 语义图标在后，仍无文字、纯 CSS tooltip 悬停显示名称且悬停不变色；未开启由深色 `--bf-sink` 改为 10% 中性灰半透明底（`color-mix(in srgb, var(--bf-tx3) 10%, transparent)` + 70% 边线），开启保持绿色 12% 底。
+- **Tab 数字紧凑**：主 tab `.ssd-dp-tab-n`（`backfill.css`）与子 tab `.ssd-dp-subtab-n`（`shell.css`）收紧为 `min-width/height:15px`、`margin-left:3px`、`padding:0 4px`、`font-size:9.5px`，不再把按钮撑宽。
+- **补档卡片点击弹窗（移植原版 SceneBackfill）**：`views/backfill.ts` 在 `confirmDialog` 后新增 `showBfModal` + `fillSceneDetail / fillDownloadDetail / fillHistoryDetail`（及 `open*Detail` 入口）：
+  - 订阅卡片 / 行点击 → 场景详情弹窗：封面、番号 / 日期·工作室、标题、演员 chips、状态 / 候选统计 / ★评分、标签、详情；动作「重新搜索（Whisparr 改为交给 Whisparr）/ 打开场景 / 搁置（ignored 时恢复）」；最佳选择块（徽章、理由 chips、「推送这条」）；候选分组「通过 / 缺清单（磁力）/ 待确认 / 已淘汰（默认折叠，点头展开）」；每条候选复用 `releaseBadges(...,true)` 显示来源站与理由 chips，失败候选显示「卡在 …」原因。
+  - 下载卡片 / 行点击 → 下载详情弹窗：封面、番号 / 标题 / 演员 / release / 状态；大百分比 + 进度条 + `dlBadgeList` 徽章 + 种子名；动作「暂停 / 继续、重试（失败）、移除任务（确认后走 `backfill_torrent("remove")` 并关弹窗）、打开场景」；`imported` 状态按已关联 100% 展示。
+  - 记录卡片 / 行点击 → 记录详情弹窗：同一套 SB 弹窗头 + 记录类型 / 日期 / 大小 / 分辨率徽章 + release / 记录时间 + 打开场景（`/scenes/<id>`）/ 已删除且未重复时「重新订阅」。
+  - 弹窗经 `activeModalRender` 在 `refreshData` 轮询重绘与 `runAction` busy 后局部重绘并保持滚动位置，关闭时清空；`tile()` 新增 `onOpen`、`RowSpec` 新增 `onOpen`，多选态下 guard 不触发弹窗、卡内按钮 / 链接 / 勾选框不冒泡打开；`BackfillScene` 补 `details?/rating?/tags?/reject?/hold?`；`releaseBadges` / `dlBadgeList` 分别增加第三参 `showIndexer` / `includePct`；`historyActions` 打开场景路径修正为 `/scenes/`。
+  - 弹窗 CSS 追加在 `backfill.css`：详情弹窗宽 900px、下载 / 记录弹窗宽 700px、body padding 0、`.ssd-bf` 内复用 SB 弹窗/最佳选择/候选/标签/进度条样式、可点卡片手型 `.is-openable`、≤680px 单列响应式。
+- **补档工具行独立底框与间距**：`.ssd-bf .sb-listbar` 增加 `margin-bottom:14px`；宽屏 `.sb-listbar--wide` 改为透明无框 flex，左 `.sb-listbar-meta` 与右 `.sb-listbar-btns` 各自独立 1px 边框 + `--bf-raise` 底 + `6px 11px` 内边距 + 9px 圆角；≤760px 媒体查询恢复单底框并去掉子组自身 padding / border / background。
+- **Stash 插件设置页同类型合并**：`stashDiscover.yml` 删除旧 `jackettUrl / jackettApiKey / jackettTimeout`，settings 重排为 recentDays、previewDays → Indexer 组（`indexer` / `indexerUrl` / `indexerApiKey` / `netTimeout`，去 "Backfill:" 前缀并说明同时服务资源搜索与补档）→ Downloader 组（`downloaderType/Url/Username/Password/Category` + `savePath` / `stashPath`，标签改 "Downloader Save Path" / "Stash-side Download Path"）→ Whisparr 组（`pipeline` / `whisparrUrl` / `whisparrApiKey` / `whisparrStashRoot`）→ preferredBox / codeDedupe / enableDiscoverPage / saveBackfillMeta。`settings.ts` 删除 jackett 键但 `normalizeSettings` 在 `indexerUrl/indexerApiKey/netTimeout` 为空时回退旧 jackett 字段、旧 URL 存在且 indexer 为空时推断 `jackett`；`api/push.ts::SearchArgs`、`api/conn-test.ts`、`find-dialog.ts::cacheBuster` 改用新字段；后端 `stashDiscover.py` 新增 `_indexer_arg` 让 `do_search` 与 `_test_jackett` 新字段优先旧字段回退，报错文案改「Indexer 未配置 / 搜索失败 / 请求失败」；`engine.py::_normalize_config` 做同样旧字段回退。
+- 测试更新：`version.test.mjs` 期望键删 jackett 三键；`core-logic.test.mjs` 新增旧字段回退 / 新字段优先用例；`conn-test.test.mjs` 入参改新字段；Python `test_search_uses_merged_indexer_fields` 与 `BackfillMergedSettingsTests` 覆盖后端合并与回退。
+- 验证：biome format / lint / format:check / typecheck / build 通过；前端 46 文件 378 单测全绿；ruff、Python 92 单测全绿；部署 9999 后 mock 无头 Chrome 实测 32 项全 PASS（自动化状态圆点 + 药丸 999px 及未开启中性灰、tab / 子 tab 数字紧凑、宽屏工具行左右独立底框与 14px 间距、订阅详情弹窗元数据 / 最佳选择 / 已淘汰折叠展开 / 推送最佳、多选态不弹窗、下载弹窗 42% / 进度条 / 暂停、记录弹窗场景链接、窄屏工具行合并与胶囊隐藏、无控制台异常）；截图 `E:\Temp\round86-subs.png` / `round86-detail.png` / `round86-download.png` / `round86-history.png` 目检通过。施工清单 `docs/dev/backfill-ui-round86-1220.md`。
+
 ### 第八十五轮：补档图标化、按钮简写与导入卡片
 
 - **胶囊图标化**：发现页补档胶囊三组由文字标签改为语义图标 + 数量（待推送上传 / 待判断眼睛 / 待搜索放大镜 / 下载中下载 / 已关联链接），悬停纯 CSS tooltip 显示文字；三组改为独立可点击 `button`，分别进入订阅 / 下载 / 记录子 tab（`views/backfill.ts` 导出 `openBackfillSubtab`）。图标表补 `search/upload/download/link/eye`。

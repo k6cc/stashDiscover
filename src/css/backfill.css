@@ -779,13 +779,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
   color: var(--bf-tx3);
-  background: var(--bf-sink);
-  border: 1px solid var(--bf-line);
-  border-radius: 7px;
+  background: color-mix(in srgb, var(--bf-tx3) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bf-line) 70%, transparent);
+  border-radius: 999px;
   cursor: default;
   user-select: none;
 }
@@ -793,20 +793,34 @@
 /* 仅展示状态：悬停不变色 */
 .ssd-bf .sb-auto-flag:hover {
   color: var(--bf-tx3);
-  background: var(--bf-sink);
-  border-color: var(--bf-line);
+  background: color-mix(in srgb, var(--bf-tx3) 10%, transparent);
+  border-color: color-mix(in srgb, var(--bf-line) 70%, transparent);
 }
 
 .ssd-bf .sb-auto-flag.is-on {
   color: var(--bf-gr);
   border-color: color-mix(in srgb, var(--bf-gr) 42%, var(--bf-line));
-  background: color-mix(in srgb, var(--bf-gr) 9%, transparent);
+  background: color-mix(in srgb, var(--bf-gr) 12%, transparent);
 }
 
 .ssd-bf .sb-auto-flag.is-on:hover {
   color: var(--bf-gr);
   border-color: color-mix(in srgb, var(--bf-gr) 42%, var(--bf-line));
-  background: color-mix(in srgb, var(--bf-gr) 9%, transparent);
+  background: color-mix(in srgb, var(--bf-gr) 12%, transparent);
+}
+
+.ssd-bf .sb-auto-flag .sb-auto-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--bf-tx3);
+  opacity: 0.55;
+}
+
+.ssd-bf .sb-auto-flag.is-on .sb-auto-dot {
+  background: var(--bf-gr);
+  opacity: 1;
 }
 
 .ssd-bf .sb-auto-flag .sb-auto-ico {
@@ -929,21 +943,27 @@
   gap: 10px;
   flex-wrap: wrap;
   max-width: 100%;
+  margin-bottom: 14px;
   padding: 6px 11px;
   border-radius: 9px;
   border: 1px solid var(--bf-line);
   background: var(--bf-raise);
 }
 
+/* 宽屏：左右各自独立底框，中间留空不画长条 */
 .ssd-bf .sb-listbar--wide {
   align-self: stretch;
   justify-content: space-between;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
 }
 
 .ssd-bf .sb-listbar-meta {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -956,6 +976,40 @@
   gap: 6px;
   flex-wrap: wrap;
   margin-left: auto;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--bf-line);
+  background: var(--bf-raise);
+}
+
+.ssd-bf .sb-listbar--wide .sb-listbar-meta {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--bf-line);
+  background: var(--bf-raise);
+}
+
+.ssd-bf .sb-listbar--wide > .sb-listbar-meta:empty {
+  display: none;
+}
+
+/* 窄屏：左右底框合并成一个底框，子组不再单独描边 */
+@media (max-width: 760px) {
+  .ssd-bf .sb-listbar--wide {
+    gap: 8px;
+    padding: 6px 11px;
+    border: 1px solid var(--bf-line);
+    background: var(--bf-raise);
+    border-radius: 9px;
+  }
+
+  .ssd-bf .sb-listbar--wide .sb-listbar-meta,
+  .ssd-bf .sb-listbar--wide .sb-listbar-btns {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+  }
 }
 
 .ssd-bf .sb-seg {
@@ -1548,16 +1602,468 @@
 }
 
 /* 补档 tab 后的导航数字角标（原 SB data-n 同款；仅非零时显示） */
+/* ── 补档卡片弹窗（移植 SB 详情 / 下载 / 记录弹窗）────────────── */
+.ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog {
+  width: min(900px, calc(100vw - 28px));
+  max-width: 900px;
+}
+
+.ssd-modal.ssd-bf-dialog.ssd-bf-download-dialog {
+  width: min(700px, calc(100vw - 28px));
+  max-width: 700px;
+}
+
+.ssd-bf-detail-dialog > .ssd-modal-body,
+.ssd-bf-download-dialog > .ssd-modal-body {
+  padding: 0;
+}
+
+.ssd-bf .sb-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  color: var(--bf-tx);
+  font-size: 12px;
+}
+
+.ssd-bf .sb-modal-head {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 16px;
+  padding: 18px 44px 14px 18px;
+  border-bottom: 1px solid var(--bf-line-soft);
+}
+
+.ssd-bf .sb-modal-shot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  flex: none;
+  border-radius: 10px;
+  border: 1px solid var(--bf-line);
+  background:
+    radial-gradient(circle at 25% 20%, rgba(255, 255, 255, 0.05), transparent 55%),
+    linear-gradient(135deg, var(--bf-sink), var(--bf-raise));
+}
+
+.ssd-bf .sb-modal-shot img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ssd-bf .sb-modal-shot .sb-shot-ph {
+  position: static;
+  padding: 0 10px;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--bf-tx3);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.ssd-bf .sb-modal-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ssd-bf .sb-modal-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--bf-tx3);
+}
+
+.ssd-bf .sb-modal-code {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--bf-or);
+}
+
+.ssd-bf .sb-modal-dot {
+  opacity: 0.5;
+}
+
+.ssd-bf .sb-modal-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-bf .sb-modal-title {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: var(--bf-hi);
+  word-break: break-word;
+}
+
+.ssd-bf .sb-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ssd-bf .sb-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 150px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--bf-line);
+  background: var(--bf-sink);
+  color: var(--bf-tx2);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ssd-bf .sb-tag-more {
+  color: var(--bf-tx3);
+}
+
+.ssd-bf .sb-modal-details {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--bf-tx2);
+}
+
+.ssd-bf .sb-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ssd-bf .sb-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 18px;
+}
+
+.ssd-bf .sb-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ssd-bf .sb-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.ssd-bf .sb-btn-link {
+  justify-content: center;
+}
+
+/* 最佳选择 / 已否决 */
+.ssd-bf .sb-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--bf-gr) 42%, var(--bf-line));
+  background: color-mix(in srgb, var(--bf-gr) 8%, var(--bf-raise));
+}
+
+.ssd-bf .sb-pick--rej {
+  border-color: color-mix(in srgb, var(--bf-re) 45%, var(--bf-line));
+  background: color-mix(in srgb, var(--bf-re) 7%, var(--bf-raise));
+}
+
+.ssd-bf .sb-pick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ssd-bf .sb-pick-tag {
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  color: var(--bf-gr);
+  text-transform: uppercase;
+}
+
+.ssd-bf .sb-pick--rej .sb-pick-tag {
+  color: var(--bf-re);
+}
+
+.ssd-bf .sb-pick-name {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--bf-hi);
+  word-break: break-word;
+}
+
+.ssd-bf .sb-pick-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* 候选列表 */
+.ssd-bf .sb-cands {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 0 2px;
+}
+
+.ssd-bf .sb-cand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--bf-line);
+  background: var(--bf-raise);
+}
+
+.ssd-bf .sb-cand.is-best {
+  border-color: color-mix(in srgb, var(--bf-gr) 40%, var(--bf-line));
+}
+
+.ssd-bf .sb-cand.is-off {
+  opacity: 0.68;
+}
+
+.ssd-bf .sb-cand-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ssd-bf .sb-cand-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--bf-tx);
+  word-break: break-word;
+}
+
+.ssd-bf .sb-cand-side {
+  flex: none;
+}
+
+/* 理由 chips */
+.ssd-bf .sb-rcs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ssd-bf .sb-rc {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.ssd-bf .sb-rc.is-ok {
+  color: var(--bf-gr);
+  background: color-mix(in srgb, var(--bf-gr) 12%, transparent);
+  border-color: color-mix(in srgb, var(--bf-gr) 28%, transparent);
+}
+
+.ssd-bf .sb-rc.is-no {
+  color: var(--bf-re);
+  background: color-mix(in srgb, var(--bf-re) 10%, transparent);
+  border-color: color-mix(in srgb, var(--bf-re) 25%, transparent);
+}
+
+.ssd-bf .sb-rc.is-na {
+  color: var(--bf-tx3);
+  background: color-mix(in srgb, var(--bf-tx3) 8%, transparent);
+  border-color: color-mix(in srgb, var(--bf-tx3) 18%, transparent);
+}
+
+/* 下载 / 记录弹窗 */
+.ssd-bf .sb-release-line {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bf-tx2);
+  word-break: break-word;
+}
+
+.ssd-bf .sb-dl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 14px;
+}
+
+.ssd-bf .sb-dl-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ssd-bf .sb-dl-pct {
+  font-size: 26px;
+  line-height: 1;
+  font-weight: 750;
+  color: var(--bf-hi);
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-bf .sb-bar {
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--bf-line-soft);
+  background: var(--bf-sink);
+  overflow: hidden;
+}
+
+.ssd-bf .sb-bar--lg {
+  height: 8px;
+}
+
+.ssd-bf .sb-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--bf-or),
+    color-mix(in srgb, var(--bf-or) 62%, var(--bf-cy))
+  );
+}
+
+.ssd-bf .sb-dl-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ssd-bf .sb-dl-name {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--bf-line);
+  background: var(--bf-sink);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--bf-tx2);
+  word-break: break-all;
+}
+
+.ssd-bf .sb-dl-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--bf-line-soft);
+  background: color-mix(in srgb, var(--bf-sink) 45%, transparent);
+}
+
+/* 点击可打开弹窗的卡片 / 列表行手型 */
+.ssd-bf .sb-tile.is-openable,
+.ssd-bf .sb-row.is-openable {
+  cursor: pointer;
+}
+
+.ssd-bf .sb-tile.is-openable.is-selecting,
+.ssd-bf .sb-row.is-openable.is-selecting {
+  cursor: default;
+}
+
+@media (max-width: 680px) {
+  .ssd-bf .sb-modal-head {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 14px 40px 12px 14px;
+  }
+
+  .ssd-bf .sb-modal-shot {
+    max-width: 100%;
+  }
+
+  .ssd-bf .sb-modal-title {
+    font-size: 15.5px;
+  }
+
+  .ssd-bf .sb-modal-body {
+    padding: 12px 12px 16px;
+  }
+
+  .ssd-bf .sb-dl-body {
+    padding: 12px 14px;
+  }
+
+  .ssd-bf .sb-dl-foot {
+    padding: 10px 14px 14px;
+  }
+
+  .ssd-bf .sb-cand {
+    align-items: flex-start;
+  }
+
+  .ssd-bf .sb-cand-side {
+    align-self: center;
+  }
+}
+
 .ssd-dp-tab .ssd-dp-tab-n {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  margin-left: 5px;
-  padding: 0 5px;
+  min-width: 15px;
+  height: 15px;
+  margin-left: 3px;
+  padding: 0 4px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;

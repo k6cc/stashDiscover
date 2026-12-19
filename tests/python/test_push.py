@@ -104,6 +104,13 @@ class SearchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             SD.do_search({"query": "x", "jackettUrl": "", "jackettApiKey": ""})
 
+    def test_search_uses_merged_indexer_fields(self):
+        self.http.add("torznab", 200, TORZNAB)
+        out = SD.do_search({"query": "ABC-123", "indexerUrl": "http://h:9117",
+                            "indexerApiKey": "merged-key", "netTimeout": "45"})
+        self.assertEqual(out["count"], 3)
+        self.assertIn("apikey=merged-key", self.http.calls[0]["url"])
+
 
 class QbittorrentTest(unittest.TestCase):
     def setUp(self):

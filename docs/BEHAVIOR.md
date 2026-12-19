@@ -632,7 +632,7 @@ items
 |---|---|---|---|
 | `recentDays` | string | 空 = 180 | tab 回看窗口；0 = 不限 |
 | `previewDays` | string | 空 = 7 | tab 预告窗口；-1 隐藏，0 全部 |
-| `jackettUrl` / `jackettApiKey` / `jackettTimeout` | string | 空 / 空 / 120 s | 找资源 |
+| `indexer` / `indexerUrl` / `indexerApiKey` / `netTimeout` | string | 空（旧配置有 URL 推断 `jackett`）/ 空 / 空 / 120 s | Indexer（资源搜索与补档共用；`jackett` / `prowlarr`）；旧 `jackettUrl` / `jackettApiKey` / `jackettTimeout` 自动回退 |
 | `downloaderType` | string | 空 = qb | `qb` / `motrix` |
 | `downloaderUrl` / `downloaderUsername` / `downloaderPassword` / `downloaderCategory` | string | 空 | 下载器 |
 | `whisparrUrl` / `whisparrApiKey` | string | 空 | 空则不显示 Whisparr 按钮 |
@@ -765,7 +765,7 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 
 - SceneBackfill（SB 1.3.2）并入 3.0，**默认 SB 不存在**、不迁 9999 旧数据、不做跨插件层。
 - 服务端数据目录：`plugin-data/stashDiscover/backfill/`（`state.json`、`history.json`、`locks/`）；引擎设 `PLUGIN_ID="stashDiscover"`、`DATA_SUBDIR="backfill"`。
-- 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` / `downloaderCategory` 共用。
+- 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` / `downloaderCategory` 共用。Stash 原生插件设置页按 Indexer / Downloader / Whisparr 同类字段相邻成组，删除重复的 `jackettUrl` / `jackettApiKey` / `jackettTimeout`；前端 `normalizeSettings` 与后端 `_normalize_config` 对旧配置回退：`indexerUrl←jackettUrl`、`indexerApiKey←jackettApiKey`、`netTimeout←jackettTimeout`，新 `indexer` 为空且旧 URL 存在时推断 `indexer="jackett"`。
 - 自动化开关与筛选存服务端 control（`backfill_control`）：总开关 `enabled`（默认开启）、`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；筛选规则存 `state.json` 的 `rules`（`backfill_rules`，含 DSL `text`、范围/门槛/未知策略、排序偏好与高级项）；推送设置存 `data/settings.json`（`backfill_settings` / `backfill_settings_update`：`whisparrProfile` / `pushCategory` / `pushTagsOn` / `pushTags`）。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
 - 补档总开关关闭（`enabled=false`）：`do_tick` 直接返回 `disabled` idle 不执行任何动作，`ticker` 视作 idle；保存关闭时会写 stop 标记并通知在跑 worker 退出（仅在本次确实带 `enabled` 参数时处理停标记）；前端隐藏补档 tab 与胶囊、停止胶囊轮询，当前在补档页则回总览，`?view=backfill` 深链落到总览；已有订阅、下载、记录数据保留，重新开启恢复。
 
@@ -792,13 +792,19 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - 「补档」tab 后的导航数字角标沿用原 SB `pickBadge` 优先级：`found > ready > active > doneInc(+) > pending`，全部为 0 不显示；tone 色 `gr/bl/cy/ye`，`>99` 截断为 `99+`，已关联增量带 `+`。角标数据由 15s 胶囊轮询的 `status.counts + history` 计算，Whisparr 模式 `found=0`。
 - 胶囊按原版统计栏口径固定显示三组，零值也显示 `0`，每组只显示语义图标 + 数量（不再显示文字标签；悬停显示文字 tooltip）：第一组动态（`push`→待推送(上传图标) / `judge`→待判断(眼睛图标) / `seek`→待搜索(放大镜图标)，全 0 默认「待推送」）；第二组下载中(下载图标)取 `counts.downloading`；第三组已关联(链接图标)取上次看过「记录」子 tab 后新增的已关联条数（基线 `SSD:backfillHistSeen` 存最新已关联 `at`，打开记录子 tab 即推进并触发胶囊刷新归零）。红点仍提示任务丢失/下载失败告警。
 - 布局：宽屏下补档 tab 与胶囊同时显示；宽度不足以并排时只隐藏胶囊，不再把数值压进 tab 文案；窄屏（≤760px）tab 栏 4 列网格，胶囊隐藏，「补档」tab 正常占格。胶囊三组均可单独点击，分别直接进入补档的「订阅 / 下载 / 记录」子 tab（不在补档页时同时切到补档页）；不再统一落到上次子 tab。
-- 尺寸：桌面端（≥761px）一级 tab 栏（含分段胶囊容器）高度 44px，tab 按钮高 34px；宽屏主 tab（>840px）字号 13.5px、图标 16px、内边距 0 14px，761–840px 收为字号 13px、图标 15px、内边距 0 11px；宽屏补档胶囊高 34px；子 tab 与窄屏四列 tab 保持紧凑高度。
+- 尺寸：桌面端（≥761px）一级 tab 栏（含分段胶囊容器）高度 44px，tab 按钮高 34px；宽屏主 tab（>840px）字号 13.5px、图标 16px、内边距 0 14px，761–840px 收为字号 13px、图标 15px、内边距 0 11px；宽屏补档胶囊高 34px；子 tab 与窄屏四列 tab 保持紧凑高度。主 tab `.ssd-dp-tab-n` 与子 tab `.ssd-dp-subtab-n` 数字角标收紧为 `margin-left:3px`、`min-width/height:15px`、`padding:0 4px`、`font-size:9.5px`，不撑宽按钮。
 
 ### 22.5 前端轮询与记录页展示
 
 - 补档视图可见时 15s 刷新 `status/list/progress/history`，页面隐藏停轮询，结果连续相同两次降到 60s。
 - 子 tab 使用与发现页同款分段胶囊（`.ssd-dp-tabs.ssd-dp-subtabs`），后挂原版口径计数（非零才显示）：订阅 = 待处理三组总数、下载 = 下载中 + 暂停、记录 = 已关联总数。页面上方显示发现页同款工具栏：搜索 + 网格/列表 + 卡片大小 + 多选；排序 / 每页 / 标签筛选 / 数据源仍隐藏。
-- 订阅页列表条：左侧只读展示三个自动化状态（自动搜索(放大镜) / 自动推送(上传) / 自动入库(下载)，Whisparr 隐藏自动搜索、自动推送改「自动加片」仍用上传图标）；只显示语义图标、不显示文字，悬停用纯 CSS tooltip 显示名称，不可点击且悬停不变色；未开启为中性灰、开启为绿色。删除顶部汇总文案；右侧「+ 导入」与齿轮按钮，齿轮打开同一套补档配置弹窗（自动化 / 筛选规则 / 推送），关闭后刷新补档数据。
+- 订阅页列表条：左侧只读展示三个自动化状态（自动搜索(放大镜) / 自动推送(上传) / 自动入库(下载)，Whisparr 隐藏自动搜索、自动推送改「自动加片」仍用上传图标）；状态块为药丸形（高 26px、内边距 0 9px、圆角 999px，圆点在前 + 语义图标在后），只显示圆点与图标、不显示文字，悬停用纯 CSS tooltip 显示名称，不可点击且悬停不变色；未开启为 10% 中性灰半透明底、开启为绿色 12% 底。删除顶部汇总文案；右侧「+ 导入」与齿轮按钮，齿轮打开同一套补档配置弹窗（自动化 / 筛选规则 / 推送），关闭后刷新补档数据。
+- 补档工具行布局：工具行底部统一留 `14px` 与内容区拉开间距；宽屏 `.sb-listbar--wide` 为透明无框 flex，左 `.sb-listbar-meta` 与右 `.sb-listbar-btns` 各自独立底框（1px 边框、`--bf-raise` 底、`6px 11px` 内边距、9px 圆角），中间留空、右组靠右；≤760px 恢复单底框：容器本身带边框底色，左右子组去框透明，视觉合并为一个底框。
+- 补档卡片 / 列表行点击弹窗（移植原版 SceneBackfill，多选模式下点击只勾选、不弹窗；弹窗内按钮/链接点击不触发打开）：
+  - 订阅 → 场景详情弹窗（宽 900px）：封面、番号 / 日期 · 工作室、标题、演员 chips、状态 / 候选统计 / ★评分、标签 chips、详情文本；动作「重新搜索 / 打开场景 / 搁置」（Whisparr 改为「交给 Whisparr」）；最佳选择块（含徽章、理由 chips、「推送这条」）；候选分组「通过 / 缺清单（磁力）/ 待确认 / 已淘汰（默认折叠，点击分组头展开）」；每条候选带来源站与理由 chips，失败候选显示卡住原因。
+  - 下载 → 下载详情弹窗（宽 700px）：封面、番号 / 日期 · 工作室、标题、演员、release、状态；大百分比 + 进度条 + 大小/速度/剩余/日期徽章 + 种子名；动作「暂停/继续、重试（失败）、移除任务（确认后移除并关弹窗）、打开场景」；`imported` 状态按已关联 100% 展示。
+  - 记录 → 记录详情弹窗（同一套 SB 弹窗头）：类型 / 日期 / 大小 / 分辨率等徽章、release、记录时间；动作「打开场景（`/scenes/<id>`）、重新订阅（已删除且未重复订阅时）」。
+  - 弹窗数据随 15s 轮询与操作 busy 局部重绘并保持滚动位置，关闭时清空当前弹窗渲染器；样式作用域 `.ssd-bf-dialog` + 弹窗根 `.ssd-bf` 复用 SB 样式，≤680px 响应式收窄。
 - 导入弹窗：`ssd-bf-import-dialog`（宽 `min(800px, 94vw)`）选项改为带封面卡片网格（`repeat(auto-fill, minmax(155px, 1fr))`，≤520px 两列）：封面 16:9 无图时用番号占位兜底，左上勾选框、已订阅卡片置灰不可选并带「已订阅」角标，下方显示番号 / 标题（两行截断）/ 日期 · 工作室 / 演员；工具栏左侧「全选」（放在框外 bar 内），右侧「导入选中 (N)」与「刷新」；保留 `scanBackfillImport(1, 200)` 与 `pickBackfillImport(ids)`。
 - 下载页列表条：删除顶部汇总文案；左侧连接文案对齐原版（`qBittorrent 已连接` / `qBittorrent 连接失败：...`，名称取 `backfill_progress.downloader`，失败为短句）；右侧为图标+文字按钮「启动 / 暂停 / 移除」（对应原「全部继续 / 全部暂停 / 移除任务丢失」，功能不变：Whisparr 隐藏前两个；无实时任务或无丢失时置灰；移除丢失先确认）。`backfill_torrent` 支持 `ids` 批量继续/暂停/移除与 `bulk=1` 移除丢失。
 - 补档页多选：工具栏多选在订阅 / 下载子 tab 可用（记录子 tab 隐藏）；卡片 / 列表行出现勾选框，选中条按子 tab 给原版动作——订阅：全匹配「推送」+「删除」、全非匹配「搜索」+「删除」、混合仅「删除」（文案简化，行为仍分别对应推送最佳/交给 Whisparr、立即搜索、搁置）；下载：启动 / 暂停 / 移除（Whisparr 仅移除）；切换子 tab 或执行成功自动退出多选。
@@ -809,7 +815,8 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 ### 22.6 与 SB 原版的已知有意差异
 
 - SB 原「搁置 / parked」tab 删除；库里无文件场景改由「订阅」页「导入」手动导入；原「待处理」更名「订阅」；「记录」为新增（仅终态）；发现页胶囊对齐原统计栏口径并压缩为三组（待推送/待判断/待搜索、下载中、已关联），已关联沿用看记录后清零；「记录」子 tab 无原版对应批量动作，故不提供多选。
-- 补档子 tab 改用发现页同款分段胶囊与子 tab 计数；补档页显示发现页工具栏（搜索 / 网格列表 / 卡片大小 / 多选）；补档卡片与列表沿用 SB 设计，但主题变量改为映射 3.0 `--ssd-*` 令牌（不引入 SB 的 `--sb-*` 采样脚本），作用域限定 `.ssd-bf` / `.ssd-bf-dialog`，可与独立 SB 插件互不干扰。
+- 补档子 tab 改用发现页同款分段胶囊与子 tab 计数；补档页显示发现页工具栏（搜索 / 网格列表 / 卡片大小 / 多选）；补档卡片、列表与点击弹窗沿用 SB 设计，但主题变量改为映射 3.0 `--ssd-*` 令牌（不引入 SB 的 `--sb-*` 采样脚本），作用域限定 `.ssd-bf` / `.ssd-bf-dialog`，可与独立 SB 插件互不干扰。
+- 订阅详情 / 下载 / 记录弹窗按 SB 原版重建，但下载弹窗暂未提供原版「手动入库」按钮（前端 `backfill_import` 已被导入 pick 占用）；记录弹窗为同一套 SB 弹窗头简化版而非独立 done modal。
 - 订阅三组与下载四组仅在有条目时显示分组头；记录子 tab 为 3.0 新增，使用与订阅/下载相同的 tile / row 外壳与日期分组头。
 - 设置页承载补档总开关与「自动化开关与筛选」弹窗（自动化 / 筛选规则 / 推送三模块）；连接/路径等 yml 项由 Stash 原生插件设置页显示。
 

@@ -99,10 +99,35 @@ describe("设置归一化", () => {
   });
 
   it("字符串项原样保留，未知键不进来", () => {
-    const settings = normalizeSettings({ recentDays: "30", jackettUrl: "http://x", nope: 1 });
+    const settings = normalizeSettings({ recentDays: "30", preferredBox: "javstash", nope: 1 });
     expect(settings.recentDays).toBe("30");
-    expect(settings.jackettUrl).toBe("http://x");
+    expect(settings.preferredBox).toBe("javstash");
     expect(Object.hasOwn(settings, "nope")).toBe(false);
+  });
+
+  it("旧版 jackett* 字段回退到合并后的 Indexer / Network Timeout", () => {
+    const legacy = normalizeSettings({
+      jackettUrl: "http://jackett:9117",
+      jackettApiKey: "old-key",
+      jackettTimeout: "90",
+    });
+    expect(legacy.indexerUrl).toBe("http://jackett:9117");
+    expect(legacy.indexerApiKey).toBe("old-key");
+    expect(legacy.netTimeout).toBe("90");
+    expect(legacy.indexer).toBe("jackett");
+    // 新字段有值时优先用新值
+    const merged = normalizeSettings({
+      jackettUrl: "http://old:9117",
+      indexerUrl: "http://prowlarr:9696",
+      indexer: "prowlarr",
+      indexerApiKey: "new-key",
+      netTimeout: "60",
+    });
+    expect(merged.indexerUrl).toBe("http://prowlarr:9696");
+    expect(merged.indexerApiKey).toBe("new-key");
+    expect(merged.netTimeout).toBe("60");
+    expect(merged.indexer).toBe("prowlarr");
+    expect(Object.hasOwn(merged, "jackettUrl")).toBe(false);
   });
 });
 

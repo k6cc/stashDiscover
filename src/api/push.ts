@@ -26,9 +26,9 @@ export interface SearchResponse {
 
 export interface SearchArgs {
   query: string;
-  jackettUrl: string;
-  jackettApiKey: string;
-  jackettTimeout: string;
+  indexerUrl: string;
+  indexerApiKey: string;
+  netTimeout: string;
 }
 
 function fail(result: { ok?: boolean; error?: string | null }): never {

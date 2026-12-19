@@ -174,9 +174,9 @@ describe("connectionTest", () => {
     const items = await connectionTest({
       recentDays: "",
       previewDays: "",
-      jackettUrl: "http://jackett:9117",
-      jackettApiKey: "k",
-      jackettTimeout: "",
+      indexerUrl: "http://jackett:9117",
+      indexerApiKey: "k",
+      netTimeout: "",
       downloaderType: "qbittorrent",
       downloaderUrl: "http://qb:8080",
       downloaderUsername: "u",

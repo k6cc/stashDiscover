@@ -10,9 +10,6 @@
 export interface Settings {
   recentDays: string;
   previewDays: string;
-  jackettUrl: string;
-  jackettApiKey: string;
-  jackettTimeout: string;
   downloaderType: string;
   downloaderUrl: string;
   downloaderUsername: string;
@@ -38,9 +35,6 @@ export interface Settings {
 const STRING_KEYS = [
   "recentDays",
   "previewDays",
-  "jackettUrl",
-  "jackettApiKey",
-  "jackettTimeout",
   "downloaderType",
   "downloaderUrl",
   "downloaderUsername",
@@ -62,9 +56,6 @@ const STRING_KEYS = [
 export const DEFAULT_SETTINGS: Settings = {
   recentDays: "",
   previewDays: "",
-  jackettUrl: "",
-  jackettApiKey: "",
-  jackettTimeout: "",
   downloaderType: "",
   downloaderUrl: "",
   downloaderUsername: "",
@@ -109,6 +100,11 @@ export function normalizeSettings(raw: unknown): Settings {
   for (const key of STRING_KEYS) {
     out[key] = toStr(map[key], DEFAULT_SETTINGS[key]);
   }
+  // 旧版独立 Jackett 字段已合并进 Indexer / Network Timeout：新字段没填时回退旧值
+  if (out.indexerUrl === "") out.indexerUrl = toStr(map.jackettUrl, "");
+  if (out.indexerApiKey === "") out.indexerApiKey = toStr(map.jackettApiKey, "");
+  if (out.netTimeout === "") out.netTimeout = toStr(map.jackettTimeout, "");
+  if (out.indexer === "" && out.indexerUrl !== "") out.indexer = "jackett";
   out.codeDedupe = toBool(map.codeDedupe, DEFAULT_SETTINGS.codeDedupe);
   out.enableDiscoverPage = toBool(map.enableDiscoverPage, DEFAULT_SETTINGS.enableDiscoverPage);
   out.saveBackfillMeta = toBool(map.saveBackfillMeta, DEFAULT_SETTINGS.saveBackfillMeta);

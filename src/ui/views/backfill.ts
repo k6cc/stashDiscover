@@ -136,6 +136,8 @@ let pollSig = "";
 let pollSame = 0;
 let viewHost: HTMLElement | null = null;
 let mounted = false;
+/** 当前打开的详情/下载/记录弹窗的局部重绘器（关闭时清空） */
+let activeModalRender: (() => void) | null = null;
 
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -174,6 +176,7 @@ async function refreshData(): Promise<void> {
   pollSame = sig === pollSig ? pollSame + 1 : 0;
   pollSig = sig;
   paint();
+  activeModalRender?.();
 }
 
 function schedulePoll(): void {
@@ -261,6 +264,7 @@ async function runAction(fn: () => Promise<unknown>, okText?: string): Promise<b
   if (state.busy) return false;
   state.busy = true;
   paint();
+  activeModalRender?.();
   let ok = false;
   try {
     await fn();
@@ -339,7 +343,7 @@ function autoFlag(label: string, on: boolean, icon: string): HTMLElement {
   node.setAttribute("aria-disabled", "true");
   node.setAttribute("aria-label", `${label}：${on ? tc("已开启", "On") : tc("未开启", "Off")}`);
   node.dataset.tip = label;
-  node.append(iconSpan(icon, "sb-auto-ico"));
+  node.append(el("span", "sb-auto-dot"), iconSpan(icon, "sb-auto-ico"));
   return node;
 }
 
@@ -576,7 +580,13 @@ function attachPick(node: HTMLElement, pick: PickOpts, placement: "tile" | "row"
   });
 }
 
-function tile(cover: HTMLElement, body: Node[], foot: Node[], pick?: PickOpts): HTMLElement {
+function tile(
+  cover: HTMLElement,
+  body: Node[],
+  foot: Node[],
+  pick?: PickOpts,
+  onOpen?: () => void,
+): HTMLElement {
   const node = el("div", "sb-tile");
   node.appendChild(cover);
   const bodyWrap = el("div", "sb-tile-body");
@@ -587,6 +597,14 @@ function tile(cover: HTMLElement, body: Node[], foot: Node[], pick?: PickOpts): 
     const footWrap = el("div", "sb-tile-foot");
     footWrap.append(...footItems);
     node.appendChild(footWrap);
+  }
+  if (onOpen) {
+    node.classList.add("is-openable");
+    node.addEventListener("click", (event) => {
+      if (viewOpts.selecting === true) return;
+      if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
+      onOpen();
+    });
   }
   if (pick !== undefined) attachPick(node, pick, "tile");
   return node;
@@ -603,6 +621,7 @@ interface RowSpec {
   badges: Node[];
   actions: Node[];
   pick?: PickOpts | undefined;
+  onOpen?: (() => void) | undefined;
 }
 
 function rowOf(spec: RowSpec): HTMLElement {
@@ -661,6 +680,16 @@ function rowOf(spec: RowSpec): HTMLElement {
   const acts = el("div", "sb-row-act");
   acts.append(...spec.actions);
   row.appendChild(acts);
+  if (spec.onOpen) {
+    row.classList.add("is-openable");
+    shot.title = tc("查看详情", "Open details");
+    title.title = spec.title || tc("查看详情", "Open details");
+    row.addEventListener("click", (event) => {
+      if (viewOpts.selecting === true) return;
+      if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
+      spec.onOpen?.();
+    });
+  }
   if (spec.pick !== undefined) attachPick(row, spec.pick, "row");
   return row;
 }
@@ -714,7 +743,11 @@ function allFree(scene: BackfillScene): boolean {
   return list.length > 0 && list.every((c) => c.freeleech === true);
 }
 
-function releaseBadges(candidate: BackfillCandidate, hideFree: boolean): HTMLElement[] {
+function releaseBadges(
+  candidate: BackfillCandidate,
+  hideFree: boolean,
+  showIndexer = false,
+): HTMLElement[] {
   const out: HTMLElement[] = [];
   if (candidate.resolution) {
     out.push(badge("tx2", candidate.resolution, tc("分辨率", "Resolution")));
@@ -722,6 +755,9 @@ function releaseBadges(candidate: BackfillCandidate, hideFree: boolean): HTMLEle
   if (candidate.size) out.push(badge("", formatSize(candidate.size), tc("文件大小", "Size")));
   if (candidate.seeders !== undefined) {
     out.push(badge("", tc("做种 ", "Seeds ") + candidate.seeders, tc("做种数", "seeders")));
+  }
+  if (showIndexer && candidate.indexer) {
+    out.push(badge("", candidate.indexer, tc("来源站", "indexer")));
   }
   if (candidate.freeleech === true && !hideFree) {
     out.push(
@@ -858,7 +894,7 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
       "hv-warn",
     ),
   );
-  return tile(cover, body, foot, pickOpts(`bf:sub:${scene.id}`));
+  return tile(cover, body, foot, pickOpts(`bf:sub:${scene.id}`), () => openSceneDetail(scene.id));
 }
 
 function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
@@ -925,6 +961,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     badges,
     actions,
     pick: pickOpts(`bf:sub:${scene.id}`),
+    onOpen: () => openSceneDetail(scene.id),
   });
 }
 
@@ -1174,6 +1211,792 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
   });
 }
 
+// ── 卡片点击弹窗（移植原版 SceneBackfill 的详情 / 下载 / 记录弹窗）───────────
+
+let activeModalDialog: ReturnType<typeof openDialog> | null = null;
+let activeModalClose: (() => void) | null = null;
+
+function showBfModal(opts: {
+  label: string;
+  className: string;
+  body: HTMLElement;
+  render: (box: HTMLElement) => void;
+}): void {
+  if (activeModalDialog !== null) {
+    activeModalDialog.close();
+    activeModalDialog = null;
+  }
+  let renderProxy: () => void = () => {};
+  let dialog: ReturnType<typeof openDialog> | null = null;
+  dialog = openDialog({
+    label: opts.label,
+    className: opts.className,
+    body: opts.body,
+    onClose: () => {
+      if (activeModalRender === renderProxy) activeModalRender = null;
+      if (activeModalDialog === dialog) {
+        activeModalDialog = null;
+        activeModalClose = null;
+      }
+    },
+  });
+  activeModalDialog = dialog;
+  activeModalClose = () => dialog?.close();
+  renderProxy = () => {
+    if (!opts.body.isConnected) return;
+    const scroller = opts.body.closest(".ssd-modal-body") as HTMLElement | null;
+    const top = scroller?.scrollTop ?? 0;
+    opts.render(opts.body);
+    if (scroller) scroller.scrollTop = top;
+  };
+  activeModalRender = renderProxy;
+  renderProxy();
+}
+
+function modalIdRow(code: string, bits: (string | undefined)[]): HTMLElement {
+  const row = el("div", "sb-modal-code-row");
+  const codeEl = el("span", "sb-modal-code");
+  codeEl.textContent = code || "—";
+  row.appendChild(codeEl);
+  for (const bit of bits) {
+    const text = (bit ?? "").trim();
+    if (text === "") continue;
+    const dot = el("span", "sb-modal-dot");
+    dot.textContent = "・";
+    const sub = el("span", "sb-modal-sub");
+    sub.textContent = text;
+    sub.title = text;
+    row.append(dot, sub);
+  }
+  return row;
+}
+
+function modalChipRow(
+  items: readonly string[] | undefined,
+  max: number,
+  extraClass = "",
+): HTMLElement | null {
+  const list = (items ?? []).map((x) => String(x ?? "").trim()).filter((x) => x !== "");
+  if (list.length === 0) return null;
+  const row = el("div", "sb-tags" + (extraClass === "" ? "" : ` ${extraClass}`));
+  for (const text of list.slice(0, max)) {
+    const chip = el("span", "sb-tag");
+    chip.textContent = text;
+    chip.title = text;
+    row.appendChild(chip);
+  }
+  const rest = list.length - max;
+  if (rest > 0) {
+    const more = el("span", "sb-tag sb-tag-more");
+    more.textContent = `+${rest}`;
+    more.title = list.slice(max).join("、");
+    row.appendChild(more);
+  }
+  return row;
+}
+
+function modalCountBadge(hue: string, icon: string, count: number, title: string): HTMLElement {
+  const node = el("span", `sb-badge${hue === "" ? " is-mute" : ` is-h-${hue}`}`);
+  node.title = title;
+  node.appendChild(iconSpan(icon));
+  const text = el("span", "sb-badge-t");
+  text.textContent = String(count);
+  node.appendChild(text);
+  return node;
+}
+
+function modalShot(shot: string, code: string): HTMLElement {
+  const wrap = el("div", "sb-modal-shot");
+  if (shot !== "") {
+    const img = document.createElement("img");
+    img.src = shot;
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => {
+      img.remove();
+      const ph = el("span", "sb-shot-ph");
+      ph.textContent = code || "—";
+      wrap.appendChild(ph);
+    });
+    wrap.appendChild(img);
+  } else {
+    const ph = el("span", "sb-shot-ph");
+    ph.textContent = code || "—";
+    wrap.appendChild(ph);
+  }
+  return wrap;
+}
+
+function modalLinkBtn(icon: string, label: string, href: string): HTMLAnchorElement {
+  const a = el("a", "sb-btn sb-btn-md sb-btn-ghost sb-btn-link");
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.append(iconSpan(icon), document.createTextNode(label));
+  return a;
+}
+
+function reasonChip(kind: "ok" | "no" | "na", text: string): HTMLElement {
+  const chip = el("span", `sb-rc is-${kind}`);
+  chip.textContent = text;
+  return chip;
+}
+
+function reasonChips(scene: BackfillScene, candidate: BackfillCandidate): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const title = String(candidate.title ?? "").toLowerCase();
+  const flat = title.replace(/[^a-z0-9]/g, "");
+  if (scene.code) {
+    const code = String(scene.code)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+    out.push(
+      flat.includes(code)
+        ? reasonChip("ok", tc("番号命中", "code matched"))
+        : reasonChip("no", tc("标题无番号", "no code in name")),
+    );
+  }
+  if (scene.date) {
+    const digits = String(scene.date).replace(/[^0-9]/g, "");
+    out.push(
+      flat.includes(digits) || title.includes(String(scene.date))
+        ? reasonChip("ok", tc("日期命中", "date matched"))
+        : reasonChip("na", tc("标题无日期", "no date in name")),
+    );
+  }
+  if (candidate.prefetched) out.push(reasonChip("ok", tc("已预取", "prefetched")));
+  else if (candidate.overQuota) out.push(reasonChip("na", tc("未筛选", "not queued")));
+  else if (candidate.isMagnet) out.push(reasonChip("na", tc("缺清单", "no list")));
+  else if (candidate.hasContent === false) {
+    out.push(reasonChip("na", tc("未取到清单", "list not fetched")));
+  }
+  return out;
+}
+
+function reasonRow(scene: BackfillScene, candidate: BackfillCandidate): HTMLElement | null {
+  const chips = reasonChips(scene, candidate);
+  if (chips.length === 0) return null;
+  const row = el("div", "sb-rcs");
+  row.append(...chips);
+  return row;
+}
+
+function modalCandRow(
+  scene: BackfillScene,
+  candidate: BackfillCandidate,
+  index: number,
+  opts: { best: boolean; hideFree: boolean },
+): HTMLElement {
+  const pass = candidate.verdict === "pass" || candidate.verdict === "pending";
+  const row = el(
+    "div",
+    "sb-cand" + (candidate.verdict === "fail" ? " is-off" : "") + (opts.best ? " is-best" : ""),
+  );
+  const main = el("div", "sb-cand-main");
+  const title = el("div", "sb-cand-title");
+  title.textContent = candidate.title || "—";
+  title.title = candidate.title || "";
+  const badges = el("div", "sb-row-badges");
+  badges.append(...releaseBadges(candidate, opts.hideFree, true));
+  main.append(title, badges);
+  if (candidate.failed && candidate.failed.length > 0) {
+    const rcs = el("div", "sb-rcs");
+    rcs.appendChild(reasonChip("no", tc("卡在 ", "failed ") + candidate.failed.join(" / ")));
+    main.appendChild(rcs);
+  } else {
+    const reasons = reasonRow(scene, candidate);
+    if (reasons) main.appendChild(reasons);
+  }
+  const side = el("div", "sb-cand-side");
+  const pushLabel = pass ? tc("推送", "Push") : tc("强推", "Push anyway");
+  const push = el("button", "sb-btn sb-btn-sm" + (pass ? "" : " sb-btn-ghost"));
+  push.type = "button";
+  push.disabled = state.busy;
+  push.textContent = pushLabel;
+  push.addEventListener("click", () => {
+    void runAction(() => pushBackfill(scene.id, index), tc("已推送", "Pushed"));
+  });
+  side.appendChild(push);
+  row.append(main, side);
+  return row;
+}
+
+function modalGroup(
+  label: string,
+  hue: string,
+  icon: string,
+  items: { candidate: BackfillCandidate; index: number }[],
+  scene: BackfillScene,
+  bestIndex: number,
+  hideFree: boolean,
+  fold?: { folded: boolean; onToggle: () => void },
+): HTMLElement | null {
+  if (items.length === 0) return null;
+  const folded = fold?.folded === true;
+  const section = el("div", "sb-group");
+  let head: HTMLElement;
+  if (fold) {
+    const button = el("button", `sb-gh is-h-${hue}${folded ? " is-fold" : ""}`);
+    button.type = "button";
+    button.setAttribute("aria-expanded", folded ? "false" : "true");
+    button.append(iconSpan(icon), el("span", "sb-gh-name"), el("span", "sb-gn"));
+    const name = button.querySelector(".sb-gh-name");
+    if (name) name.textContent = label;
+    const count = button.querySelector(".sb-gn");
+    if (count) count.textContent = String(items.length);
+    button.append(el("span", "sb-gh-tail"), iconSpan(ICONS.caretDown, "sb-gh-caret"));
+    button.addEventListener("click", fold.onToggle);
+    head = button;
+  } else {
+    head = el("div", `sb-gh is-h-${hue}`);
+    head.append(iconSpan(icon), el("span", "sb-gh-name"), el("span", "sb-gn"));
+    const name = head.querySelector(".sb-gh-name");
+    if (name) name.textContent = label;
+    const count = head.querySelector(".sb-gn");
+    if (count) count.textContent = String(items.length);
+  }
+  section.appendChild(head);
+  if (!folded) {
+    const cands = el("div", "sb-cands");
+    for (const item of items) {
+      cands.appendChild(
+        modalCandRow(scene, item.candidate, item.index, {
+          best: item.index === bestIndex,
+          hideFree,
+        }),
+      );
+    }
+    section.appendChild(cands);
+  }
+  return section;
+}
+
+function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: boolean): void {
+  const cands = scene.candidates ?? [];
+  const entries = cands.map((candidate, index) => ({ candidate, index }));
+  const pass = entries.filter((e) => e.candidate.verdict === "pass");
+  const wait = entries.filter((e) => e.candidate.verdict === "pending");
+  const unk = entries.filter(
+    (e) =>
+      e.candidate.verdict !== "pass" &&
+      e.candidate.verdict !== "pending" &&
+      e.candidate.verdict !== "fail",
+  );
+  const bad = entries.filter((e) => e.candidate.verdict === "fail");
+  const bestInfo = bestCandidate(scene);
+  const best = bestInfo ? entries.find((e) => e.index === bestInfo.index) : undefined;
+  const hideFree = allFree(scene);
+  const isWsp = state.pipeline === "whisparr";
+
+  const actions: Node[] = [];
+  if (isWsp) {
+    actions.push(
+      iconTextBtn(
+        ICONS.download,
+        tc("交给 Whisparr", "Send to Whisparr"),
+        "primary",
+        () => {
+          void runAction(
+            () => pushBackfill(scene.id, 0),
+            tc("已交给 Whisparr", "Sent to Whisparr"),
+          );
+        },
+        state.busy,
+      ),
+    );
+  } else {
+    actions.push(
+      iconTextBtn(
+        ICONS.search,
+        tc("重新搜索", "Search again"),
+        "primary",
+        () => {
+          void runAction(() => searchBackfill(scene.id), tc("已开始搜索", "Search started"));
+        },
+        state.busy,
+      ),
+    );
+  }
+  actions.push(
+    modalLinkBtn(
+      ICONS.external,
+      tc("打开场景", "Open scene"),
+      "/scenes/" + encodeURIComponent(scene.id),
+    ),
+  );
+  if (scene.status === "ignored") {
+    actions.push(
+      iconTextBtn(
+        ICONS.plus,
+        tc("恢复", "Restore"),
+        "",
+        () => {
+          void runAction(() => ignoreBackfill([scene.id], true), tc("已恢复", "Restored"));
+        },
+        state.busy,
+      ),
+    );
+  } else {
+    const park = iconTextBtn(
+      ICONS.ban,
+      tc("搁置", "Park"),
+      "danger",
+      () => {
+        activeModalClose?.();
+        void runAction(() => ignoreBackfill([scene.id]), tc("已搁置", "Parked"));
+      },
+      state.busy,
+    );
+    actions.push(park);
+  }
+
+  const head = el("div", "sb-modal-head");
+  const shot = mediaUrl(scene.shot || scene.image);
+  head.appendChild(modalShot(shot, scene.code ?? ""));
+  const info = el("div", "sb-modal-info");
+  info.appendChild(modalIdRow(scene.code ?? "", [scene.date, scene.studio]));
+  const title = el("h2", "sb-modal-title");
+  title.textContent = sceneDisplayTitle(scene);
+  title.title = scene.title ?? "";
+  info.appendChild(title);
+  const perf = modalChipRow(scene.performers, 7, "sb-tags--perf");
+  if (perf) info.appendChild(perf);
+  const score = el("div", "sb-score");
+  score.appendChild(
+    pill(
+      metaOf(scene.status, "captured").hue,
+      metaOf(scene.status, "captured").icon,
+      tc(metaOf(scene.status, "captured").zh, metaOf(scene.status, "captured").en),
+    ),
+  );
+  if (cands.length > 0) {
+    score.appendChild(
+      modalCountBadge(
+        "",
+        ICONS.search,
+        cands.length,
+        tc(`搜到 ${cands.length} 个候选`, `${cands.length} candidates`),
+      ),
+    );
+  }
+  if (pass.length > 0) {
+    score.appendChild(
+      modalCountBadge(
+        "gr",
+        ICONS.check,
+        pass.length,
+        tc(`通过筛选 ${pass.length} 个`, `${pass.length} passed`),
+      ),
+    );
+  }
+  if (wait.length > 0) {
+    score.appendChild(
+      modalCountBadge(
+        "cy",
+        ICONS.download,
+        wait.length,
+        tc(`${wait.length} 个缺清单`, `${wait.length} without list`),
+      ),
+    );
+  }
+  if (scene.reject) score.appendChild(pill("re", "", tc("已否决", "VETOED")));
+  if (scene.rating) {
+    const rating = el("span", "sb-meta");
+    rating.textContent = "★ " + (scene.rating / 20).toFixed(1);
+    score.appendChild(rating);
+  }
+  info.appendChild(score);
+  const tags = modalChipRow(scene.tags, 7);
+  if (tags) info.appendChild(tags);
+  if (scene.details) {
+    const details = el("p", "sb-modal-details");
+    details.textContent = scene.details;
+    info.appendChild(details);
+  }
+  const actRow = el("div", "sb-modal-actions");
+  actRow.append(...actions);
+  info.appendChild(actRow);
+  head.appendChild(info);
+
+  const bodyWrap = el("div", "sb-modal-body");
+  if (cands.length === 0) {
+    const empty = el("div", "sb-empty");
+    empty.textContent = tc(
+      "这个场景还没有搜到资源。点「重新搜索」或等后台自动跑。",
+      "No releases yet. Search now, or wait for the background pass.",
+    );
+    bodyWrap.appendChild(empty);
+  } else {
+    if (scene.reject) {
+      const rejectBox = el("div", "sb-pick sb-pick--rej");
+      const headRow = el("div", "sb-pick-head");
+      const tag = el("span", "sb-pick-tag");
+      tag.textContent = tc("已否决", "VETOED");
+      headRow.append(tag, pill("re", "", tc("推送后复核不通过", "failed the post-push check")));
+      const name = el("div", "sb-pick-name");
+      name.textContent = scene.reject.title ?? "";
+      name.title = scene.reject.title ?? "";
+      const rules = el("div", "sb-meta sb-err");
+      rules.textContent = tc("命中：", "hit: ") + ((scene.reject.rules ?? []).join(" / ") || "—");
+      const note = el("div", "sb-meta");
+      note.textContent = tc(
+        "任务已从下载器删除，场景退回待推送并锁住；要哪一条请你手动重选。",
+        "Removed from the downloader. The scene is back in Results and locked; pick another one yourself.",
+      );
+      rejectBox.append(headRow, name, rules, note);
+      bodyWrap.appendChild(rejectBox);
+    }
+    if (best) {
+      const pick = el("div", "sb-pick");
+      const headRow = el("div", "sb-pick-head");
+      const tag = el("span", "sb-pick-tag");
+      tag.textContent = tc("最佳选择", "BEST PICK");
+      headRow.append(tag, pill("gr", "", tc("通过全部规则", "passed every rule")));
+      const name = el("div", "sb-pick-name");
+      name.textContent = best.candidate.title ?? "";
+      name.title = best.candidate.title ?? "";
+      const badges = el("div", "sb-row-badges");
+      badges.append(...releaseBadges(best.candidate, false, true));
+      const reasons = reasonRow(scene, best.candidate);
+      const foot = el("div", "sb-pick-foot");
+      const push = iconTextBtn(
+        ICONS.download,
+        state.busy ? tc("推送中…", "Pushing…") : tc("推送这条", "Push this one"),
+        "primary",
+        () => {
+          void runAction(() => pushBackfill(scene.id, best.index), tc("已推送", "Pushed"));
+        },
+        state.busy,
+      );
+      const hint = el("span", "sb-meta");
+      hint.textContent = tc(
+        "同组内按番号 / 日期 / 标题重合度排序",
+        "Ranked by code, date and title overlap",
+      );
+      foot.append(push, hint);
+      pick.append(headRow, name, badges);
+      if (reasons) pick.appendChild(reasons);
+      pick.appendChild(foot);
+      bodyWrap.appendChild(pick);
+    }
+    const groups = [
+      modalGroup(
+        tc("通过", "Passed"),
+        "gr",
+        ICONS.check,
+        pass,
+        scene,
+        bestInfo?.index ?? -1,
+        false,
+      ),
+      modalGroup(
+        tc("缺清单（磁力）", "No list (magnet)"),
+        "cy",
+        ICONS.download,
+        wait,
+        scene,
+        bestInfo?.index ?? -1,
+        false,
+      ),
+      modalGroup(
+        tc("待确认", "Needs a call"),
+        "ye",
+        ICONS.edit,
+        unk,
+        scene,
+        bestInfo?.index ?? -1,
+        false,
+      ),
+      modalGroup(
+        tc("已淘汰", "Rejected"),
+        "tx3",
+        ICONS.close,
+        bad,
+        scene,
+        bestInfo?.index ?? -1,
+        true,
+        {
+          folded: rejFolded,
+          onToggle: () => {
+            modalFoldToggle?.();
+          },
+        },
+      ),
+    ];
+    for (const g of groups) if (g) bodyWrap.appendChild(g);
+  }
+  box.replaceChildren(head, bodyWrap);
+}
+
+let modalFoldToggle: (() => void) | null = null;
+
+function openSceneDetail(sceneId: string): void {
+  let rejFolded = true;
+  const body = el("div", "ssd-bf sb-modal sb-modal--detail");
+  modalFoldToggle = () => {
+    rejFolded = !rejFolded;
+    activeModalRender?.();
+  };
+  showBfModal({
+    label: tc("场景详情", "Scene details"),
+    className: "ssd-bf-dialog ssd-bf-detail-dialog",
+    body,
+    render: (box) => {
+      const found = state.scenes.find((s) => s.id === sceneId);
+      let scene: BackfillScene;
+      if (found) {
+        scene = found;
+      } else {
+        const row = state.progress.find((p) => p.sceneId === sceneId);
+        if (!row) {
+          const empty = el("div", "sb-empty");
+          empty.textContent = tc("场景已不在此列表中", "This scene is no longer in the list");
+          box.replaceChildren(empty);
+          return;
+        }
+        scene = { id: sceneId };
+        if (row.code !== undefined) scene.code = row.code;
+        if (row.name !== undefined) scene.title = row.name;
+        if (row.shot !== undefined) scene.shot = row.shot;
+        if (row.status !== undefined) scene.status = row.status;
+      }
+      fillSceneDetail(box, scene, rejFolded);
+    },
+  });
+}
+
+function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
+  const scene = state.scenes.find((s) => s.id === row.sceneId);
+  const imported = row.status === "imported";
+  const bucket = imported ? "awaiting" : downloadBucketOf(row);
+  const paused = PAUSED_STATES.has(row.state ?? "");
+  const isWsp = state.pipeline === "whisparr";
+  const done = imported || bucket === "awaiting" ? 100 : pctOf(row);
+  const shot = mediaUrl(row.shot || scene?.shot || scene?.image);
+
+  const head = el("div", "sb-modal-head");
+  head.appendChild(modalShot(shot, row.code || scene?.code || ""));
+  const info = el("div", "sb-modal-info");
+  info.appendChild(modalIdRow(row.code || scene?.code || "", [scene?.date, scene?.studio]));
+  const title = el("h2", "sb-modal-title");
+  const titleText = scene?.title || row.code || row.name || row.sceneId;
+  title.textContent = titleText;
+  title.title = titleText;
+  info.appendChild(title);
+  const perf = modalChipRow(scene?.performers, 7, "sb-tags--perf");
+  if (perf) info.appendChild(perf);
+  if (row.release) {
+    const releaseLine = el("div", "sb-release-line");
+    releaseLine.textContent = row.release;
+    releaseLine.title = row.release;
+    info.appendChild(releaseLine);
+  }
+  const score = el("div", "sb-score");
+  score.appendChild(imported ? statusPill("imported") : dlStatePill(row, bucket));
+  info.appendChild(score);
+  head.appendChild(info);
+
+  const dlBody = el("div", "sb-dl-body");
+  const stateRow = el("div", "sb-dl-state");
+  const pctNode = el("span", "sb-dl-pct");
+  pctNode.textContent = `${done}%`;
+  stateRow.appendChild(pctNode);
+  if (!(imported || paused)) stateRow.appendChild(dlStatePill(row, bucket));
+  if (row.state === "missing") {
+    stateRow.appendChild(
+      pill(
+        "re",
+        "",
+        isWsp
+          ? tc("Whisparr 里没有这个场景", "not in Whisparr")
+          : tc("下载器里没有这个任务", "not in the downloader"),
+      ),
+    );
+  }
+  const bar = el("div", "sb-bar sb-bar--lg");
+  const fill = el("i");
+  fill.style.width = `${done}%`;
+  bar.appendChild(fill);
+  const nums = el("div", "sb-dl-nums");
+  nums.append(...dlBadgeList(row, bucket, false));
+  const name = el("div", "sb-dl-name");
+  name.textContent = row.name || "—";
+  name.title = row.name || "";
+  dlBody.append(stateRow, bar, nums, name);
+
+  const foot = el("div", "sb-dl-foot");
+  const live = row.status !== "imported";
+  if (!isWsp && live && bucket !== "awaiting" && row.state !== "missing") {
+    foot.append(
+      iconTextBtn(
+        paused ? ICONS.play : ICONS.pause,
+        paused ? tc("继续", "Resume") : tc("暂停", "Pause"),
+        paused ? "primary" : "",
+        () => {
+          void runAction(
+            () => torrentBackfill(paused ? "resume" : "pause", [row.sceneId]),
+            paused ? tc("已继续", "Resumed") : tc("已暂停", "Paused"),
+          );
+        },
+        state.busy,
+      ),
+    );
+  }
+  if (live && bucket === "failed") {
+    foot.append(
+      iconTextBtn(
+        ICONS.refresh,
+        tc("重试", "Retry"),
+        "",
+        () => {
+          void runAction(() => retryBackfill(row.sceneId), tc("已重试", "Retried"));
+        },
+        state.busy,
+      ),
+    );
+  }
+  if (live && bucket !== "awaiting") {
+    foot.append(
+      iconTextBtn(
+        ICONS.trash,
+        tc("移除任务", "Remove"),
+        "danger",
+        () => {
+          void confirmDialog(
+            tc("移除这个任务？", "Remove this task?"),
+            tc(
+              "会从下载器移除种子并把场景放回候选；磁盘文件不会删除。",
+              "The torrent is removed from the downloader and the scene returns to picking; files on disk are kept.",
+            ),
+            tc("移除", "Remove"),
+          ).then((ok) => {
+            if (!ok) return;
+            activeModalClose?.();
+            void runAction(
+              () => torrentBackfill("remove", [row.sceneId]),
+              tc("已移除任务", "Task removed"),
+            );
+          });
+        },
+        state.busy,
+      ),
+    );
+  }
+  foot.appendChild(
+    modalLinkBtn(
+      ICONS.external,
+      tc("打开场景", "Open scene"),
+      "/scenes/" + encodeURIComponent(row.sceneId),
+    ),
+  );
+
+  box.replaceChildren(head, dlBody, foot);
+}
+
+function openDownloadDetail(sceneId: string): void {
+  const body = el("div", "ssd-bf sb-modal sb-modal--dl");
+  showBfModal({
+    label: tc("下载详情", "Download details"),
+    className: "ssd-bf-dialog ssd-bf-download-dialog",
+    body,
+    render: (box) => {
+      const row = state.progress.find((p) => p.sceneId === sceneId);
+      if (!row) {
+        const empty = el("div", "sb-empty");
+        empty.textContent = tc("下载任务已不存在", "This download task no longer exists");
+        box.replaceChildren(empty);
+        return;
+      }
+      fillDownloadDetail(box, row);
+    },
+  });
+}
+
+function fillHistoryDetail(box: HTMLElement, entry: BackfillHistoryEntry): void {
+  const meta = metaOf(entry.kind === "linked" ? "linked" : "deleted");
+  const head = el("div", "sb-modal-head");
+  head.appendChild(modalShot(mediaUrl(entry.image), entry.code ?? ""));
+  const info = el("div", "sb-modal-info");
+  info.appendChild(modalIdRow(entry.code ?? "", [entry.date, entry.studio]));
+  const title = el("h2", "sb-modal-title");
+  const titleText = historyTitle(entry);
+  title.textContent = titleText;
+  title.title = titleText;
+  info.appendChild(title);
+  const perf = modalChipRow(entry.performers, 7, "sb-tags--perf");
+  if (perf) info.appendChild(perf);
+  const score = el("div", "sb-score");
+  score.appendChild(pill(meta.hue, meta.icon, tc(meta.zh, meta.en)));
+  info.appendChild(score);
+  head.appendChild(info);
+
+  const bodyWrap = el("div", "sb-dl-body");
+  const nums = el("div", "sb-dl-nums");
+  nums.append(...historyBadges(entry));
+  const time = el("div", "sb-meta");
+  time.textContent = tc("记录时间：", "Recorded: ") + fmtAt(Number(entry.at) || 0);
+  if (entry.release) {
+    const release = el("div", "sb-dl-name");
+    release.textContent = entry.release;
+    release.title = entry.release;
+    bodyWrap.append(nums, release, time);
+  } else {
+    bodyWrap.append(nums, time);
+  }
+
+  const foot = el("div", "sb-dl-foot");
+  if (entry.sceneId) {
+    foot.appendChild(
+      modalLinkBtn(
+        ICONS.external,
+        tc("打开场景", "Open scene"),
+        "/scenes/" + encodeURIComponent(entry.sceneId),
+      ),
+    );
+  }
+  if (entry.kind === "deleted") {
+    const dup = isAlreadySubscribed(entry, state.scenes);
+    const again = iconTextBtn(
+      ICONS.plus,
+      tc("重新订阅", "Resubscribe"),
+      "primary",
+      () => {
+        if (dup) return;
+        void runAction(() => resubscribeBackfill(entry), tc("已重新订阅", "Resubscribed"));
+      },
+      state.busy || dup,
+    );
+    again.title = dup ? tc("已在订阅中", "Already subscribed") : "";
+    foot.appendChild(again);
+  }
+
+  box.replaceChildren(head, bodyWrap, foot);
+}
+
+function openHistoryDetail(entry: BackfillHistoryEntry): void {
+  const body = el("div", "ssd-bf sb-modal sb-modal--dl sb-modal--history");
+  const key =
+    entry.kind === "linked" && entry.sceneId
+      ? "linked:" + entry.sceneId
+      : "deleted:" + String(entry.at) + ":" + (entry.sceneId ?? historyKeyOf(entry));
+  showBfModal({
+    label: tc("记录详情", "Record details"),
+    className: "ssd-bf-dialog ssd-bf-download-dialog",
+    body,
+    render: (box) => {
+      const fresh =
+        state.history.find((h) => {
+          const k =
+            h.kind === "linked" && h.sceneId
+              ? "linked:" + h.sceneId
+              : "deleted:" + String(h.at) + ":" + (h.sceneId ?? historyKeyOf(h));
+          return k === key;
+        }) ?? entry;
+      fillHistoryDetail(box, fresh);
+    },
+  });
+}
+
 // ── 下载子 tab ──────────────────────────────────────────────────────────────
 
 const DL_GROUPS: readonly {
@@ -1248,10 +2071,10 @@ function dlStatePill(row: BackfillProgressRow, bucket: string): HTMLElement {
   }
 }
 
-function dlBadgeList(row: BackfillProgressRow, bucket: string): HTMLElement[] {
+function dlBadgeList(row: BackfillProgressRow, bucket: string, includePct = true): HTMLElement[] {
   const out: HTMLElement[] = [];
   const ready = bucket === "awaiting";
-  if (!ready) {
+  if (!ready && includePct) {
     out.push(
       badge("bl", `${pctOf(row)}%`, tc(`已下载 ${pctOf(row)}%`, `${pctOf(row)}% downloaded`)),
     );
@@ -1342,7 +2165,9 @@ function downloadCard(
   }
   foot.push(iconBtn(ICONS.ban, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
   const selectable = bucket === "downloading" || bucket === "paused";
-  return tile(cover, body, foot, selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined);
+  return tile(cover, body, foot, selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined, () =>
+    openDownloadDetail(row.sceneId),
+  );
 }
 
 function downloadRow(
@@ -1373,6 +2198,7 @@ function downloadRow(
     badges: dlBadgeList(row, bucket),
     actions,
     pick: selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined,
+    onOpen: () => openDownloadDetail(row.sceneId),
   });
 }
 
@@ -1550,7 +2376,7 @@ function historyActions(entry: BackfillHistoryEntry): Node[] {
   const actions: Node[] = [];
   if (entry.kind === "linked" && entry.sceneId) {
     actions.push(
-      linkBtn(tc("打开场景", "Open scene"), "/scene/" + encodeURIComponent(entry.sceneId)),
+      linkBtn(tc("打开场景", "Open scene"), "/scenes/" + encodeURIComponent(entry.sceneId)),
     );
   } else if (entry.kind === "deleted") {
     const dup = isAlreadySubscribed(entry, state.scenes);
@@ -1595,7 +2421,9 @@ function historyCard(entry: BackfillHistoryEntry): HTMLElement {
     score.append(...badges);
     body.push(score);
   }
-  return tile(historyCover(entry), body, historyActions(entry));
+  return tile(historyCover(entry), body, historyActions(entry), undefined, () =>
+    openHistoryDetail(entry),
+  );
 }
 
 function historyRow(entry: BackfillHistoryEntry): HTMLElement {
@@ -1610,6 +2438,7 @@ function historyRow(entry: BackfillHistoryEntry): HTMLElement {
     state: pill(meta.hue, meta.icon, tc(meta.zh, meta.en)),
     badges: historyBadges(entry),
     actions: historyActions(entry),
+    onOpen: () => openHistoryDetail(entry),
   });
 }
 
