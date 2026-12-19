@@ -501,7 +501,9 @@ items
   - Whisparr v3：**仅 stashdb 源**；可指定质量档案，空则自动（Any / 最小 id）。
 - 所有源站与下载器请求都走后端，前端不直连。
 
-### 14.1 连接测试（设置页）
+### 14.1 连接测试（底层能力 / 自检承接）
+
+设置页不再单独展示「连接测试」模块（与「自检」重复，第七十四轮删除）；同等检查由设置页底部「自检」调用后端 `backfill_selftest` 承接，以下为底层判据。
 
 一次全测，逐项回报，三态渲染：`ok` ✓ / `bad` ✗ / `skip` –（可选集成没配）。
 
@@ -690,10 +692,12 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 总览模块行：左侧 `label.ssd-set-toggle` 内顺序为原生复选框（16×16，accent 主色）→ 模块图标（14×14）→ 文字，整块可点；右侧 `.ssd-set-ctl` 只放「行数」标签（12px / tx3 / nowrap）+ 行数下拉（1–3）+ ↑ / ↓，不再放滑块开关。图标未勾选为 `--ssd-tx2`，勾选后取该模块 `--ssd-mod-c`（色相 78% 混 `--ssd-tx1b`），文字保持正文色；窄屏（≤720px）行改竖排，控件组靠左。
 - **设置页自绘下拉**：主设置页所有 `selectControl` / `numberSelect` 改为「隐藏原生 select 作值来源 + 按钮 `.ssd-set-nsel-btn`（CSS 三角，按最长 option 文本 canvas 量宽 `max(44, ceil+31)`）+ body 挂 fixed 面板 `.ssd-set-nsel-panel`」，与原版 `enhanceSettingSelects` 一致：下方剩余 <140px 且上方更宽裕时向上翻，高度上限 340px，横纵 clamp 进视口（edge 8px），面板内部滚动；支持外部 mousedown / window scroll / resize / Esc / 方向键 / Enter/Space，设置页重绘前关闭旧面板。`z-index:30000`，颜色取 `:root` 的 `--ssd-ui2/ui3/tx/accent`。弹窗里的「关联处理」三态下拉保持原生 select（原版弹窗未增强）。
 - **入库字段弹窗**：场景 / 演员入口统一走 `openImportFieldsDialog(kind)` 结构：`.ssd-set-fields-modal` 宽 `min(520px,100%)`、14px 圆角、1px `--ssd-ui3` 边框、18px 内边距（≤760px 14px）、30×30 深色半透明关闭按钮；标题「场景入库字段 / 演员入库字段」+ 副标题 + 保存失败提示。三张分组卡：必填（场景：番号按 `codeDedupe` 决定是否锁定、源编号锁定；演员：名字 / 源编号锁定；锁定行 `.ssd-set-cbx` 自绘 13×13 accent 框 + 「必需」标签）、其他字段（两列复选框 + `已选 N / M`，场景 7 项、演员 15 项；≤520px 单列）、关联处理（仅场景：演员 / 标签 / 工作室三态 native select + 说明）。底部左侧「全选 / 全不选 / 恢复默认」、右侧「完成」；批量动作写 `writeSceneImportPrefs` / `writePerformerImportPrefs`（场景全选/全不选同步三态与番号锁定；恢复默认写默认值）。
+- **界面分组**：「场景卡角标 / 总览与列表上限 / 总览模块」合并到同一个分组标题「界面」下，三者仍是独立模块卡。
 - **配置弹窗**：「总览与列表上限 / 总览模块 / 补档」三个分组不再整页展开，分别是一行模块入口（显示上限摘要 `当前 x / x / x / x / x`、总览启用数 `已启用 n/m`、补档按钮），按钮打开 `.ssd-set-panel-modal`（复用入库字段弹窗的 520 宽 / 14 圆角 / 18 内边距 / 30×30 关闭按钮，底部「完成」）。上限与总览弹窗内每次 `onSettings` 后同步局部快照并重建内容，保证连续修改不互相覆盖；补档弹窗保持单次初始化与原异步回填。
-- **网络状态模块**：设置页「连接测试」下方、自检上方。数据存 `SSD:dp:network.v1`（只存本机）：`modules` 记录 `latest/trending/popular/performers/studios` 最近一次真实加载耗时与成败（命中新鲜缓存直接跳过不记；超时/失败/被替换算失败），`rounds` 记录最近 7 次 `doRefresh` 刷新：一轮从刷新开始计时，镜像刷新计为 `latest` 请求（静默刷新仅此一项），手动刷新触发的其余数据集作为任务；全部落定或失败后成一截；换源取消旧轮次。UI：分块横条按各模块最新耗时占比着色（图例带 ms/百分比，失败红标）；SVG 网格折线图（横向 5 条 + 每个数据点纵向网格，最多 7 点，失败点红色，末点标注本次耗时）；4 张指标卡：本次耗时、平均耗时、网络抖动（相邻刷新总耗时差的均值）、丢包（失败模块请求 / 总模块请求），底注说明口径并显示当前最慢模块；无记录显示空态文案，不发起网络请求。
+- **补档模块总开关**：第一行「启用补档功能」开关，第二行保留「自动化开关与限额 / 配置」。开关读写服务端 `control.enabled`，本地缓存 `SSD:backfillEnabled` 并广播 `ssd:backfill-enabled`；关闭即停自动 tick / worker，并隐藏补档 tab 与胶囊，重新打开恢复。
+- **网络状态模块**：设置页「补档」下方、自检上方。数据存 `SSD:dp:network.v1`（只存本机）：`modules` 记录 `latest/trending/popular/performers/studios` 最近一次真实加载耗时与成败（命中新鲜缓存直接跳过不记；超时/失败/被替换算失败），`rounds` 记录最近 7 次 `doRefresh` 刷新：一轮从刷新开始计时，镜像刷新计为 `latest` 请求（静默刷新仅此一项），手动刷新触发的其余数据集作为任务；全部落定或失败后成一截；换源取消旧轮次。UI：顶部一行 4 张指标卡（本次耗时、平均耗时、网络抖动、丢包）；下方 `.ssd-net-layout` 两栏面板：左「模块加载耗时占比」（分块横条 + 双列图例，图例带 ms/百分比，失败红标），右「近 7 次刷新总耗时」（压缩版 SVG 网格折线图，横向 5 条 + 每个数据点纵向网格，最多 7 点，失败点红色，末点标注本次耗时）；hint 说明口径并显示当前最慢模块；无记录显示空态文案，不发起网络请求。≤720px 指标卡 2×2、两栏改单列。
 - **自检模块**：设置页最底部（初始化页脚上方），标题只叫「自检」（英文 `Self-check`），不写「SB」。`src/api/backfill.ts::runBackfillSelfTest()` 调 `runPluginOp({ mode: "backfill_selftest" })`，设置页打开自动跑一次并有「重新检测」按钮；结果缓存 60 秒，避免设置弹窗引发页面重绘时重复探测。面板参考原版 checks panel：`.ssd-set-self` 带绿色顶边渐变、图标块标题、状态胶囊（通过绿 / 无法判断黄 / 需处理红 / 检测中中性）、说明行；检查项 `selfCheckRowNode()` 为左侧色条卡片，含 `OK / ! / ? / –` 胶囊 + 固定宽名称列（桌面 196px）+ 说明/建议一段（非 ok 带 ` — hint`）；≤640px 收成 `36px + 1fr` 两列，值列在名称下方；加载/失败/无项目为虚线空态块。
-- **设置页底部顺序**：… 场景卡角标 → 总览与列表上限（弹窗入口）→ 总览模块（弹窗入口）→ 补档（弹窗入口）→ 连接测试 → 网络状态 → 自检 → 初始化页脚。
+- **设置页底部顺序**：… 界面（场景卡角标 → 总览与列表上限（弹窗入口）→ 总览模块（弹窗入口））→ 补档（总开关 + 弹窗入口）→ 网络状态 → 自检 → 初始化页脚；原「连接测试」模块已删除。
 
 ## 19. 初始化与重置
 
@@ -753,7 +757,8 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - SceneBackfill（SB 1.3.2）并入 3.0，**默认 SB 不存在**、不迁 9999 旧数据、不做跨插件层。
 - 服务端数据目录：`plugin-data/stashDiscover/backfill/`（`state.json`、`history.json`、`locks/`）；引擎设 `PLUGIN_ID="stashDiscover"`、`DATA_SUBDIR="backfill"`。
 - 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` / `downloaderCategory` 共用。
-- 自动化开关与限额存服务端 control（`backfill_control`）：`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
+- 自动化开关与限额存服务端 control（`backfill_control`）：总开关 `enabled`（默认开启）、`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
+- 补档总开关关闭（`enabled=false`）：`do_tick` 直接返回 `disabled` idle 不执行任何动作，`ticker` 视作 idle；保存关闭时会写 stop 标记并通知在跑 worker 退出（仅在本次确实带 `enabled` 参数时处理停标记）；前端隐藏补档 tab 与胶囊、停止胶囊轮询，当前在补档页则回总览，`?view=backfill` 深链落到总览；已有订阅、下载、记录数据保留，重新开启恢复。
 
 ### 22.2 两类订阅与状态机
 
@@ -793,5 +798,5 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - SB 原「搁置 / parked」tab 删除；库里无文件场景改由「订阅」页「导入」手动导入；原「待处理」更名「订阅」；「记录」为新增（仅终态）；发现页胶囊为原 SB 统计栏的简化版（只显示订阅/下载/记录）。
 - 补档子 tab 改用发现页同款分段胶囊；补档页显示发现页工具栏（只保留搜索 / 网格列表 / 卡片大小）；补档卡片与列表沿用 SB 设计，但主题变量改为映射 3.0 `--ssd-*` 令牌（不引入 SB 的 `--sb-*` 采样脚本），作用域限定 `.ssd-bf` / `.ssd-bf-dialog`，可与独立 SB 插件互不干扰。
 - 订阅三组与下载四组仅在有条目时显示分组头；记录子 tab 为 3.0 新增，使用与订阅/下载相同的 tile / row 外壳与日期分组头。
-- 设置页只承载自动化开关与限额；连接/路径等 yml 项由 Stash 原生插件设置页显示。
+- 设置页承载补档总开关、自动化开关与限额；连接/路径等 yml 项由 Stash 原生插件设置页显示。
 

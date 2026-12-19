@@ -786,64 +786,6 @@
   }
 }
 
-/* ─── 连接测试结果（原版同名三态：is-ok / is-bad / is-skip）─────────────── */
-
-.ssd-set-tests {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ssd-test-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ssd-test-mark {
-  flex: none;
-  width: 1em;
-  font-weight: 700;
-}
-
-.ssd-test-row.is-ok .ssd-test-mark {
-  color: var(--ssd-success);
-}
-
-.ssd-test-row.is-bad .ssd-test-mark {
-  color: var(--ssd-danger);
-}
-
-.ssd-test-row.is-skip .ssd-test-mark {
-  color: var(--ssd-muted);
-}
-
-.ssd-test-row.is-unknown .ssd-test-mark {
-  color: var(--ssd-tx2);
-}
-
-.ssd-test-row.is-wait {
-  color: var(--ssd-muted);
-}
-
-.ssd-test-name {
-  font-weight: 600;
-}
-
-.ssd-test-detail,
-.ssd-test-hint {
-  color: var(--ssd-muted);
-}
-
-.ssd-test-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
 /* ─── 设置配置弹窗（上限 / 总览模块 / 补档共用）────────────────────────── */
 
 .ssd-set-panel-body {
@@ -855,21 +797,70 @@
   background: var(--ssd-panel-strong);
 }
 
-/* ─── 网络状态模块：分块横条 + 网格折线图 + 指标卡 ──────────────────────── */
+/* ─── 网络状态模块：指标卡一行 + 两栏（占比条/图例 | 折线图）────────────── */
 
-.ssd-net-box > .ssd-set-row:not(:first-child) {
-  border-top: 1px solid var(--ssd-line);
+.ssd-net-box {
+  gap: 0;
+  padding: 12px 14px 2px;
+}
+
+.ssd-net-box > .ssd-set-hint {
+  padding: 2px 0 7px;
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
 .ssd-net-badge {
-  font-size: 11.5px;
+  flex: none;
+  font-size: 11px;
   color: var(--ssd-tx3, var(--ssd-muted));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+.ssd-net-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 10px;
+  align-items: stretch;
+  padding: 0 0 8px;
+}
+
+.ssd-net-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--ssd-panel-strong);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 9px;
+}
+
+.ssd-net-panel-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.ssd-net-panel-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ssd-tx);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ssd-net-bars {
-  padding: 0 0 10px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
 }
 
 .ssd-net-bar {
@@ -894,17 +885,17 @@
 
 .ssd-net-legend {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 6px 12px;
-  margin-top: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+  margin-top: 0;
 }
 
 .ssd-net-legend-item {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
   min-width: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--ssd-tx2);
 }
 
@@ -931,25 +922,28 @@
 
 .ssd-net-fail {
   flex: none;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--ssd-danger);
 }
 
 .ssd-net-empty {
-  padding: 10px 0 2px;
-  font-size: 12px;
-  line-height: 1.5;
+  padding: 12px 0 4px;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--ssd-tx2);
 }
 
 .ssd-net-chart-wrap {
-  padding: 0 0 8px;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  padding: 0;
 }
 
 .ssd-net-chart {
   display: block;
   width: 100%;
-  max-width: 520px;
+  max-width: 100%;
   height: auto;
   overflow: visible;
 }
@@ -1013,28 +1007,28 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  padding: 10px 0;
+  padding: 0 0 10px;
 }
 
 .ssd-net-stat {
   min-width: 0;
-  padding: 8px 10px;
+  padding: 7px 10px;
   background: var(--ssd-panel-strong);
   border: 1px solid var(--ssd-ui3);
   border-radius: 8px;
 }
 
 .ssd-net-stat-label {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--ssd-tx2);
 }
 
 .ssd-net-stat-value {
-  margin-top: 3px;
+  margin-top: 2px;
   overflow: hidden;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--ssd-tx);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1046,9 +1040,9 @@
 }
 
 .ssd-net-stat-sub {
-  margin-top: 3px;
-  font-size: 11px;
-  line-height: 1.35;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.3;
   color: var(--ssd-tx3, var(--ssd-muted));
 }
 
@@ -1179,6 +1173,8 @@
 }
 
 .ssd-set-self-checks {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
@@ -1355,5 +1351,9 @@
 
   .ssd-net-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ssd-net-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

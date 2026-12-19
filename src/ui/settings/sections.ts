@@ -8,11 +8,11 @@
 import {
   type BackfillSelfTestResult,
   fetchBackfillList,
+  fetchBackfillStatus,
   runBackfillSelfTest,
   saveBackfillControl,
 } from "../../api/backfill";
-import { readSettings } from "../../api/settings";
-import { type CheckItem, connectionTest } from "../../api/conn-test";
+import type { CheckItem } from "../../api/conn-test";
 import { boxBrandName } from "../../core/endpoints";
 import { describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
@@ -27,6 +27,7 @@ import {
   setOverviewRows,
   type StudioBadge,
 } from "../../domain/settings-prefs";
+import { readBackfillEnabled, applyBackfillEnabled } from "../../store/backfill-switch";
 import {
   DEFAULT_PERFORMER_IMPORT_PREFS,
   DEFAULT_SCENE_IMPORT_PREFS,
@@ -1025,46 +1026,6 @@ function overviewModule(ctx: ViewContext): HTMLElement {
   return box;
 }
 
-function testRowNode(item: CheckItem): HTMLElement {
-  const state = item.state ?? (item.ok ? "ok" : "bad");
-  const row = el("div", "ssd-test-row is-" + state);
-  row.dataset.testKey = item.key;
-  const mark = el(
-    "span",
-    "ssd-test-mark",
-    state === "skip" ? "–" : state === "ok" ? "✓" : state === "unknown" ? "?" : "✗",
-  );
-  const body = el("div", "ssd-test-body");
-  const name = el("div", "ssd-test-name");
-  name.textContent = item.label;
-  const detail = el("div", "ssd-test-detail");
-  detail.textContent = item.detail;
-  body.append(name, detail);
-  if (item.hint !== "") {
-    const tip = el("div", "ssd-test-hint");
-    tip.textContent = item.hint;
-    body.appendChild(tip);
-  }
-  row.append(mark, body);
-  return row;
-}
-
-async function runTests(out: HTMLElement, button: HTMLButtonElement): Promise<void> {
-  button.disabled = true;
-  out.replaceChildren(el("div", "ssd-test-row is-wait", tc("测试中…", "Testing…")));
-  try {
-    // force：用户可能刚在 yml 里改过地址，别拿 10s 缓存去测
-    const items = await connectionTest(await readSettings(true));
-    out.replaceChildren(...items.map(testRowNode));
-  } catch (error) {
-    out.replaceChildren(
-      el("div", "ssd-test-row is-bad", tc("测试失败：", "Test failed: ") + describeError(error)),
-    );
-  } finally {
-    button.disabled = false;
-  }
-}
-
 /** 补档控制区：自动化三开关 + 限额（服务端 control）；连接/路径等 yml 设置走 Stash 原生插件设置页 */
 function backfillBox(): HTMLElement {
   const box = settingBox();
@@ -1145,9 +1106,56 @@ function backfillBox(): HTMLElement {
   return box;
 }
 
-/** 补档入口：只显示一行按钮，弹窗内保留原控制区 */
+function paintSwitch(button: HTMLButtonElement, on: boolean): void {
+  button.classList.toggle("on", on);
+  button.setAttribute("aria-checked", on ? "true" : "false");
+}
+
+/** 补档入口：总开关 + 自动化开关与限额（弹窗内保留原控制区） */
 function backfillModule(): HTMLElement {
   const box = settingBox();
+  let saving = false;
+  let touched = false;
+  const master = settingRow(tc("启用补档功能", "Enable backfill"));
+  const masterToggle = switchToggle(
+    readBackfillEnabled(),
+    (on) => {
+      touched = true;
+      if (saving) {
+        paintSwitch(masterToggle, !on);
+        return;
+      }
+      saving = true;
+      masterToggle.disabled = true;
+      void saveBackfillControl({ enabled: on })
+        .then(() => {
+          applyBackfillEnabled(on);
+        })
+        .catch((error: unknown) => {
+          paintSwitch(masterToggle, !on);
+          showToast({
+            text: tc("保存失败：", "Save failed: ") + describeError(error),
+            duration: 7000,
+          });
+        })
+        .finally(() => {
+          saving = false;
+          masterToggle.disabled = false;
+        });
+    },
+    tc("启用补档功能", "Enable backfill"),
+  );
+  master.control.appendChild(masterToggle);
+  box.appendChild(master.row);
+  box.appendChild(
+    hint(
+      tc(
+        "关闭后隐藏补档页与胶囊，并停止后台自动搜索、自动推送与自动关联；已有订阅与记录保留，重新打开即可恢复。",
+        "Off hides the Backfill page and capsule and stops background auto search, auto push and auto link; subscriptions and history are kept and resume when turned back on.",
+      ),
+    ),
+  );
+
   const row = settingRow(tc("自动化开关与限额", "Automation switches and limits"));
   row.control.appendChild(
     actionButton({
@@ -1165,29 +1173,17 @@ function backfillModule(): HTMLElement {
     }),
   );
   box.appendChild(row.row);
-  return box;
-}
 
-function testBox(): HTMLElement {
-  const box = settingBox();
-  const out = el("div", "ssd-set-tests");
-  const run = actionButton({
-    label: tc("测试连接", "Test connections"),
-    onClick: () => {
-      void runTests(out, run);
-    },
-  });
-  const row = settingRow(tc("连接测试", "Connection test"));
-  row.control.appendChild(run);
-  box.append(row.row, out);
-  box.appendChild(
-    hint(
-      tc(
-        "测 Jackett、下载器、Whisparr 与每个 stash-box 的 Key 与本地链接数；都是只读探测，不发任何源站查询。",
-        "Checks Jackett, the downloader, Whisparr and each stash-box's key and local link count; all read-only, no source queries.",
-      ),
-    ),
-  );
+  void fetchBackfillStatus()
+    .then((status) => {
+      const on = status.control?.enabled !== false;
+      if (!touched) paintSwitch(masterToggle, on);
+      // 权威值可能与本地缓存不一致（换设备 / 另一标签页关闭）：同步缓存并通知外壳
+      applyBackfillEnabled(on);
+    })
+    .catch(() => {
+      // 后端不可达：保持本地缓存值，不挡设置页其它部分
+    });
   return box;
 }
 
@@ -1276,7 +1272,7 @@ function selfCheckBox(): HTMLElement {
     "Backend dependencies & config · read-only checks for backfill config, folders, indexer and downloader; unknown means this machine cannot tell, not a failure.",
   );
 
-  const out = el("div", "ssd-set-tests ssd-set-self-checks");
+  const out = el("div", "ssd-set-self-checks");
   out.replaceChildren(el("div", "ssd-set-self-empty is-wait", tc("加载中…", "Loading…")));
   box.append(head, note, out);
 
@@ -1416,20 +1412,13 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   wrap.appendChild(sectionTitle(tc("筛选", "Filters")));
   wrap.appendChild(filterBox(ctx));
 
-  wrap.appendChild(sectionTitle(tc("场景卡角标", "Scene card badges")));
+  wrap.appendChild(sectionTitle(tc("界面", "Interface")));
   wrap.appendChild(badgeBox(ctx));
-
-  wrap.appendChild(sectionTitle(tc("总览与列表上限", "Overview and list limits")));
   wrap.appendChild(capsModule(ctx));
-
-  wrap.appendChild(sectionTitle(tc("总览模块", "Overview modules")));
   wrap.appendChild(overviewModule(ctx));
 
   wrap.appendChild(sectionTitle(tc("补档", "Backfill")));
   wrap.appendChild(backfillModule());
-
-  wrap.appendChild(sectionTitle(tc("连接测试", "Connection test")));
-  wrap.appendChild(testBox());
 
   wrap.appendChild(sectionTitle(tc("网络状态", "Network status")));
   wrap.appendChild(networkStatusBox());

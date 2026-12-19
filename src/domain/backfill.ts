@@ -121,6 +121,8 @@ export interface BackfillStatusResult {
 }
 
 export interface BackfillControl {
+  /** 补档总开关；缺省 / true = 开启 */
+  enabled?: boolean;
   autoSearch?: boolean;
   autoPush?: boolean;
   autoImport?: boolean;

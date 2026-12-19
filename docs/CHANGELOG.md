@@ -630,6 +630,18 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **检查卡**：新增 `selfCheckRowNode()` 输出原版同款结构——`OK / ! / ? / –` 状态胶囊 + 固定宽名称列（≥641px 196px）+ 说明/建议合成一段（非 ok 才带 ` — hint`），行卡左侧 3px 状态色条（ok 绿 / bad 红 / unknown 黄 / skip 中性），背景取 `--ssd-panel-strong`；加载/失败/无项目用虚线空态块。≤640px 按原版收成 `36px + 1fr` 两列，值列落在名称下方。
 - 验证：typecheck / lint / format:check / build / 363 前端单测全绿；9999 实机 1280/390 检查标题无「SB」、面板渐变/图标块/状态胶囊/检查卡左色条与胶囊宽度、重新检测可触发并更新结果、390 无横向滚动与控制台异常。施工清单 `docs/dev/settings-selfcheck-style-1219.md`。
 
+### 第七十四轮：设置页「界面」分组、删除连接测试、网络状态压高、补档总开关
+
+- **界面分组**：「场景卡角标 / 总览与列表上限 / 总览模块」合并到同一个分组标题「界面」下，三个模块卡保持原样；设置页分组依次为 通用 / 筛选 / 界面 / 补档 / 网络状态。
+- **删除连接测试**：移除设置页「连接测试」模块及其专用 `testBox / runTests / testRowNode` 代码、import 与 `.ssd-test-* / .ssd-set-tests` 样式；自检列表容器改名 `ssd-set-self-checks`。`api/conn-test.ts` 与 `CheckItem` 类型保留（自检、单测仍用），同等检查由「自检」承接。
+- **网络状态压高**：顶部一行 4 张指标卡，下方 `.ssd-net-layout` 两栏面板——左「模块加载耗时占比」（占比条 + 2 列图例）、右「近 7 次刷新总耗时」（SVG 高度压到 112、内边距收紧）；`.ssd-net-box` padding / 指标卡 / hint 同步收紧；≤720px 指标 2×2、两栏单列。桌面模块高 288px，390 窄屏高 455px 且无横向溢出。
+- **补档总开关（端到端）**：
+  - 服务端 `control.enabled` 默认 `true`；`set_control` / `do_control` 支持 `enabled`，仅当本次请求带 `enabled` 参数时才处理 worker 停标记（关闭写 stop / 清 want / 通知 daemon 退出，开启清 stop），改自动开关或限额不会清掉手动停止标记；`do_tick` 在同步管线前判断 `enabled=false` 直接返回 `disabled` idle，`ticker.py` 同步视作 idle。
+  - 新增 `src/store/backfill-switch.ts`：`SSD:backfillEnabled` 缓存（缺省开）+ `ssd:backfill-enabled` 事件广播；`BackfillControl.enabled` 类型与单测。
+  - 设置页「补档」模块第一行新增「启用补档功能」开关（读取服务端回填、保存失败回滚并 toast、保存成功广播、`touched` 防初始回填覆盖操作）；第二行保留「自动化开关与限额 / 配置」。
+  - `shell.ts`：首帧按缓存隐藏补档 tab，监听开关事件与轮询状态同步；关闭时隐藏 tab（补 `.ssd-dp-tab[data-view="backfill"][hidden] { display:none }`，避免作者样式覆盖 UA `[hidden]`）与胶囊、清定时器、当前在补档页回总览、深链 `?view=backfill` 落总览；开启恢复轮询。已有订阅/下载/记录保留。
+- 验证：lint / format:check / typecheck / build / 365 前端单测（新增 backfill-switch 2 项）全绿；Python 单测 83 项全绿（新增总开关持久化 + `do_tick` disabled 短路测试；本机无 ruff 未跑 lint）。9999 实机 1280/390 验证：分组标题 通用/筛选/界面/补档/网络状态、无旧标题与连接测试文本、界面组 3 卡；网络模块桌面 288px 双栏、390 455px 单列无横向滚动；补档开关关闭后缓存 `0`、tab computed `display:none`、胶囊隐藏，`?view=backfill` 深链落 overview 且 tab 仍隐藏；重新开启后缓存 `1`、tab 与胶囊恢复；控制台无异常。测试结束已恢复补档总开关为开启。施工清单 `docs/dev/settings-merge-network-backfill-switch-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

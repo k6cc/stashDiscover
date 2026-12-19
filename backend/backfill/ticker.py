@@ -75,9 +75,12 @@ def main(argv):
                     for r in (st.get("scenes") or {}).values()
                 )
                 idle = (
-                    not any((ctrl["autoSearch"], ctrl["autoPush"], ctrl["autoImport"]))
-                    and not busy
-                    and not core.prefetch_pending(ctx)
+                    not ctrl["enabled"]
+                    or (
+                        not any((ctrl["autoSearch"], ctrl["autoPush"], ctrl["autoImport"]))
+                        and not busy
+                        and not core.prefetch_pending(ctx)
+                    )
                 )
                 core.patch_daemon(ctx, {"pid": os.getpid(), "lastTick": int(time.time())})
                 ctx.args = {"source": "worker"}

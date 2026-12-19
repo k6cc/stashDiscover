@@ -13,7 +13,7 @@ import {
   summarizeNetworkStats,
 } from "../../store/network-stats";
 import { el } from "../dom";
-import { hint, settingBox, settingRow } from "./common";
+import { hint, settingBox } from "./common";
 
 const MODULE_META: Record<DatasetKey, { zh: string; en: string; color: string }> = {
   latest: { zh: "最新", en: "Latest", color: "#34d399" },
@@ -127,11 +127,11 @@ function renderBar(shares: readonly NetworkModuleShare[]): HTMLElement {
 function renderTrendChart(rounds: readonly NetworkRound[]): HTMLElement {
   const wrap = el("div", "ssd-net-chart-wrap");
   const W = 360;
-  const H = 140;
-  const padL = 40;
-  const padR = 10;
-  const padT = 16;
-  const padB = 24;
+  const H = 112;
+  const padL = 38;
+  const padR = 8;
+  const padT = 12;
+  const padB = 20;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const svg = svgEl("svg", {
@@ -188,7 +188,7 @@ function renderTrendChart(rounds: readonly NetworkRound[]): HTMLElement {
       const label = svgEl("text", {
         class: "ssd-net-axis",
         x: point.x,
-        y: H - 8,
+        y: H - 6,
         "text-anchor": "middle",
       });
       label.textContent = fmtClock(point.round.at);
@@ -258,24 +258,6 @@ export function networkStatusBox(): HTMLElement {
   const summary = summarizeNetworkStats(stats);
   const shares = networkModuleShares(stats);
 
-  const barHead = settingRow(tc("模块加载耗时占比", "Module load share"));
-  const barBadge = el("span", "ssd-net-badge");
-  const latestModule = NETWORK_MODULE_KEYS.map((key) => stats.modules[key]).filter(
-    (item) => item !== undefined,
-  );
-  barBadge.textContent =
-    latestModule.length === 0
-      ? tc("尚无记录", "No data")
-      : tc(`最近 ${latestModule.length} 个模块`, `Last ${latestModule.length} modules`);
-  barHead.control.appendChild(barBadge);
-  box.append(barHead.row, renderBar(shares));
-
-  const trendHead = settingRow(tc("近 7 次刷新总耗时", "Last 7 refresh totals"));
-  const trendBadge = el("span", "ssd-net-badge");
-  trendBadge.textContent = tc(`${summary.rounds} / 7 次`, `${summary.rounds} / 7`);
-  trendHead.control.appendChild(trendBadge);
-  box.append(trendHead.row, renderTrendChart(stats.rounds));
-
   const cards = el("div", "ssd-net-stats");
   const statItems: { key: string; label: string; value: string; sub: string }[] = [
     {
@@ -329,6 +311,36 @@ export function networkStatusBox(): HTMLElement {
   }
   box.appendChild(cards);
 
+  const latestModule = NETWORK_MODULE_KEYS.map((key) => stats.modules[key]).filter(
+    (item) => item !== undefined,
+  );
+  const barPanel = el("section", "ssd-net-panel");
+  const barHead = el("div", "ssd-net-panel-head");
+  const barTitle = el("span", "ssd-net-panel-title", tc("模块加载耗时占比", "Module load share"));
+  const barBadge = el("span", "ssd-net-badge");
+  barBadge.textContent =
+    latestModule.length === 0
+      ? tc("尚无记录", "No data")
+      : tc(`最近 ${latestModule.length} 个模块`, `Last ${latestModule.length} modules`);
+  barHead.append(barTitle, barBadge);
+  barPanel.append(barHead, renderBar(shares));
+
+  const trendPanel = el("section", "ssd-net-panel");
+  const trendHead = el("div", "ssd-net-panel-head");
+  const trendTitle = el(
+    "span",
+    "ssd-net-panel-title",
+    tc("近 7 次刷新总耗时", "Last 7 refresh totals"),
+  );
+  const trendBadge = el("span", "ssd-net-badge");
+  trendBadge.textContent = tc(`${summary.rounds} / 7 次`, `${summary.rounds} / 7`);
+  trendHead.append(trendTitle, trendBadge);
+  trendPanel.append(trendHead, renderTrendChart(stats.rounds));
+
+  const layout = el("div", "ssd-net-layout");
+  layout.append(barPanel, trendPanel);
+  box.appendChild(layout);
+
   const slowest = summary.slowest;
   const slowText = slowest
     ? tc(
@@ -339,8 +351,8 @@ export function networkStatusBox(): HTMLElement {
   box.appendChild(
     hint(
       tc(
-        "模块耗时取各数据集最近一次真实加载（不含命中新鲜缓存）；丢包按失败/超时的模块请求占比估算；抖动按相邻刷新总耗时差均值估算。",
-        "Module times use each dataset's latest real load (fresh-cache hits excluded); packet loss estimates failed/timed-out module requests; jitter is the mean gap between consecutive refresh totals.",
+        "模块耗时取最近一次真实加载；丢包按失败模块请求占比，抖动按相邻刷新耗时差均值估算。",
+        "Module times use the latest real load; packet loss is failed module requests; jitter is the mean gap between refresh totals.",
       ) + (slowText === "" ? "" : " " + slowText),
     ),
   );

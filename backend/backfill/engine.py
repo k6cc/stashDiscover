@@ -463,12 +463,21 @@ def get_control(st):
         except Exception:
             return dflt
 
-    # All three start off: a fresh install must not move files until the
-    # user turns a switch on.
+    def flag(key, dflt):
+        if key not in c:
+            return dflt
+        v = c.get(key)
+        if isinstance(v, str):
+            return v.strip().lower() in ("1", "true", "yes", "on")
+        return bool(v)
+
+    # 总开关默认开（旧 state 没有这个键 = 保持原行为）；三个自动化开关默认关：
+    # 新装后不打开开关就不会自动动文件。
     return {
-        "autoSearch": bool(c["autoSearch"]) if "autoSearch" in c else False,
-        "autoPush": bool(c["autoPush"]) if "autoPush" in c else False,
-        "autoImport": bool(c["autoImport"]) if "autoImport" in c else False,
+        "enabled": flag("enabled", True),
+        "autoSearch": flag("autoSearch", False),
+        "autoPush": flag("autoPush", False),
+        "autoImport": flag("autoImport", False),
         "maxTotalGB": num("maxTotalGB", 0.0, float),
         "maxPerDay": num("maxPerDay", 0),
         "searchGap": max(0, num("searchGap", SEARCH_GAP)),
@@ -513,7 +522,7 @@ def set_control(st, args):
         v = args.get(k, "")
         return "" if v is None else str(v).strip().lower()
 
-    for k in ("autoSearch", "autoPush", "autoImport"):
+    for k in ("enabled", "autoSearch", "autoPush", "autoImport"):
         v = raw_of(k)
         if v in ("1", "true", "yes", "on"):
             cur[k] = True
@@ -638,6 +647,7 @@ def do_control(ctx):
         set_control(
             st,
             {
+                "enabled": ctx.arg("enabled", ""),
                 "autoSearch": ctx.arg("autoSearch", ""),
                 "autoPush": ctx.arg("autoPush", ""),
                 "autoImport": ctx.arg("autoImport", ""),
@@ -648,6 +658,18 @@ def do_control(ctx):
             },
         )
         save_state(ctx, st, own=OWN_CONTROL)
+        # 只在本次真的带了 enabled 参数时动停标记；改自动开关/限额不该清掉
+        # 用户手动停止 worker 留下的 daemon.stop。
+        enabled_arg = str(ctx.arg("enabled", "") or "").strip().lower()
+        if enabled_arg in ("0", "false", "no", "off", "1", "true", "yes", "on"):
+            if not get_control(st)["enabled"]:
+                # 总开关关闭：让在跑的 worker 尽快退出，避免继续处理后续 tick。
+                set_stop(ctx, True)
+                set_want(ctx, False)
+                if daemon_status(st, ctx)["alive"]:
+                    patch_daemon(ctx, {"stopping": True})
+            else:
+                set_stop(ctx, False)
     used = pending_bytes(st)
     limit = get_control(st)["maxTotalGB"] * 1024**3
     return {
@@ -6341,9 +6363,18 @@ def do_tick(ctx):
     page steps aside, so two writers can never interleave on state.json.
     """
     st = load_state(ctx)
-    sync_pipeline(ctx, st)
     ctrl = get_control(st)
     src = str(ctx.arg("source", "page") or "page").strip().lower()
+    if not ctrl["enabled"]:
+        return {
+            "ok": True,
+            "idle": True,
+            "disabled": True,
+            "actions": [],
+            "daemon": daemon_status(st, ctx),
+            "control": ctrl,
+        }
+    sync_pipeline(ctx, st)
     # 取清单队列也算「有事做」：手动搜索临时拉起的 worker 不能因为三个自动化
     # 开关全关就立刻空转退出（K48）。
     busy_prefetch = prefetch_pending(ctx)

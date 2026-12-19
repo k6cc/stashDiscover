@@ -1223,6 +1223,11 @@
   display: none;
 }
 
+/* 补档总开关关闭时隐藏 tab 本身（作者样式 display 会覆盖 UA 的 [hidden]） */
+.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"][hidden] {
+  display: none;
+}
+
 .ssd-dp-capgroup {
   margin-left: auto;
   display: inline-flex;

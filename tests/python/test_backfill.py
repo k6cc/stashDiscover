@@ -45,9 +45,29 @@ class BackfillDispatchTests(unittest.TestCase):
         with mock.patch.object(engine, "data_dir", return_value=self.tmp.name):
             out = ops.run(self._payload("backfill_control"), "9.9.9")
         ctrl = out["control"]
+        self.assertTrue(ctrl["enabled"])
         self.assertFalse(ctrl["autoSearch"])
         self.assertFalse(ctrl["autoPush"])
         self.assertFalse(ctrl["autoImport"])
+
+    def test_master_switch_can_disable_backfill_and_tick(self):
+        from backend.backfill import engine, ops
+
+        with mock.patch.object(engine, "data_dir", return_value=self.tmp.name):
+            out = ops.run(self._payload("backfill_control"), "9.9.9")
+            self.assertTrue(out["control"]["enabled"])
+            out = ops.run(
+                self._payload("backfill_control", save="1", enabled=False),
+                "9.9.9",
+            )
+            self.assertFalse(out["control"]["enabled"])
+        with (
+            mock.patch.object(engine, "load_state", return_value={"control": {"enabled": False}}),
+            mock.patch.object(engine, "daemon_status", return_value={"alive": False}),
+        ):
+            tick = engine.do_tick(engine.Ctx(self._payload("backfill_tick")))
+        self.assertTrue(tick.get("disabled"))
+        self.assertEqual(tick.get("actions"), [])
 
     def test_config_key_mapping(self):
         from backend.backfill import engine

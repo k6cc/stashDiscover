@@ -19,6 +19,11 @@ import {
 } from "../../api/backfill";
 import { formatSpeed } from "../../domain/backfill";
 import { readSettings } from "../../api/settings";
+import {
+  BACKFILL_ENABLED_EVENT,
+  cacheBackfillEnabled,
+  readBackfillEnabled,
+} from "../../store/backfill-switch";
 import { readRaw } from "../../store/prefs-local";
 import { ownedSceneKeys, performerCreate } from "../../api/stash";
 import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
@@ -401,8 +406,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   /** 首屏渲染前从持久缓存预填的数据集（后续仍需做一次校验 / 后台刷新） */
   const bootHydrated = new Map<DatasetKey, { cacheKey: string; fresh: boolean }>();
 
+  const backfillInitial = readBackfillEnabled();
+  const requestedView =
+    options.initialView ?? restoredView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW;
   const state: ShellState = {
-    view: options.initialView ?? restoredView ?? viewFromSearch(location.search) ?? DEFAULT_VIEW,
+    view: requestedView === "backfill" && !backfillInitial ? "overview" : requestedView,
     sources: [],
     host: null,
     search: restored?.search ?? "",
@@ -667,6 +675,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   toolbar.mountSelbar(selbar);
   host.append(header.el, tabbar, toolbar.el, content);
 
+  // ── 补档总开关（服务端 control.enabled；缓存用于首帧隐藏）─────────────────
+  let backfillEnabled = backfillInitial;
+  const bfTabButton = tabButtons.get("backfill");
+  if (bfTabButton !== undefined) bfTabButton.hidden = !backfillEnabled;
+
   // ── 补档胶囊（原 SB 统计栏简化版）──────────────────────────────────────
   const bfCap = {
     sub: 0,
@@ -682,6 +695,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   let bfRotateTimer = 0;
 
   function paintBackfillCapsule(): void {
+    if (!backfillEnabled) {
+      capsule.hidden = true;
+      bfTabCap.textContent = "";
+      return;
+    }
     const any = bfCap.sub + bfCap.dl + bfCap.rec > 0;
     const onlyDl = bfCap.onlyDl;
     capSub.hidden = bfCap.sub <= 0;
@@ -708,10 +726,48 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     capsule.classList.toggle("only-dl", onlyDl);
   }
 
+  function applyBackfillEnabledState(next: boolean): void {
+    if (backfillEnabled === next) return;
+    backfillEnabled = next;
+    if (bfTabButton !== undefined) {
+      bfTabButton.hidden = !next;
+      if (!next) {
+        bfTabButton.classList.remove("on");
+        bfTabButton.setAttribute("aria-selected", "false");
+      }
+    }
+    if (!next) {
+      window.clearInterval(bfCapTimer);
+      bfCapTimer = 0;
+      window.clearInterval(bfRotateTimer);
+      bfRotateTimer = 0;
+      bfCap.rotate = false;
+      bfTabCap.textContent = "";
+      capsule.hidden = true;
+      if (state.view === "backfill") setView("overview");
+      return;
+    }
+    startBackfillCapsulePoll();
+  }
+
   async function refreshBackfillCapsule(): Promise<void> {
     if (!discoverPageEnabled()) return;
     try {
       const [status, history] = await Promise.all([fetchBackfillStatus(), fetchBackfillHistory()]);
+      const enabled = status.control?.enabled !== false;
+      if (backfillEnabled !== enabled) {
+        cacheBackfillEnabled(enabled);
+        applyBackfillEnabledState(enabled);
+      }
+      if (!enabled) {
+        window.clearInterval(bfCapTimer);
+        bfCapTimer = 0;
+        window.clearInterval(bfRotateTimer);
+        bfRotateTimer = 0;
+        capsule.hidden = true;
+        bfTabCap.textContent = "";
+        return;
+      }
       const counts = status.counts ?? {};
       bfCap.sub = counts.push || counts.judge || counts.seek || 0;
       bfCap.dl = counts.awaitLink || counts.downloading || 0;
@@ -4340,6 +4396,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   // ── 视图 / URL / 语言 ───────────────────────────────────────────────────
   function setView(view: ViewId): void {
+    if (view === "backfill" && !backfillEnabled) view = "overview";
     if (state.view === view) return;
     state.view = view;
     state.drill = null;
@@ -4415,6 +4472,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   window.addEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
 
+  const onBackfillToggle = (event: Event): void => {
+    const detail = (event as CustomEvent<{ enabled?: boolean }>).detail;
+    applyBackfillEnabledState(
+      typeof detail?.enabled === "boolean" ? detail.enabled : readBackfillEnabled(),
+    );
+  };
+  window.addEventListener(BACKFILL_ENABLED_EVENT, onBackfillToggle);
+
   let seenSearch = location.search;
   startBackfillCapsulePoll();
   const poll = window.setInterval(() => {
@@ -4467,6 +4532,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.removeEventListener(POLL_EVENT, onPollUpdate);
       window.removeEventListener(IGNORE_CHANGED, onIgnoreChanged);
       window.removeEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
+      window.removeEventListener(BACKFILL_ENABLED_EVENT, onBackfillToggle);
+      window.clearInterval(bfCapTimer);
+      window.clearInterval(bfRotateTimer);
       document.removeEventListener("keydown", onEscape);
       watchdog.disarmAll();
       toolbar.destroy();
