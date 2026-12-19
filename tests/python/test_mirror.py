@@ -233,11 +233,11 @@ class MirrorTest(unittest.TestCase):
         got = SD.do_meta_get({"name": "read"})
         self.assertEqual((got["rev"], got["data"]), (0, None))
 
-        put = SD.do_meta_put({"name": "read", "rev": 0, "data": {"a": 100}})
+        put = SD.do_meta_put({"name": "read", "rev": 0, "data": {"marks": {"a": 100}}})
         self.assertTrue(put["ok"])
         self.assertEqual(put["rev"], 1)
 
-        stale = SD.do_meta_put({"name": "read", "rev": 0, "data": {"a": 200}})
+        stale = SD.do_meta_put({"name": "read", "rev": 0, "data": {"marks": {"a": 200}}})
         self.assertFalse(stale["ok"])
         self.assertTrue(stale["stale"])
         self.assertEqual(stale["rev"], 1)
@@ -245,11 +245,30 @@ class MirrorTest(unittest.TestCase):
         patched = SD.do_meta_patch({"name": "read", "rev": 1, "data": {"a": 50, "b": 300}})
         self.assertTrue(patched["ok"])
         data = SD.do_meta_get({"name": "read"})["data"]
-        self.assertEqual(data, {"a": 100, "b": 300})   # 旧值更大时不回退
+        self.assertEqual(data, {"marks": {"a": 100, "b": 300}})   # 旧值更大时不回退
 
         reset = SD.do_meta_reset({"name": "read"})
         self.assertTrue(reset["ok"])
         self.assertEqual(SD.do_meta_get({"name": "read"})["data"], {})
+
+    def test_meta_patch_repairs_legacy_top_level_marks(self):
+        # 历史 bug：do_meta_patch 把扁平 key 写到了 data 顶层；读取/下次写入要收进 marks
+        SD.meta_save("read", 5, {"marks": {"ep:old": 400}, "ep:legacy": 500, "note": "keep"})
+        view = SD.do_meta_get({"name": "read"})["data"]
+        self.assertEqual(view["marks"], {"ep:old": 400, "ep:legacy": 500})
+        self.assertEqual(view["note"], "keep")
+        boot = SD.do_bootstrap_get({})["meta"]["read"]["data"]
+        self.assertEqual(boot["marks"]["ep:legacy"], 500)
+
+        patched = SD.do_meta_patch({
+            "name": "read", "rev": 5, "data": {"ep:new": 600}, "cut": 550,
+        })
+        self.assertTrue(patched["ok"])
+        self.assertEqual(patched["rev"], 6)
+        self.assertEqual(patched["added"], 1)
+        self.assertEqual(patched["pruned"], 2)
+        stored = SD.meta_load("read")["data"]
+        self.assertEqual(stored, {"note": "keep", "marks": {"ep:new": 600}})
 
     def test_meta_unknown_name_rejected(self):
         with self.assertRaises(ValueError):
@@ -367,9 +386,9 @@ class DispatchTest(unittest.TestCase):
 
     def test_meta_put_works_through_dispatch(self):
         out = SD.run_plugin_operation(self.fragment(
-            "meta_put", name="read", rev=0, data={"a": 1}))
+            "meta_put", name="read", rev=0, data={"marks": {"a": 1}}))
         self.assertTrue(out["ok"], out.get("error"))
-        self.assertEqual(SD.do_meta_get({"name": "read"})["data"], {"a": 1})
+        self.assertEqual(SD.do_meta_get({"name": "read"})["data"], {"marks": {"a": 1}})
 
     def test_unknown_mode_reports_error(self):
         out = SD.run_plugin_operation(self.fragment("nope"))

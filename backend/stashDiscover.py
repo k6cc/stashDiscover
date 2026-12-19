@@ -759,6 +759,64 @@ def _meta_ids(data):
     return 0
 
 
+def _mark_stamp(value):
+    if isinstance(value, bool):
+        return 0
+    try:
+        stamp = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return stamp if stamp > 0 else 0
+
+
+def _split_read_data(data):
+    """已读 meta 的规范形状是 data={"marks":{key: ts}}。
+
+    兼容历史错误形状：旧版 meta_patch 把扁平 key 写到了 data 顶层。这里把顶层
+    带冒号的数值键也收进 marks（非数值键当杂项保留），旧数据不丢。
+    """
+    marks, extras = {}, {}
+    if not isinstance(data, dict):
+        return marks, extras
+    wrapped = data.get("marks")
+    if isinstance(wrapped, dict):
+        for key, value in wrapped.items():
+            stamp = _mark_stamp(value)
+            if str(key) != "" and stamp > 0:
+                marks[str(key)] = stamp
+        for key, value in data.items():
+            if key == "marks":
+                continue
+            stamp = _mark_stamp(value)
+            if stamp > 0 and ":" in str(key):
+                marks[str(key)] = max(marks.get(str(key), 0), stamp)
+            else:
+                extras[str(key)] = value
+    else:
+        for key, value in data.items():
+            stamp = _mark_stamp(value)
+            if stamp > 0:
+                marks[str(key)] = stamp
+            else:
+                extras[str(key)] = value
+    return marks, extras
+
+
+def _read_payload(marks, extras=None):
+    out = dict(extras or {})
+    out["marks"] = marks
+    return out
+
+
+def _read_data_view(data):
+    if not isinstance(data, dict):
+        return data
+    if "marks" not in data and not data:
+        return data
+    marks, extras = _split_read_data(data)
+    return _read_payload(marks, extras)
+
+
 # ─── 忽略名单：增量合并 + 分块查询（与前端 store/ignore.ts 同口径）──────────
 # 忽略记录按 `endpoint:id` 存在 meta-ignore.json 的 scenes / performers 两张表里。
 # 满额 1 万 + 1 万约 4.7MB：每次点忽略都整包上传会撞反代 1MB body 上限，所以写走
@@ -1041,8 +1099,9 @@ def do_mirror_get(args, root=None):
 def do_meta_get(args, root=None):
     name = _norm_meta(_arg(args, "name", ""))
     doc = meta_load(name, root)
+    data = _read_data_view(doc["data"]) if name == "read" else doc["data"]
     return {"name": name, "rev": doc["rev"], "updatedAt": doc["updatedAt"],
-            "data": doc["data"], "ids": _meta_ids(doc["data"])}
+            "data": data, "ids": _meta_ids(data)}
 
 
 def do_bootstrap_get(args, root=None):
@@ -1054,10 +1113,11 @@ def do_bootstrap_get(args, root=None):
     out = {}
     for name in ("prefs", "gender", "follow", "read"):
         doc = meta_load(name, root)
+        data = _read_data_view(doc.get("data")) if name == "read" else doc.get("data")
         out[name] = {
             "rev": int(doc.get("rev") or 0),
             "updatedAt": int(doc.get("updatedAt") or 0),
-            "data": doc.get("data"),
+            "data": data,
         }
     ign = meta_load("ignore", root)
     idata = ign.get("data") if isinstance(ign.get("data"), dict) else {}
@@ -1117,15 +1177,14 @@ def do_meta_patch(args, root=None):
         return {"name": name, "ok": False, "stale": True, "rev": current_rev,
                 "updatedAt": int(current.get("updatedAt") or 0),
                 "ids": _meta_ids(current.get("data"))}
-    merged = dict(current.get("data") or {}) if isinstance(current.get("data"), dict) else {}
+    merged, extras = _split_read_data(current.get("data"))
     added = 0
     for key, at in patch.items():
-        try:
-            stamp = int(at)
-        except (TypeError, ValueError):
+        stamp = _mark_stamp(at)
+        if stamp <= 0:
             continue
-        if stamp > int(merged.get(key) or 0):
-            merged[key] = stamp
+        if stamp > int(merged.get(str(key)) or 0):
+            merged[str(key)] = stamp
             added += 1
     pruned = 0
     if cut > 0:
@@ -1133,15 +1192,17 @@ def do_meta_patch(args, root=None):
             if int(merged.get(key) or 0) < cut:
                 del merged[key]
                 pruned += 1
-    if not added and not pruned:
+    payload = _read_payload(merged, extras)
+    repaired = current.get("data") != payload
+    if not added and not pruned and not repaired:
         # 整批都是已知标记、也没有过期项：不写盘（重复 flush 很常见）
         return {"name": name, "ok": True, "rev": current_rev, "updatedAt":
                 int(current.get("updatedAt") or 0), "ids": len(merged),
                 "added": 0, "pruned": 0}
-    blob = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
+    blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     if len(blob.encode("utf-8")) > META_MAX_BYTES:
         raise ValueError("read marks exceed %d MB" % (META_MAX_BYTES // 1048576))
-    doc = meta_save(name, current_rev + 1, merged, root)
+    doc = meta_save(name, current_rev + 1, payload, root)
     return {"name": name, "ok": True, "rev": doc["rev"], "updatedAt": doc["updatedAt"],
             "ids": len(merged), "added": added, "pruned": pruned}
 

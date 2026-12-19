@@ -675,6 +675,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第九十轮：修复已读 meta_patch 写入形状错误导致刷新后未读回滚
+
+- **根因**：前端 `marksOf` 读取 `meta-read.json` 的 `data.marks`，但后端 `do_meta_patch` 把扁平批次直接合到 `data` 顶层，新已读键落在 `data["<endpoint>:<sceneId>"]`，刷新后 `bootstrapRead` 按 `data.marks` 接管时看不到它们，未读回来了。本机实测 `meta-read.json` rev=54 时 `marks` 仅旧 20 条、顶层散落 24 个键。
+- **后端修复**（`backend/stashDiscover.py`）：新增 `_split_read_data / _read_payload / _read_data_view`，规范形状统一为 `data={"marks":{key:ts}}`；`do_meta_patch` 合并/裁剪进 `marks` 并落盘规范形状，同时把历史顶层带冒号数值键收拢进 `marks`（非数值杂项保留）；`do_meta_get` 与 `do_bootstrap_get` 读取 `read` 时返回归一化视图，旧散落标记无需写盘即恢复可见。
+- **前端兼容**：`src/store/read.ts::marksOf` 兼容读取 `data.marks` 与历史顶层带冒号数值键。
+- **测试与验证**：更新 `test_meta_put_rev_guard_and_patch_merge` 为规范形状，新增 `test_meta_patch_repairs_legacy_top_level_marks`（散落键迁移、合并、`cut` 裁剪、旧 rev 守卫）；ruff、Python 99 单测、前端 typecheck / format:check / build、379 单测全绿；部署 9999 后无头 Chrome 实测关注页点“全部标记为已读→全部已读”：`meta_patch` 返回 `ok=true rev=55 added=6`，服务端 `marks=42 topExtra=0`，刷新后未读仍为 `0`；测试前备份并恢复了本机 `meta-read.json`，未污染用户原始已读数据。施工清单 `docs/dev/read-mark-patch-1220.md`。未改版本号、未 push。
+
 ### 第八十九轮：发现页跨导航缓存与启动 Python 调用合并
 
 - **跨导航 keep-alive**：`entry/index.ts` 持有模块级页面会话（`.ssd-dp-page` host + `ShellHandle`），路由卸载只把它从 DOM 摘出并 `setActive(false)`，回到发现页原样挂回并 `setActive(true)`，不重新 `mountShell` / `boot()`；收到 `ssd:discover-disabled` 才 `destroy` 并释放。`shell.ts` 新增 `setActive`（暂停/恢复胶囊轮询、URL 巡检、时钟与 Esc；重挂时对齐 URL view、按 15s 间隔刷新胶囊），未激活时忽略 `POLL_EVENT` / resize / backfill-changed。实测 `/scenes` 切走再回 `?view=follow`：DOM 节点同一实例、`opsDelta=[]`。

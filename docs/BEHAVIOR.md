@@ -216,6 +216,7 @@ needsFullRefetch = !windowCovers
 
 - 本机镜像不留合并写窗口：崩溃 / 关标签也丢不掉刚看过的场景（旧实现 300 ms 去抖期间的记录只活在内存里）。
 - `submit` 会带上 `cut = now - TTL`，服务端按 `cut` 裁掉过期项，避免「本机刚裁掉、服务端又写回」。
+- 服务端 `meta-read.json` 的 `data` 规范形状固定为 `{ "marks": { "<endpoint>:<sceneId>": timestamp } }`；`meta_patch` 只合并 / 裁剪进 `marks` 并写回规范形状。读取时兼容历史错误顶层散落键（带冒号的数值键并入 `marks`）。
 - 服务端返回 `stale`：拉服务端全量、与本机并集（取更大时间戳）、带新 rev 重发**一次**。
 - `bootstrapRead`：
   - 服务端有记录 → **整份接管**（本机多出来的不合并），接管前先按当前窗口 TTL 裁一遍。

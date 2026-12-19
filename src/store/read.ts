@@ -60,13 +60,27 @@ export function pruneReadMarks(store: ReadStore, windowDays: number, now = Date.
 }
 
 function marksOf(data: unknown): Record<string, number> {
-  const marks = (data as { marks?: unknown } | null)?.marks;
-  if (typeof marks !== "object" || marks === null) return {};
+  if (typeof data !== "object" || data === null) return {};
+  const obj = data as Record<string, unknown>;
   const out: Record<string, number> = {};
-  for (const [key, value] of Object.entries(marks as Record<string, unknown>)) {
+  const add = (key: unknown, value: unknown, colonOnly: boolean): void => {
+    const name = String(key);
+    if (name === "" || (colonOnly && !name.includes(":"))) return;
     const at = Number(value);
-    if (key !== "" && Number.isFinite(at) && at > 0) out[key] = at;
+    if (Number.isFinite(at) && at > 0) out[name] = at;
+  };
+  const wrapped = obj.marks;
+  if (typeof wrapped === "object" && wrapped !== null) {
+    for (const [key, value] of Object.entries(wrapped as Record<string, unknown>)) {
+      add(key, value, false);
+    }
+    // 兼容历史错误形状：旧 meta_patch 把扁平 key 写到了 data 顶层
+    for (const [key, value] of Object.entries(obj)) {
+      if (key !== "marks") add(key, value, true);
+    }
+    return out;
   }
+  for (const [key, value] of Object.entries(obj)) add(key, value, false);
   return out;
 }
 
