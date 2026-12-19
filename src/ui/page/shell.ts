@@ -134,7 +134,7 @@ import { openPerformerImport } from "../dialogs/performer-import";
 import { openSceneDialog } from "../dialogs/scene-dialog";
 import { clear, el } from "../dom";
 import { setDiscoverActive } from "../follow-poll";
-import { ICONS } from "../icons";
+import { ICONS, MODAL_X_ICON } from "../icons";
 import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
 import { readWhisparrProfile } from "../settings/push-profile";
@@ -3571,9 +3571,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     closeBtn.type = "button";
     closeBtn.title = tc("关闭", "Close");
     closeBtn.setAttribute("aria-label", tc("关闭", "Close"));
-    closeBtn.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
-      'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
+    closeBtn.innerHTML = MODAL_X_ICON;
     closeBtn.addEventListener("click", close);
     modal.appendChild(closeBtn);
 

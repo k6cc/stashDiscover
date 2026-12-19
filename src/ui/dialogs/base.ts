@@ -7,7 +7,7 @@
  */
 import { tc } from "../../core/i18n";
 import { el } from "../dom";
-import { ICONS } from "../icons";
+import { MODAL_X_ICON } from "../icons";
 
 export interface DialogOptions {
   /** 读屏用的标题（不显示；面板里的标题由调用方自己画） */
@@ -38,7 +38,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
   modal.setAttribute("aria-label", options.label);
   modal.tabIndex = -1;
 
-  const closeButton = el("button", "ssd-modal-close", ICONS.close);
+  const closeButton = el("button", "ssd-modal-close", MODAL_X_ICON);
   closeButton.type = "button";
   closeButton.title = tc("关闭", "Close");
   closeButton.setAttribute("aria-label", tc("关闭", "Close"));

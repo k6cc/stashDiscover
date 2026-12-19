@@ -29,7 +29,7 @@ import {
   writePerformerImportPrefs,
 } from "../../store/import-prefs";
 import { el } from "../dom";
-import { ICONS } from "../icons";
+import { MODAL_X_ICON } from "../icons";
 import { brandName, row, type RowHandle } from "./import-confirm";
 
 const FIELD_LABELS: Record<PerformerFieldKey, [string, string]> = {
@@ -114,7 +114,7 @@ export function openPerformerImport(options: PerformerImportOptions): void {
   const title = el("div", "ssd-imp-title", tc("演员入库预览", "Performer import"));
   const sub = el("div", "ssd-imp-sub");
   sub.textContent = brandName(endpoint) + " · " + (options.name || shortId(stashId));
-  const closeButton = el("button", "ssd-imp-close", ICONS.close);
+  const closeButton = el("button", "ssd-imp-close", MODAL_X_ICON);
   closeButton.type = "button";
   closeButton.title = tc("关闭", "Close");
   closeButton.setAttribute("aria-label", tc("关闭", "Close"));

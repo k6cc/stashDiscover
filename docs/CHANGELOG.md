@@ -683,6 +683,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **网络状态**：新增 `NETWORK_SHARE_KEYS`（排除按需加载的 `popular`），`networkModuleShares`、`slowest`、占比图例与「最近 N 个模块」徽章均不计累计热门；`lossPct` 更名 `failPct`，卡片「丢包」改「失败率」，副标 `x/y 次失败 · 最多 7 轮`（`rounds` 上限 7，失败/请求只汇总近 7 轮），hint 改为「失败率=近 7 次刷新失败请求占比」；`ensureDatasets()` 固定 `track: false`、`onPollUpdate` 重读 latest 也 `track: false`、设置页首次进入数据页的懒加载 `doRefresh` 传 `track: false`——只更新模块采样与 `side.server`，不再把数据集/服务端查询耗时写进 `rounds`（刷新网页与切页保持历史 rounds 不新增，手动刷新仍按整轮计入）。
 - 验证：typecheck / lint / format:check / 382 前端单测 / build 全绿；部署 9999 后新增 `tools/verify/verify-ignore-network.mjs` 18 项 PASS（场景弹窗忽略图标槽/色/512 viewBox、设置页已忽略管理图标红、已忽略管理宽屏搜索/tabs/工具同 top、窄屏 flex 不拉满、卡片/缩略图命令牌、失败率文案/副标/上限、popular 不进图例、徽章计数、刷新与切页 rounds 不增），`verify-backfill-ui.mjs` 32 项 PASS；无头实测手动刷新写 1 轮、刷新网页与 settings→热门 保持该轮不变。未改版本号、未 push。
 
+### 第九十三轮：网络状态副标/累计热门侧项、弹窗底色与关闭叉对齐原版
+
+- **失败率副标去无意义上限文案**：`network-status.ts` 失败率副标由 `x/y 次失败 · 最多 7 轮` 改为 `x/y 次失败`（英文 `x/y failed`）；hint 同步改为「耗时取最近一次加载；失败率=失败请求占比；抖动=相邻刷新耗时差均值。」。`rounds` 仍最多保留 7 轮，`x/y` 汇总这 7 轮内的模块请求与失败数（每轮可含 1~5 个模块请求，因此总数会随刷新增长，但封顶约 7 轮请求量，不会无限增长）。
+- **累计热门侧项展示**：`renderBar(shares, side, popular)` 在虚线分隔后的侧项区追加「累计热门」行（`.ssd-net-legend-item.is-side` + 火焰线性图标，仅显示 ms/失败，不参与占比横条、最慢模块与模块徽章），固定排在「服务端」「关注轮询」下面。
+- **弹窗关闭叉统一原版粗度**：`icons.ts` 新增 `MODAL_X_ICON`（`viewBox="0 0 14 14"`、`stroke-width="1.9"`，对应 V2 `MODAL_X_SVG / MODAL_X`）；`.ssd-modal-close`、`.ssd-dp-modal-close` 以及导入确认 / 演员导入弹窗的关闭按钮全部改用该图标。
+- **已忽略场景卡片弹窗对齐原版**：`views.css` 给 `.ssd-dp-modal-overlay` 加 `backdrop-filter: blur(2px)`；`.ssd-dp-modal` 改为 `width:min(760px,100%)`、`max-height:min(86vh,900px)`（`@supports (height:100dvh)` 覆盖为 `min(86dvh,900px)`）、背景 `var(--ssd-sheet)`、1px `var(--ssd-ui3)` 边框；`.ssd-dp-modal-close` 对齐 V2（30×30、top 10/right 12、z-index 20、flex 居中、默认底 `rgb(20 20 20 / 70%)`、1px `rgb(255 255 255 / 15%)` 边框、hover 底 `var(--ssd-ui3)`、图标 14px）。
+- 验证：typecheck / format:check / lint（0 error）/ 46 文件 382 前端单测 / build 全绿；部署 9999 后 `verify-ignore-network.mjs` 更新并 26 项 PASS（副标不含「最多/轮」、hint 新口径、popular 不进占比图例与横条且作为 `.is-side` 行排在 server/followPoll 之后、场景弹窗与忽略弹窗关闭叉 14 视口 stroke 1.9、忽略弹窗 `--ssd-sheet` 底 / `--ssd-ui3` 边 / 关闭钮默认与 hover 底实测一致），`verify-backfill-ui.mjs` 32 项 PASS。未改版本号、未 push。
+
 ### 第九十一轮：通信裁剪补齐原版口径（按需首读 / 忽略节流 / 4MB 分批 / 文件头 peek）
 
 - **首屏按需读取**：`entry/index.ts` 不再在任意 Stash 页面无条件 `primeBootstrap()`；只有发现页路径（以及 SPA 切入发现页 `DiscoverPage` 挂载）才调用 `primeDiscoverMeta()`（带忽略节流 / rev 参数）。共享设置与性别偏好只在发现页或演员/工作室详情页首拉，普通页面仅注册同步监听；关注轮询先判 `pollDue`，未到点连 prefs / follow / read 都不读，到点才并行同步 prefs + follow。`bootstrap.ts` 支持 `revs / skip` 参数与 `unchanged / skipped` 快照；`bootstrapMetaGet` 遇到无 data 条目安全回退实时 `meta_get`。

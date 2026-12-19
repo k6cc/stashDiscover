@@ -7,6 +7,7 @@ import type { DatasetKey } from "../../domain/datasets";
 import {
   NETWORK_SHARE_KEYS,
   type NetworkModuleShare,
+  type NetworkModuleTiming,
   type NetworkRound,
   type NetworkSideKey,
   type NetworkSideTiming,
@@ -39,6 +40,10 @@ const SIDE_ICON: Record<NetworkSideKey, string> = {
   followPoll:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg>',
 };
+
+/** 累计热门仅按需加载，不计占比；延时跟着侧项排在图例下方，用火焰图标区分 */
+const POPULAR_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-5 .5 1.5 1.5 2 2.5 2C11 7 11 5 12 3z"/></svg>';
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -95,6 +100,7 @@ function renderEmpty(text: string): HTMLElement {
 function renderBar(
   shares: readonly NetworkModuleShare[],
   side: Partial<Record<NetworkSideKey, NetworkSideTiming>> = {},
+  popular?: NetworkModuleTiming,
 ): HTMLElement {
   const wrap = el("div", "ssd-net-bars");
   const sideItems = SIDE_KEYS.filter((key) => side[key] !== undefined);
@@ -147,8 +153,8 @@ function renderBar(
     legend.appendChild(row);
   }
 
-  // 服务端 / 关注轮询：间隔线隔开，只显示耗时，不参与上面的占比与横条
-  if (sideItems.length > 0) {
+  // 服务端 / 关注轮询 / 累计热门：间隔线隔开，只显示耗时，不参与上面的占比与横条
+  if (sideItems.length > 0 || popular !== undefined) {
     const divider = el("div", "ssd-net-legend-divider");
     divider.dataset.testid = "net-legend-divider";
     legend.appendChild(divider);
@@ -167,6 +173,22 @@ function renderBar(
       value.textContent = fmtMs(timing.ms);
       row.append(icon, name, value);
       if (!timing.ok) {
+        const fail = el("span", "ssd-net-fail", tc("失败", "failed"));
+        row.appendChild(fail);
+      }
+      legend.appendChild(row);
+    }
+    if (popular !== undefined) {
+      const row = el("div", "ssd-net-legend-item is-side" + (popular.ok ? "" : " is-bad"));
+      row.dataset.key = "popular";
+      const icon = el("span", "ssd-net-sideico");
+      icon.innerHTML = POPULAR_ICON;
+      const name = el("span", "ssd-net-legend-name");
+      name.textContent = moduleLabel("popular");
+      const value = el("span", "ssd-net-legend-val");
+      value.textContent = fmtMs(popular.ms);
+      row.append(icon, name, value);
+      if (!popular.ok) {
         const fail = el("span", "ssd-net-fail", tc("失败", "failed"));
         row.appendChild(fail);
       }
@@ -343,8 +365,8 @@ export function networkStatusBox(): HTMLElement {
         summary.requests === 0
           ? tc("暂无请求记录", "No requests recorded")
           : tc(
-              `${summary.failures}/${summary.requests} 次失败 · 最多 7 轮`,
-              `${summary.failures}/${summary.requests} failed · up to 7 rounds`,
+              `${summary.failures}/${summary.requests} 次失败`,
+              `${summary.failures}/${summary.requests} failed`,
             ),
     },
   ];
@@ -377,7 +399,7 @@ export function networkStatusBox(): HTMLElement {
       ? tc("尚无记录", "No data")
       : tc(`最近 ${latestModule.length} 个模块`, `Last ${latestModule.length} modules`);
   barHead.append(barTitle, barBadge);
-  barPanel.append(barHead, renderBar(shares, stats.side));
+  barPanel.append(barHead, renderBar(shares, stats.side, stats.modules.popular));
 
   const trendPanel = el("section", "ssd-net-panel");
   const trendHead = el("div", "ssd-net-panel-head");
@@ -405,8 +427,8 @@ export function networkStatusBox(): HTMLElement {
   box.appendChild(
     hint(
       tc(
-        "耗时取最近一次加载；失败率=近 7 次刷新失败请求占比；抖动=相邻刷新耗时差均值。",
-        "Times = latest load; failure rate = failed request share over the last 7 refreshes; jitter = mean Δ between refreshes.",
+        "耗时取最近一次加载；失败率=失败请求占比；抖动=相邻刷新耗时差均值。",
+        "Times = latest load; failure rate = failed request share; jitter = mean Δ between refreshes.",
       ) + (slowText === "" ? "" : " " + slowText),
     ),
   );

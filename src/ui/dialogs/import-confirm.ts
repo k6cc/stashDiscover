@@ -13,7 +13,7 @@ import {
   writeSceneImportPrefs,
 } from "../../store/import-prefs";
 import { el } from "../dom";
-import { ICONS } from "../icons";
+import { MODAL_X_ICON } from "../icons";
 import type { SceneImportPick, SceneImportPlan } from "../page/scene-import";
 import type { DialogHandle } from "./base";
 
@@ -130,7 +130,7 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
   const sub = el("div", "ssd-imp-sub");
   sub.textContent =
     brandName(draft.endpoint) + " · " + (draft.title || draft.code || draft.sceneId);
-  const closeButton = el("button", "ssd-imp-close", ICONS.close);
+  const closeButton = el("button", "ssd-imp-close", MODAL_X_ICON);
   closeButton.type = "button";
   closeButton.title = tc("关闭", "Close");
   closeButton.setAttribute("aria-label", tc("关闭", "Close"));

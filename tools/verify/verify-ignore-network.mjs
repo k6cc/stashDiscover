@@ -124,7 +124,7 @@ try {
   const opened = await ev(`(() => {
     const modules = [...document.querySelectorAll('.ssd-overview-module')];
     const trend = modules.find((node) =>
-      /热门|Trending/.test(node.querySelector('.ssd-sec-title')?.textContent || '')
+      /热门|Trending|网站上新|New on site/.test(node.querySelector('.ssd-sec-title')?.textContent || '')
     );
     const card = trend ? trend.querySelector('.ssd-scene-card') : null;
     if (!card) return false;
@@ -147,6 +147,15 @@ try {
   assert("忽略按钮图标槽为 .ssd-dp-banico", ban?.slot === "ssd-dp-banico", JSON.stringify(ban));
   assert("忽略图标固定深红", ban?.color === "rgb(175, 48, 41)", JSON.stringify(ban));
   assert("忽略图标为原版实心禁止符", ban?.viewBox === "0 0 512 512", JSON.stringify(ban));
+  const sceneClose = await ev(`(() => {
+    const svg = document.querySelector('.ssd-modal-close svg');
+    return svg ? { viewBox: svg.getAttribute('viewBox'), stroke: svg.getAttribute('stroke-width') } : null;
+  })()`);
+  assert(
+    "场景弹窗关闭叉沿用原版粗线（14 视口 / 1.9）",
+    sceneClose?.viewBox === "0 0 14 14" && sceneClose?.stroke === "1.9",
+    JSON.stringify(sceneClose),
+  );
   await ev(`document.querySelector('.ssd-dp-modal-close')?.click()`);
   await sleep(300);
 
@@ -235,6 +244,101 @@ try {
       assert("已忽略缩略图占位 = --ssd-ui2", tokens.thumb === tokens.ui2, JSON.stringify(tokens));
   }
 
+  // 3.1) 已忽略管理-场景卡片弹窗：底色/边框/关闭叉与悬停按原版对齐
+  const ignoredCardClicked = await ev(`(() => {
+    const card = document.querySelector('.ssd-dp-igcard');
+    if (!card) return false;
+    card.click();
+    return true;
+  })()`);
+  assert("已忽略管理存在可打开的场景卡片", ignoredCardClicked);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-igmodal')`), 5000);
+  const ignoredModal = await ev(`(() => {
+    const modal = document.querySelector('.ssd-dp-igmodal');
+    const close = modal?.querySelector('.ssd-dp-modal-close');
+    if (!modal || !close) return null;
+    const root = getComputedStyle(document.documentElement);
+    const toRgb = (value) => {
+      const probe = document.createElement('span');
+      probe.style.color = value;
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const rect = close.getBoundingClientRect();
+    const style = getComputedStyle(modal);
+    const cstyle = getComputedStyle(close);
+    const svg = close.querySelector('svg');
+    return {
+      bg: style.backgroundColor,
+      sheet: toRgb(root.getPropertyValue('--ssd-sheet').trim()),
+      borderW: style.borderTopWidth,
+      borderColor: style.borderTopColor,
+      ui3: toRgb(root.getPropertyValue('--ssd-ui3').trim()),
+      close: {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+        top: cstyle.top,
+        right: cstyle.right,
+        width: rect.width,
+        height: rect.height,
+        bg: cstyle.backgroundColor,
+        borderColor: cstyle.borderTopColor,
+        viewBox: svg?.getAttribute('viewBox') || '',
+        stroke: svg?.getAttribute('stroke-width') || '',
+      },
+    };
+  })()`);
+  assert(
+    "已忽略场景弹窗底色 = --ssd-sheet",
+    ignoredModal && ignoredModal.bg === ignoredModal.sheet,
+    JSON.stringify(ignoredModal),
+  );
+  assert(
+    "已忽略场景弹窗 1px --ssd-ui3 边框",
+    ignoredModal?.borderW === "1px" && ignoredModal.borderColor === ignoredModal.ui3,
+    JSON.stringify(ignoredModal),
+  );
+  assert(
+    "已忽略弹窗关闭叉粗度与原版一致",
+    ignoredModal?.close.viewBox === "0 0 14 14" && ignoredModal.close.stroke === "1.9",
+    JSON.stringify(ignoredModal?.close),
+  );
+  assert(
+    "已忽略弹窗关闭钮尺寸/位置/默认底与边框对齐原版",
+    ignoredModal?.close.top === "10px" &&
+      ignoredModal.close.right === "12px" &&
+      Math.abs(ignoredModal.close.width - 30) < 0.5 &&
+      Math.abs(ignoredModal.close.height - 30) < 0.5 &&
+      ignoredModal.close.bg === "rgba(20, 20, 20, 0.7)" &&
+      /0\.15\)/.test(ignoredModal.close.borderColor),
+    JSON.stringify(ignoredModal?.close),
+  );
+  await send("DOM.enable");
+  await send("CSS.enable");
+  const domRoot = await send("DOM.getDocument", { depth: 0 });
+  const closeNode = await send("DOM.querySelector", {
+    nodeId: domRoot.root.nodeId,
+    selector: ".ssd-dp-igmodal .ssd-dp-modal-close",
+  });
+  await send("CSS.forcePseudoState", {
+    nodeId: closeNode.nodeId,
+    forcedPseudoClasses: ["hover"],
+  });
+  await sleep(120);
+  const hoverBg = await ev(
+    `getComputedStyle(document.querySelector('.ssd-dp-igmodal .ssd-dp-modal-close')).backgroundColor`,
+  );
+  await send("CSS.forcePseudoState", { nodeId: closeNode.nodeId, forcedPseudoClasses: [] });
+  assert(
+    "已忽略弹窗关闭钮悬停底 = --ssd-ui3",
+    hoverBg === ignoredModal?.ui3,
+    JSON.stringify({ hoverBg, ui3: ignoredModal?.ui3 }),
+  );
+  await ev(`document.querySelector('.ssd-dp-igmodal .ssd-dp-modal-close')?.click()`);
+  await sleep(250);
+
   // 窄屏：场景/演员仍为行内分段，不被通用 .ssd-dp-tabs 四列 grid 拉满
   await send("Emulation.setDeviceMetricsOverride", {
     width: 390,
@@ -270,7 +374,11 @@ try {
         value: node.querySelector('.ssd-net-stat-value')?.textContent || '',
         sub: node.querySelector('.ssd-net-stat-sub')?.textContent || '',
       })),
-      legend: [...box.querySelectorAll('.ssd-net-legend-item')].map((node) => node.dataset.key),
+      legend: [...box.querySelectorAll('.ssd-net-legend-item')].map((node) => ({
+        key: node.dataset.key,
+        side: node.classList.contains('is-side'),
+      })),
+      barKeys: [...box.querySelectorAll('.ssd-net-bar .ssd-net-seg')].map((node) => node.dataset.key),
       badge: [...box.querySelectorAll('.ssd-net-badge')].map((node) => node.textContent || ''),
       hint: box.querySelector('.ssd-set-hint')?.textContent || '',
       stored: JSON.parse(localStorage.getItem('SSD:dp:network.v1') || '{}'),
@@ -283,14 +391,28 @@ try {
   );
   assert("网络状态指标卡改为「失败率」", failCard?.label === "失败率", JSON.stringify(failCard));
   assert(
-    "失败率展示近 7 轮上限与 x/y",
-    failCard?.sub.includes("最多 7 轮") && failCard?.sub.includes("1/2"),
+    "失败率副标只留 x/y 次失败，不带无意义上限文案",
+    failCard?.sub.includes("1/2 次失败") &&
+      !failCard.sub.includes("最多") &&
+      !failCard.sub.includes("轮"),
     JSON.stringify(failCard),
   );
-  const shareKeys = (net?.legend || []).filter((key) => key !== "server" && key !== "followPoll");
+  const shareKeys = (net?.legend || []).filter((item) => !item.side).map((item) => item.key);
   assert(
-    "累计热门不进入模块占比图例",
-    net?.legend && !net.legend.includes("popular") && shareKeys.length > 0,
+    "累计热门不进入模块占比图例与横条，只作为侧项展示",
+    net?.legend &&
+      !shareKeys.includes("popular") &&
+      !net?.barKeys?.includes("popular") &&
+      shareKeys.length > 0,
+    JSON.stringify({ legend: net?.legend, barKeys: net?.barKeys }),
+  );
+  const legendKeys = (net?.legend || []).map((item) => item.key);
+  const popularRow = (net?.legend || []).find((item) => item.key === "popular");
+  assert(
+    "累计热门侧项排在服务端 / 关注轮询下面",
+    popularRow?.side === true &&
+      legendKeys.indexOf("popular") > legendKeys.indexOf("server") &&
+      legendKeys.indexOf("popular") > legendKeys.indexOf("followPoll"),
     JSON.stringify(net?.legend),
   );
   assert(
@@ -298,7 +420,7 @@ try {
     net?.badge?.[0]?.includes(`${shareKeys.length} 个模块`),
     JSON.stringify(net?.badge),
   );
-  assert("网络状态 hint 说明近 7 次失败率", net?.hint?.includes("失败率=近 7 次刷新"), net?.hint);
+  assert("网络状态 hint 不再写近 7 次口径", net?.hint?.includes("失败率=失败请求占比"), net?.hint);
   assert(
     "刷新网页 / 切换设置页不新增 refresh rounds",
     net?.stored?.rounds?.length === 1 && net?.stored?.rounds?.[0]?.at === 1,

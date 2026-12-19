@@ -1122,41 +1122,53 @@
   justify-content: center;
   padding: 24px;
   background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(2px);
 }
 
 .ssd-dp-modal {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 760px;
-  max-width: 100%;
-  max-height: 86vh;
-  background: var(--ssd-panel);
+  width: min(760px, 100%);
+  max-height: min(86vh, 900px);
+  background: var(--ssd-sheet);
+  border: 1px solid var(--ssd-ui3);
   border-radius: 14px;
   box-shadow:
     0 1px 0 rgb(0 0 0 / 70%),
     0 20px 50px -12px rgb(0 0 0 / 75%);
 }
 
+/* 86vh 在移动端地址栏可见时会超出屏幕，支持 dvh 时改用动态视口高度（原版同口径） */
+@supports (height: 100dvh) {
+  .ssd-dp-modal {
+    max-height: min(86dvh, 900px);
+  }
+}
+
 .ssd-dp-modal-close {
   position: absolute;
-  top: 11px;
-  right: 13px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
+  top: 10px;
+  right: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 30px;
   padding: 0;
+  font-size: 0;
+  line-height: 0;
   color: #fff;
   cursor: pointer;
   background: rgb(20 20 20 / 70%);
-  border: 0;
+  border: 1px solid rgb(255 255 255 / 15%);
   border-radius: 8px;
 }
 
 .ssd-dp-modal-close:hover {
-  background: rgb(20 20 20 / 88%);
+  color: #fff;
+  background: var(--ssd-ui3);
 }
 
 .ssd-dp-modal-close svg {

@@ -12,6 +12,7 @@ import { tc } from "../../core/i18n";
 import { ageFromBirth, countryIso } from "../../domain/format";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
+import { MODAL_X_ICON } from "../icons";
 import type { IgnoredRow, ViewContext } from "./context";
 import { errorBox, loadingBox, stateBox } from "./shared";
 
@@ -244,9 +245,7 @@ function modalShell(label: string): {
   closeBtn.type = "button";
   closeBtn.title = tc("关闭", "Close");
   closeBtn.setAttribute("aria-label", tc("关闭", "Close"));
-  closeBtn.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
-    'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
+  closeBtn.innerHTML = MODAL_X_ICON;
   closeBtn.addEventListener("click", close);
   modal.appendChild(closeBtn);
 
