@@ -10,6 +10,7 @@
  * stale 时 adopt 服务端 id 集后重放本批；条数上限由服务端按 `at` 淘汰，
  * 它回传 `droppedKeys`，这里照着从本地删掉。
  */
+import { bootstrapIgnoreSnapshot } from "../api/bootstrap";
 import { metaMerge, metaQuery, type IgnoreIds } from "../api/meta";
 import { readJson, writeJson } from "./prefs-local";
 
@@ -488,7 +489,11 @@ export function bootstrapIgnore(): Promise<void> {
   if (booted !== null) return booted;
   booted = (async () => {
     try {
-      const peek = await metaQuery({ kind: "scenes", limit: 0 });
+      const snap = await bootstrapIgnoreSnapshot();
+      const peek =
+        snap !== null
+          ? { ok: true as const, rev: snap.rev, trimmed: snap.trimmed, ids: snap.ids }
+          : await metaQuery({ kind: "scenes", limit: 0 });
       if (peek.ok !== true) return;
       const serverRev = Number(peek.rev ?? 0);
       const trimmed = Number(peek.trimmed ?? 0) || 0;
@@ -514,9 +519,10 @@ export function bootstrapIgnore(): Promise<void> {
         saveLocal();
         return;
       }
-      const full = await metaQuery({ kind: "scenes", idsOnly: true });
-      if (full.ok !== true || full.ids === undefined) return;
-      adoptIgnoreIds(full.ids, serverRev, trimmed);
+      const ids =
+        snap !== null ? snap.ids : (await metaQuery({ kind: "scenes", idsOnly: true })).ids;
+      if (ids === undefined) return;
+      adoptIgnoreIds(ids, serverRev, trimmed);
       emitChanged();
     } catch {
       // 通道不可用：继续用本机 id 集；写入时 stale 会再对一次

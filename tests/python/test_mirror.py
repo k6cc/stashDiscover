@@ -178,6 +178,52 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(got["missing"], ["nope"])
         self.assertEqual(got["rev"], 1)
 
+    def test_mirror_get_returns_catalog_and_only_changed_chunks(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full")
+        SD.ingest(HOST, [scene("s1", "2026-12-10")], mode="full", scope="studios")
+        perf_cat = SD.do_chunk_get({"host": HOST, "scope": "perf"})["catalog"]
+        studios_cat = SD.do_chunk_get({"host": HOST, "scope": "studios"})["catalog"]
+        perf_hash = {m["key"]: m["hash"] for m in perf_cat["chunks"]}
+
+        got = SD.do_mirror_get({
+            "host": HOST,
+            "scopes": {"perf": {}, "studios": {m["key"]: m["hash"] for m in studios_cat["chunks"]}},
+        })
+        self.assertEqual(sorted(got["scopes"].keys()), ["perf", "studios"])
+        self.assertIn("2026-W50", got["scopes"]["perf"]["chunks"])
+        self.assertEqual(got["scopes"]["studios"]["chunks"], {})
+
+        reused = SD.do_mirror_get({
+            "host": HOST,
+            "scopes": {"perf": perf_hash, "studios": {}},
+        })
+        self.assertEqual(reused["scopes"]["perf"]["chunks"], {})
+        self.assertIn("2026-W50", reused["scopes"]["studios"]["chunks"])
+
+        missing = SD.do_mirror_get({"host": "no-such.test", "scopes": {"perf": {}}})
+        self.assertIsNone(missing["scopes"]["perf"]["catalog"])
+
+    def test_bootstrap_get_reads_all_meta_in_one_call(self):
+        SD.meta_save("prefs", 3, {"prefs": {"source": "https://javstash.org/graphql"}})
+        SD.meta_save("gender", 2, {"filter": ["FEMALE"]})
+        SD.meta_save("follow", 1, {"performers": {"p1": {"stashId": "p1"}}})
+        SD.meta_save("read", 4, {"marks": {"ep:s1": 123}})
+        SD.do_meta_merge({
+            "name": "ignore", "rev": 0,
+            "add": {"scenes": {"https://stashdb.org/graphql:s1": {"at": 10, "title": "x"}},
+                    "performers": {}},
+            "del": [],
+        })
+        out = SD.do_bootstrap_get({})["meta"]
+        self.assertEqual(out["prefs"]["rev"], 3)
+        self.assertEqual(out["prefs"]["data"]["prefs"]["source"], "https://javstash.org/graphql")
+        self.assertEqual(out["gender"]["data"]["filter"], ["FEMALE"])
+        self.assertEqual(out["follow"]["data"]["performers"]["p1"]["stashId"], "p1")
+        self.assertEqual(out["read"]["data"]["marks"]["ep:s1"], 123)
+        self.assertEqual(out["ignore"]["rev"], 1)
+        self.assertEqual(out["ignore"]["trimmed"], 0)
+        self.assertEqual(out["ignore"]["ids"]["scenes"]["https://stashdb.org/graphql"], ["s1"])
+
     def test_chunk_key_for_bad_date(self):
         SD.ingest(HOST, [scene("x", "")], mode="full")
         self.assertIn("0000-W00", [m["key"] for m in self.catalog()["chunks"]])

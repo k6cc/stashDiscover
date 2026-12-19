@@ -9,10 +9,9 @@
 import {
   confirmBackfill,
   deleteBackfill,
-  fetchBackfillHistory,
+  fetchBackfillCapsule,
   fetchBackfillList,
   fetchBackfillProgress,
-  fetchBackfillStatus,
   ignoreBackfill,
   pickBackfillImport,
   pushBackfill,
@@ -145,12 +144,12 @@ function errText(error: unknown): string {
 
 async function refreshData(): Promise<void> {
   try {
-    const [list, status, progress, history] = await Promise.all([
+    const [list, capsule, progress] = await Promise.all([
       fetchBackfillList(),
-      fetchBackfillStatus(),
+      fetchBackfillCapsule(),
       fetchBackfillProgress(),
-      fetchBackfillHistory(),
     ]);
+    const { status, history } = capsule;
     state.scenes = list.scenes ?? [];
     state.subs = list.subs ?? {};
     state.control = list.control ?? {};

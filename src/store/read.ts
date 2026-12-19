@@ -9,6 +9,7 @@
  * （不留合并写窗口，崩溃/关标签也不丢刚看过的场景），服务端 1.5 秒静默后批量
  * `meta_patch` 合并；失败静默、保留本机记录，等下一次触发再发（不弹提示）。
  */
+import { bootstrapMetaGet } from "../api/bootstrap";
 import { metaGet, metaPatch, metaPut } from "../api/meta";
 import { normalizeLookbackDays } from "../domain/settings-prefs";
 import { readPagePrefs } from "./page-prefs";
@@ -219,7 +220,7 @@ export function bootstrapRead(windowDays = READ_DEFAULT_WINDOW_DAYS): Promise<vo
       });
     }
     try {
-      const server = await metaGet<{ marks?: Record<string, number> }>("read");
+      const server = await bootstrapMetaGet<{ marks?: Record<string, number> }>("read");
       rev = server.rev;
       const serverMarks = marksOf(server.data);
       // 服务端还没裁过的旧记录不能原样接管：先按当前窗口 TTL 裁一遍，

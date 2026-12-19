@@ -364,6 +364,142 @@ export async function pull(
   };
 }
 
+interface MirrorScopePayload {
+  catalog?: Catalog | null;
+  chunks?: Record<string, Record<string, unknown>>;
+  missing?: string[];
+}
+
+export interface PullScopesOptions {
+  scopes?: Scope[];
+  /** true/对象：对应口径忽略本端哈希整份拉（首次没有本地 meta 或强制重建） */
+  full?: boolean | Partial<Record<Scope, boolean>>;
+}
+
+export interface PullScopesResult {
+  info: Partial<Record<Scope, PullInfo>>;
+  hasCatalog: Partial<Record<Scope, boolean>>;
+}
+
+/**
+ * 一次后端 op 拉多个口径的 catalog + 变化块（`mirror_get`），替代每口径
+ * catalog + keys 两三次串行 Python。`pull` 保留给旧调用/单测。
+ */
+export async function pullScopes(
+  deps: MirrorDeps,
+  host: string,
+  options: PullScopesOptions = {},
+): Promise<PullScopesResult> {
+  const scopes = (options.scopes ?? ["perf", "studios"]).map(normalizeScope);
+  const runOp = deps.runOp ?? runPluginOp;
+  const localMeta = new Map<Scope, DbRecord | null>();
+  const locals = new Map<Scope, Record<string, string>>();
+  const requested: Record<string, Record<string, string>> = {};
+  for (const scope of scopes) {
+    const local = await readMeta(deps, nsKey(host, scope));
+    localMeta.set(scope, local);
+    const hashes = (local?.chunks as Record<string, string> | undefined) ?? {};
+    locals.set(scope, hashes);
+    const wantFull =
+      typeof options.full === "boolean" ? options.full : options.full?.[scope] === true;
+    requested[scope] = wantFull || local === null ? {} : hashes;
+  }
+  const response = await runOp<{ scopes?: Record<string, MirrorScopePayload> }>({
+    mode: "mirror_get",
+    host,
+    scopes: requested,
+  });
+  const info: Partial<Record<Scope, PullInfo>> = {};
+  const hasCatalog: Partial<Record<Scope, boolean>> = {};
+  let wrote = false;
+
+  for (const scope of scopes) {
+    const ns = nsKey(host, scope);
+    const payload = response.scopes?.[scope];
+    const catalog = payload?.catalog ?? null;
+    hasCatalog[scope] = Boolean(catalog && Array.isArray(catalog.chunks));
+    if (!catalog || !Array.isArray(catalog.chunks)) {
+      info[scope] = {
+        host,
+        scope,
+        rev: 0,
+        changed: [],
+        removed: [],
+        bytes: 0,
+        rows: 0,
+        reused: true,
+        generatedAt: 0,
+      };
+      continue;
+    }
+    if (catalog.fm !== SYNC_FMT) {
+      throw new Error(`catalog 格式 ${catalog.fm} 与本端 ${SYNC_FMT} 不一致`);
+    }
+    const remote = new Map<string, CatalogChunk>();
+    let rows = 0;
+    let bytes = 0;
+    for (const chunk of catalog.chunks) {
+      if (!chunk?.key) continue;
+      remote.set(chunk.key, chunk);
+      rows += chunk.rows ?? 0;
+      bytes += chunk.bytes ?? 0;
+    }
+    const local = localMeta.get(scope) ?? null;
+    const localHashes = locals.get(scope) ?? {};
+    const wantFull =
+      typeof options.full === "boolean" ? options.full : options.full?.[scope] === true;
+    const needFull = wantFull || local === null;
+    const changed: string[] = [];
+    for (const [key, chunk] of remote) {
+      if (needFull || localHashes[key] !== chunk.hash) changed.push(key);
+    }
+    const removed = Object.keys(localHashes).filter((key) => !remote.has(key));
+    const generatedAt = catalogTime(catalog);
+    const hashes: Record<string, string> = {};
+    for (const [key, chunk] of remote) {
+      if (!changed.includes(key)) hashes[key] = chunk.hash;
+    }
+    if (changed.length === 0 && removed.length === 0) {
+      await writeMeta(deps, ns, catalog, localHashes);
+      info[scope] = {
+        host,
+        scope,
+        rev: Number(catalog.rev ?? 0),
+        changed: [],
+        removed: [],
+        bytes,
+        rows,
+        reused: true,
+        generatedAt,
+      };
+      continue;
+    }
+    for (const key of removed) await deps.db.delete(ST_CHUNK, chunkKey(ns, key));
+    const chunks = payload?.chunks ?? {};
+    for (const key of changed) {
+      const chunk = chunks[key];
+      if (!chunk) continue;
+      await saveChunk(deps, ns, chunk);
+      hashes[key] = String(chunk.hash ?? remote.get(key)?.hash ?? "");
+    }
+    await writeMeta(deps, ns, catalog, hashes);
+    wrote = true;
+    info[scope] = {
+      host,
+      scope,
+      rev: Number(catalog.rev ?? 0),
+      changed,
+      removed,
+      bytes,
+      rows,
+      reused: false,
+      generatedAt,
+    };
+  }
+  if (wrote) await enforceCapacity(deps);
+  return { info, hasCatalog };
+}
+
 /** 把块拼成渲染结构：块内标签下标重映射到全局 tagDict，场景按日期倒序 */
 export async function assemble(
   deps: MirrorDeps,

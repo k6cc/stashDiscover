@@ -7,15 +7,16 @@
  */
 import { hostOf } from "../core/endpoints";
 import { AppError } from "../core/errors";
-import type { Assembled } from "../store/mirror";
+import type { Assembled, Scope } from "../store/mirror";
 import {
   assemble,
   getSharedDb,
   localInfo,
-  pull,
+  pullScopes,
   stats,
   type Catalog,
   type MirrorDeps,
+  type PullInfo,
 } from "../store/mirror";
 import { hydrateScenes, type SceneItem } from "../domain/scene";
 import { DEFAULT_MIRROR_WINDOW_DAYS, needsFullRefetch } from "../domain/window";
@@ -55,6 +56,12 @@ export interface DiscoverData {
   sources(): Promise<DiscoverSource[]>;
   /** 读本机镜像（不发任何请求）；没有镜像返回 null */
   load(host: string | null): Promise<Dataset | null>;
+  /** 同步某个口径的 catalog/变化块（10 秒内复用上一次结果，避免首屏重复拉） */
+  syncScope(
+    host: string | null,
+    scope: Scope,
+    options?: { full?: boolean; fresh?: boolean },
+  ): Promise<{ hasCatalog: boolean }>;
   /** 让服务端补一轮，再按指纹拉变化块 */
   refresh(
     host: string | null,
@@ -100,6 +107,7 @@ function skippedReason(reason: string): AppError {
 export function createMirrorData(): DiscoverData {
   let deps: MirrorDeps | null = null;
   let boxes: DiscoverSource[] | null = null;
+  const pulledAt = new Map<string, { at: number; hasCatalog: boolean }>();
 
   async function mirrorDeps(): Promise<MirrorDeps> {
     if (deps === null) {
@@ -170,23 +178,63 @@ export function createMirrorData(): DiscoverData {
     return result.catalog ?? null;
   }
 
+  async function syncScopes(
+    target: string,
+    scopes: Scope[],
+    full: boolean,
+    fresh: boolean,
+  ): Promise<{
+    info: Partial<Record<Scope, PullInfo>>;
+    hasCatalog: Partial<Record<Scope, boolean>>;
+  }> {
+    const cacheKeyOf = (scope: Scope): string => `${target}|${scope}`;
+    if (!fresh && !full) {
+      const rows = scopes.map((scope) => pulledAt.get(cacheKeyOf(scope)));
+      if (rows.every((row) => row !== undefined && Date.now() - row.at < 10_000)) {
+        const hasCatalog: Partial<Record<Scope, boolean>> = {};
+        for (const scope of scopes) {
+          hasCatalog[scope] = pulledAt.get(cacheKeyOf(scope))?.hasCatalog === true;
+        }
+        return { info: {}, hasCatalog };
+      }
+    }
+    const local = await mirrorDeps();
+    const result = await pullScopes(local, target, { scopes, full });
+    for (const scope of scopes) {
+      pulledAt.set(cacheKeyOf(scope), {
+        at: Date.now(),
+        hasCatalog: result.hasCatalog[scope] === true,
+      });
+    }
+    return result;
+  }
+
   return {
     sources: readSources,
+
+    async syncScope(host, scope, options = {}) {
+      const target = host ?? (await pickHost());
+      if (target === null) return { hasCatalog: false };
+      const result = await syncScopes(
+        target,
+        [scope],
+        options.full === true,
+        options.fresh === true,
+      );
+      return { hasCatalog: result.hasCatalog[scope] === true };
+    },
 
     async load(host) {
       const target = host ?? (await pickHost());
       if (target === null) return null;
       // 打开页面 = 先对一次 catalog 指纹再拉变化块（原版 readSyncScenes → SSD.sync.refresh）：
-      // 只发 chunk_get、按块哈希取差异，不发源站查询。别的设备或轮询刷新过镜像时，
+      // 只发 mirror_get、按块哈希取差异，不发源站查询。别的设备或轮询刷新过镜像时，
       // 这里打开就能跟上，不会像以前那样首屏一直显示上一次的旧镜像。
       // 服务端不可达 / 还没建镜像 → 退回纯本机拼装，并标 stale（页头照实说）。
       let stale = false;
       try {
-        const deps = await mirrorDeps();
-        await pull(deps, target, { scope: "perf" });
-        // 工作室块也要一起拉：工作室 tab 的分组、chips 与钻取全吃这份数据，
-        // 只拉 perf 会让工作室视图停在上一次（原版每次刷新会把两侧都读一遍）。
-        await pull(deps, target, { scope: "studios" });
+        const result = await syncScopes(target, ["perf", "studios"], false, true);
+        if (result.hasCatalog.perf !== true) stale = true;
       } catch {
         stale = true;
       }
@@ -257,7 +305,12 @@ export function createMirrorData(): DiscoverData {
     }
     if (row.ok === false) throw classifySourceError(String(row.error ?? ""));
 
-    const info = await pull(local, target, { full: catalog === null || options.force === true });
+    const full = catalog === null || options.force === true;
+    const pulled = await syncScopes(target, ["perf"], full, true);
+    const info = pulled.info.perf;
+    if (info === undefined || pulled.hasCatalog.perf !== true) {
+      throw new AppError("source", "镜像生成失败");
+    }
     const dataset = await readLocal(target, false);
     const items = dataset?.items ?? [];
     return {

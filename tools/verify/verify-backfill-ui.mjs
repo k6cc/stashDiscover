@@ -120,7 +120,9 @@ const mockScript = `(() => {
     const mode = a && typeof a.mode === "string" ? a.mode : "";
     if (mode.startsWith("backfill_")) {
       const reply = (obj) => new Response(JSON.stringify({ data: { runPluginOperation: obj } }), { status: 200, headers: { "Content-Type": "application/json" } });
-      if (mode === "backfill_status") return reply({ ok: true, counts, capsule: { sub: 2, dl: 1, warn: false }, control, pipeline: "self" });
+      const statusObj = { ok: true, counts, capsule: { sub: 2, dl: 1, warn: false }, control, pipeline: "self" };
+      if (mode === "backfill_capsule") return reply({ ok: true, status: statusObj, history });
+      if (mode === "backfill_status") return reply(statusObj);
       if (mode === "backfill_list") return reply({ ok: true, scenes, subs: {}, control });
       if (mode === "backfill_progress") return reply({ ok: true, torrents: progress, conn: { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
       if (mode === "backfill_history") return reply(history);

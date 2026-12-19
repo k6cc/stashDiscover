@@ -10,12 +10,7 @@ import { initPlugin } from "../../api/maintenance";
 import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
-import {
-  fetchBackfillHistory,
-  fetchBackfillList,
-  fetchBackfillStatus,
-  subscribeBackfill,
-} from "../../api/backfill";
+import { fetchBackfillCapsule, fetchBackfillList, subscribeBackfill } from "../../api/backfill";
 import { backfillBadgeText, pendingCapsule, pickBackfillBadge } from "../../domain/backfill";
 import { readSettings } from "../../api/settings";
 import {
@@ -270,6 +265,8 @@ export interface ShellHandle {
   destroy(): void;
   setView(view: ViewId): void;
   getView(): ViewId;
+  /** 跨导航 keep-alive：切走时摘出 DOM 置 false（暂停轮询/巡检），回来挂回置 true */
+  setActive(active: boolean): void;
 }
 
 interface ShellState {
@@ -728,6 +725,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     pipeline: "",
   };
   let bfCapTimer = 0;
+  let bfCapLastAt = 0;
+  let active = true;
 
   function fitBackfillCapsule(): void {
     if (!backfillEnabled) {
@@ -829,8 +828,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   async function refreshBackfillCapsule(): Promise<void> {
     if (!discoverPageEnabled()) return;
+    bfCapLastAt = Date.now();
     try {
-      const [status, history] = await Promise.all([fetchBackfillStatus(), fetchBackfillHistory()]);
+      const { status, history } = await fetchBackfillCapsule();
       const enabled = status.control?.enabled !== false;
       if (backfillEnabled !== enabled) {
         cacheBackfillEnabled(enabled);
@@ -861,20 +861,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  function startBackfillCapsulePoll(): void {
+  function startBackfillCapsulePoll(immediate = true): void {
     window.clearInterval(bfCapTimer);
+    if (!active) return;
     bfCapTimer = window.setInterval(() => {
-      if (document.visibilityState === "hidden") return;
+      if (!active || document.visibilityState === "hidden") return;
       void refreshBackfillCapsule();
     }, 15000);
-    if (document.visibilityState !== "hidden") void refreshBackfillCapsule();
+    const due = Date.now() - bfCapLastAt >= 15000;
+    if (active && document.visibilityState !== "hidden" && (immediate || due)) {
+      void refreshBackfillCapsule();
+    }
   }
 
   window.addEventListener("resize", () => {
-    if (backfillEnabled) fitBackfillCapsule();
+    if (active && backfillEnabled) fitBackfillCapsule();
   });
   window.addEventListener("ssd:backfill-changed", () => {
-    if (backfillEnabled) void refreshBackfillCapsule();
+    if (active && backfillEnabled) void refreshBackfillCapsule();
   });
 
   // ── 视图上下文 ──────────────────────────────────────────────────────────
@@ -4665,6 +4669,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   // 角标轮询刷新了镜像：重读本机镜像（不再发源站查询），未读与页头时间一起更新
   const onPollUpdate = (event: Event): void => {
+    if (!active) return;
     const detail = (event as CustomEvent<{ genAt?: number }>).detail;
     const genAt = Number(detail?.genAt ?? 0);
     if (!Number.isFinite(genAt) || genAt <= state.pollGenAt) return;
@@ -4715,19 +4720,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   let seenSearch = location.search;
   startBackfillCapsulePoll();
   const poll = window.setInterval(() => {
-    if (location.search === seenSearch) return;
+    if (!active || location.search === seenSearch) return;
     seenSearch = location.search;
     const next = viewFromSearch(seenSearch);
     if (next !== null && next !== state.view) setView(next);
   }, LOCATION_POLL_MS);
 
   const clock = window.setInterval(() => {
-    if (state.refreshing || state.booting) return;
+    if (!active || state.refreshing || state.booting) return;
     renderHeaderAndToolbar();
   }, CLOCK_TICK_MS);
 
   const onEscape = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape") return;
+    if (!active || event.key !== "Escape") return;
     if (picker.isOn()) {
       picker.setOn(false);
       return;
@@ -4753,6 +4758,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   return {
     setView,
     getView: () => state.view,
+    setActive: (next: boolean) => {
+      if (active === next) return;
+      active = next;
+      setDiscoverActive(active);
+      if (!active) {
+        window.clearInterval(bfCapTimer);
+        bfCapTimer = 0;
+        return;
+      }
+      // 回来先对齐当前 URL（角标直达关注带 ?view=follow），不重建状态，也不重新取数
+      seenSearch = location.search;
+      const wanted = viewFromSearch(seenSearch);
+      if (wanted !== null && wanted !== state.view) setView(wanted);
+      startBackfillCapsulePoll(false);
+      renderHeaderAndToolbar();
+    },
     destroy: () => {
       window.clearInterval(poll);
       window.clearInterval(clock);

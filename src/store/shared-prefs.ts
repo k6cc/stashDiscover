@@ -17,6 +17,7 @@
  * 角标位置、总览与列表上限、总览模块、每页 / 排序 / 视图模式都是「这台设备的看法」，
  * 搬过去只会打乱另一端的布局；性别偏好归 meta-gender.json，两头写必然打架。
  */
+import { bootstrapMetaGet } from "../api/bootstrap";
 import { metaGet, metaPut, type MetaWriteResult } from "../api/meta";
 import { tc } from "../core/i18n";
 import { notifyMuted, setNotifyMuted } from "../ui/nav-badge";
@@ -313,7 +314,7 @@ async function flush(attempt: number): Promise<void> {
 export function syncSharedPrefs(force = false): Promise<boolean> {
   if (ready !== null && !force) return ready;
   ready = (async () => {
-    const record = await metaGet<unknown>("prefs");
+    const record = await (force ? metaGet<unknown>("prefs") : bootstrapMetaGet<unknown>("prefs"));
     rev = record.rev;
     const data = record.data;
     const hasServer =

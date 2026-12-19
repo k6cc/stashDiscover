@@ -71,6 +71,16 @@ export function fetchBackfillHistory(): Promise<BackfillHistoryResult> {
   return runPluginOp<BackfillHistoryResult>({ mode: "backfill_history" });
 }
 
+export interface BackfillCapsuleResult {
+  status: BackfillStatusResult;
+  history: BackfillHistoryResult;
+}
+
+/** 胶囊轮询：status + history 一次请求，少启一个 Python */
+export function fetchBackfillCapsule(): Promise<BackfillCapsuleResult> {
+  return runPluginOp<BackfillCapsuleResult>({ mode: "backfill_capsule" });
+}
+
 export function scanBackfillImport(page = 1, perPage = 100): Promise<ImportScanResult> {
   return runPluginOp<ImportScanResult>({ mode: "backfill_import_scan", page, perPage });
 }

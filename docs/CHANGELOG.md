@@ -675,6 +675,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第八十九轮：发现页跨导航缓存与启动 Python 调用合并
+
+- **跨导航 keep-alive**：`entry/index.ts` 持有模块级页面会话（`.ssd-dp-page` host + `ShellHandle`），路由卸载只把它从 DOM 摘出并 `setActive(false)`，回到发现页原样挂回并 `setActive(true)`，不重新 `mountShell` / `boot()`；收到 `ssd:discover-disabled` 才 `destroy` 并释放。`shell.ts` 新增 `setActive`（暂停/恢复胶囊轮询、URL 巡检、时钟与 Esc；重挂时对齐 URL view、按 15s 间隔刷新胶囊），未激活时忽略 `POLL_EVENT` / resize / backfill-changed。实测 `/scenes` 切走再回 `?view=follow`：DOM 节点同一实例、`opsDelta=[]`。
+- **持久化状态首读合并**：后端新增 `bootstrap_get` 一次返回 prefs / gender / follow / read 完整 meta + ignore `{rev, trimmed, ids}`；前端新增 `src/api/bootstrap.ts`（`primeBootstrap()` 入口启动预热、按 name 一次性消费，未预热/失败/已消费回退实时 `meta_get`/`meta_query`）；`shared-prefs.ts`、`gender.ts`、`follow.ts`、`read.ts`、`ignore.ts` 首读接入，stale/重试路径仍走实时接口；`loadFollow` 增加并发 in-flight 去重。
+- **启动竞争与补档胶囊**：入口当前已在发现页时跳过 `startFollowPoll()`（发现页自己算未读并同步角标，避免与 shell 并发重复拉 follow/mirror）；补档新增 `backfill_capsule` 一次返回 status + history，shell 胶囊轮询与补档视图首刷改用 `fetchBackfillCapsule`（`verify-backfill-ui.mjs` / `shot-backfill-ui.mjs` mock 同步补 `backfill_capsule`）。
+- **镜像批量拉取**：后端新增 `mirror_get`（按传入的各口径本地哈希表一次返回 catalog + 缺失/变更块）；`store/mirror.ts` 新增 `pullScopes`（保留 `pull` 不变），`mirror-data.ts` 的 `load` / `refreshTarget` 与 `view-data.ts` 的 `studios` 改走批量接口，并加 10 秒结果复用避免首屏 `load` 后 `studios` 重复拉；`DiscoverData` 新增 `syncScope`。
+- 测试与验证：新增 Python `mirror_get` / `bootstrap_get` / `backfill_capsule` 用例与前端 `pullScopes` 单测；ruff、Python 98 单测、typecheck / lint / format:check / build、前端 46 文件 379 单测全绿；部署 9999 后无头 Chrome 实测冷启动仅 6 个 plugin op（`bootstrap_get` / `backfill_capsule` / `mirror_get` 各 1，另 3 个来自仍启用的原版 SceneBackfill 的 `badge` / `worker` 与 3s 自动守护 `backfill_worker`），热重载同样 6 个，较改前约 16–20 个、9 次 `chunk_get` 明显减少；`verify-backfill-ui.mjs` 32 项全 PASS。施工清单 `docs/dev/keepalive-bootstrap-1220.md`。未改版本号、未 push。
+
 ### 第八十八轮：下载器分类统一到补档推送设置
 
 - **删除插件设置页 `Downloader Category`**：`src/plugin/stashDiscover.yml` 删除 `downloaderCategory` 项；`src/core/settings.ts` 从 `Settings` / `STRING_KEYS` / `DEFAULT_SETTINGS` 移除；`conn-test.ts` 与相关单测同步移除；旧 `config.yml` 残留键被 `normalizeSettings` 忽略。

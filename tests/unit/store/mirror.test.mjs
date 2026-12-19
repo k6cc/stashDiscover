@@ -14,6 +14,7 @@ import {
   localInfo,
   nsKey,
   pull,
+  pullScopes,
   stats,
 } from "../../../src/store/mirror";
 
@@ -65,6 +66,20 @@ function fakeBackend() {
       const out = {};
       for (const key of args.keys) if (state.chunks[key]) out[key] = state.chunks[key];
       return { chunks: out, missing: args.keys.filter((key) => !state.chunks[key]) };
+    }
+    if (args.mode === "mirror_get") {
+      const scopes = {};
+      for (const [scope, have] of Object.entries(args.scopes ?? {})) {
+        const catalog = { ...state.catalog, scope };
+        const chunks = {};
+        for (const item of catalog.chunks) {
+          if (String(have?.[item.key] ?? "") !== item.hash && state.chunks[item.key]) {
+            chunks[item.key] = state.chunks[item.key];
+          }
+        }
+        scopes[scope] = { catalog, chunks };
+      }
+      return { scopes };
     }
     return {};
   };
@@ -164,6 +179,23 @@ describe("镜像首建与拼装", () => {
     const { state, runOp } = fakeBackend();
     state.catalog.fm = 99;
     await expect(pull({ db, runOp }, HOST)).rejects.toThrow(/格式/);
+  });
+
+  it("pullScopes：一次 mirror_get 拉多口径，按本端哈希跳过未变块", async () => {
+    const db = memoryDb();
+    const { state, runOp } = fakeBackend();
+    seed(state, [{ key: "2026-W50", chunk: chunkOf("2026-W50", [scene("a1", "2026-12-10")]) }]);
+    const first = await pullScopes({ db, runOp }, HOST, { scopes: ["perf", "studios"] });
+    expect(first.hasCatalog).toMatchObject({ perf: true, studios: true });
+    expect(state.calls.map((call) => call.mode)).toEqual(["mirror_get"]);
+    expect(first.info.perf.changed).toEqual(["2026-W50"]);
+    expect((await assemble({ db, runOp }, HOST)).scenes.map((s) => s.id)).toEqual(["a1"]);
+
+    state.calls.length = 0;
+    const second = await pullScopes({ db, runOp }, HOST, { scopes: ["perf"] });
+    expect(second.info.perf.reused).toBe(true);
+    expect(second.info.perf.changed).toEqual([]);
+    expect(state.calls).toHaveLength(1);
   });
 });
 

@@ -34,14 +34,7 @@ import { scenePassesGender } from "../../domain/gender";
 import { rankScenes } from "../../domain/rank";
 import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
 import { addDays } from "../../domain/window";
-import {
-  assemble,
-  type Catalog,
-  getSharedDb,
-  localInfo,
-  type MirrorDeps,
-  pull,
-} from "../../store/mirror";
+import { assemble, getSharedDb, localInfo, type MirrorDeps } from "../../store/mirror";
 
 /** 工作室镜像多久算旧（旧实现 6 小时） */
 export const STUDIO_REFRESH_MS = 6 * 60 * 60 * 1000;
@@ -331,23 +324,17 @@ export function createViewData(): ViewData {
       const box = await boxOf(host);
       const local = await mirrorDeps();
       const scope = "studios";
-      const catalog =
-        (
-          await runPluginOp<{ catalog?: Catalog | null }>({
-            mode: "chunk_get",
-            host: box.host,
-            scope,
-          })
-        ).catalog ?? null;
+      const synced = await mirror.syncScope(box.host, scope);
       const info = await localInfo(local, box.host, scope);
       const stale = info.generatedAt <= 0 || Date.now() - info.generatedAt > STUDIO_REFRESH_MS;
+      const needFull = options.force === true || !synced.hasCatalog;
 
-      if (options.force === true || catalog === null || stale) {
+      if (needFull || stale) {
         const result = await runPluginOp<SyncFetchResult>({
           mode: "sync_fetch",
           host: box.host,
           scope,
-          syncMode: catalog === null || options.force === true ? "full" : "incr",
+          syncMode: needFull ? "full" : "incr",
           windowDays: options.windowDays,
         });
         const row = result.sources?.[0];
@@ -361,7 +348,7 @@ export function createViewData(): ViewData {
           );
         }
         if (row.ok === false) throw new AppError("source", String(row.error ?? "工作室取数失败"));
-        await pull(local, box.host, { scope, full: catalog === null || options.force === true });
+        await mirror.syncScope(box.host, scope, { full: needFull, fresh: true });
       }
 
       const assembled = await assemble(local, box.host, scope);

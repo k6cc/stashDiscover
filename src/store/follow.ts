@@ -5,6 +5,7 @@
  *   { performers: { "<stashId>": { stashId, endpoint, name, image, localId, addedAt } } }
  * 写：先服务器成功、再落本地；stale（别的设备先改）→ 重新拉服务端那份并提示。
  */
+import { bootstrapMetaGet } from "../api/bootstrap";
 import { metaGet, metaPut } from "../api/meta";
 import { favoritePerformers } from "../api/stash";
 import { planImport } from "../domain/import-following";
@@ -65,14 +66,25 @@ export interface FollowSync {
   rev: number;
 }
 
+let loading: Promise<FollowSync> | null = null;
+
 /**
  * 首屏：服务端有就以服务端为准；服务端为空才把本机这份传上去（一次性迁移）。
  * 失败不抛给调用方：关注是增强功能，读不到就当空名单，别把页面顶成错误。
+ * 并发调用共享同一轮（入口轮询与页面启动同时触发时只发一次请求）。
  */
-export async function loadFollow(): Promise<FollowSync> {
+export function loadFollow(): Promise<FollowSync> {
+  if (loading !== null) return loading;
+  loading = loadFollowOnce().finally(() => {
+    loading = null;
+  });
+  return loading;
+}
+
+async function loadFollowOnce(): Promise<FollowSync> {
   const local = readFollowLocal();
   try {
-    const server = await metaGet<FollowStore>("follow");
+    const server = await bootstrapMetaGet<FollowStore>("follow");
     const serverStore =
       server.data !== null && typeof server.data === "object" && server.data.performers
         ? normalize(server.data)

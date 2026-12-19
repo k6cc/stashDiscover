@@ -8,6 +8,7 @@
  *   4. 发现页：原生菜单项 + 导航入口 + 路由壳（受 enableDiscoverPage 总闸控制）
  */
 import { NAV_ID, seedNavOnce } from "../api/nav";
+import { primeBootstrap } from "../api/bootstrap";
 import { runBackfillWorker } from "../api/backfill";
 import { getPluginApi, type PluginApi, type ReactLike } from "../api/plugin-api";
 import { readSettings } from "../api/settings";
@@ -29,7 +30,7 @@ import {
   notifyMuted,
   readCachedUnread,
 } from "../ui/nav-badge";
-import { mountShell } from "../ui/page/shell";
+import { mountShell, type ShellHandle } from "../ui/page/shell";
 import { createViewData } from "../ui/page/view-data";
 import { startPerformerTab } from "../ui/panel/performer";
 import { startStudioTab } from "../ui/panel/studio";
@@ -63,6 +64,9 @@ if (api === null) {
 }
 
 function start(pluginApi: PluginApi): void {
+  // 先把持久化元数据一次读齐（一个 Python）：各 store 首读直接消费快照
+  void primeBootstrap();
+
   // 主题令牌：把正文色采下来挂成 --ssd-*，主题切换时重算
   installThemeTokens();
 
@@ -84,7 +88,8 @@ function start(pluginApi: PluginApi): void {
   if (state.discoverEnabled) {
     registerDiscoverEntry(pluginApi);
     // 任意页面打开都检查关注；节流 6 小时，失败静默
-    void startFollowPoll();
+    // 当前已在发现页时不跑入口轮询：发现页自己会算未读并同步角标，避免并发重复拉取
+    if (!onDiscoverPath()) void startFollowPoll();
   }
   startSharedPrefs();
   refreshSettings(pluginApi);
@@ -171,6 +176,7 @@ function registerDiscoverEntry(pluginApi: PluginApi): void {
 
   patchMenuItemsCheckbox(pluginApi);
   patchNavBar(pluginApi, react);
+  installPageSessionGuard();
 
   try {
     pluginApi.register.route(NAV_PATH, createPage(react));
@@ -386,17 +392,53 @@ function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) 
   return DiscoverNavItem;
 }
 
-/** 路由壳：React 只负责挂载点，页面本身是手写 DOM（与详情页 tab 同一套写法） */
+/** 模块级会话：发现页改由 getView / 数据集缓存自己保留；离开路由只摘 DOM，不销毁 */
+let pageSession: { host: HTMLElement; shell: ShellHandle } | null = null;
+
+function onDiscoverPath(): boolean {
+  if (typeof location === "undefined") return false;
+  const path = location.pathname.replace(/\/+$/, "");
+  return path === NAV_PATH || path.startsWith(NAV_PATH + "/");
+}
+
+function disposePageSession(): void {
+  if (pageSession === null) return;
+  const { host, shell } = pageSession;
+  pageSession = null;
+  shell.destroy();
+  host.remove();
+}
+
+function installPageSessionGuard(): void {
+  window.addEventListener("ssd:discover-disabled", disposePageSession);
+}
+
+/** 路由壳：React 只负责挂载槽位；手写 DOM 的发现页跨导航 keep-alive */
 function createPage(react: ReactLike): () => unknown {
   function DiscoverPage(): unknown {
     const ref = react.useRef<HTMLElement | null>(null);
     react.useEffect(() => {
-      const host = ref.current;
-      if (!host) return undefined;
-      const shell = mountShell(host, { data: createViewData() });
-      return () => shell.destroy();
+      const slot = ref.current;
+      if (!slot) return undefined;
+      if (pageSession === null) {
+        const host = document.createElement("div");
+        host.className = "ssd-dp-page";
+        // 先入 DOM 再 mountShell：首屏宽度测量（胶囊/吸顶）需要真实布局
+        slot.appendChild(host);
+        const shell = mountShell(host, { data: createViewData() });
+        pageSession = { host, shell };
+      } else {
+        slot.appendChild(pageSession.host);
+      }
+      const session = pageSession;
+      session.shell.setActive(true);
+      return () => {
+        if (pageSession !== session) return;
+        session.shell.setActive(false);
+        if (session.host.parentElement === slot) slot.removeChild(session.host);
+      };
     }, []);
-    return react.createElement("div", { ref, className: "ssd-dp-page" });
+    return react.createElement("div", { ref, className: "ssd-dp-slot" });
   }
   return DiscoverPage;
 }
@@ -412,7 +454,7 @@ function refreshSettings(pluginApi: PluginApi): void {
       state.discoverEnabled = on;
       if (on) {
         registerDiscoverEntry(pluginApi);
-        void startFollowPoll();
+        if (!onDiscoverPath()) void startFollowPoll();
         return;
       }
       // 关总闸：导航项自己监听这个事件后会返回 null。设置可能在导航项挂载前就回来

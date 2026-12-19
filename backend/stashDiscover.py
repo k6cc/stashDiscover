@@ -997,11 +997,77 @@ def do_chunk_get(args, root=None):
             "missing": missing}
 
 
+def do_mirror_get(args, root=None):
+    """一次返回多个口径的 catalog + 与本端哈希不同的块（只启动一次 Python）。
+
+    args.scopes: {"perf": {key: hash}, "studios": {...}}；某 scope 传 {} 表示
+    本端没有该口径镜像，需要全量块。
+    """
+    host = str(_arg(args, "host", "") or "").strip()
+    if not host:
+        raise ValueError("missing host")
+    scopes = _arg(args, "scopes", None)
+    if not isinstance(scopes, dict) or not scopes:
+        raise ValueError("scopes must be an object")
+    out = {}
+    for raw_scope, have in scopes.items():
+        scope = _norm_scope(raw_scope)
+        d = _scope_dir(host, scope, root)
+        if not os.path.isfile(os.path.join(d, "catalog.json")):
+            out[scope] = {"catalog": None, "chunks": {}, "missing": []}
+            continue
+        cat = _load_catalog(d)
+        if not cat:
+            out[scope] = {"catalog": None, "chunks": {}, "missing": []}
+            continue
+        have_map = have if isinstance(have, dict) else {}
+        chunks, missing = {}, []
+        for item in cat.get("chunks") or []:
+            key = str(item.get("key") or "")
+            if not key:
+                continue
+            # 同哈希块复用本端缓存，不再回传
+            if str(have_map.get(key) or "") == str(item.get("hash") or ""):
+                continue
+            chunk = _read_chunk(d, key)
+            if chunk:
+                chunks[key] = chunk
+            else:
+                missing.append(key)
+        out[scope] = {"catalog": cat, "chunks": chunks, "missing": missing}
+    return {"host": host, "scopes": out}
+
+
 def do_meta_get(args, root=None):
     name = _norm_meta(_arg(args, "name", ""))
     doc = meta_load(name, root)
     return {"name": name, "rev": doc["rev"], "updatedAt": doc["updatedAt"],
             "data": doc["data"], "ids": _meta_ids(doc["data"])}
+
+
+def do_bootstrap_get(args, root=None):
+    """一次读完首屏需要的持久化状态，省掉 5 次独立 Python 启动。
+
+    prefs / gender / follow / read 返回完整 meta 记录；ignore 只回 id 集与
+    rev/trimmed（完整的 1 万条记录可能 4.7MB，管理页仍按 meta_query 分块读）。
+    """
+    out = {}
+    for name in ("prefs", "gender", "follow", "read"):
+        doc = meta_load(name, root)
+        out[name] = {
+            "rev": int(doc.get("rev") or 0),
+            "updatedAt": int(doc.get("updatedAt") or 0),
+            "data": doc.get("data"),
+        }
+    ign = meta_load("ignore", root)
+    idata = ign.get("data") if isinstance(ign.get("data"), dict) else {}
+    out["ignore"] = {
+        "rev": int(ign.get("rev") or 0),
+        "updatedAt": int(ign.get("updatedAt") or 0),
+        "trimmed": int(idata.get("trimmed") or 0),
+        "ids": _ignore_ids(idata),
+    }
+    return {"meta": out}
 
 
 @_serialized(_META_LOCK, "meta")
@@ -2508,7 +2574,9 @@ def do_whisparr_push(args, root=None):
 OP_HANDLERS = {
     "sync_put": do_sync_put,
     "chunk_get": do_chunk_get,
+    "mirror_get": do_mirror_get,
     "meta_get": do_meta_get,
+    "bootstrap_get": do_bootstrap_get,
     "meta_put": do_meta_put,
     "meta_patch": do_meta_patch,
     "meta_merge": do_meta_merge,

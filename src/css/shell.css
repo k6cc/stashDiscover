@@ -1,6 +1,11 @@
 /* 发现页外壳：页头 / 一级 tab 条 / 内容容器，以及详情页注入 tab 的最小样式。
    页头与筛选行的样式在 header.css / toolbar.css，行式列表在 list.css。 */
 
+/* React 路由槽位只负责挂载，实际发现页 .ssd-dp-page 跨导航保留 */
+.ssd-dp-slot {
+  display: contents;
+}
+
 .ssd-dp-page,
 .ssd-dp-page *,
 .ssd-dp-page *::before,

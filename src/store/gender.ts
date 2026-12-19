@@ -5,6 +5,7 @@
  * 读：服务端有合法项就以服务端为准并回写本地；服务端为空才把本地当前值上传做一次性迁移。
  * 写：先服务端成功、再由调用方落本地；stale（别的设备先改）返回服务端最新值让调用方采用。
  */
+import { bootstrapMetaGet } from "../api/bootstrap";
 import { metaGet, metaPut } from "../api/meta";
 import { isGender, normalizeGenders } from "../domain/gender";
 import { readPagePrefs, writePagePrefs } from "./page-prefs";
@@ -52,8 +53,10 @@ function adoptLocal(next: string[]): boolean {
   return before !== next.join(",");
 }
 
-async function pullServer(): Promise<string[] | null> {
-  const server = await metaGet<{ filter?: unknown }>("gender");
+async function pullServer(fresh = false): Promise<string[] | null> {
+  const server = await (fresh
+    ? metaGet<{ filter?: unknown }>("gender")
+    : bootstrapMetaGet<{ filter?: unknown }>("gender"));
   rev = Number(server.rev ?? 0);
   const next = serverFilter(server.data);
   return next.length > 0 ? next : null;
@@ -66,7 +69,7 @@ async function pullServer(): Promise<string[] | null> {
 export function syncGender(force = false): Promise<boolean> {
   if (ready !== null && !force) return ready;
   const request = (async (): Promise<boolean> => {
-    const next = await pullServer();
+    const next = await pullServer(force);
     if (next !== null) return adoptLocal(next);
     const write = await metaPut("gender", rev, { filter: localGenders() });
     if (write.ok) {
@@ -74,7 +77,7 @@ export function syncGender(force = false): Promise<boolean> {
       return false;
     }
     if (write.stale === true) {
-      const fresh = await pullServer();
+      const fresh = await pullServer(true);
       return fresh !== null ? adoptLocal(fresh) : false;
     }
     return false;
@@ -94,7 +97,7 @@ export async function saveGenders(next: readonly string[]): Promise<GenderSaveRe
     }
     if (write.stale === true) {
       try {
-        const fresh = await pullServer();
+        const fresh = await pullServer(true);
         return { ok: false, stale: true, genders: fresh ?? localGenders() };
       } catch (error) {
         return {

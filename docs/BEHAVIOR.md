@@ -813,7 +813,13 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - 卡片与列表样式沿用原 SB 设计，变量映射到 3.0 `--ssd-*` 令牌，作用域限定 `.ssd-bf` / `.ssd-bf-dialog`；卡片大小三档复用发现页 `csize` 偏好。
 - 记录页参照 Downloads Toolkit History：分段筛选（全部/已关联/已删除+计数）、日期分组（今天/昨天/近 7 天/月份）、每页 50 + 显示更多；已关联行打开 Stash 场景，已删除行「重新订阅」（已在订阅中则置灰提示）。
 
-### 22.6 与 SB 原版的已知有意差异
+### 22.6 跨导航缓存与启动调用合并
+
+- 发现页采用手写 DOM keep-alive：`entry/index.ts` 持有模块级会话，React 路由卸载只暂停并从 DOM 摘出 `.ssd-dp-page`，不销毁状态、数据集或 DOM；返回发现页直接挂回并恢复轮询/巡检，不重新 `boot()`。关闭发现页总闸（`ssd:discover-disabled`）时才销毁会话。
+- 首屏持久化状态（prefs / gender / follow / read / ignore id 集）由一次 `bootstrap_get` 预热，`src/api/bootstrap.ts` 按 name 一次性消费；未预热或已消费后回退 `meta_get`/`meta_query`，写冲突/重试不读快照。
+- 镜像按口径由 `mirror_get` 一次取 catalog + 变化块（`store/mirror.ts::pullScopes`），首屏 `load` 结果在 10 秒内供 `studios` 复用；补档胶囊由 `backfill_capsule` 一次返回 status + history；当前已在发现页时入口不启动关注轮询。
+
+### 22.7 与 SB 原版的已知有意差异
 
 - SB 原「搁置 / parked」tab 删除；库里无文件场景改由「订阅」页「导入」手动导入；原「待处理」更名「订阅」；「记录」为新增（仅终态）；发现页胶囊对齐原统计栏口径并压缩为三组（待推送/待判断/待搜索、下载中、已关联），已关联沿用看记录后清零；「记录」子 tab 无原版对应批量动作，故不提供多选。
 - 补档子 tab 改用发现页同款分段胶囊与子 tab 计数；补档页显示发现页工具栏（搜索 / 网格列表 / 卡片大小 / 多选）；补档卡片、列表与点击弹窗沿用 SB 设计，但主题变量改为映射 3.0 `--ssd-*` 令牌（不引入 SB 的 `--sb-*` 采样脚本），作用域限定 `.ssd-bf` / `.ssd-bf-dialog`，可与独立 SB 插件互不干扰。

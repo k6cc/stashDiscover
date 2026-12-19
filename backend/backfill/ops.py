@@ -358,6 +358,11 @@ def do_resubscribe(ctx):
     raise RuntimeError("resubscribe: snapshot lacks host/remoteId and sceneId")
 
 
+def do_capsule(ctx):
+    """胶囊轮询：status + history 合并成一次调用，少启一次 Python。"""
+    return {"status": do_status(ctx), "history": do_history(ctx)}
+
+
 def do_history(ctx):
     items = history.load_history(ctx)
     items.sort(key=lambda row: int(row.get("at") or 0), reverse=True)
@@ -395,6 +400,7 @@ def _wrap_progress(ctx):
 
 HANDLERS = {
     "status": do_status,
+    "capsule": do_capsule,
     "list": do_list,
     "import_scan": do_import_scan,
     "import": do_import_pick,
