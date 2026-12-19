@@ -5,7 +5,12 @@
  * 所有写入都通过外壳的 `onSettings`（或入库偏好自己保存），写完后不刷新页面即可生效。
  */
 
-import { fetchBackfillList, saveBackfillControl } from "../../api/backfill";
+import {
+  type BackfillSelfTestResult,
+  fetchBackfillList,
+  runBackfillSelfTest,
+  saveBackfillControl,
+} from "../../api/backfill";
 import { readSettings } from "../../api/settings";
 import { type CheckItem, connectionTest } from "../../api/conn-test";
 import { boxBrandName } from "../../core/endpoints";
@@ -54,6 +59,7 @@ import {
   switchToggle,
 } from "./common";
 import { openLookbackDialog } from "./lookback-dialog";
+import { networkStatusBox } from "./network-status";
 
 const MODULE_META: Record<OverviewModule, { zh: string; en: string; icon: string }> = {
   actors: { zh: "有新发布的演员", en: "Performers with releases", icon: ICONS.star },
@@ -878,7 +884,7 @@ function badgeBox(ctx: ViewContext): HTMLElement {
   return box;
 }
 
-/** 总览与列表上限 */
+/** 总览与列表上限（弹窗内容） */
 function capsBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
   for (const item of CAP_LABELS) {
@@ -905,11 +911,129 @@ function capsBox(ctx: ViewContext): HTMLElement {
   return box;
 }
 
+/** 通用设置弹窗基座：与入库字段弹窗同视觉（520 宽 / 14 圆角 / 18 内边距）。 */
+function showSettingsPanelDialog(
+  titleZh: string,
+  titleEn: string,
+  subtitleZh: string,
+  subtitleEn: string,
+  mount: (content: HTMLElement) => void,
+): void {
+  const title = tc(titleZh, titleEn);
+  const body = el("div", "ssd-set-panel");
+  const heading = el("h3", "ssd-set-fields-h");
+  heading.textContent = title;
+  const sub = el("div", "ssd-set-fields-sub");
+  sub.textContent = tc(subtitleZh, subtitleEn);
+  const content = el("div", "ssd-set-panel-body");
+  const foot = el("div", "ssd-set-fieldsfoot");
+  let dialog: ReturnType<typeof openDialog> | null = null;
+  const done = actionButton({
+    label: tc("完成", "Done"),
+    primary: true,
+    onClick: () => dialog?.close(),
+  });
+  foot.appendChild(done);
+  body.append(heading, sub, content, foot);
+  dialog = openDialog({
+    label: title,
+    body,
+    className: "ssd-set-panel-modal",
+  });
+  mount(content);
+}
+
+/** 带实时重绘的设置弹窗（上限 / 总览模块）：连续改动使用弹窗内最新快照。 */
+function openLiveSettingsPanelDialog(
+  ctx: ViewContext,
+  titleZh: string,
+  titleEn: string,
+  build: (dialogCtx: ViewContext) => HTMLElement,
+): void {
+  const settings = {
+    ...ctx.settings,
+    caps: { ...ctx.settings.caps },
+    overview: ctx.settings.overview,
+  };
+  let refresh: () => void = () => {};
+  const localCtx: ViewContext = {
+    ...ctx,
+    settings,
+    onSettings: (patch) => {
+      if (patch.caps !== undefined) settings.caps = { ...settings.caps, ...patch.caps };
+      if (patch.overview !== undefined) settings.overview = patch.overview;
+      ctx.onSettings(patch);
+      refresh();
+    },
+  };
+  showSettingsPanelDialog(
+    titleZh,
+    titleEn,
+    "修改即时保存，关闭弹窗后继续浏览。",
+    "Changes save immediately; close when done.",
+    (content) => {
+      refresh = () => {
+        closeSettingSelect();
+        content.replaceChildren(build(localCtx));
+      };
+      refresh();
+    },
+  );
+}
+
+function capsModule(ctx: ViewContext): HTMLElement {
+  const box = settingBox();
+  const row = settingRow(tc("显示数量上限", "Display limits"));
+  const values = CAP_LABELS.map((item) => ctx.settings.caps[item.key]);
+  const summary = el("span", "ssd-set-modsummary");
+  summary.textContent = tc(`当前 ${values.join(" / ")}`, `Current ${values.join(" / ")}`);
+  row.control.append(
+    summary,
+    actionButton({
+      label: tc("设置", "Configure"),
+      icon: ICONS.settings,
+      onClick: () => {
+        openLiveSettingsPanelDialog(ctx, "总览与列表上限", "Overview and list limits", capsBox);
+      },
+    }),
+  );
+  box.appendChild(row.row);
+  return box;
+}
+
+function overviewModule(ctx: ViewContext): HTMLElement {
+  const box = settingBox();
+  const layout = ctx.settings.overview;
+  const enabledCount = layout.order.filter((id) => layout.enabled[id] !== false).length;
+  const row = settingRow(tc("模块开关、顺序与行数", "Modules, order and rows"));
+  const summary = el("span", "ssd-set-modsummary");
+  summary.textContent = tc(
+    `已启用 ${enabledCount}/${layout.order.length}`,
+    `${enabledCount}/${layout.order.length} enabled`,
+  );
+  row.control.append(
+    summary,
+    actionButton({
+      label: tc("管理", "Manage"),
+      icon: ICONS.overview,
+      onClick: () => {
+        openLiveSettingsPanelDialog(ctx, "总览模块", "Overview modules", overviewBox);
+      },
+    }),
+  );
+  box.appendChild(row.row);
+  return box;
+}
+
 function testRowNode(item: CheckItem): HTMLElement {
   const state = item.state ?? (item.ok ? "ok" : "bad");
   const row = el("div", "ssd-test-row is-" + state);
   row.dataset.testKey = item.key;
-  const mark = el("span", "ssd-test-mark", state === "skip" ? "–" : state === "ok" ? "✓" : "✗");
+  const mark = el(
+    "span",
+    "ssd-test-mark",
+    state === "skip" ? "–" : state === "ok" ? "✓" : state === "unknown" ? "?" : "✗",
+  );
   const body = el("div", "ssd-test-body");
   const name = el("div", "ssd-test-name");
   name.textContent = item.label;
@@ -1021,6 +1145,29 @@ function backfillBox(): HTMLElement {
   return box;
 }
 
+/** 补档入口：只显示一行按钮，弹窗内保留原控制区 */
+function backfillModule(): HTMLElement {
+  const box = settingBox();
+  const row = settingRow(tc("自动化开关与限额", "Automation switches and limits"));
+  row.control.appendChild(
+    actionButton({
+      label: tc("配置", "Configure"),
+      icon: ICONS.backfill,
+      onClick: () => {
+        showSettingsPanelDialog(
+          "补档",
+          "Backfill",
+          "配置自动搜索 / 自动推送 / 自动关联与限额。",
+          "Configure auto search, auto push, auto link and limits.",
+          (content) => content.appendChild(backfillBox()),
+        );
+      },
+    }),
+  );
+  box.appendChild(row.row);
+  return box;
+}
+
 function testBox(): HTMLElement {
   const box = settingBox();
   const out = el("div", "ssd-set-tests");
@@ -1041,6 +1188,108 @@ function testBox(): HTMLElement {
       ),
     ),
   );
+  return box;
+}
+
+const SELF_CHECK_TTL_MS = 60_000;
+let selfCheckCache: { result: BackfillSelfTestResult; at: number } | null = null;
+let selfCheckInFlight: Promise<BackfillSelfTestResult> | null = null;
+
+function selfCheckState(item: CheckItem): "ok" | "bad" | "unknown" | "skip" {
+  return item.state ?? (item.ok ? "ok" : "bad");
+}
+
+function loadBackfillSelfCheck(force = false): Promise<BackfillSelfTestResult> {
+  if (!force && selfCheckCache !== null && Date.now() - selfCheckCache.at < SELF_CHECK_TTL_MS) {
+    return Promise.resolve(selfCheckCache.result);
+  }
+  if (selfCheckInFlight !== null) return selfCheckInFlight;
+  const request = runBackfillSelfTest()
+    .then((result) => {
+      selfCheckCache = { result, at: Date.now() };
+      return result;
+    })
+    .finally(() => {
+      if (selfCheckInFlight === request) selfCheckInFlight = null;
+    });
+  selfCheckInFlight = request;
+  return request;
+}
+
+function selfCheckBox(): HTMLElement {
+  const box = settingBox("ssd-set-self");
+  const row = settingRow(tc("后端依赖与配置", "Backend dependencies & config"));
+  const status = el("div", "ssd-set-self-status is-wait");
+  const out = el("div", "ssd-set-tests");
+  let busy = false;
+  let runSelfCheck: (force?: boolean) => Promise<void> = async () => {};
+
+  const run = actionButton({
+    label: tc("重新检测", "Re-check"),
+    icon: ICONS.refresh,
+    onClick: () => {
+      if (!busy) void runSelfCheck(true);
+    },
+  });
+  row.control.appendChild(run);
+  box.append(row.row, status, out);
+
+  const paint = (result: BackfillSelfTestResult): void => {
+    const checks = Array.isArray(result.checks) ? result.checks : [];
+    if (checks.length === 0) {
+      status.className = "ssd-set-self-status is-bad";
+      status.textContent = tc("自检没有返回任何项目", "Self-check returned no items");
+      out.replaceChildren();
+      return;
+    }
+    const bad = checks.filter((item) => selfCheckState(item) === "bad").length;
+    const unknown = checks.filter((item) => selfCheckState(item) === "unknown").length;
+    if (bad > 0) {
+      status.className = "ssd-set-self-status is-bad";
+      status.textContent =
+        tc(`${bad} 项需处理`, `${bad} need attention`) +
+        (unknown > 0 ? tc(` · ${unknown} 项无法判断`, ` · ${unknown} unknown`) : "");
+    } else if (unknown > 0) {
+      status.className = "ssd-set-self-status is-ok";
+      status.textContent = tc(`通过（${unknown} 项无法判断）`, `Passed (${unknown} unknown)`);
+    } else {
+      status.className = "ssd-set-self-status is-ok";
+      status.textContent = tc("全部通过", "All passed");
+    }
+    out.replaceChildren(...checks.map(testRowNode));
+  };
+
+  runSelfCheck = async (force = false): Promise<void> => {
+    if (busy) return;
+    busy = true;
+    run.disabled = true;
+    if (force) {
+      status.className = "ssd-set-self-status is-wait";
+      status.textContent = tc("检测中…", "Checking…");
+      out.replaceChildren();
+    }
+    try {
+      const result = await loadBackfillSelfCheck(force);
+      paint(result);
+    } catch (error) {
+      status.className = "ssd-set-self-status is-bad";
+      status.textContent = tc("自检失败：", "Self-check failed: ") + describeError(error);
+      out.replaceChildren();
+    } finally {
+      busy = false;
+      run.disabled = false;
+    }
+  };
+
+  box.appendChild(
+    hint(
+      tc(
+        "只读检查补档配置、目录、索引器与下载器；未知项表示本机无法判断，不等于失败。",
+        "Read-only checks for backfill config, folders, indexer and downloader; unknown means this machine cannot tell, not a failure.",
+      ),
+    ),
+  );
+  void runSelfCheck(false);
   return box;
 }
 
@@ -1125,16 +1374,22 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   wrap.appendChild(badgeBox(ctx));
 
   wrap.appendChild(sectionTitle(tc("总览与列表上限", "Overview and list limits")));
-  wrap.appendChild(capsBox(ctx));
+  wrap.appendChild(capsModule(ctx));
 
   wrap.appendChild(sectionTitle(tc("总览模块", "Overview modules")));
-  wrap.appendChild(overviewBox(ctx));
+  wrap.appendChild(overviewModule(ctx));
 
   wrap.appendChild(sectionTitle(tc("补档", "Backfill")));
-  wrap.appendChild(backfillBox());
+  wrap.appendChild(backfillModule());
 
   wrap.appendChild(sectionTitle(tc("连接测试", "Connection test")));
   wrap.appendChild(testBox());
+
+  wrap.appendChild(sectionTitle(tc("网络状态", "Network status")));
+  wrap.appendChild(networkStatusBox());
+
+  wrap.appendChild(sectionTitle(tc("SB 自检", "SB self-check")));
+  wrap.appendChild(selfCheckBox());
 
   wrap.appendChild(footSection(ctx));
   return wrap;

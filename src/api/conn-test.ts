@@ -10,7 +10,7 @@ import { tc } from "../core/i18n";
 import { runPluginOp } from "./plugin-op";
 import { gql } from "./stash";
 
-export type CheckState = "ok" | "bad" | "skip";
+export type CheckState = "ok" | "bad" | "skip" | "unknown";
 
 export interface CheckItem {
   key: string;

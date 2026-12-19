@@ -69,6 +69,13 @@
   justify-content: flex-end;
 }
 
+.ssd-set-modsummary {
+  font-size: 11.5px;
+  color: var(--ssd-tx3, var(--ssd-muted));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* 总览模块行的「行数」标签与窄下拉（原版同一行：开关 / 行数 / ↑ / ↓） */
 .ssd-set-rowlabel {
   font-size: 12px;
@@ -486,23 +493,27 @@
 
 /* ─── 入库字段弹窗（原版 openImportFieldsDialog）：520 宽 + 三张分组卡 ──── */
 
-.ssd-modal.ssd-set-fields-modal {
+.ssd-modal.ssd-set-fields-modal,
+.ssd-modal.ssd-set-panel-modal {
   width: min(520px, 100%);
   max-width: 520px;
   border: 1px solid var(--ssd-ui3);
   border-radius: 14px;
 }
 
-.ssd-modal-overlay:has(.ssd-set-fields-modal) {
+.ssd-modal-overlay:has(.ssd-set-fields-modal),
+.ssd-modal-overlay:has(.ssd-set-panel-modal) {
   align-items: center;
   padding: 24px;
 }
 
-.ssd-set-fields-modal .ssd-modal-body {
+.ssd-set-fields-modal .ssd-modal-body,
+.ssd-set-panel-modal .ssd-modal-body {
   padding: 18px;
 }
 
-.ssd-set-fields-modal .ssd-modal-close {
+.ssd-set-fields-modal .ssd-modal-close,
+.ssd-set-panel-modal .ssd-modal-close {
   top: 10px;
   right: 12px;
   z-index: 20;
@@ -517,12 +528,14 @@
   border-radius: 8px;
 }
 
-.ssd-set-fields-modal .ssd-modal-close:hover {
+.ssd-set-fields-modal .ssd-modal-close:hover,
+.ssd-set-panel-modal .ssd-modal-close:hover {
   color: #fff;
   background: var(--ssd-ui3);
 }
 
-.ssd-set-fields-modal .ssd-modal-close svg {
+.ssd-set-fields-modal .ssd-modal-close svg,
+.ssd-set-panel-modal .ssd-modal-close svg {
   display: block;
   width: 14px;
   height: 14px;
@@ -756,11 +769,13 @@
 }
 
 @media (max-width: 760px) {
-  .ssd-modal-overlay:has(.ssd-set-fields-modal) {
+  .ssd-modal-overlay:has(.ssd-set-fields-modal),
+  .ssd-modal-overlay:has(.ssd-set-panel-modal) {
     padding: 10px;
   }
 
-  .ssd-set-fields-modal .ssd-modal-body {
+  .ssd-set-fields-modal .ssd-modal-body,
+  .ssd-set-panel-modal .ssd-modal-body {
     padding: 14px;
   }
 }
@@ -805,6 +820,10 @@
   color: var(--ssd-muted);
 }
 
+.ssd-test-row.is-unknown .ssd-test-mark {
+  color: var(--ssd-tx2);
+}
+
 .ssd-test-row.is-wait {
   color: var(--ssd-muted);
 }
@@ -823,6 +842,235 @@
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+}
+
+/* ─── 设置配置弹窗（上限 / 总览模块 / 补档共用）────────────────────────── */
+
+.ssd-set-panel-body {
+  margin-bottom: 10px;
+}
+
+.ssd-set-panel-body .ssd-set-box {
+  padding: 2px 12px;
+  background: var(--ssd-panel-strong);
+}
+
+/* ─── 网络状态模块：分块横条 + 网格折线图 + 指标卡 ──────────────────────── */
+
+.ssd-net-box > .ssd-set-row:not(:first-child) {
+  border-top: 1px solid var(--ssd-line);
+}
+
+.ssd-net-badge {
+  font-size: 11.5px;
+  color: var(--ssd-tx3, var(--ssd-muted));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ssd-net-bars {
+  padding: 0 0 10px;
+}
+
+.ssd-net-bar {
+  display: flex;
+  width: 100%;
+  height: 12px;
+  overflow: hidden;
+  background: var(--ssd-ui3);
+  border-radius: 999px;
+}
+
+.ssd-net-seg {
+  flex: none;
+  height: 100%;
+  min-width: 2px;
+  transition: filter 0.15s;
+}
+
+.ssd-net-seg:hover {
+  filter: brightness(1.15);
+}
+
+.ssd-net-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+.ssd-net-legend-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-net-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ssd-net-legend-name {
+  overflow: hidden;
+  color: var(--ssd-tx);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-net-legend-val {
+  margin-left: auto;
+  color: var(--ssd-tx2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ssd-net-fail {
+  flex: none;
+  font-size: 11px;
+  color: var(--ssd-danger);
+}
+
+.ssd-net-empty {
+  padding: 10px 0 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ssd-tx2);
+}
+
+.ssd-net-chart-wrap {
+  padding: 0 0 8px;
+}
+
+.ssd-net-chart {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  overflow: visible;
+}
+
+.ssd-net-grid {
+  stroke: var(--ssd-line, var(--ssd-border));
+  stroke-width: 0.8;
+}
+
+.ssd-net-grid-v {
+  opacity: 0.75;
+  stroke-dasharray: 2 3;
+}
+
+.ssd-net-axis {
+  fill: var(--ssd-tx3, var(--ssd-muted));
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-net-area {
+  fill: color-mix(in srgb, var(--ssd-accent) 14%, transparent);
+  stroke: none;
+}
+
+.ssd-net-line {
+  fill: none;
+  stroke: var(--ssd-accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ssd-net-point {
+  fill: var(--ssd-accent);
+  stroke: var(--ssd-sheet, var(--ssd-bar));
+  stroke-width: 1.2;
+}
+
+.ssd-net-point.is-bad {
+  fill: var(--ssd-danger);
+}
+
+.ssd-net-point.is-latest {
+  stroke-width: 2;
+}
+
+.ssd-net-value {
+  fill: var(--ssd-tx);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-net-chart-empty {
+  fill: var(--ssd-tx3, var(--ssd-muted));
+  font-size: 10px;
+}
+
+.ssd-net-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.ssd-net-stat {
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--ssd-panel-strong);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 8px;
+}
+
+.ssd-net-stat-label {
+  font-size: 11.5px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-net-stat-value {
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ssd-tx);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-net-stat.is-bad .ssd-net-stat-value {
+  color: var(--ssd-danger);
+}
+
+.ssd-net-stat-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ssd-tx3, var(--ssd-muted));
+}
+
+/* ─── SB 自检状态行 ───────────────────────────────────────────────────── */
+
+.ssd-set-self-status {
+  padding: 2px 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ssd-tx2);
+}
+
+.ssd-set-self-status.is-ok {
+  color: var(--ssd-success);
+}
+
+.ssd-set-self-status.is-bad {
+  color: var(--ssd-danger);
+}
+
+.ssd-set-self-status.is-wait {
+  color: var(--ssd-muted);
 }
 
 /* ─── 页脚 ─────────────────────────────────────────────────────────────── */
@@ -859,5 +1107,9 @@
 
   .ssd-set-row .ssd-set-switch {
     align-self: flex-end;
+  }
+
+  .ssd-net-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

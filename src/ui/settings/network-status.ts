@@ -1,0 +1,348 @@
+/**
+ * 设置页「网络状态」模块：分块棍状图（模块加载占比）+ 网格折线图（近 7 次刷新总耗时）
+ * + 文字指标（本次/平均耗时、抖动、丢包、最慢模块）。只读本地 `SSD:dp:network.v1`。
+ */
+import { tc } from "../../core/i18n";
+import type { DatasetKey } from "../../domain/datasets";
+import {
+  NETWORK_MODULE_KEYS,
+  type NetworkModuleShare,
+  type NetworkRound,
+  networkModuleShares,
+  readNetworkStats,
+  summarizeNetworkStats,
+} from "../../store/network-stats";
+import { el } from "../dom";
+import { hint, settingBox, settingRow } from "./common";
+
+const MODULE_META: Record<DatasetKey, { zh: string; en: string; color: string }> = {
+  latest: { zh: "最新", en: "Latest", color: "#34d399" },
+  trending: { zh: "近期热门", en: "Trending", color: "#fb923c" },
+  popular: { zh: "累计热门", en: "Popular", color: "#f472b6" },
+  performers: { zh: "发现演员", en: "Performers", color: "#a78bfa" },
+  studios: { zh: "工作室", en: "Studios", color: "#22d3ee" },
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number> = {},
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  return node;
+}
+
+function moduleLabel(key: DatasetKey): string {
+  const meta = MODULE_META[key];
+  return tc(meta.zh, meta.en);
+}
+
+function fmtMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(ms >= 10_000 ? 1 : 2)} s`;
+  return `${Math.round(ms)} ms`;
+}
+
+function fmtAxisMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`;
+  if (ms < 10 && !Number.isInteger(ms)) return `${ms.toFixed(1)}ms`;
+  return `${Math.round(ms)}ms`;
+}
+
+function fmtPct(pct: number): string {
+  if (pct < 10) return `${pct.toFixed(1)}%`;
+  return `${Math.round(pct)}%`;
+}
+
+function fmtClock(at: number): string {
+  if (!Number.isFinite(at) || at <= 0) return "—";
+  const date = new Date(at);
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function niceMax(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 10;
+  const exp = 10 ** Math.floor(Math.log10(value));
+  const fraction = value / exp;
+  const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
+  return nice * exp;
+}
+
+function renderEmpty(text: string): HTMLElement {
+  return el("div", "ssd-net-empty", text);
+}
+
+function renderBar(shares: readonly NetworkModuleShare[]): HTMLElement {
+  const wrap = el("div", "ssd-net-bars");
+  if (shares.length === 0) {
+    wrap.appendChild(
+      renderEmpty(
+        tc(
+          "刷新一次发现页后，这里会记录各模块的加载耗时与占比。",
+          "Refresh Discover once to record each module's load time and share here.",
+        ),
+      ),
+    );
+    return wrap;
+  }
+  const bar = el("div", "ssd-net-bar");
+  bar.dataset.testid = "net-bar";
+  bar.setAttribute(
+    "aria-label",
+    tc("各模块最近一次加载耗时占比", "Share of latest module load times"),
+  );
+  const legend = el("div", "ssd-net-legend");
+  for (const share of shares) {
+    const meta = MODULE_META[share.key];
+    const label = moduleLabel(share.key);
+    const seg = el("span", "ssd-net-seg" + (share.ok ? "" : " is-bad"));
+    seg.dataset.key = share.key;
+    seg.style.width = `${share.weight * 100}%`;
+    seg.style.background = share.ok ? meta.color : "var(--ssd-danger)";
+    seg.title = `${label}: ${fmtMs(share.ms)} (${fmtPct(share.pct)})${share.ok ? "" : tc(" · 失败", " · failed")}`;
+    bar.appendChild(seg);
+
+    const row = el("div", "ssd-net-legend-item" + (share.ok ? "" : " is-bad"));
+    row.dataset.key = share.key;
+    const dot = el("span", "ssd-net-dot");
+    dot.style.background = meta.color;
+    const name = el("span", "ssd-net-legend-name");
+    name.textContent = label;
+    const value = el("span", "ssd-net-legend-val");
+    value.textContent = `${fmtMs(share.ms)} · ${fmtPct(share.pct)}`;
+    row.append(dot, name, value);
+    if (!share.ok) {
+      const fail = el("span", "ssd-net-fail", tc("失败", "failed"));
+      row.appendChild(fail);
+    }
+    legend.appendChild(row);
+  }
+  wrap.append(bar, legend);
+  return wrap;
+}
+
+function renderTrendChart(rounds: readonly NetworkRound[]): HTMLElement {
+  const wrap = el("div", "ssd-net-chart-wrap");
+  const W = 360;
+  const H = 140;
+  const padL = 40;
+  const padR = 10;
+  const padT = 16;
+  const padB = 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const svg = svgEl("svg", {
+    class: "ssd-net-chart",
+    viewBox: `0 0 ${W} ${H}`,
+    role: "img",
+    "aria-label": tc("近 7 次刷新总耗时折线图", "Total refresh time over the last 7 refreshes"),
+    "data-testid": "net-chart",
+  });
+
+  const totals = rounds.map((round) => round.totalMs);
+  const yMax = niceMax(Math.max(...totals, 10) * 1.08);
+  const ticks = [1, 0.75, 0.5, 0.25, 0];
+
+  for (const ratio of ticks) {
+    const y = padT + plotH * (1 - ratio);
+    svg.appendChild(
+      svgEl("line", {
+        class: "ssd-net-grid",
+        x1: padL,
+        x2: W - padR,
+        y1: y,
+        y2: y,
+      }),
+    );
+    const label = svgEl("text", {
+      class: "ssd-net-axis",
+      x: padL - 6,
+      y: y + 3,
+      "text-anchor": "end",
+    });
+    label.textContent = fmtAxisMs(yMax * ratio);
+    svg.appendChild(label);
+  }
+
+  if (rounds.length > 0) {
+    const n = rounds.length;
+    const points = rounds.map((round, index) => ({
+      round,
+      x: n === 1 ? padL + plotW / 2 : padL + (plotW * index) / (n - 1),
+      y: padT + plotH * (1 - round.totalMs / yMax),
+    }));
+
+    for (const point of points) {
+      svg.appendChild(
+        svgEl("line", {
+          class: "ssd-net-grid ssd-net-grid-v",
+          x1: point.x,
+          x2: point.x,
+          y1: padT,
+          y2: padT + plotH,
+        }),
+      );
+      const label = svgEl("text", {
+        class: "ssd-net-axis",
+        x: point.x,
+        y: H - 8,
+        "text-anchor": "middle",
+      });
+      label.textContent = fmtClock(point.round.at);
+      svg.appendChild(label);
+    }
+
+    const pointsAttr = points
+      .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+      .join(" ");
+    const last = points[points.length - 1];
+    if (last !== undefined) {
+      svg.appendChild(
+        svgEl("polygon", {
+          class: "ssd-net-area",
+          points: `${padL + plotW},${padT + plotH} ${pointsAttr} ${last.x.toFixed(1)},${padT + plotH}`,
+        }),
+      );
+      svg.appendChild(svgEl("polyline", { class: "ssd-net-line", points: pointsAttr }));
+
+      for (let i = 0; i < points.length; i += 1) {
+        const point = points[i];
+        if (point === undefined) continue;
+        const dot = svgEl("circle", {
+          class:
+            "ssd-net-point" +
+            (point.round.ok ? "" : " is-bad") +
+            (i === points.length - 1 ? " is-latest" : ""),
+          cx: point.x,
+          cy: point.y,
+          r: i === points.length - 1 ? 3.6 : 2.8,
+        });
+        const title = svgEl("title");
+        title.textContent = `${fmtClock(point.round.at)} · ${fmtMs(point.round.totalMs)}${
+          point.round.ok ? "" : tc(" · 有失败", " · failed")
+        }`;
+        dot.appendChild(title);
+        svg.appendChild(dot);
+      }
+
+      const value = svgEl("text", {
+        class: "ssd-net-value",
+        x: Math.min(W - padR, Math.max(padL, last.x)),
+        y: Math.max(11, last.y - 8),
+        "text-anchor": last.x > W - padR - 36 ? "end" : "middle",
+      });
+      value.textContent = fmtMs(last.round.totalMs);
+      svg.appendChild(value);
+    }
+  } else {
+    const empty = svgEl("text", {
+      class: "ssd-net-chart-empty",
+      x: W / 2,
+      y: padT + plotH / 2 + 4,
+      "text-anchor": "middle",
+    });
+    empty.textContent = tc("暂无刷新记录", "No refreshes recorded yet");
+    svg.appendChild(empty);
+  }
+
+  wrap.appendChild(svg);
+  return wrap;
+}
+
+export function networkStatusBox(): HTMLElement {
+  const box = settingBox("ssd-net-box");
+  const stats = readNetworkStats();
+  const summary = summarizeNetworkStats(stats);
+  const shares = networkModuleShares(stats);
+
+  const barHead = settingRow(tc("模块加载耗时占比", "Module load share"));
+  const barBadge = el("span", "ssd-net-badge");
+  const latestModule = NETWORK_MODULE_KEYS.map((key) => stats.modules[key]).filter(
+    (item) => item !== undefined,
+  );
+  barBadge.textContent =
+    latestModule.length === 0
+      ? tc("尚无记录", "No data")
+      : tc(`最近 ${latestModule.length} 个模块`, `Last ${latestModule.length} modules`);
+  barHead.control.appendChild(barBadge);
+  box.append(barHead.row, renderBar(shares));
+
+  const trendHead = settingRow(tc("近 7 次刷新总耗时", "Last 7 refresh totals"));
+  const trendBadge = el("span", "ssd-net-badge");
+  trendBadge.textContent = tc(`${summary.rounds} / 7 次`, `${summary.rounds} / 7`);
+  trendHead.control.appendChild(trendBadge);
+  box.append(trendHead.row, renderTrendChart(stats.rounds));
+
+  const cards = el("div", "ssd-net-stats");
+  const statItems: { key: string; label: string; value: string; sub: string }[] = [
+    {
+      key: "latest",
+      label: tc("本次耗时", "Latest"),
+      value: summary.latestMs === null ? "—" : fmtMs(summary.latestMs),
+      sub: tc("最近一次刷新", "Most recent refresh"),
+    },
+    {
+      key: "avg",
+      label: tc("平均耗时", "Average"),
+      value: summary.avgMs === null ? "—" : fmtMs(summary.avgMs),
+      sub:
+        summary.rounds === 0
+          ? tc("暂无刷新", "No refreshes yet")
+          : tc(`近 ${summary.rounds} 次刷新`, `Last ${summary.rounds} refreshes`),
+    },
+    {
+      key: "jitter",
+      label: tc("网络抖动", "Jitter"),
+      value: summary.jitterMs === null ? "—" : `±${fmtMs(summary.jitterMs)}`,
+      sub: tc("相邻刷新耗时差均值", "Mean Δ between refreshes"),
+    },
+    {
+      key: "loss",
+      label: tc("丢包", "Packet loss"),
+      value: summary.lossPct === null ? "—" : fmtPct(summary.lossPct),
+      sub:
+        summary.requests === 0
+          ? tc("暂无请求记录", "No requests recorded")
+          : tc(
+              `${summary.failures}/${summary.requests} 次模块请求失败`,
+              `${summary.failures}/${summary.requests} module requests failed`,
+            ),
+    },
+  ];
+  for (const item of statItems) {
+    const card = el(
+      "div",
+      "ssd-net-stat" + (item.key === "loss" && summary.failures > 0 ? " is-bad" : ""),
+    );
+    card.dataset.stat = item.key;
+    const label = el("div", "ssd-net-stat-label");
+    label.textContent = item.label;
+    const value = el("div", "ssd-net-stat-value");
+    value.textContent = item.value;
+    const sub = el("div", "ssd-net-stat-sub");
+    sub.textContent = item.sub;
+    card.append(label, value, sub);
+    cards.appendChild(card);
+  }
+  box.appendChild(cards);
+
+  const slowest = summary.slowest;
+  const slowText = slowest
+    ? tc(
+        `当前最慢模块：${moduleLabel(slowest.key)}（${fmtMs(slowest.ms)}）`,
+        `Slowest module now: ${moduleLabel(slowest.key)} (${fmtMs(slowest.ms)})`,
+      )
+    : "";
+  box.appendChild(
+    hint(
+      tc(
+        "模块耗时取各数据集最近一次真实加载（不含命中新鲜缓存）；丢包按失败/超时的模块请求占比估算；抖动按相邻刷新总耗时差均值估算。",
+        "Module times use each dataset's latest real load (fresh-cache hits excluded); packet loss estimates failed/timed-out module requests; jitter is the mean gap between consecutive refresh totals.",
+      ) + (slowText === "" ? "" : " " + slowText),
+    ),
+  );
+  return box;
+}

@@ -11,6 +11,7 @@ import type {
   BackfillScene,
   BackfillStatusResult,
 } from "../domain/backfill";
+import type { CheckItem } from "./conn-test";
 import { runPluginOp } from "./plugin-op";
 
 export interface ImportScanScene {
@@ -117,6 +118,21 @@ export function saveBackfillControl(
   patch: Partial<BackfillControl>,
 ): Promise<Record<string, unknown>> {
   return runPluginOp({ mode: "backfill_control", save: "1", ...patch });
+}
+
+export interface BackfillSelfTestResult {
+  checks?: CheckItem[] | null;
+  ok?: boolean;
+  version?: string;
+  pipeline?: string;
+  downloader?: string;
+  hasPassword?: boolean;
+  disk?: { free?: number; total?: number } | null;
+}
+
+/** SB（SceneBackfill）后端自检：与连接测试分开，只读探测补档配置与依赖。 */
+export function runBackfillSelfTest(): Promise<BackfillSelfTestResult> {
+  return runPluginOp<BackfillSelfTestResult>({ mode: "backfill_selftest" });
 }
 
 export type { BackfillScene };

@@ -104,6 +104,14 @@ import {
   unignoreAll,
 } from "../../store/ignore";
 import { getSharedDb, DB_NAME as MIRROR_DB_NAME, stats } from "../../store/mirror";
+import {
+  beginNetworkRound,
+  cancelNetworkRound,
+  claimNetworkRoundTask,
+  finishNetworkRoundMirror,
+  type NetworkRoundToken,
+  recordNetworkModule,
+} from "../../store/network-stats";
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import { SHARED_PREFS_EVENT, queueSharedPrefs, syncSharedPrefs } from "../../store/shared-prefs";
 import { readPollState } from "../../store/poll";
@@ -2727,7 +2735,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     void getViewCache().then((cache) => cache?.write(cacheKey, host, key, value));
   }
 
-  async function loadDataset(key: DatasetKey, force = false): Promise<void> {
+  async function loadDataset(
+    key: DatasetKey,
+    force = false,
+    round?: NetworkRoundToken,
+  ): Promise<void> {
     if (loadEpoch.get(key) === dataEpoch && inFlight.has(key)) return;
     const requestCacheKey = datasetCacheKey(key);
     const prehit = !force ? bootHydrated.get(key) : undefined;
@@ -2793,16 +2805,32 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
 
     if (!cacheShown) state.loading.add(key);
+    // 网络状态采样：只统计真正发起的加载（新鲜缓存直接 return 的上方已走掉）
+    const timingStart = performance.now();
+    let timingDone = false;
+    const finishRoundTask = round === undefined ? null : claimNetworkRoundTask(round);
+    const finishTiming = (forcedOk?: boolean): void => {
+      if (timingDone) return;
+      timingDone = true;
+      const ms = Math.max(0, Math.round(performance.now() - timingStart));
+      const ok = forcedOk ?? (networkOk && !timedOut && myEpoch === dataEpoch);
+      recordNetworkModule(key, ms, ok);
+      finishRoundTask?.(key, ms, ok);
+    };
     // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头/模块永远停在加载态。
     // 缓存先出后的后台刷新同样要收尾，否则 inFlight 会把后续同名请求一直挡在门外。
     const watchMs = isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS;
     watchdog.arm("data:" + key, watchMs, (waited) => {
-      if (loadRun.get(key) !== myRun || myEpoch !== dataEpoch) return;
+      if (loadRun.get(key) !== myRun || myEpoch !== dataEpoch) {
+        finishTiming(false);
+        return;
+      }
       timedOut = true;
       loadRun.delete(key);
       loadEpoch.delete(key);
       inFlight.delete(key);
       state.loading.delete(key);
+      finishTiming(false);
       if (!cacheShown) {
         state.errors[key] = tc(
           "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
@@ -2876,6 +2904,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.errors[key] = error instanceof AppError ? error.message : describeError(error);
       }
     } finally {
+      finishTiming();
       if (loadRun.get(key) === myRun) {
         loadRun.delete(key);
         loadEpoch.delete(key);
@@ -4048,15 +4077,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.refreshDone = 0;
     state.refreshTotal = 1;
     state.note = null;
+    const round = beginNetworkRound();
+    let mirrorStartedAt = performance.now();
     armRefreshWatch();
     renderHeaderAndToolbar();
 
     try {
+      mirrorStartedAt = performance.now();
       const outcome = await data.mirror.refresh(state.host, {
         windowDays: state.lookbackDays,
       });
+      const mirrorMs = Math.max(0, performance.now() - mirrorStartedAt);
       if (myEpoch !== dataEpoch) {
         // 刷新期间换了源：这一轮结果属于旧源，丢弃；刷新态收尾后重绘
+        cancelNetworkRound(round);
         state.refreshing = false;
         watchdog.disarm("refresh");
         renderHeaderAndToolbar();
@@ -4083,17 +4117,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         // 手动刷新：强制绕过缓存重取当前视图的源站数据集（保留旧卡直到新数据到达）
         for (const key of loadKeys()) {
           if (key === "latest") continue;
-          void loadDataset(key, true);
+          void loadDataset(key, true, round);
         }
       }
+      // 任务已同步登记 pending，镜像完成后即可在最后一个模块落定时收尾这一轮
+      finishNetworkRoundMirror(round, mirrorMs, true);
     } catch (error) {
       watchdog.disarm("refresh");
       state.refreshing = false;
       if (myEpoch !== dataEpoch) {
         // 旧源的失败不该写进新源的页头
+        cancelNetworkRound(round);
         render();
         return;
       }
+      finishNetworkRoundMirror(round, Math.max(0, performance.now() - mirrorStartedAt), false);
       state.refreshDone = 1;
       const kind = classifyError(error);
       const message = error instanceof AppError ? error.message : describeError(error);

@@ -615,6 +615,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **入库字段弹窗复刻**：`openSceneDefaults` / `openActorDefaults` 合并重写为 `openImportFieldsDialog(kind)`：520px 宽 `.ssd-set-fields-modal`、14 圆角、18px 内边距（≤760px 14px）、30×30 深色关闭按钮；标题「场景入库字段 / 演员入库字段」+ 副标题 + 保存失败提示；必填卡（场景番号按 `codeDedupe` 锁定、演员名字/源编号锁定，自绘 `.ssd-set-cbx` + 「必需」标签）、其他字段卡（场景 7 项 / 演员 15 项，两列网格 + `已选 N / M`，≤520px 单列）、场景关联处理卡（演员 / 标签 / 工作室三态 native select）；底部全选 / 全不选 / 恢复默认 / 完成，批量写入 `writeSceneImportPrefs` / `writePerformerImportPrefs`。`SettingsViewState` 补 `codeDedupe` 字段（`shell.ts` 从 `state.codeDedupe` 传入）。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/390 检查设置页 14 个下拉全部自绘（0 个可见原生 select），来源下拉切换/恢复成功，底部按钮打开面板上翻（按钮 bottom=900，面板 765–867）、fixed/z30000/圆角10/阴影/视口内、Esc 关闭；场景弹窗 520 宽、三卡、番号可勾/源编号锁定，全不选 0/7 三态 none、恢复默认 7/7 三态 all；演员弹窗两卡 15/15、名字与源编号锁定，全不选 0/15、恢复 15/15；390 窄屏下拉面板与按钮同宽且在视口内，场景弹窗 370 宽、单列网格、底栏 4 按钮不溢出。施工清单 `docs/dev/settings-dropdown-fields-1219.md`。
 
+### 第七十二轮：设置页配置弹窗 + 网络状态 + SB 自检
+
+- **配置改弹窗**：「总览与列表上限 / 总览模块 / 补档」由整页展开改为单行模块入口（显示上限摘要、启用模块数、补档配置按钮）。点击后打开与入库字段弹窗同视觉的 `.ssd-set-panel-modal`（520 宽、14 圆角、右上关闭按钮、底部「完成」）。上限与总览模块弹窗维护局部最新 `ctx.settings` 并在每次改动后重建弹窗内容，连续改多个控件不会用旧快照互相覆盖；补档弹窗沿用原控件与 `fetchBackfillList` / `saveBackfillControl`，只在打开时初始化一次。
+- **网络状态模块**：新增 `src/store/network-stats.ts`（键 `SSD:dp:network.v1`，只存本机）：`loadDataset` 在实际发起加载时记录 5 个数据集最近一次耗时/成败（新鲜缓存跳过不记，超时/失败/被替换计失败）；`doRefresh` 以镜像刷新为 latest、手动刷新触发的其他数据集为任务汇总成一刷新轮次，只保留近 7 轮，换源取消旧轮次。新增 `src/ui/settings/network-status.ts`：分块横条按模块最近耗时占比 + 图例（ms/百分比/失败标记）；SVG 网格折线图展示近 7 次总耗时（横向 + 纵向网格、失败点红色、本次数值标注）；4 张指标卡显示本次耗时、平均耗时、网络抖动（相邻总耗时差均值）、丢包（失败请求/总请求），并注明最慢模块；无数据时给空态。
+- **SB 自检模块**：`src/api/backfill.ts` 新增 `runBackfillSelfTest()` 调用 `backfill_selftest`；设置页底部新增 SB 自检模块，打开时自动检测并带「重新检测」按钮，结果 60 秒缓存避免弹窗内改设置重绘反复探测；`CheckState` 扩展 `unknown`，`testRowNode` 对 unknown 画 `?` 并补中性样式；状态行汇总「N 项需处理 / M 项无法判断 / 全部通过」。
+- **布局**：设置页底部顺序改为 连接测试 → 网络状态 → SB 自检 → 页脚初始化按钮；窄屏下三类弹窗与网络图表/指标卡均无横向溢出。
+- 验证：typecheck / lint / format:check / build / 363 前端单测全绿（顺手修掉 `ui/settings/common.ts` 两处既有 lint error：canvas 赋值表达式与 forEach 返回值）；9999 实机 1280/390 验证三个弹窗开关与连续操作（上限两值同时保留、总览开关与行数重绘后保留、补档 3 开关 + 4 输入与 Esc 关闭）、网络模块 5 段占比 / 12 条网格线 / 7 个点 / 4 指标卡、SB 自检显示 `?` unknown 项、390 无横向滚动；全新配置实测真实加载会写入 `SSD:dp:network.v1` 的模块耗时。施工清单 `docs/dev/settings-panels-network-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

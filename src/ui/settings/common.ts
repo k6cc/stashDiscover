@@ -93,7 +93,8 @@ let nselCanvas: HTMLCanvasElement | null = null;
 /** 按钮宽度按最长 option 文本量：文字 + 左右 padding(8×2) + 三角(7) + gap(6) + 边框(2) */
 function fitNsel(sel: HTMLSelectElement, btn: HTMLButtonElement): void {
   const cs = getComputedStyle(btn);
-  const ctx = (nselCanvas ??= document.createElement("canvas")).getContext("2d");
+  if (nselCanvas === null) nselCanvas = document.createElement("canvas");
+  const ctx = nselCanvas.getContext("2d");
   let max = 0;
   if (ctx) {
     ctx.font = `${cs.fontWeight || "400"} ${cs.fontSize || "12.5px"} ${cs.fontFamily || "sans-serif"}`;
@@ -199,7 +200,9 @@ export function selectControl(
     const activate = (next: number): void => {
       if (opts.length === 0) return;
       idx = (next + opts.length) % opts.length;
-      opts.forEach((item, index) => item.classList.toggle("act", index === idx));
+      opts.forEach((item, index) => {
+        item.classList.toggle("act", index === idx);
+      });
       opts[idx]?.scrollIntoView({ block: "nearest" });
     };
     if (idx >= 0) opts[idx]?.scrollIntoView({ block: "nearest" });
