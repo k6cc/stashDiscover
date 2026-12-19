@@ -611,7 +611,7 @@ items
   - 不要用 `getComputedStyle(dot).right !== "auto"` 判断接管（绝对定位的 used value 也是 px）。
 - 样式必须覆盖：默认、Sticky 与其余四套主题、340–480 窄屏。
 - 窄屏（≤760px / ≤480px）布局：页面两侧内边距 6px / `max(4px, env(safe-area-inset-*))`；≤480 卡片档位直接映射列数 3 / 2 / 1（`data-csize=0/1/2`，排除忽略页 `.ssd-dp-iggrid`）；关注分组网格用 `--ssd-grid-pad`（桌面 14 / 窄屏 6）负 margin 贴齐分组卡内沿；外部演员弹窗窄屏 overlay 4 / body 8 / head `8px 36px 8px 8px` / close `top:8px; right:10px`，弹窗内网格 `column-gap:6px; row-gap:10px`。
-- 卡片三档（`data-csize`）：小档正文走窄卡压缩（标题 12px/1.3/1 行、简介 11px/1.35/2 行、日期 11px、计数 10px、分隔线 4px、`.card-section` padding `6px 6px 0`）；标准档保持原生；大档封面浮层/徽章放大（工作室 12px、时长 14px、自定义徽章 12px，内缩 8px），正文仍为原生；窄屏封面浮层整体按档位下移为 9 / 9.5 / 10.5px，贴边/gap 3px、徽章 padding `0 4px`。卡片简介统一 `white-space: normal` 折叠源站文本里的 `\n` / `\n\n`，避免 clamp 把空白行算入行数导致省略号独占一行或简介与图标间多出空行。场景网格 `.ssd-card-grid` 使用 `align-items: stretch`，同一行卡片等高。
+- 卡片三档（`data-csize`）：小档正文走窄卡压缩（标题 12px/1.3/1 行、简介 11px/1.35/2 行、日期 11px、计数 10px、分隔线 4px、`.card-section` padding `6px 6px 0`）；标准档保持原生；大档封面浮层/徽章放大（工作室 12px、时长 14px、自定义徽章 12px，内缩 8px），正文仍为原生；窄屏封面浮层整体按档位下移为 9 / 9.5 / 10.5px，贴边/gap 3px、徽章 padding `0 4px`。卡片简介统一 `white-space: normal` 折叠源站文本里的 `\n` / `\n\n`，避免 clamp 把空白行算入行数导致省略号独占一行或简介与图标间多出空行。场景网格 `.ssd-card-grid` 使用 `align-items: stretch`，同一行卡片等高；卡片 `hr` 恢复原生 `margin-top: auto`（底边距 5px），桌面标准/大档标题块预留两行（`min-height: 2lh`），使简介到图标间距稳定为 20px、同行日期/简介/图标对齐。
 - `svg { margin: 0 }` 在五个根容器上统一清零，避免 FontAwesome 运行时写内联 `margin`。
 
 ## 17. 双语与文案
@@ -764,7 +764,7 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - 口径：订阅 = 第一个非零组（待推送 → 待判断 → 待搜索）；下载 = 第一个非零组（待关联 → 下载中）；记录 = 上次看过记录页后新增的已关联条数（基线 `SSD:backfillHistSeen` 存最新已关联 `at`，打开记录子 tab 即推进）。红点为任务丢失/下载失败告警。
 - 仅下载组是唯一非零组（订阅、记录均为 0）时，胶囊每 3 秒在「任务数 ↔ 下载速度」间轮播；速度取 `backfill_progress.torrents[].dlspeed` 之和（短文本）。
 - 布局：宽屏「补档」tab 与右侧胶囊同时显示；中屏（761–1100px）隐藏胶囊，把三组数值压进「补档」tab 文案；窄屏（≤760px）tab 栏 4 列网格、胶囊为第 8 格，三组全 0 时只显示「补档」文案；tab 栏显示胶囊不撑高。
-- 尺寸：桌面端（≥761px）一级 tab 栏（含分段胶囊容器）高度 50px，略高于筛选工具栏（实测 49.5px），tab 按钮高 40px；宽屏主 tab（>840px）字号 14.5px、图标 18px、内边距 0 16px，761–840px 平板窄宽收为字号 13.5px、图标 16px、内边距 0 12px 以保持单行；选中态文字加粗为 700；宽屏补档胶囊高 40px；子 tab 与窄屏四列 tab 保持原紧凑高度不加高。
+- 尺寸：桌面端（≥761px）一级 tab 栏（含分段胶囊容器）高度 44px，tab 按钮高 34px（折中原版约 35/26 与上一轮 50/40）；宽屏主 tab（>840px）字号 13.5px、图标 16px、内边距 0 14px，761–840px 平板窄宽收为字号 13px、图标 15px、内边距 0 11px 以保持单行；选中态文字加粗为 700；宽屏补档胶囊高 34px；子 tab 与窄屏四列 tab 保持原紧凑高度不加高。
 - 点击胶囊进入补档页，落在上次离开补档时的子 tab（`SSD:backfillSub`），无记录落「订阅」。不按组直达。
 
 ### 22.5 前端轮询与记录页展示

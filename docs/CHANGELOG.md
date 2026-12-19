@@ -590,6 +590,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **卡片同行等高**：`card.css` `.ssd-card-grid` 由 `align-items: start` 改为 `stretch`（与原版模块网格默认值一致），同一行卡片高度一致。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/1024/768/390 检查 tab 栏高 50px、字号 14.5/13.5/12、图标 18/16、选中字重 700；总览与最新页同一行卡片高度 spread=0；768 单行不溢出、390 窄屏紧凑网格不变；施工清单 `docs/dev/tab-enlarge-card-row-height-1219.md`。
 
+### 第六十八轮：卡片简介—图标空行修复 + 一级 tab 栏折中尺寸
+
+- **简介到图标空行**：`.ssd-scene-card > hr` 从固定 `margin: 21px 0 5px` 恢复原生 `margin: auto 0 5px`；旧规则与 `.scene-card__details` 自带 14px 下边距叠加出 41px（约两行空白），修复后为 20px（14 + hr 1 + 5）。桌面标准/大档标题块 `min-height: 2lh`，消除 1 行/2 行标题造成的 21px 高度差，同行日期/简介/图标对齐。
+- **tab 栏折中**：桌面一级 tab 栏 50→44px、tab 40→34px、字号 14.5→13.5px、图标 18→16px、内边距 16→14px；选中态保持 700；761–840px 收为字号 13px、图标 15px、内边距 11px、gap 0.35rem，768 宽度带长补档计数仍单行；宽屏补档胶囊高 34px。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/1024/768 最新页 24 卡简介到图标间距均为 20px、同行高度 spread=0、图标底边一致、标题 min-height 42px；总览 17 卡同理；390 窄屏保持 13px 间距与紧凑 tab；小档 title min-height 不生效；施工清单 `docs/dev/card-gap-tab-compromise-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

@@ -244,6 +244,14 @@
   -webkit-line-clamp: 2;
 }
 
+/* 桌面标准/大档：标题块统一占两行，避免 1 行 / 2 行标题让同行卡片的日期、
+   简介和底部图标错位；小档与窄屏标题本来就压成一行，不吃这条。 */
+@media (min-width: 761px) {
+  .ssd-card-grid:not([data-csize="0"]) .ssd-scene-card .card-section-title .TruncatedText {
+    min-height: 2lh;
+  }
+}
+
 /* 原生 .TruncatedText 带 white-space:pre-line，源站简介里的 \n / \n\n 会变成
    强制换行和空行；行数 clamp 会把空白行算进去，导致省略号单独占一行、简介
    与下方图标之间多出空行。卡片简介按普通段落折叠换行，省略号留在末行末尾。 */
@@ -255,9 +263,11 @@
   -webkit-line-clamp: 3;
 }
 
-/* 分隔线：原版距标题区 21px、距计数行 5px */
+/* 分隔线：恢复原生弹性列口径（.card hr margin-top:auto）。details 自带
+   1rem 下边距；hr 顶部 auto 吸收同行拉高的余量，底边距保持 5px。旧写法
+   固定 margin-top:21px 会与 details 的 14px 叠加成 41px，看着像多一空行。 */
 .ssd-scene-card > hr {
-  margin: 21px 0 5px;
+  margin: auto 0 5px;
 }
 
 /* ─── 小档：正文走窄卡压缩（原版 4960–5001）──────────────────────────────── */
