@@ -192,10 +192,53 @@
   border-radius: 4px;
 }
 
+/* ─── 大档：封面浮层 / 徽章放大（原版 1091–1144）────────────────────────── */
+
+.ssd-card-grid[data-csize="2"] .studio-overlay {
+  top: 8px;
+  right: 8px;
+  font-size: 12px;
+}
+
+.ssd-card-grid[data-csize="2"] .scene-specs-overlay {
+  right: 8px !important;
+  bottom: 8px !important;
+  font-size: 14px;
+}
+
+.ssd-card-grid[data-csize="2"] .scene-specs-overlay .overlay-duration {
+  font-size: 14px;
+}
+
+.ssd-card-grid[data-csize="2"][data-studio-badge="tl"] .studio-overlay,
+.ssd-card-grid[data-csize="2"][data-studio-badge="bl"] .studio-overlay {
+  right: auto;
+  left: 8px;
+}
+
+.ssd-card-grid[data-csize="2"][data-studio-badge="bl"] .studio-overlay {
+  top: auto;
+  bottom: 8px;
+}
+
+.ssd-card-grid[data-csize="2"] .ssd-badges {
+  top: 8px;
+  left: 8px;
+}
+
+.ssd-card-grid[data-csize="2"][data-badge-pos="bl"] .ssd-badges {
+  top: auto;
+  bottom: 8px;
+}
+
+.ssd-card-grid[data-csize="2"] .ssd-badges > * {
+  padding: 2px 7px;
+  font-size: 12px;
+}
+
 /* ─── 文字区：全部交给原生 .card-section / .card-section-title / __details ──
-   原版在桌面上没有再覆盖这些（标题 17.5px/500、日期与简介 14px、字色沿用
-   卡片正文色、计数按钮用原生尺寸），只在窄屏再用原版的 11px 档。简介桌面
-   上截三行。 */
+   原版标准/大档保持原生标题 17.5px/500、日期与简介 14px、计数按钮原生尺寸；
+   小档与窄屏另走窄卡压缩（原版 4960–5001 / 5082–5120）。简介桌面截三行。 */
 
 .ssd-scene-card .card-section-title .TruncatedText {
   -webkit-line-clamp: 2;
@@ -211,6 +254,53 @@
 /* 分隔线：原版距标题区 21px、距计数行 5px */
 .ssd-scene-card > hr {
   margin: 21px 0 5px;
+}
+
+/* ─── 小档：正文走窄卡压缩（原版 4960–5001）──────────────────────────────── */
+
+.ssd-card-grid[data-csize="0"] .card-section-title {
+  margin-bottom: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.ssd-card-grid[data-csize="0"] .card-section-title .TruncatedText {
+  -webkit-line-clamp: 1;
+}
+
+.ssd-card-grid[data-csize="0"] .scene-card__description {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+}
+
+.ssd-card-grid[data-csize="0"] .scene-card__date {
+  font-size: 11px;
+}
+
+.ssd-card-grid[data-csize="0"] .card-popovers {
+  gap: 4px;
+  font-size: 10px;
+}
+
+.ssd-card-grid[data-csize="0"] .scene-card > hr {
+  margin: 4px 0;
+}
+
+.ssd-card-grid[data-csize="0"] .card-section {
+  padding: 6px 6px 0;
+}
+
+.ssd-card-grid[data-csize="0"] .scene-card__details {
+  margin-bottom: 4px;
+}
+
+.ssd-card-grid[data-csize="0"] .card-popovers .btn {
+  height: 20px;
+  min-height: 0;
+  padding: 1px 5px;
+  font-size: 10px;
 }
 
 /* 多选勾 */

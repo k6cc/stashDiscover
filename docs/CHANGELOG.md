@@ -562,6 +562,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **小档三列**：3.0 的 `data-csize` 挂在网格自身，移动端补 `.ssd-card-grid[data-csize="0"]:not(.ssd-dp-iggrid)` 三列规则（`[data-csize="2"]` 单列保持不变），中档两列；忽略页定宽 flex 网格排除在外。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 390px 视口确认页面左右 padding 4px、关注分组网格贴齐（grid x=20 / 分组卡 x=19）、外部演员弹窗 overlay 4 / body 8 / 网格 gap `10px 6px`、`data-csize` 0/1/2 计算列数分别为 3/2/1 列；施工清单 `docs/dev/mobile-narrow-spacing-grid-1219.md`。
 
+### 第六十四轮：卡片三档补齐徽章与文字阶梯
+
+- **小档正文**：`card.css` 补 `data-csize="0"` 的窄卡压缩——标题 12px/1.3/1 行、简介 11px/1.35/2 行、日期 11px、计数 10px、分隔线 margin 4px、`.card-section` padding `6px 6px 0`、popover gap 4px / 按钮高 20px。
+- **大档浮层/徽章**：`data-csize="2"` 工作室名 12px、时长 14px、自定义徽章 12px，并同步 8px 内缩（含 tl/bl 与左下角标；时长沿用 `!important` 压过 Sticky 主题）；正文保持标准档原生尺寸（原版即如此）。
+- **窄屏**：`mobile.css` 正文块补齐原版标题行高 1.3 / margin-bottom 2px 与 `.card-section` padding；封面浮层按 `data-csize` 下移为 9 / 9.5 / 10.5px，工作室/时长/徽章容器贴边与 gap 3px、徽章 padding `0 4px`、工作室 line-height 1.1。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280 桌面逐档 computed：小档正文 12/11/11 + 徽章 10.5、标准 17.5/14/14 + 10.5、大档浮层徽章 12/12/14（8px）；390 移动端三档徽章/工作室/时长 9/9.5/10.5（3px、padding `0 4px`），正文统一 12/11/11 且 section padding 6px；施工清单 `docs/dev/card-csize-typography-badges-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。
