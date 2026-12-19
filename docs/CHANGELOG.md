@@ -675,6 +675,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第八十四轮：补档 UI 对齐原版 SceneBackfill
+
+- **一级 tab 与导航角标**：`VIEWS` 中「补档」移到「设置」左侧；补档 tab 后新增 `.ssd-dp-tab-n` 角标，按原版 `pickBadge` 优先级（`found > ready > active > doneInc(+) > pending`）与 `gr/bl/cy/ye` 色调显示非零数字，99 截断；`domain/backfill.ts` 新增 `pendingCapsule` / `pickBackfillBadge` / `backfillBadgeText` 并补单测 3 项。
+- **补档胶囊**：固定显示三组（待推送/待判断/待搜索动态标签、下载中、已关联），零值显示 `0`；已关联继续按 `SSD:backfillHistSeen` 增量，看记录子 tab 后事件触发胶囊立即清零；删除仅下载轮播逻辑。宽度自适应由 JS 实测 tab 与胶囊宽度，放不下只隐藏胶囊；删除中宽压进 tab 文案、窄屏当第 8 格替换 tab 的旧逻辑，窄屏 tab 栏 4 列网格保留「补档」tab。
+- **子 tab 计数**：`views/shared.ts::subtabs` 支持可选计数，订阅 = 待处理三组总数、下载 = 下载中 + 暂停、记录 = 已关联总数，非零才显示。
+- **订阅页**：删除顶部汇总文案；列表条左侧显示三个自动化只读状态（Whisparr 隐藏自动搜索、自动推送改自动加片）；右侧「+ 导入」与齿轮按钮，齿轮复用 `mountBackfillPanels` 打开补档配置弹窗（自动化 / 筛选规则 / 推送），关闭后刷新。
+- **下载页**：删除顶部汇总与速度文案；`engine.do_progress` 补充 `downloader`，前端连接文案改原版短句（`qBittorrent 已连接` / `qBittorrent 连接失败：...`）；右侧增加图标+文字按钮「全部继续 / 全部暂停 / 移除任务丢失」，分别走 `backfill_torrent` 批量 `resume/pause` 与 `remove_missing`（Whisparr 隐藏前两个，移除丢失带确认）。API 新增 `searchBackfill` / `ignoreBackfill` / `torrentBackfill` 包装，图标表补 `gear/play/pause/trash/plus`。
+- **补档多选**：工具栏多选在补档页可用（记录子 tab 隐藏），卡片/列表行加勾选与选中态；shell 选中条按子 tab 动态渲染补档动作：订阅（推送最佳/交给 Whisparr、立即搜索、搁置）、下载（继续/暂停/移除）；切子 tab 或动作成功退出多选。
+- 验证：biome format / lint / format:check / typecheck / build、前端 377 单测、ruff、Python 89 单测全绿；9999 部署后用页面层 GraphQL mock + 无头 Chrome 实测 23 项全 PASS（tab 顺序与角标、胶囊三组与 0、900px 只隐藏胶囊、390px 窄屏保留 tab、子 tab 计数、自动化只读状态、+ 导入、齿轮弹窗、订阅多选推送、下载短连接失败与三按钮、下载多选暂停、记录页清零与隐藏多选、无控制台异常）。施工清单 `docs/dev/backfill-ui-align-1220.md`。
+
 ### 第八十二轮：修复补档配置弹窗窄屏底部空白
 
 - **窄屏底部空白**：`settings.css` 中 `.ssd-sb-modal .ssd-modal-body` 移除固定 `max-height: min(88vh, 860px)`，改为 `flex: 1 1 auto; min-height: 0` 随弹窗高度填满并内部滚动；窄屏（≤760px）body 内边距改为 14px。根因是窄屏 `.ssd-modal` 被撑到 816px 而 body 最高只到 743px，底部露出约 72px 空白。

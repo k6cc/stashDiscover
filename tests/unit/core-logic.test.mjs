@@ -118,15 +118,15 @@ describe("限流文案", () => {
 });
 
 describe("视图与 ?view=", () => {
-  it("内容视图 + 设置，顺序与旧实现一致（3.0 在热门后新增补档）", () => {
+  it("内容视图 + 设置，补档在设置左侧（第八十四轮调整）", () => {
     expect(VIEWS.map((view) => view.id)).toEqual([
       "overview",
       "follow",
       "latest",
       "trending",
-      "backfill",
       "performers",
       "studios",
+      "backfill",
       "settings",
     ]);
     expect(isViewId("settings")).toBe(true);

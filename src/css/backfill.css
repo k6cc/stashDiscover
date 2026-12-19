@@ -766,6 +766,112 @@
   border-color: color-mix(in srgb, var(--bf-or) 50%, transparent);
 }
 
+/* ── 自动化状态（订阅页列表条左侧，仅展示不可点击）────────────── */
+.ssd-bf .sb-auto-flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ssd-bf .sb-auto-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--bf-tx3);
+  background: var(--bf-sink);
+  border: 1px solid var(--bf-line);
+  border-radius: 7px;
+  cursor: default;
+  user-select: none;
+}
+
+.ssd-bf .sb-auto-flag.is-on {
+  color: var(--bf-gr);
+  border-color: color-mix(in srgb, var(--bf-gr) 42%, var(--bf-line));
+  background: color-mix(in srgb, var(--bf-gr) 9%, transparent);
+}
+
+.ssd-bf .sb-auto-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--bf-tx3);
+  opacity: 0.45;
+}
+
+.ssd-bf .sb-auto-flag.is-on .sb-auto-dot {
+  background: var(--bf-gr);
+  opacity: 1;
+}
+
+/* ── 多选勾选（补档卡片 / 列表行）────────────────────────────── */
+.ssd-bf .sb-tile,
+.ssd-bf .sb-row {
+  position: relative;
+}
+
+.ssd-bf .sb-tile.is-pick,
+.ssd-bf .sb-row.is-pick {
+  cursor: pointer;
+}
+
+.ssd-bf .sb-tile.is-selected,
+.ssd-bf .sb-row.is-selected {
+  border-color: var(--bf-or);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bf-or) 40%, transparent);
+}
+
+.ssd-bf .sb-selcheck {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.86);
+  background: rgba(0, 0, 0, 0.52);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.ssd-bf .sb-selcheck.is-row {
+  top: 50%;
+  right: auto;
+  left: 7px;
+  transform: translateY(-50%);
+}
+
+.ssd-bf .sb-selcheck::after {
+  content: "";
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translate(1px, -1px);
+  opacity: 0;
+}
+
+.ssd-bf .sb-tile.is-selected > .sb-selcheck,
+.ssd-bf .sb-row.is-selected > .sb-selcheck {
+  border-color: var(--bf-or);
+  background: var(--bf-or);
+}
+
+.ssd-bf .sb-tile.is-selected > .sb-selcheck::after,
+.ssd-bf .sb-row.is-selected > .sb-selcheck::after {
+  opacity: 1;
+}
+
 /* ── 列表条 / 分段 / 连接 / 空态 ─────────────────────── */
 .ssd-bf .sb-listbar {
   display: flex;
@@ -1200,7 +1306,7 @@
   }
 }
 
-/* ── 发现页 tab 栏 + 补档胶囊（三档布局） ───────────────────────────── */
+/* ── 发现页 tab 栏 + 补档胶囊（宽屏自适应；窄屏只留 tab） ───────────── */
 
 .ssd-dp-tabbar {
   display: flex;
@@ -1219,8 +1325,44 @@
   color: color-mix(in srgb, #facc15 78%, var(--ssd-tx1b));
 }
 
-.ssd-dp-tab-cap {
+/* 补档 tab 后的导航数字角标（原 SB data-n 同款；仅非零时显示） */
+.ssd-dp-tab .ssd-dp-tab-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: var(--ssd-tx2);
+}
+
+.ssd-dp-tab .ssd-dp-tab-n[hidden] {
   display: none;
+}
+
+.ssd-dp-tab .ssd-dp-tab-n.is-gr {
+  background: #1f9d63;
+}
+
+.ssd-dp-tab .ssd-dp-tab-n.is-bl {
+  background: #3b82f6;
+}
+
+.ssd-dp-tab .ssd-dp-tab-n.is-cy {
+  background: #0ea5c6;
+  color: #06131a;
+}
+
+.ssd-dp-tab .ssd-dp-tab-n.is-ye {
+  background: #e0a516;
+  color: #1a1300;
 }
 
 /* 补档总开关关闭时隐藏 tab 本身（作者样式 display 会覆盖 UA 的 [hidden]） */
@@ -1250,9 +1392,12 @@
   border-color: var(--ssd-acc);
 }
 
+.ssd-dp-capgroup.has-warn {
+  border-color: color-mix(in srgb, var(--ssd-danger) 55%, var(--ssd-deep));
+}
+
 .ssd-dp-capgroup[hidden],
 .ssd-dp-cap-grp[hidden],
-.ssd-dp-cap-label[hidden],
 .ssd-dp-cap-dot[hidden] {
   display: none;
 }
@@ -1270,22 +1415,7 @@
   background: var(--ssd-danger);
 }
 
-/* 中宽档：隐藏胶囊，把三组数值压进「补档」tab 本身 */
-@media (min-width: 761px) and (max-width: 1100px) {
-  .ssd-dp-tabbar .ssd-dp-capgroup {
-    display: none;
-  }
-
-  .ssd-dp-tab[data-view="backfill"] > span:not(.ssd-dp-tab-cap) {
-    display: none;
-  }
-
-  .ssd-dp-tab[data-view="backfill"] .ssd-dp-tab-cap {
-    display: inline;
-  }
-}
-
-/* 窄屏档（≤760px）：tab 栏 4 列网格，补档胶囊作为第 8 格与 tab 同款 */
+/* 窄屏档（≤760px）：tab 栏 4 列网格；补档 tab 正常占格，胶囊不给 */
 @media (max-width: 760px) {
   .ssd-dp-tabbar {
     display: grid;
@@ -1302,33 +1432,7 @@
     display: contents;
   }
 
-  /* 窄屏：胶囊即第 8 格，原「补档」tab 让位，避免 9 格换行 */
-  .ssd-dp-tab[data-view="backfill"] {
+  .ssd-dp-tabbar .ssd-dp-capgroup {
     display: none;
-  }
-
-  .ssd-dp-capgroup {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    width: 100%;
-    height: auto;
-    min-width: 0;
-    padding: 5px 6px;
-    font-size: 12px;
-    line-height: 1.25;
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: break-word;
-    word-break: keep-all;
-    background: none;
-    border: 0;
-    border-radius: 7px;
-  }
-
-  .ssd-dp-capgroup:hover {
-    background: color-mix(in srgb, var(--ssd-acc) 26%, var(--ssd-ui2));
   }
 }

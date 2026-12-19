@@ -5570,6 +5570,7 @@ def do_progress(ctx):
         "daemon": daemon_status(st, ctx),
         "control": get_control(st),
         "pipeline": pipe,
+        "downloader": "Whisparr" if pipe == "whisparr" else downloader_name(ctx.config()),
     }
 
 

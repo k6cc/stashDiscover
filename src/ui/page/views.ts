@@ -32,9 +32,9 @@ export const VIEWS: readonly ViewDef[] = [
   { id: "follow", zh: "关注", en: "Following" },
   { id: "latest", zh: "最新", en: "Latest" },
   { id: "trending", zh: "热门", en: "Trending" },
-  { id: "backfill", zh: "补档", en: "Backfill" },
   { id: "performers", zh: "发现演员", en: "Performers" },
   { id: "studios", zh: "工作室", en: "Studios" },
+  { id: "backfill", zh: "补档", en: "Backfill" },
   { id: "settings", zh: "设置", en: "Settings" },
 ];
 

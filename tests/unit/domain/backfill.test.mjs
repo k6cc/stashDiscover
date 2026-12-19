@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  backfillBadgeText,
   bestCandidate,
   capsuleCounts,
   downloadBucketOf,
+  pendingCapsule,
+  pickBackfillBadge,
   filterHistory,
   filterProgressByQuery,
   filterScenesByQuery,
@@ -185,5 +188,50 @@ describe("补档 · 卡片与列表派生", () => {
     ]);
     expect(filterProgressByQuery(rows, byId, "other").map((r) => r.sceneId)).toEqual(["other"]);
     expect(filterProgressByQuery(rows, byId, "zzz")).toEqual([]);
+  });
+});
+
+describe("补档 · 胶囊与导航角标", () => {
+  it("pendingCapsule 沿用原版统计栏动态标签，全 0 默认待推送", () => {
+    expect(pendingCapsule({ push: 2, judge: 3, seek: 4 })).toEqual({
+      n: 2,
+      zh: "待推送",
+      en: "To push",
+    });
+    expect(pendingCapsule({ push: 0, judge: 3, seek: 4 }).zh).toBe("待判断");
+    expect(pendingCapsule({ push: 0, judge: 0, seek: 4 }).zh).toBe("待搜索");
+    expect(pendingCapsule({})).toEqual({ n: 0, zh: "待推送", en: "To push" });
+  });
+
+  it("pickBackfillBadge 按 found > ready > active > doneInc(+) > pending", () => {
+    expect(pickBackfillBadge({ found: 5, ready: 2, active: 3, pending: 4 }, 7)).toEqual({
+      n: 5,
+      tone: "gr",
+    });
+    expect(pickBackfillBadge({ found: 0, ready: 2, active: 3, pending: 4 }, 7)).toEqual({
+      n: 2,
+      tone: "bl",
+    });
+    expect(pickBackfillBadge({ found: 0, ready: 0, active: 3, pending: 4 }, 7)).toEqual({
+      n: 3,
+      tone: "cy",
+    });
+    expect(pickBackfillBadge({ found: 0, ready: 0, active: 0, pending: 4 }, 7)).toEqual({
+      n: 7,
+      tone: "bl",
+      plus: true,
+    });
+    expect(pickBackfillBadge({ found: 0, ready: 0, active: 0, pending: 4 }, 0)).toEqual({
+      n: 4,
+      tone: "ye",
+    });
+    expect(pickBackfillBadge({}, 0)).toBeNull();
+  });
+
+  it("backfillBadgeText 与原版一样截断 99，已关联增量带 +", () => {
+    expect(backfillBadgeText({ n: 7, tone: "gr" })).toBe("7");
+    expect(backfillBadgeText({ n: 100, tone: "gr" })).toBe("99+");
+    expect(backfillBadgeText({ n: 7, tone: "bl", plus: true })).toBe("+7");
+    expect(backfillBadgeText({ n: 100, tone: "bl", plus: true })).toBe("+99");
   });
 });

@@ -145,6 +145,7 @@ export interface BackfillProgressResult {
   conn?: { ok?: boolean; error?: string; qbVersion?: string };
   control?: BackfillControl;
   pipeline?: string;
+  downloader?: string;
 }
 
 export interface BackfillHistoryResult {
@@ -445,4 +446,57 @@ export function capsuleCounts(counts: {
   const sub = counts.push || counts.judge || counts.seek || 0;
   const dl = counts.awaitLink || counts.downloading || 0;
   return { sub, dl };
+}
+
+export interface BackfillCapsulePending {
+  n: number;
+  zh: string;
+  en: string;
+}
+
+/** 胶囊第一组：沿用原版统计栏待处理卡的动态标签口径；全 0 时默认「待推送」。 */
+export function pendingCapsule(counts: {
+  push?: number;
+  judge?: number;
+  seek?: number;
+}): BackfillCapsulePending {
+  const push = counts.push || 0;
+  if (push > 0) return { n: push, zh: "待推送", en: "To push" };
+  const judge = counts.judge || 0;
+  if (judge > 0) return { n: judge, zh: "待判断", en: "To review" };
+  const seek = counts.seek || 0;
+  if (seek > 0) return { n: seek, zh: "待搜索", en: "To search" };
+  return { n: 0, zh: "待推送", en: "To push" };
+}
+
+export type BackfillBadgeTone = "gr" | "bl" | "cy" | "ye";
+
+export interface BackfillBadge {
+  n: number;
+  tone: BackfillBadgeTone;
+  plus?: boolean;
+}
+
+/** 原版导航角标优先级：有结果 → 待入库 → 下载中 → 已关联增量(+) → 待处理。 */
+export function pickBackfillBadge(
+  counts: {
+    found?: number;
+    ready?: number;
+    active?: number;
+    pending?: number;
+  },
+  doneInc = 0,
+): BackfillBadge | null {
+  if (counts === null || counts === undefined) return null;
+  if ((counts.found || 0) > 0) return { n: counts.found || 0, tone: "gr" };
+  if ((counts.ready || 0) > 0) return { n: counts.ready || 0, tone: "bl" };
+  if ((counts.active || 0) > 0) return { n: counts.active || 0, tone: "cy" };
+  if (doneInc > 0) return { n: doneInc, tone: "bl", plus: true };
+  if ((counts.pending || 0) > 0) return { n: counts.pending || 0, tone: "ye" };
+  return null;
+}
+
+export function backfillBadgeText(badge: BackfillBadge): string {
+  if (badge.plus) return badge.n > 99 ? "+99" : `+${badge.n}`;
+  return badge.n > 99 ? "99+" : String(badge.n);
 }

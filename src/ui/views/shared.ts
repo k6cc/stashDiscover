@@ -429,12 +429,19 @@ export function subtabs<T extends string>(
   tabs: readonly { id: T; label: string }[],
   active: T,
   onPick: (id: T) => void,
+  counts?: Partial<Record<T, number>>,
 ): HTMLElement {
   const row = el("div", "ssd-dp-tabs ssd-dp-subtabs");
   for (const tab of tabs) {
     const button = el("button", "ssd-dp-tab" + (tab.id === active ? " on" : ""));
     button.type = "button";
     button.textContent = tab.label;
+    const n = counts?.[tab.id] ?? 0;
+    if (n > 0) {
+      const badge = el("span", "ssd-dp-subtab-n");
+      badge.textContent = n > 99 ? "99+" : String(n);
+      button.appendChild(badge);
+    }
     button.setAttribute("aria-pressed", tab.id === active ? "true" : "false");
     button.addEventListener("click", () => onPick(tab.id));
     row.appendChild(button);

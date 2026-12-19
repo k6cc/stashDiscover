@@ -180,6 +180,25 @@
 .ssd-dp-subtabs .ssd-dp-tab {
   flex: 0 0 auto;
   justify-content: center;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ssd-dp-subtabs .ssd-dp-subtab-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ssd-acc-tx, #fff);
+  background: color-mix(in srgb, var(--ssd-acc) 72%, transparent);
 }
 
 /* 子 tab 行：左侧子 tab（+ 时间范围），右侧「共 N 部」与页码。

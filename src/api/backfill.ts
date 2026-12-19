@@ -115,6 +115,30 @@ export function confirmBackfill(
   return runPluginOp({ mode: "backfill_confirm", sceneId, index, fileIndex });
 }
 
+export function searchBackfill(sceneId: string): Promise<Record<string, unknown>> {
+  return runPluginOp({ mode: "backfill_search", sceneId });
+}
+
+export function ignoreBackfill(
+  ids: readonly string[],
+  restore = false,
+): Promise<{ ok?: boolean; count?: number; status?: string }> {
+  const payload: PluginOpArgs = { mode: "backfill_ignore", ids: [...ids] };
+  if (restore) payload.restore = "1";
+  return runPluginOp(payload);
+}
+
+export type BackfillTorrentAction = "pause" | "resume" | "remove" | "remove_missing";
+
+export function torrentBackfill(
+  action: BackfillTorrentAction,
+  ids: readonly string[] = [],
+): Promise<{ ok?: boolean; action?: string; count?: number }> {
+  const payload: PluginOpArgs = { mode: "backfill_torrent", action, bulk: "1" };
+  if (ids.length > 0) payload.ids = [...ids];
+  return runPluginOp(payload);
+}
+
 export interface BackfillDaemonInfo {
   alive?: boolean;
   ago?: number;

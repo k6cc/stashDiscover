@@ -13,11 +13,10 @@ import { whisparrPush, whisparrStatus } from "../../api/push";
 import {
   fetchBackfillHistory,
   fetchBackfillList,
-  fetchBackfillProgress,
   fetchBackfillStatus,
   subscribeBackfill,
 } from "../../api/backfill";
-import { formatSpeed } from "../../domain/backfill";
+import { backfillBadgeText, pendingCapsule, pickBackfillBadge } from "../../domain/backfill";
 import { readSettings } from "../../api/settings";
 import {
   BACKFILL_ENABLED_EVENT,
@@ -155,7 +154,7 @@ import type {
   SettingsPatch,
   ViewContext,
 } from "../views/context";
-import { renderBackfillView } from "../views/backfill";
+import { backfillCanSelect, backfillSelectionActions, renderBackfillView } from "../views/backfill";
 import { renderFollowView } from "../views/follow";
 import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
@@ -612,17 +611,26 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const selRead = el("button", "ssd-dp-selact");
   const selIgnore = el("button", "ssd-dp-selact");
   const selImport = el("button", "ssd-dp-selact primary");
+  const selBfWrap = el("div", "ssd-dp-selacts");
   selAll.type = "button";
   selFollow.type = "button";
   selRead.type = "button";
   selImport.type = "button";
   selIgnore.type = "button";
   selExit.type = "button";
-  selbar.append(selExit, selCount, selAll, selFollow, selRead, selIgnore, selImport);
+  selBfWrap.hidden = true;
+  selbar.append(selExit, selCount, selAll, selFollow, selRead, selIgnore, selImport, selBfWrap);
   selbar.hidden = true;
   selAll.addEventListener("click", () => {
     if (state.view === "performers") {
       selectAllPerformers();
+      return;
+    }
+    if (state.view === "backfill") {
+      const keys = [...pageSelectKeys()];
+      if (keys.length === 0) return;
+      if (keys.every((key) => picker.has(key))) picker.unselectAll(keys);
+      else picker.selectAll(keys);
       return;
     }
     // 原版同款：从眼前渲染出的卡 / 行回读本页条目，已全选则整页取消
@@ -678,21 +686,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const capDl = el("span", "ssd-dp-cap-grp");
   const capRec = el("span", "ssd-dp-cap-grp");
   const capDot = el("span", "ssd-dp-cap-dot");
-  const capLabel = el("span", "ssd-dp-cap-label");
-  capLabel.textContent = tc("补档", "Backfill");
-  capsule.append(capSub, capDl, capRec, capDot, capLabel);
-  capSub.hidden = true;
-  capDl.hidden = true;
-  capRec.hidden = true;
+  capsule.append(capSub, capDl, capRec, capDot);
   capDot.hidden = true;
-  capLabel.hidden = true;
   capsule.hidden = true;
   capsule.title = tc("打开补档", "Open Backfill");
   capsule.addEventListener("click", () => setView("backfill"));
   const tabbar = el("div", "ssd-dp-tabbar");
   tabbar.append(tabs, capsule);
-  const bfTabCap = el("span", "ssd-dp-tab-cap");
-  tabButtons.get("backfill")?.appendChild(bfTabCap);
+  const bfTabBadge = el("span", "ssd-dp-tab-n");
+  bfTabBadge.hidden = true;
+  tabButtons.get("backfill")?.appendChild(bfTabBadge);
   toolbar.mountSelbar(selbar);
   host.append(header.el, tabbar, toolbar.el, content);
 
@@ -701,50 +704,81 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const bfTabButton = tabButtons.get("backfill");
   if (bfTabButton !== undefined) bfTabButton.hidden = !backfillEnabled;
 
-  // ── 补档胶囊（原 SB 统计栏简化版）──────────────────────────────────────
+  // ── 补档胶囊（原 SB 统计栏口径：待推送/待搜索 · 下载中 · 已关联）───────────
   const bfCap = {
-    sub: 0,
+    push: 0,
+    judge: 0,
+    seek: 0,
     dl: 0,
+    awaitLink: 0,
     rec: 0,
-    tasks: 0,
-    speed: 0,
     warn: false,
-    onlyDl: false,
-    rotate: false,
+    pipeline: "",
   };
   let bfCapTimer = 0;
-  let bfRotateTimer = 0;
+
+  function fitBackfillCapsule(): void {
+    if (!backfillEnabled) {
+      capsule.hidden = true;
+      return;
+    }
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      capsule.hidden = true;
+      return;
+    }
+    const wasHidden = capsule.hidden;
+    if (wasHidden) {
+      capsule.style.visibility = "hidden";
+      capsule.hidden = false;
+    }
+    const gap = 8;
+    const tabsW = Math.max(tabs.scrollWidth, tabs.getBoundingClientRect().width);
+    const fits = tabsW + gap + capsule.offsetWidth <= tabbar.clientWidth + 1;
+    capsule.style.visibility = "";
+    capsule.hidden = !fits;
+  }
+
+  function paintBackfillBadge(): void {
+    if (!backfillEnabled) {
+      bfTabBadge.hidden = true;
+      bfTabBadge.textContent = "";
+      return;
+    }
+    const badge = pickBackfillBadge(
+      {
+        found: bfCap.pipeline === "whisparr" ? 0 : bfCap.push,
+        ready: bfCap.awaitLink,
+        active: bfCap.dl,
+        pending: bfCap.judge + bfCap.seek,
+      },
+      bfCap.rec,
+    );
+    if (badge === null) {
+      bfTabBadge.hidden = true;
+      bfTabBadge.textContent = "";
+      bfTabBadge.className = "ssd-dp-tab-n";
+      return;
+    }
+    bfTabBadge.hidden = false;
+    bfTabBadge.className = `ssd-dp-tab-n is-${badge.tone}`;
+    bfTabBadge.textContent = backfillBadgeText(badge);
+    bfTabBadge.title = tc(`补档待处理 ${badge.n} 项`, `${badge.n} backfill item(s)`);
+  }
 
   function paintBackfillCapsule(): void {
     if (!backfillEnabled) {
       capsule.hidden = true;
-      bfTabCap.textContent = "";
+      paintBackfillBadge();
       return;
     }
-    const any = bfCap.sub + bfCap.dl + bfCap.rec > 0;
-    const onlyDl = bfCap.onlyDl;
-    capSub.hidden = bfCap.sub <= 0;
-    capSub.textContent = tc("订阅 ", "Subs ") + bfCap.sub;
-    capDl.hidden = bfCap.dl <= 0 && !onlyDl;
-    capDl.textContent = onlyDl
-      ? bfCap.rotate
-        ? tc("下载中 · ", "") + formatSpeed(bfCap.speed)
-        : tc("任务 ", "Tasks ") + bfCap.tasks
-      : tc("下载 ", "DL ") + bfCap.dl;
-    capRec.hidden = bfCap.rec <= 0;
-    capRec.textContent = tc("记录 ", "New ") + bfCap.rec;
+    const pending = pendingCapsule({ push: bfCap.push, judge: bfCap.judge, seek: bfCap.seek });
+    capSub.textContent = tc(pending.zh, pending.en) + " " + pending.n;
+    capDl.textContent = tc("下载中 ", "Downloading ") + bfCap.dl;
+    capRec.textContent = tc("已关联 ", "Linked ") + bfCap.rec;
     capDot.hidden = !bfCap.warn;
-    capLabel.hidden = any;
-    bfTabCap.textContent = [
-      bfCap.sub > 0 ? tc("订 ", "S") + bfCap.sub : "",
-      bfCap.dl > 0 ? tc("下 ", "D") + bfCap.dl : "",
-      bfCap.rec > 0 ? tc("记 ", "R") + bfCap.rec : "",
-    ]
-      .filter((x) => x !== "")
-      .join(" ");
-    capsule.hidden = false;
     capsule.classList.toggle("has-warn", bfCap.warn);
-    capsule.classList.toggle("only-dl", onlyDl);
+    paintBackfillBadge();
+    fitBackfillCapsule();
   }
 
   function applyBackfillEnabledState(next: boolean): void {
@@ -760,10 +794,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (!next) {
       window.clearInterval(bfCapTimer);
       bfCapTimer = 0;
-      window.clearInterval(bfRotateTimer);
-      bfRotateTimer = 0;
-      bfCap.rotate = false;
-      bfTabCap.textContent = "";
+      bfTabBadge.hidden = true;
+      bfTabBadge.textContent = "";
       capsule.hidden = true;
       if (state.view === "backfill") setView("overview");
       return;
@@ -783,44 +815,23 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (!enabled) {
         window.clearInterval(bfCapTimer);
         bfCapTimer = 0;
-        window.clearInterval(bfRotateTimer);
-        bfRotateTimer = 0;
+        bfTabBadge.hidden = true;
         capsule.hidden = true;
-        bfTabCap.textContent = "";
         return;
       }
       const counts = status.counts ?? {};
-      bfCap.sub = counts.push || counts.judge || counts.seek || 0;
-      bfCap.dl = counts.awaitLink || counts.downloading || 0;
-      bfCap.tasks = (counts.downloading || 0) + (counts.awaitLink || 0);
+      bfCap.push = counts.push || 0;
+      bfCap.judge = counts.judge || 0;
+      bfCap.seek = counts.seek || 0;
+      bfCap.dl = counts.downloading || 0;
+      bfCap.awaitLink = counts.awaitLink || 0;
       bfCap.warn = Boolean(status.capsule?.warn);
+      bfCap.pipeline = status.pipeline ?? "";
       const seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
       bfCap.rec = (history.items ?? []).filter(
         (row) => row.kind === "linked" && (Number(row.at) || 0) > seen,
       ).length;
-      bfCap.onlyDl = bfCap.sub === 0 && bfCap.rec === 0 && bfCap.dl > 0;
-      if (bfCap.onlyDl) {
-        try {
-          const progress = await fetchBackfillProgress();
-          bfCap.speed = (progress.torrents ?? []).reduce(
-            (sum, row) => sum + (Number(row.dlspeed) || 0),
-            0,
-          );
-        } catch {
-          bfCap.speed = 0;
-        }
-      }
       paintBackfillCapsule();
-      if (bfCap.onlyDl && bfRotateTimer === 0) {
-        bfRotateTimer = window.setInterval(() => {
-          bfCap.rotate = !bfCap.rotate;
-          paintBackfillCapsule();
-        }, 3000);
-      } else if (!bfCap.onlyDl && bfRotateTimer !== 0) {
-        window.clearInterval(bfRotateTimer);
-        bfRotateTimer = 0;
-        bfCap.rotate = false;
-      }
     } catch {
       // 补档后端不可达：胶囊保持现状
     }
@@ -834,6 +845,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }, 15000);
     if (document.visibilityState !== "hidden") void refreshBackfillCapsule();
   }
+
+  window.addEventListener("resize", () => {
+    if (backfillEnabled) fitBackfillCapsule();
+  });
+  window.addEventListener("ssd:backfill-changed", () => {
+    if (backfillEnabled) void refreshBackfillCapsule();
+  });
 
   // ── 视图上下文 ──────────────────────────────────────────────────────────
   function currentItemsRaw(): SceneItem[] {
@@ -3194,7 +3212,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       showTags: !isBf && state.tagButton && (tagViews || isTagActive(state.tags)),
       showSort: !isBf,
       showPerPage: !isBf,
-      showSelect: !isBf,
+      showSelect: !isBf || backfillCanSelect(),
       showSource: !isBf,
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
@@ -3236,7 +3254,18 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         break;
       case "backfill":
         content.appendChild(
-          renderBackfillView({ mode: state.mode, csize: state.csize, query: bfSearch }),
+          renderBackfillView({
+            mode: state.mode,
+            csize: state.csize,
+            query: bfSearch,
+            selecting: picker.isOn(),
+            selected: new Set(picker.keys()),
+            onToggleSelect: (key) => picker.toggle(key),
+            onExitSelect: () => {
+              if (picker.isOn()) picker.setOn(false);
+            },
+            onTabChange: () => renderHeaderAndToolbar(),
+          }),
         );
         break;
       case "performers":
@@ -4060,6 +4089,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   /** 多选计数用：本页可选项键集（场景回读条目，演员按卡上的 data-perf-id） */
   function pageSelectKeys(): Set<string> {
     const keys = new Set<string>(pageSelectItems().map((item) => sceneKey(item)));
+    if (state.view === "backfill") {
+      for (const node of document.querySelectorAll<HTMLElement>(".ssd-dp-page [data-bf-key]")) {
+        const key = node.dataset.bfKey ?? "";
+        if (key !== "") keys.add(key);
+      }
+    }
     if (state.view === "performers") {
       const endpoint = currentEndpoint();
       for (const node of document.querySelectorAll<HTMLElement>(
@@ -4132,6 +4167,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     host.classList.toggle("is-selecting", selecting);
     host.classList.toggle("is-wide", state.wideLayout);
     toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
+    if (backfillEnabled) window.requestAnimationFrame(fitBackfillCapsule);
     if (!selecting) {
       if (selectedPerfs.size > 0) selectedPerfs.clear();
       if (selectedScenes.size > 0) selectedScenes.clear();
@@ -4149,13 +4185,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const localTab = state.perfSrc === "local";
       const sceneCount = selectedScenes.size;
       const perfCount = selectedPerfs.size;
+      const bfView = state.view === "backfill";
       // 关注：演员视图按子源分流；场景视图保留（第二十二轮需求）
-      selFollow.hidden = perfView && !localTab;
+      selFollow.hidden = bfView || (perfView && !localTab);
       // 入库：演员视图只在共同出演 / 热门榜给；场景视图一律给（原版同口径，批量入库场景）
-      selImport.hidden = perfView && localTab;
+      selImport.hidden = bfView || (perfView && localTab);
       // 场景批量已读：总览是模块拼盘，不给「已读」入口（原版同口径）
-      selRead.hidden = perfView || state.view === "overview";
-      selIgnore.hidden = sceneCount + perfCount === 0;
+      selRead.hidden = bfView || perfView || state.view === "overview";
+      selIgnore.hidden = bfView || sceneCount + perfCount === 0;
       selFollow.disabled = importBusy || (perfView ? perfCount === 0 : sceneCount === 0);
       selImport.disabled = importBusy || (perfView ? perfCount === 0 : sceneCount === 0);
       selRead.disabled = importBusy || sceneCount === 0;
@@ -4168,11 +4205,43 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ? tc("把选中的场景加入补档订阅", "Subscribe the selected scenes to Backfill")
           : tc("把选中的场景加入库", "Add the selected scenes to the library");
       selIgnore.title = tc("忽略选中的场景 / 演员", "Ignore the selected scenes / performers");
+      selBfWrap.hidden = !bfView;
+      if (bfView) {
+        selBfWrap.replaceChildren();
+        for (const spec of backfillSelectionActions(picker.keys())) {
+          const b = el(
+            "button",
+            "ssd-dp-selact" + (spec.variant === "ghost" ? "" : " " + spec.variant),
+          );
+          b.type = "button";
+          b.disabled = spec.disabled === true;
+          if (spec.icon !== undefined) {
+            const icon = el("span", "ssd-dp-selact-ico");
+            icon.innerHTML = spec.icon;
+            b.appendChild(icon);
+          }
+          b.appendChild(document.createTextNode(spec.label));
+          b.title = spec.label;
+          b.addEventListener("click", () => {
+            if (b.disabled) return;
+            b.disabled = true;
+            void spec.run().then((done) => {
+              if (done) picker.setOn(false);
+              else b.disabled = false;
+            });
+          });
+          selBfWrap.appendChild(b);
+        }
+      } else {
+        selBfWrap.replaceChildren();
+      }
     } else {
       selFollow.hidden = true;
       selRead.hidden = true;
       selImport.hidden = true;
       selIgnore.hidden = true;
+      selBfWrap.hidden = true;
+      selBfWrap.replaceChildren();
     }
     scheduleNoteExpiry();
   }
@@ -4675,7 +4744,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.removeEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
       window.removeEventListener(BACKFILL_ENABLED_EVENT, onBackfillToggle);
       window.clearInterval(bfCapTimer);
-      window.clearInterval(bfRotateTimer);
       document.removeEventListener("keydown", onEscape);
       watchdog.disarmAll();
       toolbar.destroy();

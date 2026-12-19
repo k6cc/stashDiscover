@@ -13,18 +13,20 @@ import {
   fetchBackfillList,
   fetchBackfillProgress,
   fetchBackfillStatus,
+  ignoreBackfill,
   pickBackfillImport,
   pushBackfill,
   resubscribeBackfill,
   retryBackfill,
   scanBackfillImport,
+  searchBackfill,
+  torrentBackfill,
   type ImportScanScene,
 } from "../../api/backfill";
 import { tc } from "../../core/i18n";
 import {
   SUB_GROUPS,
   bestCandidate,
-  capsuleCounts,
   downloadBucketOf,
   filterHistory,
   filterProgressByQuery,
@@ -51,6 +53,7 @@ import { readRaw, writeRaw } from "../../store/prefs-local";
 import { openDialog } from "../dialogs/base";
 import { el } from "../dom";
 import { ICONS } from "../icons";
+import { mountBackfillPanels } from "../settings/backfill-panels";
 import { showToast } from "../toast";
 import { subtabs } from "./shared";
 
@@ -61,6 +64,20 @@ export interface BackfillViewOptions {
   mode?: ViewMode;
   csize?: CardSize;
   query?: string;
+  selecting?: boolean;
+  selected?: ReadonlySet<string>;
+  onToggleSelect?: (key: string) => void;
+  onExitSelect?: () => void;
+  onTabChange?: () => void;
+}
+
+export interface BackfillSelectionAction {
+  key: string;
+  label: string;
+  icon?: string;
+  variant: "primary" | "danger" | "ghost";
+  disabled?: boolean;
+  run: () => Promise<boolean>;
 }
 
 interface BfState {
@@ -71,10 +88,11 @@ interface BfState {
   progress: BackfillProgressRow[];
   connError: string;
   connOk: boolean;
+  downloader: string;
+  pipeline: string;
   history: BackfillHistoryEntry[];
   historyKind: "all" | "linked" | "deleted";
   historyShown: number;
-  capsule: { sub: number; dl: number; warn: boolean };
   loading: boolean;
   error: string;
   busy: boolean;
@@ -92,10 +110,11 @@ const state: BfState = {
   progress: [],
   connError: "",
   connOk: true,
+  downloader: "qBittorrent",
+  pipeline: "self",
   history: [],
   historyKind: "all",
   historyShown: HISTORY_PAGE,
-  capsule: { sub: 0, dl: 0, warn: false },
   loading: true,
   error: "",
   busy: false,
@@ -104,6 +123,8 @@ const state: BfState = {
   query: "",
   folded: {},
 };
+
+let viewOpts: BackfillViewOptions = {};
 
 function readTab(): BackfillSubTab {
   const raw = readRaw(SUBTAB_KEY);
@@ -135,14 +156,10 @@ async function refreshData(): Promise<void> {
     state.connError =
       progress.conn && progress.conn.ok === false ? (progress.conn.error ?? "") : "";
     state.connOk = progress.conn ? progress.conn.ok !== false : true;
+    state.downloader =
+      progress.downloader || (progress.pipeline === "whisparr" ? "Whisparr" : "qBittorrent");
+    state.pipeline = progress.pipeline || status.pipeline || "self";
     state.history = history.items ?? [];
-    const counts = status.counts ?? {};
-    const cap = capsuleCounts(counts);
-    state.capsule = {
-      sub: status.capsule?.sub ?? cap.sub,
-      dl: status.capsule?.dl ?? cap.dl,
-      warn: Boolean(status.capsule?.warn),
-    };
     state.loading = false;
     state.error = "";
   } catch (error) {
@@ -153,7 +170,6 @@ async function refreshData(): Promise<void> {
     state.scenes.map((s) => [s.id, s.status, s.error]),
     state.progress.map((p) => [p.sceneId, p.state, p.progress, p.ready]),
     state.history.length,
-    state.capsule,
   ]);
   pollSame = sig === pollSig ? pollSame + 1 : 0;
   pollSig = sig;
@@ -188,6 +204,7 @@ export function renderBackfillView(options: BackfillViewOptions = {}): HTMLEleme
   const nextCsize = options.csize ?? DEFAULT_CARD_SIZE;
   const nextQuery = options.query ?? "";
   const queryChanged = nextQuery !== state.query;
+  viewOpts = options;
   state.mode = nextMode;
   state.csize = nextCsize;
   state.query = nextQuery;
@@ -206,7 +223,13 @@ export function renderBackfillView(options: BackfillViewOptions = {}): HTMLEleme
   return viewHost;
 }
 
+export function backfillCanSelect(): boolean {
+  return state.tab !== "history";
+}
+
 function setTab(tab: BackfillSubTab): void {
+  if (state.tab === tab) return;
+  if (viewOpts.selecting === true) viewOpts.onExitSelect?.();
   state.tab = tab;
   writeRaw(SUBTAB_KEY, tab);
   // 看过「记录」后把新增基线推到最新已关联时间（胶囊记录数据此归零）
@@ -215,29 +238,37 @@ function setTab(tab: BackfillSubTab): void {
     for (const row of state.history) {
       if (row.kind === "linked") maxAt = Math.max(maxAt, Number(row.at) || 0);
     }
-    if (maxAt > 0) writeRaw("SSD:backfillHistSeen", String(maxAt));
+    if (maxAt > 0) {
+      writeRaw("SSD:backfillHistSeen", String(maxAt));
+      window.dispatchEvent(new Event("ssd:backfill-changed"));
+    }
   }
   state.historyShown = HISTORY_PAGE;
   paint();
+  viewOpts.onTabChange?.();
 }
 
 function toastError(error: unknown): void {
   showToast({ text: tc("操作失败：", "Failed: ") + errText(error), duration: 6000 });
 }
 
-async function runAction(fn: () => Promise<unknown>, okText?: string): Promise<void> {
-  if (state.busy) return;
+async function runAction(fn: () => Promise<unknown>, okText?: string): Promise<boolean> {
+  if (state.busy) return false;
   state.busy = true;
   paint();
+  let ok = false;
   try {
     await fn();
+    ok = true;
     if (okText !== undefined) showToast({ text: okText, duration: 3000 });
   } catch (error) {
     toastError(error);
   } finally {
     state.busy = false;
     await refreshData();
+    window.dispatchEvent(new Event("ssd:backfill-changed"));
   }
+  return ok;
 }
 
 // ── DOM 小件（搬 SB 的 pill / badge / 按钮 / 分组头）──────────────────────────
@@ -282,6 +313,59 @@ function btn(label: string, variant: BtnVariant, onClick: () => void): HTMLButto
   b.disabled = state.busy;
   b.addEventListener("click", onClick);
   return b;
+}
+
+function iconTextBtn(
+  icon: string,
+  label: string,
+  variant: BtnVariant,
+  onClick: () => void,
+  disabled = false,
+): HTMLButtonElement {
+  const b = btn(label, variant, onClick);
+  b.replaceChildren(iconSpan(icon), document.createTextNode(label));
+  b.disabled = state.busy || disabled;
+  return b;
+}
+
+function autoFlag(label: string, on: boolean): HTMLElement {
+  const node = el("span", "sb-auto-flag" + (on ? " is-on" : ""));
+  node.setAttribute("role", "status");
+  node.setAttribute("aria-disabled", "true");
+  node.title = on
+    ? tc("已开启（自动运行中）", "On (running automatically)")
+    : tc("未开启（仅显示状态）", "Off (status only)");
+  node.append(el("span", "sb-auto-dot"), document.createTextNode(label));
+  return node;
+}
+
+function openBackfillConfigDialog(): void {
+  const body = el("div", "ssd-set-panel");
+  const heading = el("h3", "ssd-set-fields-h");
+  heading.textContent = tc("补档", "Backfill");
+  const sub = el("div", "ssd-set-fields-sub");
+  sub.textContent = tc(
+    "配置自动化、筛选规则与推送。",
+    "Configure automation, selection rules and pushes.",
+  );
+  const content = el("div", "ssd-set-panel-body");
+  mountBackfillPanels(content);
+  const foot = el("div", "ssd-set-fieldsfoot");
+  let dialog: ReturnType<typeof openDialog> | null = null;
+  const done = el("button", "ssd-set-btn is-primary");
+  done.type = "button";
+  done.textContent = tc("完成", "Done");
+  done.addEventListener("click", () => dialog?.close());
+  foot.appendChild(done);
+  body.append(heading, sub, content, foot);
+  dialog = openDialog({
+    label: tc("补档", "Backfill"),
+    body,
+    className: "ssd-set-panel-modal ssd-sb-modal",
+    onClose: () => {
+      void refreshData();
+    },
+  });
 }
 
 function linkBtn(label: string, href: string): HTMLAnchorElement {
@@ -449,7 +533,46 @@ function coverOf(options: {
   return cover;
 }
 
-function tile(cover: HTMLElement, body: Node[], foot: Node[]): HTMLElement {
+interface PickOpts {
+  key: string;
+  selecting: boolean;
+  selected: boolean;
+  onToggle: () => void;
+}
+
+function pickOpts(key: string): PickOpts {
+  const selecting = viewOpts.selecting === true;
+  return {
+    key,
+    selecting,
+    selected: selecting && viewOpts.selected?.has(key) === true,
+    onToggle: () => viewOpts.onToggleSelect?.(key),
+  };
+}
+
+function attachPick(node: HTMLElement, pick: PickOpts, placement: "tile" | "row"): void {
+  node.dataset.bfKey = pick.key;
+  node.classList.toggle("is-selecting", pick.selecting);
+  node.classList.toggle("is-selected", pick.selected);
+  if (!pick.selecting) return;
+  const check = el("span", "sb-selcheck");
+  check.setAttribute("role", "checkbox");
+  check.setAttribute("aria-checked", pick.selected ? "true" : "false");
+  check.title = tc("多选", "Select");
+  if (placement === "row") check.classList.add("is-row");
+  check.addEventListener("click", (event) => {
+    event.stopPropagation();
+    pick.onToggle();
+  });
+  node.appendChild(check);
+  node.classList.add("is-pick");
+  node.addEventListener("click", (event) => {
+    if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
+    pick.onToggle();
+  });
+}
+
+function tile(cover: HTMLElement, body: Node[], foot: Node[], pick?: PickOpts): HTMLElement {
   const node = el("div", "sb-tile");
   node.appendChild(cover);
   const bodyWrap = el("div", "sb-tile-body");
@@ -461,6 +584,7 @@ function tile(cover: HTMLElement, body: Node[], foot: Node[]): HTMLElement {
     footWrap.append(...footItems);
     node.appendChild(footWrap);
   }
+  if (pick !== undefined) attachPick(node, pick, "tile");
   return node;
 }
 
@@ -474,6 +598,7 @@ interface RowSpec {
   state: Node | null;
   badges: Node[];
   actions: Node[];
+  pick?: PickOpts | undefined;
 }
 
 function rowOf(spec: RowSpec): HTMLElement {
@@ -532,6 +657,7 @@ function rowOf(spec: RowSpec): HTMLElement {
   const acts = el("div", "sb-row-act");
   acts.append(...spec.actions);
   row.appendChild(acts);
+  if (spec.pick !== undefined) attachPick(row, spec.pick, "row");
   return row;
 }
 
@@ -728,7 +854,7 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
       "hv-warn",
     ),
   );
-  return tile(cover, body, foot);
+  return tile(cover, body, foot, pickOpts(`bf:sub:${scene.id}`));
 }
 
 function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
@@ -794,6 +920,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     state: pill(statusMeta.hue, statusMeta.icon, tc(statusMeta.zh, statusMeta.en)),
     badges,
     actions,
+    pick: pickOpts(`bf:sub:${scene.id}`),
   });
 }
 
@@ -802,15 +929,23 @@ function renderSubs(): HTMLElement {
   const filtered = filterScenesByQuery(state.scenes, state.query);
   const groups = groupSubscriptions(filtered);
   const total = groups.push.length + groups.judge.length + groups.seek.length;
-  const summary = tc(
-    `待推送 ${groups.push.length} · 待判断 ${groups.judge.length} · 待搜索 ${groups.seek.length}`,
-    `Ready ${groups.push.length} · Review ${groups.judge.length} · To search ${groups.seek.length}`,
+  const auto = el("div", "sb-auto-flags");
+  const isWsp = state.pipeline === "whisparr";
+  if (!isWsp)
+    auto.appendChild(autoFlag(tc("自动搜索", "Auto search"), state.control.autoSearch === true));
+  auto.appendChild(
+    autoFlag(
+      isWsp ? tc("自动加片", "Auto add") : tc("自动推送", "Auto push"),
+      state.control.autoPush === true,
+    ),
   );
+  auto.appendChild(autoFlag(tc("自动入库", "Auto import"), state.control.autoImport === true));
   wrap.appendChild(
-    listBar(summary, [
-      btn(tc("导入", "Import"), "primary", () => {
+    listBar(auto, [
+      btn("+ " + tc("导入", "Import"), "primary", () => {
         void openImportDialog();
       }),
+      iconBtn(ICONS.gear, tc("自动化开关与筛选", "Automation & filters"), openBackfillConfigDialog),
     ]),
   );
   if (total === 0) {
@@ -1138,7 +1273,8 @@ function downloadCard(
     );
   }
   foot.push(iconBtn(ICONS.ban, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
-  return tile(cover, body, foot);
+  const selectable = bucket === "downloading" || bucket === "paused";
+  return tile(cover, body, foot, selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined);
 }
 
 function downloadRow(
@@ -1157,6 +1293,7 @@ function downloadRow(
     );
   }
   actions.push(iconBtn(ICONS.ban, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
+  const selectable = bucket === "downloading" || bucket === "paused";
   return rowOf({
     shot: mediaUrl(row.shot || scene?.shot || scene?.image),
     code: row.code ?? "",
@@ -1167,6 +1304,7 @@ function downloadRow(
     state: dlStatePill(row, bucket),
     badges: dlBadgeList(row, bucket),
     actions,
+    pick: selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined,
   });
 }
 
@@ -1181,9 +1319,7 @@ function renderDownloads(): HTMLElement {
     awaiting: [],
     failed: [],
   };
-  let totalSpeed = 0;
   for (const row of rows) {
-    totalSpeed += Number(row.dlspeed) || 0;
     const bucket = downloadBucketOf(row);
     if (bucket === "missing" || bucket === "failed") buckets.failed?.push(row);
     else buckets[bucket]?.push(row);
@@ -1191,18 +1327,78 @@ function renderDownloads(): HTMLElement {
   const conn = el("span", "sb-conn" + (state.connOk ? " is-ok" : " is-bad"));
   conn.appendChild(el("span", "sb-dot"));
   const connText = el("span", "sb-conn-text");
+  const dlName = state.downloader || "qBittorrent";
   connText.textContent = state.connOk
-    ? tc("下载器已连接", "Downloader connected")
-    : tc("下载器连接失败：", "Downloader error: ") + (state.connError || "—");
+    ? tc(`${dlName} 已连接`, `${dlName} connected`)
+    : tc(`${dlName} 连接失败：`, `${dlName} connection failed: `) + (state.connError || "—");
   conn.appendChild(connText);
 
-  const summary = tc(
-    `下载中 ${buckets.downloading?.length ?? 0} · 暂停 ${buckets.paused?.length ?? 0} · 待关联 ${buckets.awaiting?.length ?? 0} · 失败 ${buckets.failed?.length ?? 0} · 总速度 ${formatSpeed(totalSpeed)}`,
-    `Downloading ${buckets.downloading?.length ?? 0} · Paused ${buckets.paused?.length ?? 0} · To link ${buckets.awaiting?.length ?? 0} · Failed ${buckets.failed?.length ?? 0} · Speed ${formatSpeed(totalSpeed)}`,
+  const liveRows = state.progress.filter((row) => {
+    const bucket = downloadBucketOf(row);
+    return bucket === "downloading" || bucket === "paused";
+  });
+  const liveIds = liveRows.map((row) => row.sceneId);
+  const anyMissing = state.progress.some(
+    (row) => row.status !== "imported" && row.ready !== true && row.state === "missing",
   );
-  const meta = el("div", "sb-listbar-meta");
-  meta.append(conn, textMeta(summary));
-  wrap.appendChild(listBar(meta));
+  const isWsp = state.pipeline === "whisparr";
+  const bulkActions: Node[] = [];
+  if (!isWsp) {
+    bulkActions.push(
+      iconTextBtn(
+        ICONS.play,
+        tc("全部继续", "Resume all"),
+        "primary",
+        () => {
+          void runAction(
+            () => torrentBackfill("resume", liveIds),
+            tc(`已继续 ${liveIds.length} 个任务`, `Resumed ${liveIds.length} task(s)`),
+          );
+        },
+        liveIds.length === 0,
+      ),
+    );
+    bulkActions.push(
+      iconTextBtn(
+        ICONS.pause,
+        tc("全部暂停", "Pause all"),
+        "",
+        () => {
+          void runAction(
+            () => torrentBackfill("pause", liveIds),
+            tc(`已暂停 ${liveIds.length} 个任务`, `Paused ${liveIds.length} task(s)`),
+          );
+        },
+        liveIds.length === 0,
+      ),
+    );
+  }
+  bulkActions.push(
+    iconTextBtn(
+      ICONS.trash,
+      tc("移除任务丢失", "Remove lost"),
+      "danger",
+      () => {
+        void confirmDialog(
+          tc("移除任务丢失？", "Remove lost tasks?"),
+          tc(
+            "会清理下载器里已不存在的任务记录，并把对应场景放回候选。不会删除磁盘文件。",
+            "Records whose torrent is gone from the downloader are cleared and their scenes return to picking. No files are deleted.",
+          ),
+          tc("移除", "Remove"),
+        ).then((ok) => {
+          if (ok) {
+            void runAction(
+              () => torrentBackfill("remove_missing"),
+              tc("已移除任务丢失", "Lost tasks removed"),
+            );
+          }
+        });
+      },
+      !anyMissing,
+    ),
+  );
+  wrap.appendChild(listBar(conn, bulkActions));
 
   const total = rows.length;
   if (total === 0) {
@@ -1427,6 +1623,125 @@ function renderHistory(): HTMLElement {
   return wrap;
 }
 
+// ── 多选动作（对齐 SB 原版）──────────────────────────────────────────────
+
+function selectionKeysOf(keys: readonly string[], prefix: string): string[] {
+  return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
+export function backfillSelectionActions(keys: readonly string[]): BackfillSelectionAction[] {
+  const actions: BackfillSelectionAction[] = [];
+  if (state.tab === "subs") {
+    const ids = selectionKeysOf(keys, "bf:sub:");
+    if (ids.length === 0) return actions;
+    const byId = new Map(state.scenes.map((scene) => [scene.id, scene]));
+    const scenes = ids.map((id) => byId.get(id)).filter((s): s is BackfillScene => s !== undefined);
+    const allMatched = scenes.length > 0 && scenes.every((scene) => scene.status === "matched");
+    const allOther = scenes.length > 0 && scenes.every((scene) => scene.status !== "matched");
+    const isWsp = state.pipeline === "whisparr";
+    if (allMatched) {
+      actions.push({
+        key: "push",
+        label: isWsp ? tc("交给 Whisparr", "Send to Whisparr") : tc("推送最佳", "Push best"),
+        icon: ICONS.check,
+        variant: "primary",
+        disabled: state.busy,
+        run: () =>
+          runAction(
+            async () => {
+              for (const scene of scenes) {
+                await pushBackfill(scene.id, bestCandidate(scene)?.index ?? 0);
+              }
+            },
+            tc(`已推送 ${scenes.length} 条`, `Pushed ${scenes.length} item(s)`),
+          ),
+      });
+    } else if (allOther && !isWsp) {
+      actions.push({
+        key: "search",
+        label: tc("立即搜索", "Search now"),
+        icon: ICONS.refresh,
+        variant: "primary",
+        disabled: state.busy,
+        run: () =>
+          runAction(
+            async () => {
+              for (const scene of scenes) await searchBackfill(scene.id);
+            },
+            tc(`已搜索 ${scenes.length} 条`, `Searched ${scenes.length} item(s)`),
+          ),
+      });
+    }
+    actions.push({
+      key: "ignore",
+      label: tc("搁置", "Park"),
+      icon: ICONS.ban,
+      variant: "danger",
+      disabled: state.busy,
+      run: () =>
+        runAction(
+          () => ignoreBackfill(ids),
+          tc(`已搁置 ${ids.length} 条`, `Parked ${ids.length} item(s)`),
+        ),
+    });
+    return actions;
+  }
+  if (state.tab === "downloads") {
+    const ids = selectionKeysOf(keys, "bf:dl:");
+    if (ids.length === 0) return actions;
+    const isWsp = state.pipeline === "whisparr";
+    if (!isWsp) {
+      actions.push({
+        key: "resume",
+        label: tc("继续", "Resume"),
+        icon: ICONS.play,
+        variant: "primary",
+        disabled: state.busy,
+        run: () =>
+          runAction(
+            () => torrentBackfill("resume", ids),
+            tc(`已继续 ${ids.length} 个任务`, `Resumed ${ids.length} task(s)`),
+          ),
+      });
+      actions.push({
+        key: "pause",
+        label: tc("暂停", "Pause"),
+        icon: ICONS.pause,
+        variant: "ghost",
+        disabled: state.busy,
+        run: () =>
+          runAction(
+            () => torrentBackfill("pause", ids),
+            tc(`已暂停 ${ids.length} 个任务`, `Paused ${ids.length} task(s)`),
+          ),
+      });
+    }
+    actions.push({
+      key: "remove",
+      label: tc("移除", "Remove"),
+      icon: ICONS.trash,
+      variant: "danger",
+      disabled: state.busy,
+      run: async () => {
+        const ok = await confirmDialog(
+          tc(`移除选中的 ${ids.length} 个任务？`, `Remove ${ids.length} selected task(s)?`),
+          tc(
+            "会从下载器移除种子并把对应场景放回候选；磁盘文件不会删除。",
+            "Torrents are removed from the downloader and their scenes return to picking; files on disk are kept.",
+          ),
+          tc("移除", "Remove"),
+        );
+        if (!ok) return false;
+        return runAction(
+          () => torrentBackfill("remove", ids),
+          tc(`已移除 ${ids.length} 个任务`, `Removed ${ids.length} task(s)`),
+        );
+      },
+    });
+  }
+  return actions;
+}
+
 // ── 总渲染 ──────────────────────────────────────────────────────────────────
 
 function paint(): void {
@@ -1436,13 +1751,24 @@ function paint(): void {
       if (row.kind === "linked") maxAt = Math.max(maxAt, Number(row.at) || 0);
     }
     const seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
-    if (maxAt > seen) writeRaw("SSD:backfillHistSeen", String(maxAt));
+    if (maxAt > seen) {
+      writeRaw("SSD:backfillHistSeen", String(maxAt));
+      window.dispatchEvent(new Event("ssd:backfill-changed"));
+    }
   }
   const host = viewHost;
   if (host === null) return;
   host.replaceChildren();
 
   const head = el("div", "ssd-dp-headrow");
+  const subGroups = groupSubscriptions(state.scenes);
+  const subTotal = subGroups.push.length + subGroups.judge.length + subGroups.seek.length;
+  let dlTotal = 0;
+  for (const row of state.progress) {
+    const bucket = downloadBucketOf(row);
+    if (bucket === "downloading" || bucket === "paused") dlTotal += 1;
+  }
+  const linkedTotal = historyCounts(state.history).linked;
   head.appendChild(
     subtabs<BackfillSubTab>(
       [
@@ -1452,6 +1778,7 @@ function paint(): void {
       ],
       state.tab,
       setTab,
+      { subs: subTotal, downloads: dlTotal, history: linkedTotal },
     ),
   );
   host.appendChild(head);
