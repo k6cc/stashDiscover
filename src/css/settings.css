@@ -455,6 +455,12 @@
   .ssd-set-btn:active:not(:disabled) {
     transform: none;
   }
+
+  .ssd-set-btn.busy svg,
+  .ssd-set-btn.ok,
+  .ssd-set-btn.err {
+    animation: none;
+  }
 }
 
 .ssd-set-btn.is-primary {
@@ -471,6 +477,39 @@
 
 .ssd-set-btn.is-soft:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ssd-acc) 20%, transparent);
+  filter: none;
+}
+
+/* 设置页「从收藏导入关注」同款点击反馈：busy 转圈 → ok 绿色实心 / err 红色实心 */
+.ssd-set-btn.busy {
+  color: var(--ssd-tx2);
+  border-color: var(--ssd-edge);
+}
+
+.ssd-set-btn.busy svg {
+  animation: ssd-dp-spin 0.9s linear infinite;
+}
+
+.ssd-set-btn.ok {
+  color: #fff;
+  pointer-events: none;
+  background: var(--ssd-gr, var(--ssd-success));
+  border-color: var(--ssd-gr, var(--ssd-success));
+}
+
+.ssd-set-btn.err {
+  color: #fff;
+  background: var(--ssd-re, var(--ssd-danger));
+  border-color: var(--ssd-re, var(--ssd-danger));
+}
+
+.ssd-set-btn.ok,
+.ssd-set-btn.err {
+  animation: ssd-dp-pop 0.32s ease-out;
+}
+
+.ssd-set-btn.ok:hover:not(:disabled),
+.ssd-set-btn.err:hover:not(:disabled) {
   filter: none;
 }
 

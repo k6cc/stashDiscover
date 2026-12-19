@@ -221,12 +221,25 @@ function appendGeneralRows(box: HTMLElement, ctx: ViewContext): void {
     ),
   );
 
+  const followFace = ctx.follow.importFace;
+  const followLabel =
+    ctx.follow.importLabel ?? tc("从收藏导入关注", "Import follows from favorites");
   const follow = settingRow("");
   follow.control.appendChild(
     actionButton({
-      label: tc("从收藏导入关注", "Import follows from favorites"),
+      label: followLabel,
       icon: ICONS.follow,
       soft: true,
+      face: followFace,
+      className: "ssd-follow-import",
+      ...(followFace === "err"
+        ? {
+            title: tc(
+              "关注名单没能保存到服务器，这次修改没有生效",
+              "The follow list could not be saved to the server — the change did not apply",
+            ),
+          }
+        : {}),
       onClick: () => ctx.onImportFollow(),
     }),
   );

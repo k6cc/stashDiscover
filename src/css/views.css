@@ -1010,6 +1010,48 @@
   border-color: color-mix(in srgb, var(--ssd-danger) 38%, transparent);
 }
 
+/* 导入按钮点击反馈（原版 makeImportButton）：忙碌转圈 → 成功绿色实心 / 失败红色实心 */
+.ssd-dp-btn.busy {
+  color: var(--ssd-tx2);
+  border-color: var(--ssd-edge);
+}
+
+.ssd-dp-btn.busy svg {
+  animation: ssd-dp-spin 0.9s linear infinite;
+}
+
+.ssd-dp-btn.ok {
+  color: #fff;
+  pointer-events: none;
+  background: var(--ssd-gr, var(--ssd-success));
+  border-color: var(--ssd-gr, var(--ssd-success));
+}
+
+.ssd-dp-btn.err {
+  color: #fff;
+  background: var(--ssd-re, var(--ssd-danger));
+  border-color: var(--ssd-re, var(--ssd-danger));
+}
+
+.ssd-dp-btn.ok,
+.ssd-dp-btn.err {
+  animation: ssd-dp-pop 0.32s ease-out;
+}
+
+@keyframes ssd-dp-pop {
+  0% {
+    transform: scale(0.94);
+  }
+
+  60% {
+    transform: scale(1.05);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
 .ssd-dp-btn.icon-only {
   padding: 5px 8px;
 }
@@ -1025,6 +1067,12 @@
 
   .ssd-dp-btn:active:not(:disabled) {
     transform: none;
+  }
+
+  .ssd-dp-btn.busy svg,
+  .ssd-dp-btn.ok,
+  .ssd-dp-btn.err {
+    animation: none;
   }
 }
 

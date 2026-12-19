@@ -110,19 +110,37 @@ function confirmMarkAll(ctx: ViewContext): void {
 }
 
 function importButton(ctx: ViewContext, compact: boolean): HTMLButtonElement {
-  const button = el("button", "ssd-dp-btn ghost ssd-follow-import");
-  button.type = "button";
-  const label = compact
+  const face = ctx.follow.importFace;
+  const idle = compact
     ? tc("从收藏导入", "Import favorites")
     : tc("从收藏导入关注", "Follow favorites");
+  const button = el(
+    "button",
+    "ssd-dp-btn ghost ssd-follow-import" + (face === null ? "" : " " + face),
+  );
+  button.type = "button";
+  const label = ctx.follow.importLabel ?? idle;
   button.innerHTML = ICONS.heartFill + "<span></span>";
   const text = button.querySelector("span");
-  if (text) text.textContent = ctx.follow.busy ? tc("导入中…", "Importing…") : label;
-  button.disabled = ctx.follow.busy;
-  button.title = tc(
-    "把库内收藏的演员（已关联当前源）加入关注",
-    "Follow your library favorites that are linked to the current source",
-  );
+  if (text) text.textContent = label;
+  button.disabled = face === "busy";
+  if (face === "ok") button.setAttribute("aria-disabled", "true");
+  if (face === "err") {
+    button.title = tc(
+      "关注名单没能保存到服务器，这次修改没有生效",
+      "The follow list could not be saved to the server — the change did not apply",
+    );
+  } else if (face === "ok" && label === tc("均已关注", "Already followed")) {
+    button.title = tc(
+      "库内收藏均已关注，或未关联当前数据源",
+      "Favorites already followed, or not linked to the current source",
+    );
+  } else {
+    button.title = tc(
+      "把库内收藏的演员（已关联当前源）加入关注",
+      "Follow your library favorites that are linked to the current source",
+    );
+  }
   button.addEventListener("click", () => ctx.onImportFollow());
   return button;
 }

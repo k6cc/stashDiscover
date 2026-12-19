@@ -323,6 +323,8 @@ interface ShellState {
   followOpenKey: string | null;
   followBusy: boolean;
   followNote: string | null;
+  followImportFace: "busy" | "ok" | "err" | null;
+  followImportLabel: string | null;
   previewCounted: boolean;
   notifyOn: boolean;
   tagButton: boolean;
@@ -473,6 +475,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     followOpenKey: null,
     followBusy: false,
     followNote: null,
+    followImportFace: null,
+    followImportLabel: null,
     previewCounted: prefs.previewCounted,
     notifyOn: !notifyMuted(),
     tagButton: prefs.tagButton,
@@ -506,6 +510,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   let noteTimer = 0;
   let noteExpiryAt = 0;
   let followNoteTimer = 0;
+  let followImportTimer = 0;
   let ignoredSeq = 0;
   let ignoredSearchTimer = 0;
   function scheduleNoteExpiry(): void {
@@ -1525,6 +1530,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         unread: state.followTotal,
         busy: state.followBusy,
         note: state.followNote,
+        importFace: state.followImportFace,
+        importLabel: state.followImportLabel,
         allCount: state.follow === null ? 0 : Object.keys(state.follow.store.performers).length,
         previewCounted: state.previewCounted,
       },
@@ -2167,25 +2174,46 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   async function importFollowFavorites(): Promise<void> {
-    if (state.follow === null || state.latest === null) return;
+    if (state.followBusy) return;
     state.followBusy = true;
     state.followNote = null;
-    renderContent();
-    const outcome = await importFollowing(state.follow, endpointFor(state.latest.host));
+    state.followImportFace = "busy";
+    state.followImportLabel = tc("导入中…", "Importing…");
+    if (followImportTimer !== 0) {
+      window.clearTimeout(followImportTimer);
+      followImportTimer = 0;
+    }
+    render();
+    let follow = state.follow;
+    if (follow === null) {
+      follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
+      state.follow = follow;
+    }
+    const endpoint = currentEndpoint() || endpointFor(state.latest?.host ?? null);
+    const outcome = await importFollowing(follow, endpoint);
     state.followBusy = false;
     state.follow = outcome.sync;
+    const finish = (face: "ok" | "err", label: string, delay: number): void => {
+      state.followImportFace = face;
+      state.followImportLabel = label;
+      if (followImportTimer !== 0) window.clearTimeout(followImportTimer);
+      followImportTimer = window.setTimeout(() => {
+        followImportTimer = 0;
+        state.followImportFace = null;
+        state.followImportLabel = null;
+        render();
+      }, delay);
+    };
     if (outcome.failed) {
-      setFollowNote(
-        tc("导入失败：关注名单没能保存", "Import failed — the follow list was not saved"),
-      );
+      finish("err", tc("导入失败", "Import failed"), 2600);
     } else if (outcome.imported > 0) {
-      setFollowNote(tc("已导入 " + outcome.imported + " 位", "Imported " + outcome.imported));
-      await doRefresh({ silent: true });
+      finish("ok", tc("已导入 " + outcome.imported + " 位", "Imported " + outcome.imported), 1400);
     } else {
-      setFollowNote(tc("均已关注", "Already followed"));
+      finish("ok", tc("均已关注", "Already followed"), 2000);
     }
     rebuildFollow(true);
     render();
+    if (!outcome.failed && outcome.imported > 0) void doRefresh({ silent: true });
   }
 
   // ── 库内拥有 / 忽略 / 入库 ──────────────────────────────────────────────
@@ -4626,6 +4654,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearInterval(clock);
       window.clearTimeout(noteTimer);
       window.clearTimeout(followNoteTimer);
+      window.clearTimeout(followImportTimer);
       window.clearTimeout(ignoredSearchTimer);
       window.removeEventListener("resize", syncStickTop);
       window.removeEventListener("ssd:locale-changed", syncLabels);

@@ -121,6 +121,9 @@ export interface FollowViewState {
   unread: number;
   busy: boolean;
   note: string | null;
+  /** 「从收藏导入」按钮的瞬时反馈态（原版 busy / ok / err）与文案 */
+  importFace: "busy" | "ok" | "err" | null;
+  importLabel: string | null;
   /** 全部关注数（含别的源）：空态文案区分「一位都没关注」与「当前源没有」 */
   allCount: number;
   /** 预告是否计入统计 / 未读（设备偏好 notifyPreviewScenes） */

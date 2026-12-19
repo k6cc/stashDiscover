@@ -405,8 +405,8 @@ export function networkStatusBox(): HTMLElement {
   box.appendChild(
     hint(
       tc(
-        "耗时取最近一次加载；服务端 / 关注轮询单列，不计入占比；丢包=失败请求占比，抖动=相邻刷新耗时差均值。",
-        "Times = latest load; Server / Follow poll are listed separately and excluded from the share; loss = failed request share; jitter = mean Δ between refreshes.",
+        "耗时取最近一次加载；丢包=失败请求占比，抖动=相邻刷新耗时差均值。",
+        "Times = latest load; loss = failed request share; jitter = mean Δ between refreshes.",
       ) + (slowText === "" ? "" : " " + slowText),
     ),
   );

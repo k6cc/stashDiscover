@@ -671,6 +671,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **宽屏布局修正**：`renderChrome` 的 `is-wide` 不再排除 settings，设置页切开关即刻改变页头 / tab 栏 / 刷新按钮宽度（设置内容 `.ssd-set` 仍 860 居中）；删除 `syncWideBleed` 负边距与 `--ssd-wide-bleed-*`，保留父容器 `.main.container-fluid` 原生约 15px 左右留白（不再完全贴到视口边），仅去掉页面自身 1600 max-width 与左右 padding。
 - 验证：新增 3 项网络单测（合计 373 项全绿）；lint / format:check / typecheck / build 通过；9999 实机 1280 实测：两按钮 `is-soft` 背景 `color(... / 0.13)` 半透明、图例顺序 latest/trending/分隔线/服务端120ms/关注轮询888ms失败、模块占比仍 25%/75%、最近一次刷新与图表最新点 700ms（后台更新轮次）、真实打开总览录得 `background:true` 轮次（5944ms，3 任务，serverMs 340ms）且 `side.server.ms=340`、设置页切宽屏后 tab 栏左移 / 刷新按钮右移到 15px 原生留白边且设置内容仍 860 居中，无控制台异常。施工清单 `docs/dev/settings-wide-polish-network-1219b.md`。
 
+### 第八十轮：导入按钮绿色实心反馈、网络状态文案删减
+
+- **导入按钮原版反馈**：关注页「从收藏导入」与设置页「从收藏导入关注」共用 `followImportFace / followImportLabel` 瞬时状态——点击后 `busy`（文案「导入中…」、爱心图标 `ssd-dp-spin` 旋转、按钮禁用），成功后 `ok` 绿色实心（`var(--ssd-gr)` 底白字 + `ssd-dp-pop` 弹跳；「已导入 N 位」约 1.4s、「均已关注」约 2s 恢复），失败 `err` 红色实心（`var(--ssd-re)` 底白字，「导入失败」约 2.6s 恢复）。`importFollowFavorites` 不再因设置页首屏 `state.follow/latest` 未就绪早退：需要时先 `loadFollow()`，endpoint 取 `currentEndpoint()` 兜底，导入期间与结束后 `render()` 更新两处按钮；已导入时后台 `doRefresh({silent:true})`。`follow.ts` / `settings/common.ts::actionButton` 接入 `face/disabled/className`，设置页按钮加 `ssd-follow-import` 便于定位；`views.css` / `settings.css` 增加 `.busy/.ok/.err` 与 `@keyframes ssd-dp-pop`，reduced-motion 停用。
+- **网络状态文案**：删除中英文 hint 中「服务端 / 关注轮询单列，不计入占比；」分句，现为「耗时取最近一次加载；丢包=失败请求占比，抖动=相邻刷新耗时差均值。 最慢：xxx（ms）」。
+- 验证：lint / format:check / typecheck / build 通过、374 前端单测全绿；9999 实机 1280 用页面层 fetch mock 验证（不写服务端关注数据）：关注页按钮 busy（图标旋转）→「已导入 1 位」ok 背景 `rgb(135,154,57)` 白字 + `ssd-dp-pop` → 1.4s 后恢复；设置页按钮 busy → 绿色实心 ok → 恢复 → 二次点击「均已关注」绿色实心 → 模拟失败变红色实心「导入失败」；网络模块 hint 已不含删除分句，控制台无异常。施工清单 `docs/dev/press-green-import-hint-1220.md`。
+
 ### 第七十九轮：按钮按压动画、网络状态刷新耗时口径与侧项图标
 
 - **按钮按压动画**：`.ssd-dp-btn`（views.css）与 `.ssd-set-btn`（settings.css）transition 增加 `transform 0.12s ease`，`:active:not(:disabled)` 时 `transform: scale(0.97)`；`prefers-reduced-motion: reduce` 下取消过渡与缩放。覆盖关注页「从收藏导入」、设置页「从收藏导入关注」「恢复默认布局」。

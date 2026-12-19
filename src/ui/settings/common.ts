@@ -310,19 +310,29 @@ export interface ActionButtonOptions {
   danger?: boolean;
   /** 半透明底非实心按钮 */
   soft?: boolean;
+  /** 附加 class（便于定位这类跨页共用的按钮） */
+  className?: string;
+  /** 瞬时反馈态（原版 busy / ok / err）：busy 图标旋转，ok 绿色实心，err 红色实心 */
+  face?: "busy" | "ok" | "err" | null;
+  disabled?: boolean;
   title?: string;
 }
 
 export function actionButton(options: ActionButtonOptions): HTMLButtonElement {
+  const face = options.face ?? null;
   const button = el(
     "button",
     "ssd-set-btn" +
       (options.primary === true ? " is-primary" : "") +
       (options.danger === true ? " is-danger" : "") +
-      (options.soft === true ? " is-soft" : ""),
+      (options.soft === true ? " is-soft" : "") +
+      (face === null ? "" : " " + face) +
+      (options.className === undefined || options.className === "" ? "" : " " + options.className),
     (options.icon ?? "") + `<span>${options.label}</span>`,
   );
   button.type = "button";
+  if (options.disabled === true || face === "busy") button.disabled = true;
+  if (face === "ok") button.setAttribute("aria-disabled", "true");
   if (options.title !== undefined) button.title = options.title;
   button.addEventListener("click", options.onClick);
   return button;
