@@ -8,6 +8,7 @@
  *   4. 发现页：原生菜单项 + 导航入口 + 路由壳（受 enableDiscoverPage 总闸控制）
  */
 import { NAV_ID, seedNavOnce } from "../api/nav";
+import { runBackfillWorker } from "../api/backfill";
 import { getPluginApi, type PluginApi, type ReactLike } from "../api/plugin-api";
 import { readSettings } from "../api/settings";
 import { setLocale, tc } from "../core/i18n";
@@ -87,6 +88,11 @@ function start(pluginApi: PluginApi): void {
   }
   startSharedPrefs();
   refreshSettings(pluginApi);
+  // 打开任意 Stash 页面时问一次后端：自动化开关若有开的就自动拉起守护
+  // （与原版 App 桥 3 秒后调 worker auto 一致）；Stash 重启后 worker 会断，靠这里自愈。
+  window.setTimeout(() => {
+    void runBackfillWorker("auto").catch((error: unknown) => warn("补档守护自动启动失败:", error));
+  }, 3000);
 }
 
 /**

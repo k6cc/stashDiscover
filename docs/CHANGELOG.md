@@ -667,6 +667,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **移植 SceneBackfill 三模块**：新增 `src/ui/settings/backfill-panels.ts`（全部 TS 渲染，不加载原版 JS/CSS），删除旧 `backfillBox` 简化控制区；自动化（三开关 + 四项限额 + 守护状态/占用/本小时搜索/最近动作 + 保存与启动停止守护，Whisparr 隐藏搜索项并改文案）、筛选规则（数字/分辨率与格式 chips/标题三栏/四个下拉/高级折叠排序表与偏好词表/取清单强度/磁力补取/规则原文/错误行/保存与恢复默认，完整移植 parseForm/buildText/prefTokens 等）、推送（Whisparr 档案下拉 / Motrix 不支持提示 / qB 分类 + 推送标签开关与 fixed 悬浮多选，输入过滤、回车新建或选择、上下键、Esc 只关浮层、点击外部关闭；保存走 `values` 批量入参）。`src/api/backfill.ts` 补齐 control/worker/rules/settings/qb_tags 包装与类型；`settings.css` 新增 `.ssd-sb-*` 样式映射 `--ssd-*` 令牌。
 - 验证：biome format / lint / format:check / typecheck / build 通过，374 前端单测全绿；9999 实机 CDP（1280/390，保存类请求用页面 fetch mock 避免写用户真实配置）验证：恢复默认布局 ok 绿色实心「已恢复」+ `ssd-dp-pop` → 1.4s 恢复；配置行改名；弹窗 820px、三面板真实加载（橙/蓝/绿强调色）；自动化浅色改动→保存 payload 7 项不含 `enabled`；规则 chip 改动→保存 payload 含文本与 `suffixList/adFileList` 数组及高级字段、高级折叠 4 偏好卡 + 5 行排序表；推送改分类 + 新建标签 `backfill_qb_tag_create` + 浮层 Esc 不关闭弹窗 + 保存 `values` 带选中标签与 `pushTagsOn=true`；390 窄屏无横向溢出，控制台无异常。施工清单 `docs/dev/reset-fx-backfill-panels-1220.md`。
 
+### 第八十三轮：补档守护改为自动管理，移除手动启动/停止按钮
+
+- **自动化开关位置不变**：三开关仍留在「补档」配置弹窗的自动化面板内。
+- **自动守护**：`engine.py` 新增 `auto_daemon_wanted(ctrl)`（`enabled && (autoSearch || autoPush || autoImport)`）。`do_control` 保存后：总开关关 → stop/清 want/标记 stopping；总开关开且有自动化开关 → 清 stop/置 want，守护未存活且锁空闲则自动 `start_worker`（失败返回 `daemonError`、清 want，不推翻已保存设置；总开关重开时撤掉 stopping 继续用旧守护）；总开关开但三开关全关 → 清 stop/stopping/want，不新拉守护，在跑的按空闲 30 分钟退出；返回前重读 state 刷新 daemon 状态。
+- **重启自愈**：`do_worker("auto")` 改为按服务端 control 判断，不再依赖 `daemon.want`；总开关与任一自动化开关开启且守护未存活时自动拉起（兼容旧状态/部署后首次打开）。`src/entry/index.ts` 在任意 Stash 页面加载 3 秒后调用一次 `backfill_worker auto`（与原版 App 桥一致）。
+- **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
+- 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
+
 ### 第八十二轮：修复补档配置弹窗窄屏底部空白
 
 - **窄屏底部空白**：`settings.css` 中 `.ssd-sb-modal .ssd-modal-body` 移除固定 `max-height: min(88vh, 860px)`，改为 `flex: 1 1 auto; min-height: 0` 随弹窗高度填满并内部滚动；窄屏（≤760px）body 内边距改为 14px。根因是窄屏 `.ssd-modal` 被撑到 816px 而 body 最高只到 743px，底部露出约 72px 空白。

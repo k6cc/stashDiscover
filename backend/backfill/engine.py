@@ -641,8 +641,16 @@ def gate(st, add_bytes=0):
     return True, ""
 
 
+def auto_daemon_wanted(ctrl):
+    """总开关开着且至少开了一个自动化开关，才需要后台守护。"""
+    return bool(ctrl.get("enabled")) and any(
+        bool(ctrl.get(k)) for k in ("autoSearch", "autoPush", "autoImport")
+    )
+
+
 def do_control(ctx):
     st = load_state(ctx)
+    daemon_error = ""
     if str(ctx.arg("save", "") or "").strip().lower() in ("1", "true", "yes"):
         set_control(
             st,
@@ -658,26 +666,47 @@ def do_control(ctx):
             },
         )
         save_state(ctx, st, own=OWN_CONTROL)
-        # 只在本次真的带了 enabled 参数时动停标记；改自动开关/限额不该清掉
-        # 用户手动停止 worker 留下的 daemon.stop。
-        enabled_arg = str(ctx.arg("enabled", "") or "").strip().lower()
-        if enabled_arg in ("0", "false", "no", "off", "1", "true", "yes", "on"):
-            if not get_control(st)["enabled"]:
-                # 总开关关闭：让在跑的 worker 尽快退出，避免继续处理后续 tick。
-                set_stop(ctx, True)
-                set_want(ctx, False)
-                if daemon_status(st, ctx)["alive"]:
-                    patch_daemon(ctx, {"stopping": True})
-            else:
-                set_stop(ctx, False)
+        ctrl = get_control(st)
+        if not ctrl["enabled"]:
+            # 总开关关闭：让在跑的 worker 尽快退出，避免继续处理后续 tick。
+            set_stop(ctx, True)
+            set_want(ctx, False)
+            if daemon_status(st, ctx)["alive"]:
+                patch_daemon(ctx, {"stopping": True})
+        elif auto_daemon_wanted(ctrl):
+            # 任一自动化开关打开就自动守护：不需要用户手动点启动/停止。
+            set_stop(ctx, False)
+            set_want(ctx, True)
+            stt = daemon_status(st, ctx)
+            if stt["alive"]:
+                if stt["stopping"]:
+                    # 之前总开关关过/正在停：撤掉退出标记，继续用这一份。
+                    patch_daemon(ctx, drop=("stopping",))
+            elif daemon_lock_free(ctx):
+                try:
+                    start_worker(ctx, st)
+                except Exception as error:  # noqa: BLE001 - 设置已保存，启动失败单独回报
+                    set_want(ctx, False)
+                    daemon_error = str(error)
+            # 锁被占着说明外面已有 worker 在起/在跑，交给它自己写心跳。
+        else:
+            # 总开关开着但三个自动化全关：不新拉守护；在跑的按空闲规则 30 分钟后自退。
+            set_stop(ctx, False)
+            set_want(ctx, False)
+            if (st.get("daemon") or {}).get("stopping"):
+                patch_daemon(ctx, drop=("stopping",))
+        st = load_state(ctx)
     used = pending_bytes(st)
     limit = get_control(st)["maxTotalGB"] * 1024**3
-    return {
+    out = {
         "control": get_control(st),
         "daemon": daemon_status(st, ctx),
         "gate": {"used": used, "limit": limit, "open": gate(st)[0], "reason": gate(st)[1]},
         "search": search_status(st),
     }
+    if daemon_error:
+        out["daemonError"] = daemon_error
+    return out
 
 
 # ─── 磁力链 ──────────────────────────────────────────────────────────────
@@ -6937,22 +6966,33 @@ def do_worker(ctx):
         pid = start_worker(ctx, st)
         return {"ok": True, "daemon": daemon_status(st, ctx), "pid": pid}
     if action == "auto":
-        # 只有「上次是开着的」才拉起来：用户手动停的、空闲自退的都不算。
+        # Stash 重启/换设备打开页面时调用：直接按服务端 control 判断，只要
+        # 总开关和任一自动化开关开着就自动拉起/续期，不再依赖用户手动启动过。
+        ctrl = get_control(st)
         stt = daemon_status(st, ctx)
+        if not auto_daemon_wanted(ctrl):
+            return {"ok": True, "daemon": stt, "revived": False}
         if stt["alive"]:
             if stt["stopping"]:
-                # K54：正在停的守护不能再记账。stop 之后到 worker 真正退出之间
-                # （可能是一整轮 tick，一次搜索二三十秒）alive 仍是 True，页面
-                # 这时候加载就会把 want 写回 1，守护退出后下次开页面又复活，
-                # 手动停等于没停。
+                # 正在停的那份马上会退，不在退出前续命；下次询问再拉起。
                 return {"ok": True, "daemon": stt, "revived": False}
+            set_stop(ctx, False)
             if not get_want(ctx):
-                set_want(ctx, True)  # 老版本起的守护没有这个标记，正在跑就先记账
+                set_want(ctx, True)
             return {"ok": True, "daemon": stt, "revived": False}
-        if not get_want(ctx) or stt["stopping"] or not daemon_lock_free(ctx):
+        if not daemon_lock_free(ctx):
+            # 锁还被拿着 = 外面确实有一份 worker（可能正在启动/心跳未写入）。
             return {"ok": True, "daemon": stt, "revived": False}
+        set_stop(ctx, False)
+        if (st.get("daemon") or {}).get("stopping"):
+            patch_daemon(ctx, drop=("stopping",))
         pid = start_worker(ctx, st)
-        return {"ok": True, "daemon": daemon_status(st, ctx), "pid": pid, "revived": True}
+        return {
+            "ok": True,
+            "daemon": daemon_status(load_state(ctx), ctx),
+            "pid": pid,
+            "revived": True,
+        }
     if action == "stop":
         if not daemon_status(st, ctx)["alive"]:
             if daemon_lock_free(ctx):

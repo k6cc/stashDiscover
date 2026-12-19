@@ -125,6 +125,7 @@ export interface BackfillDaemonInfo {
 export interface BackfillControlResult {
   control?: BackfillControl;
   daemon?: BackfillDaemonInfo;
+  daemonError?: string;
   gate?: { used?: number; limit?: number; open?: boolean; reason?: string };
   search?: { hour?: number };
 }

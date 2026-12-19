@@ -128,6 +128,100 @@ class BackfillStateTests(unittest.TestCase):
         self.engine = engine
         self.ctx = engine.Ctx({"server_connection": {}, "args": {}})
 
+    def test_save_auto_switch_starts_daemon_automatically(self):
+        ctx = self.engine.Ctx(
+            {
+                "server_connection": {},
+                "args": {"mode": "backfill_control", "save": "1", "autoSearch": True},
+            }
+        )
+        with mock.patch.object(self.engine, "start_worker", return_value=4321) as started:
+            out = self.engine.do_control(ctx)
+        self.assertEqual(started.call_count, 1)
+        self.assertTrue(out["control"]["enabled"])
+        self.assertTrue(out["control"]["autoSearch"])
+        self.assertTrue(self.engine.get_want(self.ctx))
+        self.assertFalse(self.engine.get_stop(self.ctx))
+
+    def test_save_all_auto_off_does_not_start_daemon(self):
+        self.engine.set_want(self.ctx, True)
+        ctx = self.engine.Ctx(
+            {
+                "server_connection": {},
+                "args": {
+                    "mode": "backfill_control",
+                    "save": "1",
+                    "autoSearch": False,
+                    "autoPush": False,
+                    "autoImport": False,
+                },
+            }
+        )
+        with mock.patch.object(self.engine, "start_worker") as started:
+            self.engine.do_control(ctx)
+        self.assertEqual(started.call_count, 0)
+        self.assertFalse(self.engine.get_want(self.ctx))
+
+    def test_master_off_does_not_start_daemon_and_clears_want(self):
+        self.engine.set_want(self.ctx, True)
+        ctx = self.engine.Ctx(
+            {
+                "server_connection": {},
+                "args": {
+                    "mode": "backfill_control",
+                    "save": "1",
+                    "enabled": False,
+                    "autoSearch": True,
+                },
+            }
+        )
+        with mock.patch.object(self.engine, "start_worker") as started:
+            out = self.engine.do_control(ctx)
+        self.assertEqual(started.call_count, 0)
+        self.assertFalse(out["control"]["enabled"])
+        self.assertTrue(self.engine.get_stop(self.ctx))
+        self.assertFalse(self.engine.get_want(self.ctx))
+
+    def test_save_reports_daemon_start_failure_without_failing_save(self):
+        ctx = self.engine.Ctx(
+            {
+                "server_connection": {},
+                "args": {"mode": "backfill_control", "save": "1", "autoPush": True},
+            }
+        )
+        with mock.patch.object(
+            self.engine, "start_worker", side_effect=RuntimeError("boom")
+        ):
+            out = self.engine.do_control(ctx)
+        self.assertTrue(out["control"]["autoPush"])
+        self.assertEqual(out.get("daemonError"), "boom")
+        self.assertFalse(self.engine.get_want(self.ctx))
+
+    def test_worker_auto_starts_from_control_even_without_prior_want(self):
+        st = self.engine.load_state(self.ctx)
+        st["control"] = {"enabled": True, "autoSearch": True}
+        self.engine.save_state(self.ctx, st)
+        self.assertFalse(self.engine.get_want(self.ctx))
+        ctx = self.engine.Ctx(
+            {"server_connection": {}, "args": {"mode": "backfill_worker", "action": "auto"}}
+        )
+        with mock.patch.object(self.engine, "start_worker", return_value=4321) as started:
+            out = self.engine.do_worker(ctx)
+        self.assertEqual(started.call_count, 1)
+        self.assertTrue(out.get("revived"))
+
+    def test_worker_auto_skips_when_auto_switches_off(self):
+        st = self.engine.load_state(self.ctx)
+        st["control"] = {"enabled": True, "autoSearch": False}
+        self.engine.save_state(self.ctx, st)
+        ctx = self.engine.Ctx(
+            {"server_connection": {}, "args": {"mode": "backfill_worker", "action": "auto"}}
+        )
+        with mock.patch.object(self.engine, "start_worker") as started:
+            out = self.engine.do_worker(ctx)
+        self.assertEqual(started.call_count, 0)
+        self.assertFalse(out.get("revived"))
+
     def test_history_trimmed_to_1000_oldest_dropped(self):
         from backend.backfill import history
 

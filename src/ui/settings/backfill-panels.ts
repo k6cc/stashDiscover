@@ -15,7 +15,6 @@ import {
   fetchBackfillQbTags,
   fetchBackfillRules,
   fetchBackfillSettings,
-  runBackfillWorker,
   saveBackfillControl,
   saveBackfillRules,
   saveBackfillSettings,
@@ -518,7 +517,6 @@ function automationState(settingsPromise: Promise<BackfillPushSettings | null>) 
   let draft: CtrlDraft | null = null;
   let pipeline = "";
   let saving = false;
-  let daemonBusy = false;
 
   const dirty = (): boolean => {
     if (draft === null || data === null) return false;
@@ -678,7 +676,16 @@ function automationState(settingsPromise: Promise<BackfillPushSettings | null>) 
         .then((res) => {
           saving = false;
           applyResult(res as BackfillControlResult);
-          showToast({ text: tc("自动化设置已保存", "Automation saved") });
+          const daemonError = res.daemonError || "";
+          showToast({
+            text: daemonError
+              ? tc(
+                  "自动化设置已保存，但守护启动失败：",
+                  "Automation saved, but worker failed to start: ",
+                ) + daemonError
+              : tc("自动化设置已保存", "Automation saved"),
+            ...(daemonError ? { duration: 7000 } : {}),
+          });
           renders();
         })
         .catch((error: unknown) => {
@@ -690,41 +697,8 @@ function automationState(settingsPromise: Promise<BackfillPushSettings | null>) 
           void reload(true);
         });
     });
-    const daemonBtn = btnEl(
-      data?.daemon?.alive === true ? tc("停止守护", "Stop worker") : tc("启动守护", "Start worker"),
-      true,
-    );
-    daemonBtn.dataset.sbAction = "toggle-worker";
-    daemonBtn.addEventListener("click", () => {
-      if (daemonBusy) return;
-      daemonBusy = true;
-      const alive = data?.daemon?.alive === true;
-      sync();
-      void runBackfillWorker(alive ? "stop" : "start")
-        .then((res) => {
-          daemonBusy = false;
-          if (data === null) data = {};
-          if (res.daemon !== undefined) data.daemon = res.daemon;
-          if (res.note === "already running")
-            showToast({ text: tc("守护已在运行", "Worker is already running") });
-          else if (res.note === "not running")
-            showToast({ text: tc("守护已经停了", "Worker was already stopped") });
-          else
-            showToast({
-              text: alive
-                ? tc("守护正在停止", "Stopping worker")
-                : tc("守护已启动", "Worker started"),
-            });
-          renders();
-        })
-        .catch((error: unknown) => {
-          daemonBusy = false;
-          showToast({ text: describeError(error), duration: 7000 });
-          sync();
-        });
-    });
     const btns = el("div", "ssd-sb-btn-row");
-    btns.append(saveBtn, daemonBtn);
+    btns.append(saveBtn);
     const foot = el("div", "ssd-sb-actions ssd-sb-actions--foot");
     foot.append(info, btns);
     root.append(foot);
@@ -764,7 +738,6 @@ function automationState(settingsPromise: Promise<BackfillPushSettings | null>) 
         searchLine +
         (lastAction ? " · " + tc("最近：", "last: ") + actionText(lastAction) : "");
       saveBtn.disabled = saving || !dirty();
-      daemonBtn.disabled = daemonBusy;
     };
     sync();
   };
