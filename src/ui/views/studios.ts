@@ -33,7 +33,7 @@ function newestOf(group: StudioGroup, ctx: ViewContext): string {
   return sorted[0]?.releaseDate ?? "";
 }
 function chipNode(group: StudioGroup, ctx: ViewContext): HTMLElement {
-  const unread = statList(group, ctx).filter((item) => ctx.isFollowUnread(item));
+  const unread = statList(group, ctx).filter((item) => !ctx.isReadScene(item));
   const chip = el("button", "ssd-dp-grpchip" + (unread.length > 0 ? " has-unread" : ""));
   chip.type = "button";
   const namewrap = el("span", "ssd-dp-grpchip-namewrap");
@@ -92,7 +92,7 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
   wrap.appendChild(
     merged.length === 0
       ? stateBox(tc("没有匹配的场景", "No matching scenes"))
-      : cardGrid(merged, ctx),
+      : cardGrid(merged, ctx, { unread: true }),
   );
   return wrap;
 }

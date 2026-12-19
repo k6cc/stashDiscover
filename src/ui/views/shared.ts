@@ -24,9 +24,30 @@ export function filterScenes(items: readonly SceneItem[], ctx: ViewContext): Sce
   return searched.filter((item) => tagMatches(item.tags, ctx.tags));
 }
 
+export type UnreadMark = boolean | ((item: SceneItem) => boolean);
+
 export interface GridOptions {
   showRank?: boolean;
   csize?: number;
+  /** 红框：true = 所有未读；false = 不标；函数 = 逐条判；默认关注演员未读 */
+  unread?: UnreadMark;
+  /** false = 点开不记已读（总览热门模块等只读入口）；默认 true */
+  readable?: boolean;
+}
+
+function unreadMarker(
+  ctx: ViewContext,
+  mark: UnreadMark | undefined,
+): (item: SceneItem) => boolean {
+  if (typeof mark === "function") return mark;
+  if (mark === false) return () => false;
+  if (mark === true) return (item) => !ctx.isReadScene(item);
+  return (item) => ctx.isFollowUnread(item);
+}
+
+function openHandler(ctx: ViewContext, readable: boolean | undefined): (item: SceneItem) => void {
+  if (readable === false) return (item) => ctx.onOpen(item, { readable: false });
+  return (item) => ctx.onOpen(item);
 }
 
 /**
@@ -47,15 +68,17 @@ export function cardGrid(
   grid.dataset.badgePos = ctx.badgePos;
   grid.dataset.studioBadge = ctx.studioBadge;
   grid.dataset.durBadge = ctx.durationBadge;
+  const markUnread = unreadMarker(ctx, options.unread);
+  const onOpen = openHandler(ctx, options.readable);
   for (const item of items) {
     const card = buildSceneCard({
       item,
       selecting: ctx.selecting,
       selected: ctx.isSelected(item),
-      onOpen: ctx.onOpen,
+      onOpen,
       onToggleSelect: ctx.onToggleSelect,
       onPerformer: (sceneItem, performerId) => ctx.onPerformer(sceneItem, performerId),
-      unread: ctx.isFollowUnread(item),
+      unread: markUnread(item),
       isFollowed: (performer) => ctx.isFollowed(performer),
       onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
       ...(options.showRank === true ? { showRank: true } : {}),
@@ -118,11 +141,14 @@ export function sceneRows(
   items: readonly SceneItem[],
   ctx: ViewContext,
   _showRank = false,
+  options: Pick<GridOptions, "unread" | "readable"> = {},
 ): HTMLElement {
   const rows = el("div", "ssd-dp-rows is-list");
   rows.dataset.csize = String(ctx.csize);
   const wrap = el("div", "table-list scene-table ssd-scene-table");
   const table = el("table", "table table-striped table-bordered");
+  const markUnread = unreadMarker(ctx, options.unread);
+  const onOpen = openHandler(ctx, options.readable);
 
   const thead = el("thead");
   const headRow = el("tr");
@@ -142,10 +168,11 @@ export function sceneRows(
     row.dataset.key = `${item.host}:${item.id}`;
     row.__ssdItem = item;
     const selected = ctx.isSelected(item);
+    const unread = markUnread(item);
     row.classList.toggle("is-selecting", ctx.selecting);
     row.classList.toggle("is-selected", selected);
-    row.classList.toggle("is-unread", ctx.isFollowUnread(item));
-    if (ctx.isFollowUnread(item)) row.classList.add("ssd-row-new");
+    row.classList.toggle("is-unread", unread);
+    row.classList.toggle("ssd-row-new", unread);
     row.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
 
     const cover = el("td", "cover_image-data");
@@ -207,7 +234,7 @@ export function sceneRows(
 
     row.addEventListener("click", () => {
       if (ctx.selecting) ctx.onToggleSelect(item);
-      else ctx.onOpen(item);
+      else onOpen(item);
     });
     tbody.appendChild(row);
   }
@@ -224,6 +251,8 @@ export interface PagedOptions {
   cap?: (items: SceneItem[]) => SceneItem[];
   /** 子 tab 等标题行内容：与原版一样和分页条同一行（左 tab、右计数 + 页码） */
   head?: HTMLElement;
+  unread?: UnreadMark;
+  readable?: boolean;
 }
 
 /**
@@ -283,10 +312,18 @@ export function pagedScenes(
     wrap.appendChild(stateBox(tc("没有匹配的场景", "No matching scenes")));
     return wrap;
   }
+  const gridOptions: GridOptions = {
+    ...(options.showRank === true ? { showRank: true } : {}),
+    ...(options.unread === undefined ? {} : { unread: options.unread }),
+    ...(options.readable === undefined ? {} : { readable: options.readable }),
+  };
   wrap.appendChild(
     ctx.mode === "list"
-      ? sceneRows(pageItems, ctx, options.showRank === true)
-      : cardGrid(pageItems, ctx, options.showRank === true ? { showRank: true } : {}),
+      ? sceneRows(pageItems, ctx, options.showRank === true, {
+          ...(options.unread === undefined ? {} : { unread: options.unread }),
+          ...(options.readable === undefined ? {} : { readable: options.readable }),
+        })
+      : cardGrid(pageItems, ctx, gridOptions),
   );
   // 原版网格下方还有一条不带计数的分页
   if (pages > 1) {

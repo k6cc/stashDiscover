@@ -575,6 +575,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **修复**：`card.css` 给 `.ssd-scene-card .scene-card__description` 补 `white-space: normal`，简介按普通段落连续排版，`-webkit-line-clamp` 将省略号稳定留在最后一行末尾。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 390 与 1280 各 8 张卡中 4 张含换行，`white-space` 均为 `normal`，字符行间无空白行（`badCount=0`）；施工清单 `docs/dev/card-desc-newline-ellipsis-1219.md`。
 
+### 第六十六轮：总览排序与未读红框对齐原版
+
+- **总览排序恢复**：`shell.ts` 的 `sortable` 加入 `overview`，总览排序下拉可用，「未读场景」可选并写入全局 `sort` 偏好；总览最新/工作室/即将发布按 §8.3 跟随规则重排。
+- **模块级红框**：`cardGrid` / `sceneRows` 支持 `unread`（`true` 所有未读、`false` 不标、函数逐条判、默认关注未读）与 `readable`。总览最新发布默认关注未读、未读排序时所有未读；即将发布仅开启预告计入统计后关注未读；工作室新发布所有未读；热门不标红框且 `readable: false` 点开不写已读。
+- **列表视图对齐**：最新已发布在未读排序下标所有未读、其余关注未读；工作室卡片与 chip 圆点改所有未读；热门列表不标红框。`onOpen` 增加 `readable` 参数，并补齐「关闭预告统计时点开预告不写已读」守卫。
+- **工作室未读排序**：总览工作室模块选「未读场景」时先从未截断全量筛未读再排序并按工作室上限截断；关闭预告统计时先剔除预告。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280 检查总览排序下拉 `disabled=false`、切换未读后最新红框 1→10（全部未读）且工作室 5/5 红、热门 0 红且点击后已读键仍 20 条、刷新后排序保留、恢复 date-desc；工作室页 17/18 卡红且 3 个 chip 均带未读点，热门页 24 卡 0 红；施工清单 `docs/dev/overview-sort-unread-align-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

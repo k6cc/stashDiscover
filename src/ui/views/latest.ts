@@ -59,8 +59,13 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
   }
 
   const items = ctx.latestTab === "preview" ? previews : published;
+  // 原版最新列表：已发布在「未读场景」排序下标所有未读，其余按关注未读
+  const unread =
+    ctx.latestTab === "published" && ctx.sort === "unread"
+      ? true
+      : (item: SceneItem) => ctx.isFollowUnread(item);
 
-  wrap.appendChild(pagedScenes(items, ctx, { head: tabs, cap }));
+  wrap.appendChild(pagedScenes(items, ctx, { head: tabs, cap, unread }));
   return wrap;
 }
 

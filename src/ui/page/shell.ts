@@ -530,7 +530,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     onSort: (sort) => {
       state.sortByView[state.view] = sort;
       state.pageByView[state.view] = 1;
-      if (state.view === "latest" && state.latestTab === "published") writePagePrefs({ sort });
+      if (
+        state.view === "overview" ||
+        (state.view === "latest" && state.latestTab === "published")
+      ) {
+        writePagePrefs({ sort });
+      }
       render();
     },
     onPerPage: (perPage) => {
@@ -1492,12 +1497,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onRebuildMirror: rebuildMirror,
       onInitPlugin: initPluginAndReload,
       mirrorInfo,
-      onOpen: (item) => {
-        // 点开即记已读（关注与否都记；红框只在关注演员的未读上画）。
+      onOpen: (item, openOptions) => {
+        // 点开即记已读（关注与否都记；红框口径由各视图单独决定）。
+        // readable:false（总览热门模块）不写已读；预告未计入统计时也不写，
+        // 否则发布后会被当成已读。
         // 不在这里重绘：会换掉正在点击的卡片、丢掉弹窗关闭后的焦点归还。
         const endpoint = endpointFor(item.host);
-        markRead(endpoint, item.id);
-        rebuildFollow();
+        const readable =
+          openOptions?.readable !== false &&
+          (state.previewCounted || !sceneIsPreview(item, todayIso()));
+        if (readable) {
+          markRead(endpoint, item.id);
+          rebuildFollow();
+        }
         let dialog: ReturnType<typeof openSceneDialog> | null = null;
         const ignoreNode = createIgnoreBtn({
           label: tc("忽略", "Ignore"),
@@ -2926,7 +2938,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     });
 
     const sortable =
-      state.view === "latest" || state.view === "trending" || state.view === "studios";
+      state.view === "overview" ||
+      state.view === "latest" ||
+      state.view === "trending" ||
+      state.view === "studios";
     // 原版 TAG_VIEWS（`discover.js:3667`）：关注 / 最新 / 预告 / 热门 / 工作室 / 演员钻取 / 工作室钻取
     // 才挂「标签筛选」按钮；总览与设置页藏起来。规则还生效时不藏，否则找不到取消入口。
     const tagViews =

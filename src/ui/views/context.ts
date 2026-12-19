@@ -213,7 +213,7 @@ export interface ViewContext {
   onInitPlugin(): Promise<void>;
   mirrorInfo(): Promise<MirrorInfo | null>;
 
-  onOpen(item: SceneItem): void;
+  onOpen(item: SceneItem, options?: { readable?: boolean }): void;
   onPerformer(item: SceneItem, performerId: string): void;
   onToggleSelect(item: SceneItem): void;
   onPage(page: number): void;

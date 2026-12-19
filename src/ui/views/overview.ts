@@ -232,7 +232,13 @@ function latestBlock(ctx: ViewContext): HTMLElement {
   if (blocked !== null) body.appendChild(blocked);
   else if (items.length === 0) body.appendChild(stateBox(tc("还没有数据", "No data yet")));
   else {
-    const grid = cardGrid(items, ctx);
+    const grid = cardGrid(items, ctx, {
+      // 原版：默认只标关注演员未读；选「未读场景」时标出所有未读（三档排序）
+      unread:
+        ctx.sort === "unread"
+          ? (item) => !ctx.isReadScene(item)
+          : (item) => ctx.isFollowUnread(item),
+    });
     body.appendChild(grid);
     queueTrim(grid, ctx.overview.rows.latest);
   }
@@ -278,7 +284,8 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
   else if (items.length === 0)
     body.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
   else {
-    const grid = cardGrid(items, ctx, { showRank: true });
+    // 热门模块是榜单：不标红框，点开也不写已读（原版 readable:false）
+    const grid = cardGrid(items, ctx, { showRank: true, unread: false, readable: false });
     body.appendChild(grid);
     queueTrim(grid, ctx.overview.rows.trending);
   }
@@ -318,7 +325,10 @@ function previewBlock(ctx: ViewContext): HTMLElement {
   else if (ctx.latest === null) body.appendChild(loadingBox());
   else if (items.length === 0) body.appendChild(stateBox(tc("暂无预告", "No upcoming releases")));
   else {
-    const grid = cardGrid(items, ctx);
+    const grid = cardGrid(items, ctx, {
+      // 原版：仅开启「预告也计入统计」后标关注演员未读，关闭时不标
+      unread: ctx.previewCounted ? (item) => ctx.isFollowUnread(item) : false,
+    });
     body.appendChild(grid);
     queueTrim(grid, ctx.overview.rows.preview);
   }
@@ -381,11 +391,16 @@ function studiosBlock(ctx: ViewContext): HTMLElement {
   const groups = blocked === null ? (ctx.studios ?? []) : [];
   const cap = ctx.caps.overviewCapPerStudio;
   // 原版是平铺：每个工作室先按上限截断，再拼成一张网格，最后按行数裁
-  // unread 只参与排序（未读优先、已读沉底），**不过滤**：原版 `sortItems` 同口径（BEHAVIOR §8.2）
+  // unread 默认只参与排序（未读优先、已读沉底）；选「未读场景」时先筛未读再截断
   const unread = unreadSortOf(ctx);
+  const isUnread = (item: SceneItem): boolean => !ctx.isReadScene(item);
   const flat: SceneItem[] = [];
   for (const group of groups) {
-    const list = filterScenes(group.items, ctx);
+    let list = filterScenes(group.items, ctx);
+    // 原版 stItems：关闭「预告也计入统计」时只算已发布
+    if (!ctx.previewCounted) list = list.filter((item) => !isPreview(item, ctx.today));
+    // 「未读场景」：从未截断的全量里先筛未读再排序、再按工作室上限截断
+    if (ctx.sort === "unread") list = list.filter(isUnread);
     flat.push(...sortOverviewItems("studios", list, ctx.sort, unread).slice(0, cap));
   }
   const items = flat.slice(0, ctx.overview.rows.studios * ROW_CAP);
@@ -406,7 +421,8 @@ function studiosBlock(ctx: ViewContext): HTMLElement {
       stateBox(tc("收藏的工作室暂无新作品", "No new releases from favorite studios")),
     );
   else {
-    const grid = cardGrid(items, ctx);
+    // 原版工作室新发布：标所有未读（收藏工作室范围内）
+    const grid = cardGrid(items, ctx, { unread: isUnread });
     body.appendChild(grid);
     queueTrim(grid, ctx.overview.rows.studios);
   }

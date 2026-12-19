@@ -69,7 +69,7 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
     wrap.append(head, stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
-  wrap.appendChild(pagedScenes(items, ctx, { showRank: true, head }));
+  wrap.appendChild(pagedScenes(items, ctx, { showRank: true, head, unread: false }));
   return wrap;
 }
 
