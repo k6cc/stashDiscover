@@ -1490,6 +1490,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         previewCounted: state.previewCounted,
         tagButton: state.tagButton,
         askTags: state.askTags,
+        codeDedupe: state.codeDedupe,
         ignored: {
           scenes: ignoredKeys.scenes.length,
           performers: ignoredKeys.performers.length,

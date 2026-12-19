@@ -609,6 +609,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **设置页箱体**：`.ssd-set-box` 补 flex column；补原版分隔线 `.ssd-set-row + .ssd-set-row` 与 `.ssd-set-hint + .ssd-set-row`（1px `--ssd-line`）。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/390 实测值按钮 88×31px、子项组严格居中、图标 13px gap 6px；模块行子元素顺序 INPUT→icon→text、无滑块开关、checkbox 16px accent 主色；取消勾选图标变 tx2、重新勾选恢复模块色且开关状态落盘；行间分隔 1px；390 窄屏行竖排、控件贴左；施工清单 `docs/dev/settings-align-1219.md`。
 
+### 第七十一轮：设置页自绘下拉（避让浮层）+ 入库字段弹窗复刻
+
+- **设置页自绘下拉**：`ui/settings/common.ts` 的 `selectControl` / `numberSelect` 改为原版 `enhanceSettingSelects` 结构——原生 `<select>` 隐藏留作 value/change 唯一来源，前置按钮 `.ssd-set-nsel-btn`（CSS 三角，canvas 按最长 option 文本测宽 `max(44, ceil+31)`）；点击在 body 挂 `.ssd-set-nsel-panel`（fixed / z-index 30000 / padding 4 / radius 10 / 阴影），下方不足 140px 且上方更宽裕时上翻，高度上限 340，横纵 clamp 进视口；支持外部点击 / 滚动 / resize 关闭、Esc 聚焦回按钮、上下键与 Enter/Space 选择；`renderSettingsView` 开头关闭旧面板。弹窗关联处理下拉保持原生 select。
+- **入库字段弹窗复刻**：`openSceneDefaults` / `openActorDefaults` 合并重写为 `openImportFieldsDialog(kind)`：520px 宽 `.ssd-set-fields-modal`、14 圆角、18px 内边距（≤760px 14px）、30×30 深色关闭按钮；标题「场景入库字段 / 演员入库字段」+ 副标题 + 保存失败提示；必填卡（场景番号按 `codeDedupe` 锁定、演员名字/源编号锁定，自绘 `.ssd-set-cbx` + 「必需」标签）、其他字段卡（场景 7 项 / 演员 15 项，两列网格 + `已选 N / M`，≤520px 单列）、场景关联处理卡（演员 / 标签 / 工作室三态 native select）；底部全选 / 全不选 / 恢复默认 / 完成，批量写入 `writeSceneImportPrefs` / `writePerformerImportPrefs`。`SettingsViewState` 补 `codeDedupe` 字段（`shell.ts` 从 `state.codeDedupe` 传入）。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/390 检查设置页 14 个下拉全部自绘（0 个可见原生 select），来源下拉切换/恢复成功，底部按钮打开面板上翻（按钮 bottom=900，面板 765–867）、fixed/z30000/圆角10/阴影/视口内、Esc 关闭；场景弹窗 520 宽、三卡、番号可勾/源编号锁定，全不选 0/7 三态 none、恢复默认 7/7 三态 all；演员弹窗两卡 15/15、名字与源编号锁定，全不选 0/15、恢复 15/15；390 窄屏下拉面板与按钮同宽且在视口内，场景弹窗 370 宽、单列网格、底栏 4 按钮不溢出。施工清单 `docs/dev/settings-dropdown-fields-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

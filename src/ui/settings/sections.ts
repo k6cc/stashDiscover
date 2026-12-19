@@ -23,9 +23,15 @@ import {
   type StudioBadge,
 } from "../../domain/settings-prefs";
 import {
+  DEFAULT_PERFORMER_IMPORT_PREFS,
+  DEFAULT_SCENE_IMPORT_PREFS,
   type ImportTriState,
+  PERFORMER_IMPORT_KEYS,
+  type PerformerImportPrefs,
+  readPerformerImportPrefs,
   readSceneImportPrefs,
   type SceneImportPrefs,
+  writePerformerImportPrefs,
   writeSceneImportPrefs,
 } from "../../store/import-prefs";
 import { openDialog } from "../dialogs/base";
@@ -36,8 +42,10 @@ import type { ViewContext } from "../views/context";
 import { genderIcon } from "../views/performers";
 import {
   actionButton,
+  closeSettingSelect,
   confirmButton,
   hint,
+  nativeSelectControl,
   numberSelect,
   sectionTitle,
   selectControl,
@@ -361,128 +369,315 @@ function appendLookbackRows(box: HTMLElement, ctx: ViewContext): void {
   );
 }
 
-function saveImport(patch: Partial<SceneImportPrefs>): void {
-  if (writeSceneImportPrefs(patch)) return;
-  showToast({
-    text: tc("保存失败：本地存储已满", "Could not save: local storage is full"),
-    duration: 7000,
-  });
-}
+type SceneBoolKey = Exclude<keyof SceneImportPrefs, "performers" | "tags" | "studio">;
 
-function importDialogRow(label: string, control: HTMLElement): HTMLElement {
-  const row = settingRow(label);
-  row.control.appendChild(control);
-  return row.row;
-}
+const SCENE_OTHER_FIELDS: { key: SceneBoolKey; zh: string; en: string }[] = [
+  { key: "title", zh: "标题", en: "Title" },
+  { key: "date", zh: "日期", en: "Date" },
+  { key: "details", zh: "简介", en: "Details" },
+  { key: "director", zh: "导演", en: "Director" },
+  { key: "cover", zh: "封面", en: "Cover" },
+  { key: "urlsWeb", zh: "网页链接", en: "Web link" },
+  { key: "urlsSrc", zh: "源站链接", en: "Source links" },
+];
 
-function openSceneDefaults(): void {
-  const prefs = readSceneImportPrefs();
-  const body = el("div", "ssd-set-dialog");
-  const title = el("h3", "ssd-modal-title");
-  title.textContent = tc("场景入库默认字段", "Default scene import fields");
-  body.appendChild(title);
+const PERF_FIELD_LABELS: Record<keyof PerformerImportPrefs, { zh: string; en: string }> = {
+  gender: { zh: "性别", en: "Gender" },
+  birthdate: { zh: "生日", en: "Birthdate" },
+  death_date: { zh: "逝世", en: "Death date" },
+  country: { zh: "国籍", en: "Country" },
+  ethnicity: { zh: "族裔", en: "Ethnicity" },
+  hair_color: { zh: "发色", en: "Hair" },
+  eye_color: { zh: "瞳色", en: "Eyes" },
+  height_cm: { zh: "身高", en: "Height" },
+  measurements: { zh: "三围", en: "Measurements" },
+  career_length: { zh: "从业期", en: "Career" },
+  tattoos: { zh: "纹身", en: "Tattoos" },
+  piercings: { zh: "穿孔", en: "Piercings" },
+  aliases: { zh: "别名", en: "Aliases" },
+  urls: { zh: "链接", en: "Links" },
+  image: { zh: "头像", en: "Image" },
+};
 
-  const box = settingBox();
-  const bools: [keyof SceneImportPrefs, string][] = [
-    ["code", tc("番号", "Code")],
-    ["title", tc("标题", "Title")],
-    ["date", tc("日期", "Date")],
-    ["details", tc("简介", "Synopsis")],
-    ["director", tc("导演", "Director")],
-    ["urlsWeb", tc("网页链接", "Web URL")],
-    ["urlsSrc", tc("源站链接", "Source URLs")],
-    ["cover", tc("封面", "Cover")],
-  ];
-  for (const [key, label] of bools) {
-    box.appendChild(
-      importDialogRow(
-        label,
-        switchToggle(prefs[key] === true, (on) => saveImport({ [key]: on }), label),
-      ),
+/**
+ * 入库字段弹窗（场景 / 演员）：原版 openImportFieldsDialog(kind) 的 3.0 版。
+ * 三张分组卡（必填 / 其他字段 / 关联处理）+ 底部全选/全不选/恢复默认/完成。
+ */
+function openImportFieldsDialog(kind: "scene" | "performer", codeDedupe: boolean): void {
+  const isScene = kind === "scene";
+  const body = el("div", "ssd-set-fields-wrap");
+  let dialog: ReturnType<typeof openDialog> | null = null;
+  let warnNode: HTMLElement | null = null;
+  let warnText = "";
+
+  const paintWarn = (): void => {
+    if (!warnNode) return;
+    warnNode.textContent = warnText;
+    warnNode.style.display = warnText === "" ? "none" : "";
+  };
+  const showWarn = (): void => {
+    warnText = tc(
+      "保存失败：本地存储已满，刷新后改动会丢。",
+      "Could not save: local storage is full — changes are lost on refresh.",
     );
-  }
-  const tri = (label: string, key: "tags" | "studio"): HTMLElement =>
-    importDialogRow(
-      label,
-      selectControl(
-        [
-          ["all", tc("全写（含新建）", "Write all (create new)")],
-          ["existing", tc("只关联已有", "Link existing only")],
-          ["none", tc("不写", "None")],
-        ].map(([value, text]) => ({ value: String(value), label: String(text) })),
-        prefs[key],
-        (value) => saveImport({ [key]: value as ImportTriState }),
-        label,
-      ),
+    paintWarn();
+  };
+
+  const render = (): void => {
+    body.replaceChildren();
+    const scene = readSceneImportPrefs();
+    const performer = readPerformerImportPrefs();
+
+    const title = el("h3", "ssd-set-fields-h");
+    title.textContent = isScene
+      ? tc("场景入库字段", "Scene import fields")
+      : tc("演员入库字段", "Performer import fields");
+    body.appendChild(title);
+
+    const sub = el("div", "ssd-set-fields-sub");
+    sub.textContent = tc(
+      "勾选要写进库里的字段。灰色的是必填项，入库时总会带上。",
+      "Tick the fields to write. Greyed ones are required and always included.",
     );
-  box.appendChild(tri(tc("标签", "Tags"), "tags"));
-  box.appendChild(tri(tc("工作室", "Studio"), "studio"));
-  body.appendChild(box);
+    body.appendChild(sub);
 
-  const sub = el("p", "ssd-set-hint");
-  sub.textContent = tc(
-    "演员默认策略在「演员」里单独保存。",
-    "Performer defaults are saved separately under Performers.",
-  );
-  body.appendChild(sub);
+    const warn = el("div", "ssd-set-warn");
+    warnNode = warn;
+    paintWarn();
+    body.appendChild(warn);
 
-  const close = actionButton({ label: tc("完成", "Done"), onClick: () => dialog.close() });
-  const acts = el("div", "ssd-set-acts");
-  acts.appendChild(close);
-  body.appendChild(acts);
-  const dialog = openDialog({
-    label: tc("场景入库默认字段", "Default scene import fields"),
+    const saveScene = (patch: Partial<SceneImportPrefs>): void => {
+      if (!writeSceneImportPrefs(patch)) showWarn();
+    };
+    const savePerformer = (patch: Partial<PerformerImportPrefs>): void => {
+      if (!writePerformerImportPrefs(patch)) showWarn();
+    };
+
+    const fieldName = (name: string): HTMLElement => {
+      const node = el("span", "ssd-set-fieldname");
+      node.textContent = name;
+      return node;
+    };
+
+    const reqRow = (
+      name: string,
+      locked: boolean,
+      checked: boolean,
+      onChange?: (value: boolean) => void,
+    ): HTMLElement => {
+      const row = el("label", "ssd-set-field" + (locked ? " is-req" : ""));
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = locked ? true : checked;
+      if (locked) {
+        // 锁定的必填项用自绘外壳：原生 checkbox hover 提亮盖不住
+        cb.setAttribute("aria-disabled", "true");
+        cb.tabIndex = -1;
+        cb.addEventListener("click", (event) => event.preventDefault());
+        const cbox = el("span", "ssd-set-cbx");
+        cbox.appendChild(cb);
+        row.appendChild(cbox);
+      } else {
+        cb.addEventListener("change", () => onChange?.(cb.checked));
+        row.appendChild(cb);
+      }
+      row.appendChild(fieldName(name));
+      if (locked) {
+        const tag = el("span", "ssd-set-fieldtag");
+        tag.textContent = tc("必需", "required");
+        row.appendChild(tag);
+      }
+      return row;
+    };
+
+    // 必填卡：源编号（演员还有名字）永远必需；场景番号仅在 codeDedupe 打开时锁定
+    const reqWrap = el("div", "ssd-set-fieldgroup");
+    const reqHead = el("div", "ssd-set-fieldgroup-h");
+    reqHead.textContent = tc("必填", "Required");
+    reqWrap.appendChild(reqHead);
+    const reqList = el("div", "ssd-set-fields ssd-set-fields-req");
+    if (isScene) {
+      reqList.appendChild(
+        reqRow(
+          tc("番号", "Code"),
+          codeDedupe,
+          scene.code,
+          !codeDedupe ? (on) => saveScene({ code: on }) : undefined,
+        ),
+      );
+    } else {
+      reqList.appendChild(reqRow(tc("名字", "Name"), true, true));
+    }
+    reqList.appendChild(reqRow(tc("源编号", "Source ID"), true, true));
+    reqWrap.appendChild(reqList);
+    body.appendChild(reqWrap);
+
+    // 其他字段卡：右上角实时显示已选数量
+    const optWrap = el("div", "ssd-set-fieldgroup");
+    const optHead = el("div", "ssd-set-fieldgroup-h");
+    const optTitle = el("span");
+    optTitle.textContent = tc("其他字段", "Other fields");
+    const cnt = el("span", "ssd-set-fieldcount");
+    optHead.append(optTitle, cnt);
+    optWrap.appendChild(optHead);
+    const list = el("div", "ssd-set-fields");
+    const refreshCount = (): void => {
+      const boxes = list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+      let on = 0;
+      for (const box of boxes) if (box.checked) on += 1;
+      cnt.textContent = `${on} / ${boxes.length}`;
+    };
+    const addOtherField = (
+      label: string,
+      checked: boolean,
+      onToggle: (value: boolean) => void,
+    ): void => {
+      const row = el("label", "ssd-set-field");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = checked;
+      cb.addEventListener("change", () => {
+        onToggle(cb.checked);
+        refreshCount();
+      });
+      row.append(cb, fieldName(label));
+      list.appendChild(row);
+    };
+    if (isScene) {
+      for (const field of SCENE_OTHER_FIELDS) {
+        addOtherField(tc(field.zh, field.en), scene[field.key] !== false, (on) =>
+          saveScene({ [field.key]: on } as Partial<SceneImportPrefs>),
+        );
+      }
+    } else {
+      for (const key of PERFORMER_IMPORT_KEYS) {
+        const label = PERF_FIELD_LABELS[key];
+        addOtherField(tc(label.zh, label.en), performer[key] !== false, (on) =>
+          savePerformer({ [key]: on } as Partial<PerformerImportPrefs>),
+        );
+      }
+    }
+    optWrap.appendChild(list);
+    body.appendChild(optWrap);
+    refreshCount();
+
+    // 关联处理卡（仅场景）：演员 / 标签 / 工作室三态
+    if (isScene) {
+      const relWrap = el("div", "ssd-set-fieldgroup");
+      const relHead = el("div", "ssd-set-fieldgroup-h");
+      relHead.textContent = tc("关联处理", "Relations");
+      relWrap.appendChild(relHead);
+      const triOptions = [
+        { value: "all", label: tc("全写（含新建）", "Write all (create new)") },
+        { value: "existing", label: tc("只关联已有", "Link existing only") },
+        { value: "none", label: tc("不写", "Skip") },
+      ];
+      const rels: { key: "performers" | "tags" | "studio"; zh: string; en: string }[] = [
+        { key: "performers", zh: "演员", en: "Performers" },
+        { key: "tags", zh: "标签", en: "Tags" },
+        { key: "studio", zh: "工作室", en: "Studio" },
+      ];
+      for (const rel of rels) {
+        const row = el("div", "ssd-set-relrow");
+        const name = el("span", "ssd-set-relname");
+        name.textContent = tc(rel.zh, rel.en);
+        const select = nativeSelectControl(
+          triOptions,
+          scene[rel.key],
+          (value) => saveScene({ [rel.key]: value as ImportTriState }),
+          tc(rel.zh, rel.en),
+        );
+        row.append(name, select);
+        relWrap.appendChild(row);
+      }
+      const relHint = el("div", "ssd-set-hint sep ssd-set-fields-hint");
+      relHint.textContent = tc(
+        "「只关联已有」不会新建档案；「不写」这一整块都不带。",
+        "Link existing only never creates records; Skip drops the whole group.",
+      );
+      relWrap.appendChild(relHint);
+      body.appendChild(relWrap);
+    }
+
+    // 底部：左侧三个辅助动作、右侧完成
+    const foot = el("div", "ssd-set-fieldsfoot");
+    const footL = el("div", "ssd-set-fieldsfoot-l");
+    const applyBulk = (mode: "all" | "none" | "reset"): void => {
+      if (isScene) {
+        if (mode === "reset") {
+          if (!writeSceneImportPrefs(DEFAULT_SCENE_IMPORT_PREFS)) showWarn();
+        } else {
+          const on = mode === "all";
+          const patch: Partial<SceneImportPrefs> = {
+            tags: on ? "all" : "none",
+            studio: on ? "all" : "none",
+            performers: on ? "all" : "none",
+          };
+          for (const field of SCENE_OTHER_FIELDS) patch[field.key] = on;
+          // 番号在 codeDedupe 打开时强制，不跟随「全不选」
+          patch.code = codeDedupe ? true : on;
+          if (!writeSceneImportPrefs(patch)) showWarn();
+        }
+      } else if (mode === "reset") {
+        if (!writePerformerImportPrefs(DEFAULT_PERFORMER_IMPORT_PREFS)) showWarn();
+      } else {
+        const on = mode === "all";
+        const patch: Partial<PerformerImportPrefs> = {};
+        for (const key of PERFORMER_IMPORT_KEYS) patch[key] = on;
+        if (!writePerformerImportPrefs(patch)) showWarn();
+      }
+      render();
+    };
+    const bulkButtons: { mode: "all" | "none" | "reset"; zh: string; en: string }[] = [
+      { mode: "all", zh: "全选", en: "Select all" },
+      { mode: "none", zh: "全不选", en: "Select none" },
+      { mode: "reset", zh: "恢复默认", en: "Reset" },
+    ];
+    for (const item of bulkButtons) {
+      footL.appendChild(
+        actionButton({
+          label: tc(item.zh, item.en),
+          onClick: () => applyBulk(item.mode),
+        }),
+      );
+    }
+    foot.appendChild(footL);
+    const done = actionButton({
+      label: tc("完成", "Done"),
+      primary: true,
+      onClick: () => dialog?.close(),
+    });
+    foot.appendChild(done);
+    body.appendChild(foot);
+  };
+
+  render();
+  dialog = openDialog({
+    label: isScene
+      ? tc("场景入库字段", "Scene import fields")
+      : tc("演员入库字段", "Performer import fields"),
     body,
-    className: "ssd-set-dialog-box",
+    className: "ssd-set-fields-modal",
   });
+}
+
+function openSceneDefaults(ctx: ViewContext): void {
+  openImportFieldsDialog("scene", ctx.settings.codeDedupe);
 }
 
 function openActorDefaults(): void {
-  const prefs = readSceneImportPrefs();
-  const body = el("div", "ssd-set-dialog");
-  const title = el("h3", "ssd-modal-title");
-  title.textContent = tc("演员入库默认策略", "Default performer import policy");
-  const sub = el("p", "ssd-set-hint");
-  sub.textContent = tc(
-    "只决定入库时怎么写演员：全写会新建缺失档案；只关联已有不新建；不写则只入库场景。",
-    "Controls how performers are written: write all creates missing records, link existing never creates, none only imports the scene.",
-  );
-  const box = settingBox();
-  box.appendChild(
-    importDialogRow(
-      tc("演员", "Performers"),
-      selectControl(
-        [
-          ["all", tc("全写（含新建）", "Write all (create new)")],
-          ["existing", tc("只关联已有", "Link existing only")],
-          ["none", tc("不写演员", "No performers")],
-        ].map(([value, text]) => ({ value: String(value), label: String(text) })),
-        prefs.performers,
-        (value) => saveImport({ performers: value as ImportTriState }),
-        tc("演员入库默认策略", "Default performer import policy"),
-      ),
-    ),
-  );
-  body.append(title, sub, box);
-  const acts = el("div", "ssd-set-acts");
-  acts.appendChild(actionButton({ label: tc("完成", "Done"), onClick: () => dialog.close() }));
-  body.appendChild(acts);
-  const dialog = openDialog({
-    label: tc("演员入库默认策略", "Default performer import policy"),
-    body,
-    className: "ssd-set-dialog-box",
-  });
+  openImportFieldsDialog("performer", false);
 }
 
 /** 顶部摘要：入库默认字段（原版同样是一行按钮，不带小标题） */
-function importBox(): HTMLElement {
+function importBox(ctx: ViewContext): HTMLElement {
   const box = settingBox();
   const row = settingRow(tc("入库默认字段", "Default import fields"));
   row.control.append(
     actionButton({
       label: tc("场景", "Scenes"),
       icon: ICONS.film,
-      onClick: openSceneDefaults,
+      onClick: () => openSceneDefaults(ctx),
     }),
     actionButton({
       label: tc("演员", "Performers"),
@@ -908,11 +1103,12 @@ function openInitConfirm(ctx: ViewContext): void {
 }
 
 export function renderSettingsView(ctx: ViewContext): HTMLElement {
+  closeSettingSelect();
   const wrap = el("div", "ssd-set");
   // 顶部三段摘要（原版同样不带小标题）：已忽略 / 性别偏好 / 入库默认字段
   wrap.appendChild(ignoredBox(ctx));
   wrap.appendChild(genderBox(ctx));
-  wrap.appendChild(importBox());
+  wrap.appendChild(importBox(ctx));
 
   wrap.appendChild(sectionTitle(tc("通用", "General")));
   const general = settingBox();

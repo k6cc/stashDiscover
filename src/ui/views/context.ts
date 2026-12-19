@@ -40,6 +40,8 @@ export interface SettingsViewState {
   tagButton: boolean;
   /** 「发现」tab 是否把「必须有」的标签交给源站筛选 */
   askTags: boolean;
+  /** 番号去重（决定场景入库弹窗里番号是否锁定为必填） */
+  codeDedupe: boolean;
   ignored: { scenes: number; performers: number };
 }
 

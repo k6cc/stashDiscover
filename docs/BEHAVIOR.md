@@ -688,6 +688,8 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 分组卡片 `.ssd-set-box` 为 flex column；设置行之间用 `1px solid var(--ssd-line)` 淡分隔线，规则为 `.ssd-set-row + .ssd-set-row` 与 `.ssd-set-hint + .ssd-set-row`（提示行归属上一条设置，分隔线落在下一条前）。
 - 回看窗口值按钮（`.ssd-set-valbtn`）：宽 88px、高约 31px，`justify-content:center` + `text-align:center`，数字等宽；日历图标 `.ssd-set-valico` 13×13、颜色 `--ssd-tx2`，与文字 gap 6px 紧贴在右侧、整组居中。
 - 总览模块行：左侧 `label.ssd-set-toggle` 内顺序为原生复选框（16×16，accent 主色）→ 模块图标（14×14）→ 文字，整块可点；右侧 `.ssd-set-ctl` 只放「行数」标签（12px / tx3 / nowrap）+ 行数下拉（1–3）+ ↑ / ↓，不再放滑块开关。图标未勾选为 `--ssd-tx2`，勾选后取该模块 `--ssd-mod-c`（色相 78% 混 `--ssd-tx1b`），文字保持正文色；窄屏（≤720px）行改竖排，控件组靠左。
+- **设置页自绘下拉**：主设置页所有 `selectControl` / `numberSelect` 改为「隐藏原生 select 作值来源 + 按钮 `.ssd-set-nsel-btn`（CSS 三角，按最长 option 文本 canvas 量宽 `max(44, ceil+31)`）+ body 挂 fixed 面板 `.ssd-set-nsel-panel`」，与原版 `enhanceSettingSelects` 一致：下方剩余 <140px 且上方更宽裕时向上翻，高度上限 340px，横纵 clamp 进视口（edge 8px），面板内部滚动；支持外部 mousedown / window scroll / resize / Esc / 方向键 / Enter/Space，设置页重绘前关闭旧面板。`z-index:30000`，颜色取 `:root` 的 `--ssd-ui2/ui3/tx/accent`。弹窗里的「关联处理」三态下拉保持原生 select（原版弹窗未增强）。
+- **入库字段弹窗**：场景 / 演员入口统一走 `openImportFieldsDialog(kind)` 结构：`.ssd-set-fields-modal` 宽 `min(520px,100%)`、14px 圆角、1px `--ssd-ui3` 边框、18px 内边距（≤760px 14px）、30×30 深色半透明关闭按钮；标题「场景入库字段 / 演员入库字段」+ 副标题 + 保存失败提示。三张分组卡：必填（场景：番号按 `codeDedupe` 决定是否锁定、源编号锁定；演员：名字 / 源编号锁定；锁定行 `.ssd-set-cbx` 自绘 13×13 accent 框 + 「必需」标签）、其他字段（两列复选框 + `已选 N / M`，场景 7 项、演员 15 项；≤520px 单列）、关联处理（仅场景：演员 / 标签 / 工作室三态 native select + 说明）。底部左侧「全选 / 全不选 / 恢复默认」、右侧「完成」；批量动作写 `writeSceneImportPrefs` / `writePerformerImportPrefs`（场景全选/全不选同步三态与番号锁定；恢复默认写默认值）。
 
 ## 19. 初始化与重置
 
