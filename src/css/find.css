@@ -186,7 +186,8 @@
   font-size: 11px;
 }
 
-.ssd-dp-btn.sm {
+/* 「找资源」结果区专用小号按钮；不覆盖已忽略管理等其它页面的 .ssd-dp-btn.sm（原版 4px 9px） */
+.ssd-search-results .ssd-dp-btn.sm {
   padding: 5px 10px;
   font-size: 12px;
 }

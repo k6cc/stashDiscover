@@ -150,22 +150,23 @@
     padding: 12px;
   }
 
-  /* 演员详情 / 外部演员弹窗：铺满可用宽度，两侧留白再收紧一档 */
+  /* 演员详情 / 外部演员弹窗：留白与关闭钮按原版 720 档（overlay 10 / body 14 / close 10·12） */
   .ssd-dp-modal-overlay {
-    padding: 4px;
+    padding: 10px;
   }
 
   .ssd-dp-modal-body {
-    padding: 8px;
+    padding: 14px;
   }
 
+  /* 原版 .ssd-dp-modal-head 与 .ssd-dp-pfhead 组合：窄屏 pfhead 12 + 右侧给关闭钮留 36 */
   .ssd-dp-modal-head {
-    padding: 8px 36px 8px 8px;
+    padding: 12px 36px 12px 12px;
   }
 
   .ssd-dp-modal-close {
-    top: 8px;
-    right: 10px;
+    top: 10px;
+    right: 12px;
   }
 
   .ssd-dp-modal-scenes .ssd-card-grid {

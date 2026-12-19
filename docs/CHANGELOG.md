@@ -683,6 +683,21 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **网络状态**：新增 `NETWORK_SHARE_KEYS`（排除按需加载的 `popular`），`networkModuleShares`、`slowest`、占比图例与「最近 N 个模块」徽章均不计累计热门；`lossPct` 更名 `failPct`，卡片「丢包」改「失败率」，副标 `x/y 次失败 · 最多 7 轮`（`rounds` 上限 7，失败/请求只汇总近 7 轮），hint 改为「失败率=近 7 次刷新失败请求占比」；`ensureDatasets()` 固定 `track: false`、`onPollUpdate` 重读 latest 也 `track: false`、设置页首次进入数据页的懒加载 `doRefresh` 传 `track: false`——只更新模块采样与 `side.server`，不再把数据集/服务端查询耗时写进 `rounds`（刷新网页与切页保持历史 rounds 不新增，手动刷新仍按整轮计入）。
 - 验证：typecheck / lint / format:check / 382 前端单测 / build 全绿；部署 9999 后新增 `tools/verify/verify-ignore-network.mjs` 18 项 PASS（场景弹窗忽略图标槽/色/512 viewBox、设置页已忽略管理图标红、已忽略管理宽屏搜索/tabs/工具同 top、窄屏 flex 不拉满、卡片/缩略图命令牌、失败率文案/副标/上限、popular 不进图例、徽章计数、刷新与切页 rounds 不增），`verify-backfill-ui.mjs` 32 项 PASS；无头实测手动刷新写 1 轮、刷新网页与 settings→热门 保持该轮不变。未改版本号、未 push。
 
+### 第九十四轮：主动逐项对照原版，修齐已忽略管理 / 弹窗 / 按钮族样式
+
+- **恢复显示 / 关闭按钮 hover（原版口径）**：`views.css` 补 `.ssd-dp-btn.primary:hover`（`--ssd-acc-d` 底/边、`--ssd-acc-tx` 字、`filter:none`，原来走通用 hover 只做 brightness 1.07 变亮）；通用 `.ssd-dp-btn:hover` 加 `background: var(--ssd-ui2)` 去掉 brightness；`solid` / `solid.danger` / `solid.gr` 显式保持各自底色（1.16 / 1.16 / 1.08）；补齐 `ghost.danger`、`tonal`、`tonal.danger` 的 base/hover；`:disabled` 改回 opacity `.38`，补 `.loading { opacity:.6; pointer-events:none }`。
+- **已忽略管理样式泄漏清理**：
+  - `find.css` 的 `.ssd-dp-btn.sm { padding:5px 10px }` 作用域收到 `.ssd-search-results .ssd-dp-btn.sm`，不再污染已忽略页（原版 4px 9px、卡片恢复按钮约 28 高、无固定高度）；工具行仍由 `.ssd-dp-igntools > * { height:30px }` 保持 30 高。
+  - `.ssd-dp-igntrim` 用主题黄令牌 `--ssd-ye-tx` / `--ssd-ye`（原硬编码 `#b45309/#f59e0b`）；`.ssd-dp-btn.solid.gr` 改 `var(--ssd-gr, #879a39)`。
+  - `follow.css` `.ssd-dp-mini-sub` 删掉 `color: var(--ssd-tx3)` 覆盖，恢复 `views.css` 的 `--ssd-tx2`（原先后加载把已忽略演员副标压暗）。
+- **窄屏布局对齐原版**：
+  - 已忽略管理「场景 / 演员」在 ≤760px 改为铺满一行、两段等分（`.ssd-dp-tabs.ssd-dp-subtabs.ssd-dp-igntabs { width:100% }` + tab `flex:1 1 0`），压过自身桌面高优先级 fit-content 规则。
+  - 去掉 V3 自加的 ≤700px 两列 50% 拉伸与演员卡换行占位 `.ssd-dp-igperf-br`；卡片恢复原版定宽 170 / 236（窄屏也不被拉伸成 50%）。
+  - 已忽略管理底部分页改为原版 `plain`：靠右收尾、`count:false` 不重复显示总数，去掉 `.ssd-ignored-pager` 居中与额外 10px 上边距。
+  - `mobile.css` 弹窗窄屏值回归原版：overlay 10 / body 14 / head `12px 36px 12px 12px` / close `top:10px; right:12px`（原 V3 是 4 / 8 / 8px / 8·10）。
+- **网络状态图标**：`network-status.ts` 的「关注轮询」侧项图标改用 `ICONS.follow`（关注 tab 同款爱心），不再用循环箭头。
+- 验证：typecheck / lint（0 error）/ format:check / 46 文件 382 单测 / build 全绿；部署 9999 后 `verify-ignore-network.mjs` **33 PASS**（含恢复显示 hover=`--ssd-acc-d`、关闭 ghost hover=`--ssd-ui2`、卡片恢复按钮高度<30、窄屏 tab 铺满等宽、窄屏卡片保持 170/236、窄屏弹窗 10/14/10·12、关注轮询爱心 path），`verify-backfill-ui.mjs` 32 项 PASS。未改版本号、未 push。
+
 ### 第九十三轮：网络状态副标/累计热门侧项、弹窗底色与关闭叉对齐原版
 
 - **失败率副标去无意义上限文案**：`network-status.ts` 失败率副标由 `x/y 次失败 · 最多 7 轮` 改为 `x/y 次失败`（英文 `x/y failed`）；hint 同步改为「耗时取最近一次加载；失败率=失败请求占比；抖动=相邻刷新耗时差均值。」。`rounds` 仍最多保留 7 轮，`x/y` 汇总这 7 轮内的模块请求与失败数（每轮可含 1~5 个模块请求，因此总数会随刷新增长，但封顶约 7 轮请求量，不会无限增长）。

@@ -849,11 +849,6 @@
   border-color: var(--ssd-ui3);
 }
 
-.ssd-dp-btn.solid:hover:not(:disabled) {
-  color: var(--ssd-hi);
-  filter: brightness(1.16);
-}
-
 /* 忽略演员：禁止图案深红，hover / 二次确认态整颗转红 */
 .ssd-dp-banbtn .ssd-dp-banico {
   display: inline-flex;
@@ -866,7 +861,7 @@
   margin: 0;
 }
 
-.ssd-dp-banbtn:hover:not(.danger) {
+.ssd-dp-btn.solid.ssd-dp-banbtn:hover:not(:disabled):not(.danger) {
   color: var(--ssd-hi);
   border-color: var(--ssd-re);
 }
@@ -970,15 +965,21 @@
   align-items: center;
 }
 
+/* 原版 hover：普通 / ghost 按钮换 ui2 底，不再叠 brightness */
 .ssd-dp-btn:hover:not(:disabled) {
   color: var(--ssd-hi);
+  background: var(--ssd-ui2);
   border-color: var(--ssd-edge);
-  filter: brightness(1.07);
 }
 
 .ssd-dp-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.38;
   cursor: default;
+}
+
+.ssd-dp-btn.loading {
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 /* 原版按压反馈：按下去缩到 97%，松开弹回 */
@@ -997,6 +998,38 @@
   border-color: var(--ssd-ui3);
 }
 
+/* 实心 / 主色 / 半实心各自接管 hover 底色，避免被通用 hover 的 ui2 盖掉（对齐 V2） */
+.ssd-dp-btn.solid:hover:not(:disabled) {
+  color: var(--ssd-hi);
+  background: var(--ssd-ui3);
+  border-color: var(--ssd-ui3);
+  filter: brightness(1.16);
+}
+
+.ssd-dp-btn.solid.danger:hover:not(:disabled) {
+  color: #fff;
+  background: var(--ssd-re);
+  border-color: var(--ssd-re);
+  filter: brightness(1.16);
+}
+
+.ssd-dp-btn.primary:hover:not(:disabled) {
+  color: var(--ssd-acc-tx);
+  background: var(--ssd-acc-d, var(--ssd-acc));
+  border-color: var(--ssd-acc-d, var(--ssd-acc));
+  filter: none;
+}
+
+.ssd-dp-btn.ghost.danger {
+  color: var(--ssd-re-tx);
+}
+
+.ssd-dp-btn.ghost.danger:hover:not(:disabled) {
+  color: var(--ssd-re-tx);
+  background: color-mix(in srgb, var(--ssd-re) 10%, transparent);
+  border-color: var(--ssd-re);
+}
+
 .ssd-dp-btn.tonal {
   padding: 5px 9px;
   color: var(--ssd-accent-text);
@@ -1004,10 +1037,22 @@
   border-color: color-mix(in srgb, var(--ssd-acc) 40%, transparent);
 }
 
+.ssd-dp-btn.tonal:hover:not(:disabled) {
+  color: var(--ssd-accent-text);
+  background: color-mix(in srgb, var(--ssd-acc) 22%, transparent);
+  border-color: var(--ssd-acc);
+}
+
 .ssd-dp-btn.tonal.danger {
-  color: var(--ssd-danger);
-  background: color-mix(in srgb, var(--ssd-danger) 11%, transparent);
-  border-color: color-mix(in srgb, var(--ssd-danger) 38%, transparent);
+  color: var(--ssd-re-tx);
+  background: color-mix(in srgb, var(--ssd-re) 11%, transparent);
+  border-color: color-mix(in srgb, var(--ssd-re) 38%, transparent);
+}
+
+.ssd-dp-btn.tonal.danger:hover:not(:disabled) {
+  color: var(--ssd-re-tx);
+  background: color-mix(in srgb, var(--ssd-re) 20%, transparent);
+  border-color: var(--ssd-re);
 }
 
 /* 导入按钮点击反馈（原版 makeImportButton）：忙碌转圈 → 成功绿色实心 / 失败红色实心 */

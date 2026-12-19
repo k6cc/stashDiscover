@@ -192,8 +192,6 @@ function performerCard(row: IgnoredRow, ctx: ViewContext): HTMLElement {
     .filter((text) => text !== undefined && text !== "")
     .join(" · ");
   card.appendChild(info);
-  // 窄屏换行占位：把「恢复」压到下一行并靠左（与场景卡一致）
-  card.appendChild(el("div", "ssd-dp-igperf-br"));
 
   const restore = el("button", "ssd-dp-btn ghost sm");
   restore.type = "button";
@@ -547,8 +545,7 @@ export function renderIgnoredView(ctx: ViewContext): HTMLElement {
       buildPager({
         page: state.page,
         pages,
-        count: true,
-        total: state.total,
+        count: false,
         onGo: (next) => ctx.onIgnoredPage(next),
       }),
     );

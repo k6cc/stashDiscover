@@ -152,28 +152,29 @@
   padding: 7px 12px;
   margin: 0 0 12px;
   font-size: 12px;
-  color: #b45309;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
+  color: var(--ssd-ye-tx);
+  background: color-mix(in srgb, var(--ssd-ye) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ssd-ye) 32%, transparent);
   border-radius: 8px;
 }
 
-/* 小号按钮（管理页工具行 / 卡片里的恢复）：30 高，12px */
+/* 小号按钮（管理页工具行 / 卡片里的恢复）：12px；工具行统一被下方 `>*` 拉到 30 高 */
 .ssd-dp-btn.sm {
-  height: 30px;
   padding: 4px 9px;
   font-size: 12px;
 }
 
-/* 导入：往库里补数据，用固定绿（原版 #879a39） */
+/* 导入：往库里补数据，跟主题绿令牌走（原版 --sx-gr，默认 #879a39） */
 .ssd-dp-btn.solid.gr {
   color: #fff;
-  background: #879a39;
-  border-color: #879a39;
+  background: var(--ssd-gr, #879a39);
+  border-color: var(--ssd-gr, #879a39);
 }
 
 .ssd-dp-btn.solid.gr:hover:not(:disabled) {
   color: #fff;
+  background: var(--ssd-gr, #879a39);
+  border-color: var(--ssd-gr, #879a39);
   filter: brightness(1.08);
 }
 
@@ -287,7 +288,12 @@
   border-radius: 999px;
 }
 
-/* 「恢复显示」钉在卡片底部：同一行卡片等高，按钮齐底 */
+/* 「恢复显示」钉在卡片底部：同一行卡片等高，按钮齐底；卡片内恢复按钮不锁 30 高（原版 .sm 无固定高） */
+.ssd-dp-igrestore,
+.ssd-dp-igperf > .ssd-dp-btn {
+  height: auto;
+}
+
 .ssd-dp-igrestore {
   align-self: flex-start;
   margin-top: auto;
@@ -340,10 +346,6 @@
 /* 「恢复」不能跟着缩：被挤到卡外会像叠在下一张卡上 */
 .ssd-dp-igperf > .ssd-dp-btn {
   flex: 0 0 auto;
-}
-
-.ssd-dp-igperf-br {
-  display: none;
 }
 
 .ssd-dp-igperfinfo .ssd-dp-mini-name,
@@ -482,42 +484,19 @@
   margin-top: 14px;
 }
 
-/* 分页条：居中，跟卡片组留一点距离 */
+/* 分页条：原版 { plain: true } 只留按钮、靠右收尾（不重复计数） */
 .ssd-ignored-pager {
   display: flex;
-  justify-content: center;
-  margin-top: 10px;
+  justify-content: flex-end;
 }
 
-/* 窄屏至少两列：定宽 170/236 在 360 宽上只能排一列，滚动会拉得很长 */
-@media (max-width: 700px) {
-  .ssd-dp-iggrid,
-  .ssd-dp-iggrid.ssd-perf-grid.mini {
-    gap: 6px;
+/* 窄屏：原版 .ssd-dp-tabs 铺满一行，场景/演员两段等分占满（不留在内容宽的小胶囊） */
+@media (max-width: 760px) {
+  .ssd-dp-tabs.ssd-dp-subtabs.ssd-dp-igntabs {
+    width: 100%;
   }
 
-  .ssd-dp-iggrid > *,
-  .ssd-dp-iggrid.ssd-perf-grid.mini > * {
-    flex: 1 1 calc(50% - 3px);
-    width: calc(50% - 3px);
-    max-width: calc(50% - 3px);
-  }
-
-  /* 演员卡：恢复按钮换到下一行靠左，名字不再被挤成省略号 */
-  .ssd-dp-igperf {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-
-  .ssd-dp-igperf-br {
-    display: block;
-    flex: 0 0 100%;
-    height: 0;
-  }
-
-  .ssd-dp-igperf > .ssd-dp-btn {
-    flex: 0 0 auto;
-    width: auto;
-    margin-top: 5px;
+  .ssd-dp-tabs.ssd-dp-igntabs .ssd-dp-tab {
+    flex: 1 1 0;
   }
 }

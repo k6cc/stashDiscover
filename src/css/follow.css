@@ -121,7 +121,6 @@
 .ssd-dp-mini-sub {
   overflow: hidden;
   font-size: 11.5px;
-  color: var(--ssd-tx3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

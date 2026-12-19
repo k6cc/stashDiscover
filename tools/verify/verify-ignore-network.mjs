@@ -80,9 +80,32 @@ try {
     }
     return null;
   };
+  /** 用 CDP forcePseudoState 测 :hover 的 computed style（无头里 mouseMoved 不可靠） */
+  const hoverSnapshot = async (selector, props) => {
+    const doc = await send("DOM.getDocument", { depth: 0 });
+    const found = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+    if (!found.nodeId) return null;
+    await send("CSS.forcePseudoState", {
+      nodeId: found.nodeId,
+      forcedPseudoClasses: ["hover"],
+    });
+    // 按钮有 background/border 0.15s transition，等过渡结束再取色
+    await sleep(260);
+    const out = await ev(`(() => {
+      const node = document.querySelector(${JSON.stringify(selector)});
+      if (!node) return null;
+      const s = getComputedStyle(node);
+      return { ${props.map((p) => `${JSON.stringify(p)}: s.${p}`).join(", ")} };
+    })()`);
+    await send("CSS.forcePseudoState", { nodeId: found.nodeId, forcedPseudoClasses: [] });
+    await sleep(40);
+    return out;
+  };
 
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("DOM.enable");
+  await send("CSS.enable");
   await send("Emulation.setDeviceMetricsOverride", {
     width: 1280,
     height: 900,
@@ -121,6 +144,18 @@ try {
   await sleep(2500);
 
   // 1) 场景弹窗「忽略」：实心 512 禁止符 + banico 深红
+  await waitFor(
+    () =>
+      ev(`(() => {
+        const modules = [...document.querySelectorAll('.ssd-overview-module')];
+        return modules.some(
+          (node) =>
+            /热门|Trending|网站上新|New on site/.test(node.querySelector('.ssd-sec-title')?.textContent || '') &&
+            !!node.querySelector('.ssd-scene-card')
+        );
+      })()`),
+    20000,
+  );
   const opened = await ev(`(() => {
     const modules = [...document.querySelectorAll('.ssd-overview-module')];
     const trend = modules.find((node) =>
@@ -244,6 +279,93 @@ try {
       assert("已忽略缩略图占位 = --ssd-ui2", tokens.thumb === tokens.ui2, JSON.stringify(tokens));
   }
 
+  // 3.0) 逐项样式对照：trimmer 令牌 / 演员副标色 / 卡片恢复按钮高度
+  const styleAudit = await ev(`(() => {
+    const root = getComputedStyle(document.documentElement);
+    const toRgb = (value) => {
+      const probe = document.createElement('span');
+      probe.style.color = value;
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const trim = document.querySelector('.ssd-dp-igntrim');
+    const sub = document.querySelector('.ssd-dp-igperfinfo .ssd-dp-mini-sub');
+    const cardBtn = document.querySelector('.ssd-dp-igrestore');
+    const perfBtn = document.querySelector('.ssd-dp-igperf > .ssd-dp-btn');
+    const toolBtn = document.querySelector('.ssd-dp-igntools .ssd-dp-btn');
+    return {
+      trimColor: trim ? getComputedStyle(trim).color : null,
+      yeTx: toRgb(root.getPropertyValue('--ssd-ye-tx').trim()),
+      subColor: sub ? getComputedStyle(sub).color : null,
+      tx2: toRgb(root.getPropertyValue('--ssd-tx2').trim()),
+      cardBtnH: cardBtn ? cardBtn.getBoundingClientRect().height : null,
+      perfBtnH: perfBtn ? perfBtn.getBoundingClientRect().height : null,
+      toolBtnH: toolBtn ? toolBtn.getBoundingClientRect().height : null,
+      sceneCardW: document.querySelector('.ssd-dp-igcard')?.getBoundingClientRect().width ?? null,
+      perfCardW: document.querySelector('.ssd-dp-igperf')?.getBoundingClientRect().width ?? null,
+    };
+  })()`);
+  if (styleAudit?.trimColor !== null) {
+    assert(
+      "淘汰提示条用主题黄令牌",
+      styleAudit.trimColor === styleAudit.yeTx,
+      JSON.stringify(styleAudit),
+    );
+  }
+  if (styleAudit?.subColor !== null) {
+    assert(
+      "已忽略演员卡副标文字 = --ssd-tx2",
+      styleAudit.subColor === styleAudit.tx2,
+      JSON.stringify(styleAudit),
+    );
+  }
+  assert(
+    "已忽略卡片恢复按钮不锁 30 高，工具行按钮保持 30 高",
+    styleAudit?.cardBtnH > 20 &&
+      styleAudit.cardBtnH < 30 &&
+      styleAudit.toolBtnH >= 29.5 &&
+      styleAudit.toolBtnH <= 30.5,
+    JSON.stringify(styleAudit),
+  );
+  if (styleAudit?.sceneCardW !== null) {
+    assert(
+      "已忽略场景卡保持原版 170 宽",
+      Math.abs(styleAudit.sceneCardW - 170) < 0.6,
+      JSON.stringify(styleAudit),
+    );
+  }
+  if (styleAudit?.perfCardW !== null) {
+    assert(
+      "已忽略演员卡保持原版 236 宽",
+      Math.abs(styleAudit.perfCardW - 236) < 0.6,
+      JSON.stringify(styleAudit),
+    );
+  }
+  const pagerInfo = await ev(`(() => {
+    const wrap = document.querySelector('.ssd-ignored-pager');
+    if (!wrap) return null;
+    const pager = wrap.querySelector('.ssd-pager');
+    return {
+      justify: getComputedStyle(wrap).justifyContent,
+      count: !!pager?.querySelector('.ssd-pagecount'),
+      pagerRight: pager ? pager.getBoundingClientRect().right : 0,
+      wrapRight: wrap.getBoundingClientRect().right,
+      marginTop: pager ? getComputedStyle(pager).marginTop : '',
+    };
+  })()`);
+  if (pagerInfo) {
+    assert(
+      "已忽略管理分页靠右、不重复显示总数（原版 plain pager）",
+      pagerInfo.justify === "flex-end" &&
+        pagerInfo.count === false &&
+        Math.abs(pagerInfo.pagerRight - pagerInfo.wrapRight) < 1 &&
+        pagerInfo.marginTop === "12px",
+      JSON.stringify(pagerInfo),
+    );
+  }
+
   // 3.1) 已忽略管理-场景卡片弹窗：底色/边框/关闭叉与悬停按原版对齐
   const ignoredCardClicked = await ev(`(() => {
     const card = document.querySelector('.ssd-dp-igcard');
@@ -315,31 +437,56 @@ try {
       /0\.15\)/.test(ignoredModal.close.borderColor),
     JSON.stringify(ignoredModal?.close),
   );
-  await send("DOM.enable");
-  await send("CSS.enable");
-  const domRoot = await send("DOM.getDocument", { depth: 0 });
-  const closeNode = await send("DOM.querySelector", {
-    nodeId: domRoot.root.nodeId,
-    selector: ".ssd-dp-igmodal .ssd-dp-modal-close",
-  });
-  await send("CSS.forcePseudoState", {
-    nodeId: closeNode.nodeId,
-    forcedPseudoClasses: ["hover"],
-  });
-  await sleep(120);
-  const hoverBg = await ev(
-    `getComputedStyle(document.querySelector('.ssd-dp-igmodal .ssd-dp-modal-close')).backgroundColor`,
+  // 3.2) 弹窗按钮 hover 按原版：恢复显示（primary）加深到 --ssd-acc-d；关闭（ghost）换 --ssd-ui2 底
+  const modalTokens = await ev(`(() => {
+    const root = getComputedStyle(document.documentElement);
+    const toRgb = (value) => {
+      const probe = document.createElement('span');
+      probe.style.color = value;
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    return {
+      accD: toRgb(root.getPropertyValue('--ssd-acc-d').trim()),
+      accTx: toRgb(root.getPropertyValue('--ssd-acc-tx').trim()),
+      ui2: toRgb(root.getPropertyValue('--ssd-ui2').trim()),
+    };
+  })()`);
+  const primaryHover = await hoverSnapshot(
+    ".ssd-dp-igmodal .ssd-dp-pfactions .ssd-dp-btn.primary",
+    ["backgroundColor", "borderTopColor", "color", "filter"],
   );
-  await send("CSS.forcePseudoState", { nodeId: closeNode.nodeId, forcedPseudoClasses: [] });
+  assert(
+    "恢复显示按钮 hover 底色/边 = --ssd-acc-d，不用 brightness 提亮",
+    primaryHover &&
+      primaryHover.backgroundColor === modalTokens.accD &&
+      primaryHover.borderTopColor === modalTokens.accD &&
+      primaryHover.color === modalTokens.accTx &&
+      (!primaryHover.filter || primaryHover.filter === "none"),
+    JSON.stringify({ primaryHover, modalTokens }),
+  );
+  const ghostHover = await hoverSnapshot(".ssd-dp-igmodal .ssd-dp-pfactions .ssd-dp-btn.ghost", [
+    "backgroundColor",
+  ]);
+  assert(
+    "关闭按钮 hover 底色 = --ssd-ui2",
+    ghostHover?.backgroundColor === modalTokens.ui2,
+    JSON.stringify({ ghostHover, modalTokens }),
+  );
+  const closeHover = await hoverSnapshot(".ssd-dp-igmodal .ssd-dp-modal-close", [
+    "backgroundColor",
+  ]);
   assert(
     "已忽略弹窗关闭钮悬停底 = --ssd-ui3",
-    hoverBg === ignoredModal?.ui3,
-    JSON.stringify({ hoverBg, ui3: ignoredModal?.ui3 }),
+    closeHover?.backgroundColor === ignoredModal?.ui3,
+    JSON.stringify({ closeHover, ui3: ignoredModal?.ui3 }),
   );
   await ev(`document.querySelector('.ssd-dp-igmodal .ssd-dp-modal-close')?.click()`);
   await sleep(250);
 
-  // 窄屏：场景/演员仍为行内分段，不被通用 .ssd-dp-tabs 四列 grid 拉满
+  // 3.3) 窄屏：场景/演员按钮铺满一行，卡片维持原版定宽
   await send("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
@@ -348,17 +495,71 @@ try {
   });
   await sleep(500);
   const narrow = await ev(`(() => {
+    const head = document.querySelector('.ssd-dp-ignhead');
     const node = document.querySelector('.ssd-dp-igntabs');
-    if (!node) return null;
+    const tabs = [...document.querySelectorAll('.ssd-dp-igntabs .ssd-dp-tab')];
+    const scene = document.querySelector('.ssd-dp-igcard');
+    const perf = document.querySelector('.ssd-dp-igperf');
+    if (!node || !head) return null;
     const rect = node.getBoundingClientRect();
     const style = getComputedStyle(node);
-    return { width: rect.width, display: style.display, marginBottom: style.marginBottom };
+    const hrect = head.getBoundingClientRect();
+    return {
+      width: rect.width,
+      headWidth: hrect.width - parseFloat(getComputedStyle(head).paddingLeft) - parseFloat(getComputedStyle(head).paddingRight),
+      display: style.display,
+      marginBottom: style.marginBottom,
+      tabWidths: tabs.map((tab) => tab.getBoundingClientRect().width),
+      sceneW: scene ? scene.getBoundingClientRect().width : null,
+      perfW: perf ? perf.getBoundingClientRect().width : null,
+    };
   })()`);
   assert(
-    "已忽略管理窄屏按钮组保持行内 flex 与零下边距",
-    narrow && narrow.display === "flex" && narrow.marginBottom === "0px" && narrow.width < 220,
+    "已忽略管理窄屏场景/演员按钮铺满一行且等宽",
+    narrow &&
+      narrow.display === "flex" &&
+      narrow.marginBottom === "0px" &&
+      Math.abs(narrow.width - narrow.headWidth) < 1.5 &&
+      narrow.tabWidths.length === 2 &&
+      Math.abs(narrow.tabWidths[0] - narrow.tabWidths[1]) < 1 &&
+      narrow.width > 300,
     JSON.stringify(narrow),
   );
+  assert(
+    "已忽略管理窄屏卡片保持原版定宽（170 / 236，不被拉伸成 50%）",
+    (narrow?.sceneW === null || Math.abs(narrow.sceneW - 170) < 0.6) &&
+      (narrow?.perfW === null || Math.abs(narrow.perfW - 236) < 0.6),
+    JSON.stringify(narrow),
+  );
+  // 窄屏弹窗留白与关闭钮位置对齐原版 720 档
+  await ev(`document.querySelector('.ssd-dp-igcard')?.click()`);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-igmodal')`), 5000);
+  const narrowModal = await ev(`(() => {
+    const overlay = document.querySelector('.ssd-dp-modal-overlay');
+    const body = document.querySelector('.ssd-dp-igmodal .ssd-dp-modal-body');
+    const close = document.querySelector('.ssd-dp-igmodal .ssd-dp-modal-close');
+    if (!overlay || !body || !close) return null;
+    const os = getComputedStyle(overlay);
+    const bs = getComputedStyle(body);
+    const cs = getComputedStyle(close);
+    return {
+      overlayPad: os.paddingTop,
+      bodyPad: bs.paddingTop,
+      closeTop: cs.top,
+      closeRight: cs.right,
+    };
+  })()`);
+  assert(
+    "已忽略管理窄屏弹窗留白与关闭钮位置对齐原版（10 / 14 / 10·12）",
+    narrowModal &&
+      narrowModal.overlayPad === "10px" &&
+      narrowModal.bodyPad === "14px" &&
+      narrowModal.closeTop === "10px" &&
+      narrowModal.closeRight === "12px",
+    JSON.stringify(narrowModal),
+  );
+  await ev(`document.querySelector('.ssd-dp-igmodal .ssd-dp-modal-close')?.click()`);
+  await sleep(200);
 
   // 4) 网络状态：累计热门不计入占比；失败率替代丢包；自动加载不写 rounds
   await send("Page.navigate", { url: "http://localhost:9999/plugins/stashDiscover?view=settings" });
@@ -378,6 +579,18 @@ try {
         key: node.dataset.key,
         side: node.classList.contains('is-side'),
       })),
+      sideIcons: Object.fromEntries(
+        [...box.querySelectorAll('.ssd-net-legend-item.is-side')].map((node) => {
+          const svg = node.querySelector('.ssd-net-sideico svg');
+          return [
+            node.dataset.key,
+            {
+              viewBox: svg?.getAttribute('viewBox') || '',
+              d: svg?.querySelector('path')?.getAttribute('d') || '',
+            },
+          ];
+        }),
+      ),
       barKeys: [...box.querySelectorAll('.ssd-net-bar .ssd-net-seg')].map((node) => node.dataset.key),
       badge: [...box.querySelectorAll('.ssd-net-badge')].map((node) => node.textContent || ''),
       hint: box.querySelector('.ssd-set-hint')?.textContent || '',
@@ -419,6 +632,12 @@ try {
     "占比徽章只数参与占比的模块",
     net?.badge?.[0]?.includes(`${shareKeys.length} 个模块`),
     JSON.stringify(net?.badge),
+  );
+  assert(
+    "关注轮询侧项图标改用关注爱心（ICONS.follow 同一路径）",
+    net?.sideIcons?.followPoll?.viewBox === "0 0 24 24" &&
+      net.sideIcons.followPoll.d.startsWith("M12 20s-7-4.5-9-9c-1.5-3.5"),
+    JSON.stringify(net?.sideIcons),
   );
   assert("网络状态 hint 不再写近 7 次口径", net?.hint?.includes("失败率=失败请求占比"), net?.hint);
   assert(
