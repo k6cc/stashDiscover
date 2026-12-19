@@ -1,0 +1,26 @@
+# tools/verify — V3 真机 / 无头验证脚本
+
+> 这里是 stashDiscover V3 自己的可复用验证脚本（不是单测；单测在 `tests/`）。
+> 旧仓库 `stash-jav-tools/stash-testkit` 是 v2 的工具集，V3 的脚本只放本目录。
+
+## 脚本索引
+
+| 脚本 | 验什么 | 会写数据吗 | 跑法 |
+|---|---|---|---|
+| `verify-backfill-ui.mjs` | 补档 UI 全链路回归：关注页补档胶囊（图标 / 数字 / 窄屏隐藏）、补档 tab 与子 tab 数字紧凑、订阅页自动化状态药丸（圆点+图标 / 未开启中性灰 / 悬停文字不变色）、工具行宽屏与子 tab 同行（左贴 12px / 右贴齐 / 与内容 14px / 左右独立底框）、窄屏工具行另起一行单底框、导入弹窗封面卡片、下载按钮「启动 / 暂停 / 移除」、订阅 / 下载多选简化、订阅 / 下载 / 记录三类 SB 弹窗（元数据 / 最佳选择 / 已淘汰折叠 / 推送最佳 / 下载进度与暂停 / 记录场景链接）、多选态不弹窗、无运行时异常 | 否（页面层 mock 全部 `backfill_*` op） | `node tools/verify/verify-backfill-ui.mjs` |
+| `shot-backfill-ui.mjs` | 同套 mock 的补档 UI 截图：订阅 / 下载 / 记录各一张 | 否 | `node tools/verify/shot-backfill-ui.mjs [输出目录]`（默认系统 temp 下 `ssd-backfill-shots`） |
+| `verify-auto-daemon.mjs` | 自动化守护真链路：设置页弹窗无「启动守护」按钮 → 保存开启自动搜索后自动拉起守护 → 停守护模拟重启后开页自动续起 → 全关保存清掉 `daemon.want` 且无启动意图 → 底部只有「保存」 | **会写真实服务端 control 并起停守护**；`finally` 还原原 control 并停掉测试拉起的守护（起跑时原自动开关若开着会先临时全关） | `node tools/verify/verify-auto-daemon.mjs` |
+
+## 前置与配置
+
+- 本地 Stash `http://localhost:9999` 已装当前构建（`pnpm build` + `pnpm dev:install`）。
+- Chrome 默认 `C:/Program Files/Google/Chrome/Application/chrome.exe`，可用环境变量 `CHROME` 覆盖。
+- 端口可用 `SSD_CDP_PORT` 覆盖（默认：UI 回归 9406、截图 9407、守护 9397）。
+- 无头 profile 建在系统 temp 目录并在 `finally` 清理；截图默认写系统 temp，不落在仓库或 `E:/Temp` 根目录。
+
+## 新增验证脚本时
+
+1. 脚本放本目录，开头注释写清：验什么、跑法、环境变量、会不会写真实数据。
+2. 能在页面层 mock `runPluginOperation` 的优先 mock（`window.fetch` 返回 `{data:{runPluginOperation:...}}`）；会写真实状态的必须 `finally` 还原并在上表标明。
+3. 无头 Chrome profile 用 `path.join(os.tmpdir(), "ssd-chrome-<name>-<pid>")`，`finally` 中 `proc.kill()` 后等 ~300ms 再 `rmSync`。
+4. 在本表登记；可复用的机制坑写进 `docs/LESSONS.md`，一次性验证结果写进 `docs/CHANGELOG.md` 对应轮次。

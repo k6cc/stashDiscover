@@ -1,0 +1,784 @@
+// 补档 UI 回归（3.0 内嵌 SceneBackfill，页面层 mock，不写服务端）：
+//   关注页补档胶囊 → 补档 tab 子 tab → 订阅页自动化药丸/工具行同行 → 导入卡片 → 下载按钮
+//   → 多选简化 → 订阅/下载/记录三类 SB 弹窗 → 宽屏工具行独立底框 / 窄屏合并 → 胶囊窄屏隐藏。
+// 跑法：先部署当前 build 到 http://localhost:9999，再 `node tools/verify/verify-backfill-ui.mjs`。
+// 可选环境变量：CHROME（Chrome 路径）、SSD_CDP_PORT（默认 9406）。临时 profile 建在系统 temp 并在 finally 清理。
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const CHROME = process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const assert = (name, cond, extra = "") => {
+  results.push([name, !!cond, extra]);
+  if (!cond) throw new Error("FAIL " + name + " " + extra);
+};
+
+const port = Number(process.env.SSD_CDP_PORT || 9406);
+const profile = path.join(os.tmpdir(), `ssd-chrome-bf-${process.pid}`);
+fs.rmSync(profile, { recursive: true, force: true });
+const proc = spawn(
+  CHROME,
+  [
+    "--headless=new",
+    "--disable-gpu",
+    "--hide-scrollbars",
+    "--no-first-run",
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profile}`,
+    "about:blank",
+  ],
+  { stdio: "ignore" },
+);
+let tabs;
+for (let i = 0; i < 80; i++) {
+  try {
+    tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    if (tabs?.length) break;
+  } catch {}
+  await sleep(200);
+}
+const ws = new WebSocket(tabs.find((x) => x.type === "page").webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r));
+let seq = 0;
+const pending = new Map();
+const errors = [];
+ws.addEventListener("message", (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && pending.has(m.id)) {
+    pending.get(m.id)(m.result);
+    pending.delete(m.id);
+  } else if (m.method === "Runtime.exceptionThrown") {
+    errors.push(
+      m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text,
+    );
+  }
+});
+const send = (method, params = {}) => {
+  const id = ++seq;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((r) => pending.set(id, r));
+};
+const ev = async (expression) => {
+  const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails)
+    return { EXC: r.exceptionDetails.exception?.description || r.exceptionDetails.text };
+  return r.result.value;
+};
+const waitFor = async (fn, timeout = 20000) => {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const v = await fn();
+    if (v) return v;
+    await sleep(120);
+  }
+  return null;
+};
+const hover = async (selector) => {
+  const rect = await ev(
+    `(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)return null;const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`,
+  );
+  if (!rect) throw new Error("hover target missing: " + selector);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x, y: rect.y });
+  await sleep(220);
+};
+
+const mockScript = `(() => {
+  const now = Date.now();
+  const realFetch = window.fetch.bind(window);
+  window.__bfOps = [];
+  const shot = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23334455'/%3E%3C/svg%3E";
+  const scenes = [
+    { id: "s1", status: "matched", code: "ABC-001", title: "Scene One", studio: "Studio A", date: "2026-12-01", performers: ["Actor A", "Actor B"], tags: ["Tag A", "Tag B"], details: "Details for Scene One.", rating: 88, candidates: [{ title: "ABC-001.1080p", verdict: "pass", score: 90, seeders: 12, size: 1000000000, resolution: "1080p", indexer: "Indexer A", prefetched: true }, { title: "ABC-001.bad", verdict: "fail", score: 10, seeders: 1, size: 100, failed: ["size"] }] },
+    { id: "s2", status: "matched", code: "ABC-002", title: "Scene Two", studio: "Studio B", date: "2026-12-02", candidates: [{ title: "ABC-002.1080p", verdict: "pass", score: 88, seeders: 8, size: 900000000 }] },
+    { id: "s3", status: "low_confidence", code: "ABC-003", title: "Scene Three", studio: "Studio C", date: "2026-12-03", candidates: [{ title: "ABC-003 maybe", verdict: "pending", score: 40, seeders: 2 }] },
+    { id: "s4", status: "captured", code: "ABC-004", title: "Scene Four", studio: "Studio D", date: "2026-12-04" },
+  ];
+  const control = { enabled: true, autoSearch: true, autoPush: false, autoImport: true, maxTotalGB: 0, maxPerDay: 0, searchGap: 15, searchPerHour: 60 };
+  const counts = { push: 2, judge: 1, seek: 1, downloading: 1, awaitLink: 1, subs: 4 };
+  const progress = [
+    { sceneId: "s1", code: "ABC-001", name: "ABC-001.1080p", state: "downloading", progress: 0.42, dlspeed: 5242880, size: 1000000000, ready: false, status: "pushed", release: "ABC-001.1080p" },
+    { sceneId: "s2", code: "ABC-002", name: "ABC-002.1080p", state: "pausedDL", progress: 0.3, size: 900000000, ready: false, status: "pushed", release: "ABC-002.1080p" },
+    { sceneId: "s3", code: "ABC-003", name: "ABC-003.1080p", state: "uploading", progress: 1, size: 800000000, ready: true, status: "downloaded", release: "ABC-003.1080p" },
+    { sceneId: "s4", code: "ABC-004", name: "ABC-004.1080p", state: "missing", progress: 0.1, size: 700000000, ready: false, status: "pushed", release: "ABC-004.1080p" },
+  ];
+  const history = { ok: true, total: 2, items: [
+    { kind: "linked", at: now - 1000, sceneId: "s3", code: "ABC-003", title: "Scene Three", studio: "Studio C" },
+    { kind: "linked", at: now - 5000, sceneId: "s4", code: "ABC-004", title: "Scene Four", studio: "Studio D" },
+  ] };
+  const importRows = [
+    { id: "is1", code: "IMP-001", title: "Import One", date: "2026-12-10", studio: "Studio I", performers: ["Actor A", "Actor B"], shot, subscribed: false },
+    { id: "is2", code: "IMP-002", title: "Import Two", date: "2026-12-11", studio: "Studio J", performers: ["Actor C"], shot, subscribed: false },
+    { id: "is3", code: "IMP-003", title: "Import Three", date: "2026-12-12", studio: "Studio K", performers: [], shot: "", subscribed: true },
+  ];
+  window.fetch = async (url, init) => {
+    let payload = {};
+    try { payload = JSON.parse(String(init?.body || "")); } catch {}
+    const a = payload?.variables?.a;
+    const mode = a && typeof a.mode === "string" ? a.mode : "";
+    if (mode.startsWith("backfill_")) {
+      const reply = (obj) => new Response(JSON.stringify({ data: { runPluginOperation: obj } }), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (mode === "backfill_status") return reply({ ok: true, counts, capsule: { sub: 2, dl: 1, warn: false }, control, pipeline: "self" });
+      if (mode === "backfill_list") return reply({ ok: true, scenes, subs: {}, control });
+      if (mode === "backfill_progress") return reply({ ok: true, torrents: progress, conn: { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
+      if (mode === "backfill_history") return reply(history);
+      if (mode === "backfill_control") return reply({ control, daemon: { alive: false, ago: -1, lastAction: "" }, gate: { used: 0, limit: 0, open: true }, search: { hour: 0 } });
+      if (mode === "backfill_worker") return reply({ ok: true, daemon: { alive: false, ago: -1, lastAction: "" }, note: "" });
+      if (mode === "backfill_settings") return reply({ ok: true, settings: { whisper: "", whisparrProfile: "", pushTags: "", pushCategory: "SceneBackfill", pushTagsOn: false }, fields: [] });
+      if (mode === "backfill_rules") return reply({ ok: true, rules: {}, errors: [], defaults: {} });
+      if (mode === "backfill_qb_tags") return reply({ ok: true, tags: [] });
+      if (mode === "backfill_import_scan") return reply({ ok: true, total: importRows.length, page: 1, scenes: importRows });
+      if (mode === "backfill_push" || mode === "backfill_confirm" || mode === "backfill_search" || mode === "backfill_ignore" || mode === "backfill_torrent" || mode === "backfill_import") {
+        window.__bfOps.push({ mode, a });
+        return reply({ ok: true, count: Array.isArray(a.ids) ? a.ids.length : 1, action: a.action || "", status: "ok", added: a.ids || [] });
+      }
+      return reply({ ok: true });
+    }
+    return realFetch(url, init);
+  };
+})();`;
+
+try {
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: mockScript });
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+  // 1) 关注页：胶囊三组纯图标 + 数量 + 悬停文字，点击分别进入对应子 tab
+  await send("Page.navigate", { url: "http://localhost:9999/plugins/stashDiscover?view=follow" });
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"]')`),
+    25000,
+  );
+  await waitFor(
+    () => ev(`document.querySelector('.ssd-dp-capgroup .ssd-dp-cap-n')?.textContent === '2'`),
+    15000,
+  );
+  const cap = await ev(
+    `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const grps=[...g.querySelectorAll('.ssd-dp-cap-grp')];return {hidden:g.hidden,groups:grps.map(b=>({tag:b.tagName,txt:b.textContent.trim(),n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',tip:b.dataset.tip||'',svg:b.querySelectorAll('svg').length,html:b.querySelector('svg')?.innerHTML||''}))};})()`,
+  );
+  assert(
+    "capsule shows 3 icon-only groups with counts and tips",
+    !cap.hidden &&
+      cap.groups.length === 3 &&
+      cap.groups.every((x) => x.tag === "BUTTON" && x.txt === x.n && x.svg === 1 && x.tip !== "") &&
+      cap.groups[0].n === "2" &&
+      cap.groups[0].tip === "待推送" &&
+      cap.groups[1].n === "1" &&
+      cap.groups[1].tip === "下载中" &&
+      cap.groups[2].n === "2" &&
+      cap.groups[2].tip === "已关联" &&
+      new Set(cap.groups.map((x) => x.html)).size === 3,
+    JSON.stringify(cap.groups.map((x) => ({ ...x, html: "" }))),
+  );
+  await hover(".ssd-dp-cap-grp:nth-of-type(1)");
+  const capTip = await ev(
+    `(()=>{const b=document.querySelector('.ssd-dp-cap-grp:nth-of-type(1)');const s=getComputedStyle(b,'::after');return {opacity:s.opacity,vis:s.visibility,content:s.content};})()`,
+  );
+  assert(
+    "capsule icon tooltip shows on hover",
+    capTip.opacity === "1" && capTip.vis === "visible" && capTip.content.includes("待推送"),
+    JSON.stringify(capTip),
+  );
+
+  // 从关注页点第二组（下载）直接进补档下载子 tab
+  await ev(`document.querySelectorAll('.ssd-dp-cap-grp')[1].click()`);
+  await waitFor(
+    () =>
+      ev(`document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent?.includes('下载')`),
+    12000,
+  );
+  await waitFor(
+    () => ev(`document.querySelector('.sb-listbar .sb-conn')?.textContent?.includes('连接失败')`),
+    12000,
+  );
+  const capClickDl = await ev(
+    `({view:location.search,on:document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent.trim()||''})`,
+  );
+  assert(
+    "capsule downloads group opens backfill downloads subtab",
+    capClickDl.on.includes("下载"),
+    JSON.stringify(capClickDl),
+  );
+
+  // 点第三组（已关联）→ 记录，已关联清零
+  await ev(`document.querySelectorAll('.ssd-dp-cap-grp')[2].click()`);
+  await waitFor(
+    () =>
+      ev(`document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent?.includes('记录')`),
+    8000,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-dp-cap-group .ssd-dp-cap-n')[2]?.textContent === '0' || document.querySelectorAll('.ssd-dp-cap-n')[2]?.textContent === '0'`,
+      ),
+    8000,
+  );
+  const capClickRec = await ev(
+    `({on:document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent.trim()||'',rec:document.querySelectorAll('.ssd-dp-cap-n')[2]?.textContent||''})`,
+  );
+  assert(
+    "capsule linked group opens history and clears linked count",
+    capClickRec.on.includes("记录") && capClickRec.rec === "0",
+    JSON.stringify(capClickRec),
+  );
+
+  // 点第一组（待推送/待判断/待搜索）→ 订阅
+  await ev(`document.querySelectorAll('.ssd-dp-cap-grp')[0].click()`);
+  await waitFor(
+    () =>
+      ev(`document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent?.includes('订阅')`),
+    8000,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.sb-auto-flags .sb-auto-flag')`), 8000);
+  await sleep(300);
+
+  // 2) 订阅页自动化状态：纯图标（药丸 + 圆点）、悬停显示文字、悬停不变色、未开启中性灰
+  const auto = await ev(
+    `(()=>{const els=[...document.querySelectorAll('.sb-auto-flags .sb-auto-flag')];return els.map(x=>({tag:x.tagName,txt:x.textContent.trim(),tip:x.dataset.tip||'',aria:x.getAttribute('aria-label')||'',svg:!!x.querySelector('svg'),dot:!!x.querySelector('.sb-auto-dot'),radius:getComputedStyle(x).borderRadius,on:x.classList.contains('is-on'),color:getComputedStyle(x).color,bg:getComputedStyle(x).backgroundColor,dotBg:x.querySelector('.sb-auto-dot')?getComputedStyle(x.querySelector('.sb-auto-dot')).backgroundColor:''}));})()`,
+  );
+  assert(
+    "auto flags are text-free pill icons with dot and tips",
+    auto.length === 3 &&
+      auto.every(
+        (x) =>
+          x.tag === "SPAN" &&
+          x.txt === "" &&
+          x.svg &&
+          x.dot &&
+          x.radius === "999px" &&
+          x.tip !== "" &&
+          x.aria.includes("自动"),
+      ) &&
+      auto[0].tip === "自动搜索" &&
+      auto[1].tip === "自动推送" &&
+      auto[2].tip === "自动入库" &&
+      auto[0].on &&
+      !auto[1].on &&
+      auto[2].on,
+    JSON.stringify(auto),
+  );
+  assert(
+    "auto flag off is subtle neutral gray and visually distinct from on",
+    auto[0].color !== auto[1].color && auto[0].bg !== auto[1].bg && auto[0].dotBg !== auto[1].dotBg,
+    JSON.stringify(auto),
+  );
+  await hover(".sb-auto-flags .sb-auto-flag:nth-of-type(1)");
+  const autoHoverOn = await ev(
+    `(()=>{const x=document.querySelector('.sb-auto-flags .sb-auto-flag:nth-of-type(1)');const s=getComputedStyle(x,'::after');return {color:getComputedStyle(x).color,bg:getComputedStyle(x).backgroundColor,op:s.opacity,vis:s.visibility,content:s.content};})()`,
+  );
+  assert(
+    "auto flag hover shows tooltip text",
+    Number(autoHoverOn.op) > 0.98 &&
+      autoHoverOn.vis === "visible" &&
+      autoHoverOn.content.includes("自动搜索"),
+    JSON.stringify(autoHoverOn),
+  );
+  assert(
+    "auto flag on does not change color on hover",
+    autoHoverOn.color === auto[0].color && autoHoverOn.bg === auto[0].bg,
+    JSON.stringify({ before: auto[0], after: autoHoverOn }),
+  );
+  await hover(".sb-auto-flags .sb-auto-flag:nth-of-type(2)");
+  const autoHoverOff = await ev(
+    `(()=>{const x=document.querySelector('.sb-auto-flags .sb-auto-flag:nth-of-type(2)');const s=getComputedStyle(x,'::after');return {color:getComputedStyle(x).color,bg:getComputedStyle(x).backgroundColor,op:s.opacity,content:s.content};})()`,
+  );
+  assert(
+    "auto flag off hover shows tooltip and stays neutral gray",
+    Number(autoHoverOff.op) > 0.98 &&
+      autoHoverOff.content.includes("自动推送") &&
+      autoHoverOff.color === auto[1].color &&
+      autoHoverOff.bg === auto[1].bg,
+    JSON.stringify({ before: auto[1], after: autoHoverOff }),
+  );
+
+  // 2b) tab / 子 tab 数字更紧凑
+  const numSizes = await ev(
+    `(()=>{const a=getComputedStyle(document.querySelector('.ssd-dp-tab .ssd-dp-tab-n'));const b=getComputedStyle(document.querySelector('.ssd-dp-subtabs .ssd-dp-subtab-n'));return {tab:{ml:a.marginLeft,h:a.height,fs:a.fontSize,pad:a.padding},sub:{ml:b.marginLeft,h:b.height,fs:b.fontSize,pad:b.padding}};})()`,
+  );
+  assert(
+    "tab and subtab count badges are compact",
+    numSizes.tab.ml === "3px" &&
+      numSizes.tab.h === "15px" &&
+      numSizes.sub.ml === "3px" &&
+      numSizes.sub.h === "15px" &&
+      numSizes.tab.pad === "0px 4px" &&
+      numSizes.sub.pad === "0px 4px",
+    JSON.stringify(numSizes),
+  );
+
+  // 2c) 补档工具行：宽屏与子 tab 同行，左工具贴子 tab 右侧、右按钮靠右，与内容间距 14px
+  const barWide = await ev(
+    `(()=>{const bar=document.querySelector('.ssd-bf .sb-listbar--wide');const head=bar.parentElement;const tabs=head.querySelector('.ssd-dp-tabs');const meta=bar.querySelector('.sb-listbar-meta');const btns=bar.querySelector('.sb-listbar-btns');const cs=e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,bw:s.borderTopWidth,pad:s.padding,mb:s.marginBottom}};const br=bar.getBoundingClientRect(),tr=tabs.getBoundingClientRect(),hr=head.getBoundingClientRect(),mr=meta.getBoundingClientRect(),bt=btns.getBoundingClientRect(),next=head.nextElementSibling;return {headClass:head.className,sameRow:Math.abs((br.top+br.height/2)-(tr.top+tr.height/2))<=2,leftGap:Math.round(br.left-tr.right),rightFlush:Math.abs(br.right-hr.right)<=1,metaLeftFlush:Math.abs(mr.left-br.left)<=1,btnsRightFlush:Math.abs(bt.right-br.right)<=1,btnsAfterMeta:bt.left>mr.right,bar:cs(bar),meta:cs(meta),btns:cs(btns),headMb:getComputedStyle(head).marginBottom,panelGap:Math.round(next.getBoundingClientRect().top-hr.bottom),metaBorder:meta.borderTopWidth,btnsBorder:btns.borderTopWidth};})()`,
+  );
+  assert(
+    "wide toolbar sits inline right of subtabs with left tools adjacent, right buttons flush right, 14px to content",
+    barWide.headClass.includes("ssd-bf-headrow") &&
+      barWide.sameRow &&
+      barWide.leftGap >= 10 &&
+      barWide.leftGap <= 14 &&
+      barWide.rightFlush &&
+      barWide.metaLeftFlush &&
+      barWide.btnsRightFlush &&
+      barWide.btnsAfterMeta &&
+      barWide.bar.mb === "0px" &&
+      barWide.bar.bg === "rgba(0, 0, 0, 0)" &&
+      barWide.bar.bw === "0px" &&
+      barWide.meta.bw === "1px" &&
+      barWide.btns.bw === "1px" &&
+      barWide.headMb === "14px" &&
+      barWide.panelGap === 14,
+    JSON.stringify(barWide),
+  );
+
+  // 2d) 订阅卡片点击 → 原版 SceneBackfill 详情弹窗
+  await ev(
+    `window.__bfOps=[]; document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-body')?.click()`,
+  );
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail .sb-pick')`),
+    6000,
+  );
+  await sleep(200);
+  const detail = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',cast:[...d.querySelectorAll('.sb-modal-info .sb-tags')].map(x=>x.textContent).join('|'),detail:d.querySelector('.sb-modal-details')?.textContent||'',rating:d.querySelector('.sb-score .sb-meta')?.textContent||'',pick:d.querySelector('.sb-pick .sb-pick-name')?.textContent||'',visible:d.querySelectorAll('.sb-cand').length,groups:[...d.querySelectorAll('.sb-gh')].map(x=>x.textContent.trim())};})()`,
+  );
+  assert(
+    "clicking subscription card opens SB detail modal with metadata and best pick",
+    detail.code.includes("ABC-001") &&
+      detail.title.includes("Scene One") &&
+      detail.cast.includes("Actor A") &&
+      detail.cast.includes("Tag A") &&
+      detail.detail.includes("Details for Scene One") &&
+      detail.rating.includes("4.4") &&
+      detail.pick.includes("ABC-001.1080p") &&
+      detail.visible === 1 &&
+      detail.groups.some((g) => g.includes("通过") && g.includes("1")) &&
+      detail.groups.some((g) => g.includes("已淘汰") && g.includes("1")),
+    JSON.stringify(detail),
+  );
+  // 抛掉分组默认折叠，点击展开
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf-detail-dialog .sb-gh')].find(b=>b.textContent.includes('已淘汰'))?.click()`,
+  );
+  await sleep(300);
+  const detailExpanded = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');return {visible:d.querySelectorAll('.sb-cand').length,badges:d.querySelectorAll('.sb-cand .sb-rc').length};})()`,
+  );
+  assert(
+    "rejected group expands on click",
+    detailExpanded.visible === 2,
+    JSON.stringify(detailExpanded),
+  );
+  // 推送最佳候选
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-detail-dialog .sb-pick .sb-btn')].find(b=>b.textContent.includes('推送这条'))?.click()`,
+  );
+  await waitFor(() => ev(`window.__bfOps.filter(x=>x.mode==='backfill_push').length === 1`), 8000);
+  const pushOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_push')?.a||null`);
+  assert(
+    "detail modal push best sends backfill_push index 0",
+    pushOp && pushOp.sceneId === "s1" && pushOp.index === 0 && !pushOp.force,
+    JSON.stringify(pushOp),
+  );
+  await sleep(500);
+  await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
+
+  // 多选模式下点卡片不打开弹窗
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 4`),
+    6000,
+  );
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-body')?.click()`,
+  );
+  await sleep(350);
+  const guarded = await ev(`!!document.querySelector('.ssd-bf-detail-dialog')`);
+  assert(
+    "selecting mode prevents card click from opening detail modal",
+    guarded === false,
+    String(guarded),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(250);
+
+  // 3) 订阅页多选：按钮简写 推送 / 搜索 / 删除
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 4`),
+    6000,
+  );
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s1"] .sb-selcheck').click()`,
+  );
+  await sleep(120);
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s2"] .sb-selcheck').click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact').length === 2`),
+    6000,
+  );
+  const subActs = await ev(
+    `[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>b.textContent.trim())`,
+  );
+  assert(
+    "subs matched selection actions are 推送 / 删除",
+    subActs.includes("推送") &&
+      subActs.includes("删除") &&
+      !subActs.includes("推送最佳") &&
+      !subActs.includes("搁置"),
+    JSON.stringify(subActs),
+  );
+  // 取消选择 s1/s2，改选 s3 检查 搜索 / 删除
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf .sb-tile.is-selected .sb-selcheck')].forEach(x=>x.click())`,
+  );
+  await sleep(150);
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s3"] .sb-selcheck').click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact').length === 2`),
+    6000,
+  );
+  const subActs2 = await ev(
+    `[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>b.textContent.trim())`,
+  );
+  assert(
+    "subs non-matched selection actions are 搜索 / 删除",
+    subActs2.includes("搜索") && subActs2.includes("删除") && !subActs2.includes("立即搜索"),
+    JSON.stringify(subActs2),
+  );
+  // 执行 删除（原搁置）走 backfill_ignore
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].find(b=>b.textContent.includes('删除'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_ignore').length === 1`),
+    8000,
+  );
+  const ignoreOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_ignore')?.a || null`);
+  assert(
+    "删除 action still sends backfill_ignore ids",
+    ignoreOp && Array.isArray(ignoreOp.ids) && ignoreOp.ids.includes("s3"),
+    JSON.stringify(ignoreOp),
+  );
+  await sleep(400);
+
+  // 4) 导入弹窗：带封面卡片 + 全选/勾选/导入；窄屏两列
+  await ev(
+    `[...document.querySelectorAll('.sb-listbar .sb-btn')].find(b=>b.textContent.includes('导入'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf-import-dialog .ssd-bf-imp-card').length === 3`),
+    8000,
+  );
+  const imp = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];return {hasAll:!!d.querySelector('.ssd-bf-import-bar .ssd-bf-imp-all input'),gridDisplay:getComputedStyle(grid).display,cards:cards.length,imgs:d.querySelectorAll('.ssd-bf-imp-cover img').length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,chips:d.querySelectorAll('.ssd-bf-imp-chip').length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,coverH:Math.round(d.querySelector('.ssd-bf-imp-cover').getBoundingClientRect().height),code:cards[0]?.querySelector('.ssd-bf-imp-code')?.textContent||'',title:cards[0]?.querySelector('.ssd-bf-imp-title')?.textContent||'',meta:cards[0]?.querySelector('.ssd-bf-imp-meta')?.textContent||'',cast:cards[0]?.querySelector('.ssd-bf-imp-cast')?.textContent||''};})()`,
+  );
+  assert(
+    "import dialog uses card grid with covers and subscribed disabled state",
+    imp.hasAll &&
+      imp.gridDisplay === "grid" &&
+      imp.cards === 3 &&
+      imp.imgs === 2 &&
+      imp.disabled === 1 &&
+      imp.chips === 1 &&
+      imp.disBoxes === 1 &&
+      imp.coverH > 40 &&
+      imp.code === "IMP-001" &&
+      imp.title === "Import One" &&
+      imp.meta.includes("2026-12-10") &&
+      imp.meta.includes("Studio I") &&
+      imp.cast.includes("Actor A"),
+    JSON.stringify(imp),
+  );
+  await ev(`document.querySelector('.ssd-bf-imp-card .ssd-bf-imp-check input').click()`);
+  await sleep(120);
+  const impOne = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');return {picked:d.querySelectorAll('.ssd-bf-imp-card.is-picked').length,submit:[...d.querySelectorAll('.ssd-bf-import-bar .sb-btn')].find(b=>b.textContent.includes('导入选中'))?.textContent||''};})()`,
+  );
+  assert(
+    "import card click selects and updates submit count",
+    impOne.picked === 1 && impOne.submit.includes("(1)"),
+    JSON.stringify(impOne),
+  );
+  await ev(`document.querySelector('.ssd-bf-imp-all input').click()`);
+  await sleep(150);
+  const impAll = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');return {picked:d.querySelectorAll('.ssd-bf-imp-card.is-picked').length,submit:[...d.querySelectorAll('.ssd-bf-import-bar .sb-btn')].find(b=>b.textContent.includes('导入选中'))?.textContent||''};})()`,
+  );
+  assert(
+    "select all picks only selectable cards (2)",
+    impAll.picked === 2 && impAll.submit.includes("(2)"),
+    JSON.stringify(impAll),
+  );
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-import-dialog .ssd-bf-import-bar .sb-btn')].find(b=>b.textContent.includes('导入选中'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_import').length === 1`),
+    8000,
+  );
+  const impOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_import')?.a || null`);
+  assert(
+    "import submit sends selected ids",
+    impOp &&
+      Array.isArray(impOp.ids) &&
+      impOp.ids.length === 2 &&
+      impOp.ids.includes("is1") &&
+      impOp.ids.includes("is2"),
+    JSON.stringify(impOp),
+  );
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-import-dialog')`), 5000);
+
+  // 窄屏打开导入弹窗：两列卡片
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(300);
+  await ev(
+    `[...document.querySelectorAll('.sb-listbar .sb-btn')].find(b=>b.textContent.includes('导入'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf-import-dialog .ssd-bf-imp-card').length === 3`),
+    8000,
+  );
+  const impNarrow = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const r=d.getBoundingClientRect();return {cols:getComputedStyle(grid).gridTemplateColumns.split(' ').length,width:Math.round(r.width),vw:innerWidth};})()`,
+  );
+  assert(
+    "import card grid is 2 columns on narrow screen",
+    impNarrow.cols === 2 && impNarrow.width <= impNarrow.vw,
+    JSON.stringify(impNarrow),
+  );
+  await ev(`document.querySelector('.ssd-bf-import-dialog .ssd-modal-close')?.click()`);
+  await sleep(200);
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(300);
+
+  // 5) 下载页：右侧简写 启动 / 暂停 / 移除，功能不变
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('下载'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelector('.sb-listbar .sb-conn')?.textContent?.includes('连接失败')`),
+    8000,
+  );
+  await sleep(400);
+  const dlInline = await ev(
+    `(()=>{const head=document.querySelector('.ssd-bf-headrow');const tabs=head.querySelector('.ssd-dp-tabs');const bar=head.querySelector('.sb-listbar');const br=bar.getBoundingClientRect(),tr=tabs.getBoundingClientRect(),hr=head.getBoundingClientRect();const meta=bar.querySelector('.sb-listbar-meta');const btns=bar.querySelector('.sb-listbar-btns');const next=head.nextElementSibling;return {sameRow:Math.abs((br.top+br.height/2)-(tr.top+tr.height/2))<=2,leftGap:Math.round(br.left-tr.right),rightFlush:Math.abs(br.right-hr.right)<=1,btnsRightFlush:Math.abs(btns.getBoundingClientRect().right-br.right)<=1,panelGap:Math.round(next.getBoundingClientRect().top-hr.bottom)};})()`,
+  );
+  assert(
+    "downloads toolbar also inline with subtabs on wide screen",
+    dlInline.sameRow &&
+      dlInline.leftGap >= 10 &&
+      dlInline.leftGap <= 14 &&
+      dlInline.rightFlush &&
+      dlInline.btnsRightFlush &&
+      dlInline.panelGap === 14,
+    JSON.stringify(dlInline),
+  );
+  const dl = await ev(
+    `(()=>{const btns=[...document.querySelectorAll('.sb-listbar .sb-btn')].map(b=>({text:b.textContent.trim(),disabled:b.disabled,hasIcon:!!b.querySelector('svg')}));return {conn:document.querySelector('.sb-conn')?.textContent.trim()||'',btns};})()`,
+  );
+  assert(
+    "downloads right buttons are 启动 / 暂停 / 移除 with icons",
+    dl.btns.length === 3 &&
+      dl.btns.every((b) => b.hasIcon && !b.disabled) &&
+      dl.btns[0].text === "启动" &&
+      dl.btns[1].text === "暂停" &&
+      dl.btns[2].text === "移除",
+    JSON.stringify(dl.btns),
+  );
+
+  // 5b) 下载卡片点击 → 下载详情弹窗
+  await ev(
+    `window.__bfOps=[]; document.querySelector('.sb-tile[data-bf-key="bf:dl:s1"] .sb-tile-body')?.click()`,
+  );
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl .sb-dl-pct')`),
+    6000,
+  );
+  await sleep(200);
+  const dlModal = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-download-dialog');return {code:d.querySelector('.sb-modal-code')?.textContent||'',pct:d.querySelector('.sb-dl-pct')?.textContent||'',bar:!!d.querySelector('.sb-bar--lg i'),name:d.querySelector('.sb-dl-name')?.textContent||'',btns:[...d.querySelectorAll('.sb-dl-foot .sb-btn')].map(b=>b.textContent.trim())};})()`,
+  );
+  assert(
+    "clicking download card opens SB download modal with pct/bar/actions",
+    dlModal.code.includes("ABC-001") &&
+      dlModal.pct.trim() === "42%" &&
+      dlModal.bar &&
+      dlModal.name.includes("ABC-001.1080p") &&
+      dlModal.btns.includes("暂停") &&
+      dlModal.btns.includes("移除任务") &&
+      dlModal.btns.includes("打开场景"),
+    JSON.stringify(dlModal),
+  );
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-download-dialog .sb-dl-foot .sb-btn')].find(b=>b.textContent.trim()==='暂停')?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_torrent').length === 1`),
+    8000,
+  );
+  const dlPauseOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_torrent')?.a||null`);
+  assert(
+    "download modal pause sends backfill_torrent pause for that scene",
+    dlPauseOp &&
+      dlPauseOp.action === "pause" &&
+      Array.isArray(dlPauseOp.ids) &&
+      dlPauseOp.ids.length === 1 &&
+      dlPauseOp.ids[0] === "s1",
+    JSON.stringify(dlPauseOp),
+  );
+  await sleep(500);
+  await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.sb-listbar .sb-btn')].find(b=>b.textContent.trim()==='暂停')?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_torrent').length === 1`),
+    8000,
+  );
+  const pauseOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_torrent')?.a || null`);
+  assert(
+    "暂停 bulk still sends pause action with live ids",
+    pauseOp && pauseOp.action === "pause" && Array.isArray(pauseOp.ids) && pauseOp.ids.length === 2,
+    JSON.stringify(pauseOp),
+  );
+  await sleep(400);
+
+  // 下载多选：启动 / 暂停 / 移除
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-selcheck').length === 2`), 6000);
+  await ev(`[...document.querySelectorAll('.ssd-bf .sb-selcheck')].forEach(x=>x.click())`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact').length === 3`),
+    6000,
+  );
+  const dlActs = await ev(
+    `[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>b.textContent.trim())`,
+  );
+  assert(
+    "downloads selection actions: 启动 / 暂停 / 移除",
+    dlActs.includes("启动") && dlActs.includes("暂停") && dlActs.includes("移除"),
+    JSON.stringify(dlActs),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(250);
+
+  // 5c) 记录卡片点击 → 记录详情弹窗
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('记录'))?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length >= 2`), 8000);
+  await sleep(300);
+  const histInline = await ev(
+    `(()=>{const head=document.querySelector('.ssd-bf-headrow');const tabs=head.querySelector('.ssd-dp-tabs');const bar=head.querySelector('.sb-listbar');const br=bar.getBoundingClientRect(),tr=tabs.getBoundingClientRect(),hr=head.getBoundingClientRect();const meta=bar.querySelector('.sb-listbar-meta');const seg=meta?.querySelector('.sb-seg');const ms=meta?getComputedStyle(meta):null;const ss=seg?getComputedStyle(seg):null;const next=head.nextElementSibling;return {sameRow:Math.abs((br.top+br.height/2)-(tr.top+tr.height/2))<=2,leftGap:Math.round(br.left-tr.right),rightFlush:Math.abs(br.right-hr.right)<=1,metaBw:ms?ms.borderTopWidth:'',metaPad:ms?ms.padding:'',segBw:ss?ss.borderTopWidth:'',segLeftGap:Math.round(seg.getBoundingClientRect().left-br.left),panelGap:Math.round(next.getBoundingClientRect().top-hr.bottom)};})()`,
+  );
+  assert(
+    "history filter sits inline with subtabs and does not double-wrap the segment",
+    histInline.sameRow &&
+      histInline.leftGap >= 10 &&
+      histInline.leftGap <= 14 &&
+      histInline.rightFlush &&
+      histInline.metaBw === "0px" &&
+      histInline.metaPad === "0px" &&
+      histInline.segBw === "1px" &&
+      histInline.segLeftGap === 0 &&
+      histInline.panelGap === 14,
+    JSON.stringify(histInline),
+  );
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--history')`),
+    6000,
+  );
+  await sleep(200);
+  const histModal = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-download-dialog .sb-modal--history');const link=d.querySelector('.sb-dl-foot a');return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',href:link?link.getAttribute('href'):'',badge:d.querySelector('.sb-dl-nums')?.textContent||''};})()`,
+  );
+  assert(
+    "clicking history card opens SB history modal with scene link",
+    histModal.code.includes("ABC-003") &&
+      histModal.title.includes("Scene Three") &&
+      histModal.href === "/scenes/s3" &&
+      histModal.badge !== "",
+    JSON.stringify(histModal),
+  );
+  await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('订阅'))?.click()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-bf .sb-listbar--wide')`), 6000);
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(350);
+  const barNarrow = await ev(
+    `(()=>{const bar=document.querySelector('.ssd-bf .sb-listbar--wide');const head=bar.closest('.ssd-bf-headrow');const tabs=head.querySelector('.ssd-dp-tabs');const meta=bar.querySelector('.sb-listbar-meta');const btns=bar.querySelector('.sb-listbar-btns');const cs=e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,bw:s.borderTopWidth,pad:s.padding}};const br=bar.getBoundingClientRect(),tr=tabs.getBoundingClientRect(),hr=head.getBoundingClientRect();const next=head.nextElementSibling;return {bar:cs(bar),meta:cs(meta),btns:cs(btns),below:br.top>=tr.bottom,fullRow:Math.abs(br.width-hr.width)<=1,panelGap:Math.round(next.getBoundingClientRect().top-hr.bottom),headWrap:getComputedStyle(head).flexWrap,overflow:document.documentElement.scrollWidth-innerWidth};})()`,
+  );
+  assert(
+    "narrow toolbar drops to its own full-width row with one merged border",
+    barNarrow.bar.bw === "1px" &&
+      barNarrow.bar.bg !== "rgba(0, 0, 0, 0)" &&
+      barNarrow.meta.bw === "0px" &&
+      barNarrow.btns.bw === "0px" &&
+      barNarrow.meta.bg === "rgba(0, 0, 0, 0)" &&
+      barNarrow.btns.bg === "rgba(0, 0, 0, 0)" &&
+      barNarrow.below &&
+      barNarrow.fullRow &&
+      barNarrow.panelGap === 14 &&
+      barNarrow.headWrap === "wrap" &&
+      barNarrow.overflow <= 0,
+    JSON.stringify(barNarrow),
+  );
+  const narrow = await ev(
+    `(()=>{const c=document.querySelector('.ssd-dp-capgroup');const t=document.querySelector('.ssd-dp-tab[data-view="backfill"]');return {capDisplay:getComputedStyle(c).display,tabDisplay:getComputedStyle(t).display};})()`,
+  );
+  assert(
+    "narrow hides capsule and keeps backfill tab",
+    narrow.capDisplay === "none" && narrow.tabDisplay !== "none",
+    JSON.stringify(narrow),
+  );
+
+  assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
+  console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));
+} catch (e) {
+  console.error("ERROR", e?.stack || e);
+  console.error(
+    results.map(([n, ok, e]) => `${ok ? "PASS" : "FAIL"} ${n}${e ? " :: " + e : ""}`).join("\n"),
+  );
+} finally {
+  ws.close();
+  proc.kill();
+  await sleep(300);
+  fs.rmSync(profile, { recursive: true, force: true });
+  process.exit(results.length > 0 && results.every((r) => r[1]) ? 0 : 1);
+}

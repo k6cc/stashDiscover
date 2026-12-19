@@ -218,9 +218,9 @@ ui → domain → store / api → core
 | `src/css/` | Style sources, concatenated in a fixed order by the build |
 | `backend/stashDiscover.py` | Raw-plugin backend: mirror writes, meta, Jackett, push, maintenance |
 | `build.mjs` | Five-step build plus artifact self-checks |
-| `tools/` | `dev-install.mjs`, `diff-parity.mjs`, `zip.mjs` |
+| `tools/` | `dev-install.mjs`, `diff-parity.mjs`, `zip.mjs`, `verify/` (V3 reusable headless/real-instance verification scripts, see `tools/verify/README.md`) |
 | `tests/` | `unit/` (vitest), `python/` (unittest) |
-| `docs/` | Handover, behavior, changelog, lessons; `docs/dev/` is local-only planning notes |
+| `docs/` | Handover, behavior, changelog, lessons; `docs/dev/` is local-only notes (long-lived `architecture.md` plus the current checklist only) |
 
 ## Commands
 
@@ -233,6 +233,7 @@ ui → domain → store / api → core
 | `pnpm dev:install` | Build, copy into the local plugin dir, `reloadPlugins`, poll the version |
 | `pnpm zip` | Flat `stashDiscover-vX.Y.Z.zip` |
 | `node tools/diff-parity.mjs` | Differential parity run against the original implementation |
+| `node tools/verify/verify-backfill-ui.mjs` | Backfill UI headless regression with page-level mocks (deploy current build to 9999 first; see `tools/verify/README.md`) |
 
 `pnpm dev:install` reads `STASH_URL` / `STASH_API_KEY` / `STASH_PLUGIN_DIR`, or a git-ignored
 `tools/local.json` (`{"url": ..., "apiKey": ..., "pluginDir": ...}`).
@@ -320,6 +321,8 @@ Handover and lessons docs are kept locally (`docs/HANDOVER.md`, `docs/LESSONS.md
 not committed.
 
 Development notes (`AGENTS.md`, `docs/dev/`) are kept locally and are not committed.
+
+V3 keeps its own sediment rules (`AGENTS.md`「经验与脚本沉淀」): reusable lessons in `docs/LESSONS.md` / `docs/BEHAVIOR.md` / `docs/CHANGELOG.md`, reusable scripts in `tools/verify/` (index: `tools/verify/README.md`). The old repo's `stash-jav-tools/stash-testkit` belongs to v2 and is not used for V3.
 
 ## License
 

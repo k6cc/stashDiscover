@@ -191,9 +191,9 @@ ui → domain → store / api → core
 | `src/css/` | 样式源，构建按固定顺序拼接 |
 | `backend/stashDiscover.py` | raw 插件后端：镜像落盘、meta、Jackett、推送、维护 |
 | `build.mjs` | 五步构建 + 产物自检（四件套、版本一致、bundle 不含源码路径） |
-| `tools/` | `dev-install.mjs`、`diff-parity.mjs`、`zip.mjs` |
+| `tools/` | `dev-install.mjs`、`diff-parity.mjs`、`parity-probe.js`、`zip.mjs`、`verify/`（V3 可复用无头 / 真机验证脚本，见 `tools/verify/README.md`） |
 | `tests/` | `unit/`（vitest）、`python/`（unittest） |
-| `docs/` | 交接、口径、更改记录、经验；`docs/dev/` 为本地分期笔记（gitignore） |
+| `docs/` | 交接、口径、更改记录、经验；`docs/dev/` 为本地开发笔记（gitignore，只留 `architecture.md` 与当前施工清单） |
 
 ## 命令
 
@@ -206,6 +206,8 @@ ui → domain → store / api → core
 | `pnpm dev:install` | 构建 → 覆盖本地插件目录 → `reloadPlugins` → 轮询版本 |
 | `pnpm zip` | 打扁平结构的 `stashDiscover-vX.Y.Z.zip` |
 | `node tools/diff-parity.mjs` | 新旧实现差分对拍（支持复用人工快照） |
+| `node tools/verify/verify-backfill-ui.mjs` | 补档 UI 页面层 mock 无头回归（需先部署当前构建到 9999；脚本索引见 `tools/verify/README.md`） |
+| `node tools/verify/shot-backfill-ui.mjs` | 补档 UI 截图（订阅 / 下载 / 记录，默认写系统 temp） |
 
 `pnpm dev:install` 读 `STASH_URL` / `STASH_API_KEY` / `STASH_PLUGIN_DIR`，或读被 git 忽略的
 `tools/local.json`（`{"url": ..., "apiKey": ..., "pluginDir": ...}`）。
@@ -277,6 +279,8 @@ pnpm dev:install   # 装进本地实例并校验版本
 交接文档与经验沉淀仅本地保留（`docs/HANDOVER.md`、`docs/LESSONS.md`），不入仓库。
 
 开发笔记（`AGENTS.md`、`docs/dev/`）只在本地保留，不提交到本仓库。
+
+V3 自己的沉淀规范见 `AGENTS.md`「经验与脚本沉淀」：经验进 `docs/LESSONS.md`（机制坑）/ `docs/BEHAVIOR.md`（行为口径）/ `docs/CHANGELOG.md`（轮次改动），可复用脚本进 `tools/verify/`（索引 `tools/verify/README.md`）；旧仓库 `stash-jav-tools/stash-testkit` 是 v2 的测试工具集，不混用。
 
 ## 许可
 
