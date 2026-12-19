@@ -642,6 +642,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
   - `shell.ts`：首帧按缓存隐藏补档 tab，监听开关事件与轮询状态同步；关闭时隐藏 tab（补 `.ssd-dp-tab[data-view="backfill"][hidden] { display:none }`，避免作者样式覆盖 UA `[hidden]`）与胶囊、清定时器、当前在补档页回总览、深链 `?view=backfill` 落总览；开启恢复轮询。已有订阅/下载/记录保留。
 - 验证：lint / format:check / typecheck / build / 365 前端单测（新增 backfill-switch 2 项）全绿；Python 单测 83 项全绿（新增总开关持久化 + `do_tick` disabled 短路测试；本机无 ruff 未跑 lint）。9999 实机 1280/390 验证：分组标题 通用/筛选/界面/补档/网络状态、无旧标题与连接测试文本、界面组 3 卡；网络模块桌面 288px 双栏、390 455px 单列无横向滚动；补档开关关闭后缓存 `0`、tab computed `display:none`、胶囊隐藏，`?view=backfill` 深链落 overview 且 tab 仍隐藏；重新开启后缓存 `1`、tab 与胶囊恢复；控制台无异常。测试结束已恢复补档总开关为开启。施工清单 `docs/dev/settings-merge-network-backfill-switch-1219.md`。
 
+### 第七十五轮：界面三框合一与改名、网络状态渐变底、页脚间距对称
+
+- **界面合并**：`renderSettingsView` 不再分别 append 三个框，改为 `settingBox()` 共享给 `badgeBox / capsModule / overviewModule`，整个「界面」分组只有一个 `.ssd-set-box`：3 行角标 + 提示 +「总览与列表上限」行 +「总览模块」行，行间 1px 分隔线保留（含 hint 后分隔线）。
+- **文案改名**：行名「显示数量上限」→「总览与列表上限」；「模块开关、顺序与行数」→「总览模块」（与弹窗标题一致）。
+- **网络状态渐变底**：`.ssd-net-box` 增加 `--net-accent:#60a5fa`、13px 圆角、1px 柔边框、`linear-gradient(180deg, color-mix(--net-accent 8%), transparent 46%)` 叠加 `--ssd-bar` 底，以及 `::before` 顶部 2px 渐变条，与自检面板同款视觉处理。
+- **页脚间距**：`.ssd-set-foot` 改为 `margin-top:0; padding-top:14px`，自检模块到底部、分隔线到「初始化插件」按钮均为 14px。
+- **存储归属核对**：界面（角标/上限/总览模块）、工具栏、网络状态均在浏览器本地 `SSD:dp:prefs` / `SSD:dp:network.v1`；自检只有内存 60s 缓存无持久化；跨设备项为 `meta-prefs.json` 白名单（查询源、回看窗口、通知总闸、预告统计、标签按钮、问源标签、Whisparr 档案、入库默认字段）+ 关注/忽略/已读 meta + 补档服务端 `control`。核对发现性别偏好当前仅写本地，尚未接 `meta-gender.json`（已记入 BEHAVIOR，本轮未改行为）。
+- 验证：lint / format:check / typecheck / build / 365 前端单测全绿；9999 实机 1280/390 验证：界面仅 1 个 box 且 5 行文案正确、旧文案消失、hint 与分隔线保留；网络模块计算样式含渐变底 + 2px 渐变顶条 + 13px 圆角；页脚自检→分隔线与分隔线→按钮均 14px；390 无横向溢出、控制台无异常。施工清单 `docs/dev/settings-interface-merge-net-gradient-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

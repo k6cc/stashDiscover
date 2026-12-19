@@ -800,8 +800,26 @@
 /* ─── 网络状态模块：指标卡一行 + 两栏（占比条/图例 | 折线图）────────────── */
 
 .ssd-net-box {
+  --net-accent: #60a5fa;
+  position: relative;
   gap: 0;
   padding: 12px 14px 2px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--net-accent) 8%, transparent), transparent 46%),
+    var(--ssd-bar);
+  border: 1px solid color-mix(in srgb, var(--ssd-ui3) 78%, transparent);
+  border-radius: 13px;
+}
+
+.ssd-net-box::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--net-accent), transparent 78%);
+  opacity: 0.75;
 }
 
 .ssd-net-box > .ssd-set-hint {
@@ -1318,8 +1336,9 @@
 .ssd-set-foot {
   display: flex;
   justify-content: flex-start;
-  margin-top: 1.4rem;
-  padding-top: 0.8rem;
+  /* 与自检模块到分隔线共用 .ssd-set 的 14px gap；分隔线下到按钮同值，上下对称 */
+  margin-top: 0;
+  padding-top: 14px;
   border-top: 1px solid var(--ssd-border);
 }
 

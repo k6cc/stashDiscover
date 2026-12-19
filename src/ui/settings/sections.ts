@@ -827,8 +827,8 @@ function filterBox(ctx: ViewContext): HTMLElement {
 }
 
 /** 场景卡角标：默认位置 / 工作室角标 / 时长角标（原版三行） */
-function badgeBox(ctx: ViewContext): HTMLElement {
-  const box = settingBox();
+function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
+  const box = target ?? settingBox();
   const badge = settingRow(tc("默认角标位置", "Default badge position"));
   badge.control.appendChild(
     selectControl(
@@ -982,9 +982,9 @@ function openLiveSettingsPanelDialog(
   );
 }
 
-function capsModule(ctx: ViewContext): HTMLElement {
-  const box = settingBox();
-  const row = settingRow(tc("显示数量上限", "Display limits"));
+function capsModule(ctx: ViewContext, target?: HTMLElement): HTMLElement {
+  const box = target ?? settingBox();
+  const row = settingRow(tc("总览与列表上限", "Overview and list limits"));
   const values = CAP_LABELS.map((item) => ctx.settings.caps[item.key]);
   const summary = el("span", "ssd-set-modsummary");
   summary.textContent = tc(`当前 ${values.join(" / ")}`, `Current ${values.join(" / ")}`);
@@ -1002,11 +1002,11 @@ function capsModule(ctx: ViewContext): HTMLElement {
   return box;
 }
 
-function overviewModule(ctx: ViewContext): HTMLElement {
-  const box = settingBox();
+function overviewModule(ctx: ViewContext, target?: HTMLElement): HTMLElement {
+  const box = target ?? settingBox();
   const layout = ctx.settings.overview;
   const enabledCount = layout.order.filter((id) => layout.enabled[id] !== false).length;
-  const row = settingRow(tc("模块开关、顺序与行数", "Modules, order and rows"));
+  const row = settingRow(tc("总览模块", "Overview modules"));
   const summary = el("span", "ssd-set-modsummary");
   summary.textContent = tc(
     `已启用 ${enabledCount}/${layout.order.length}`,
@@ -1413,9 +1413,11 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   wrap.appendChild(filterBox(ctx));
 
   wrap.appendChild(sectionTitle(tc("界面", "Interface")));
-  wrap.appendChild(badgeBox(ctx));
-  wrap.appendChild(capsModule(ctx));
-  wrap.appendChild(overviewModule(ctx));
+  const uiBox = settingBox();
+  badgeBox(ctx, uiBox);
+  capsModule(ctx, uiBox);
+  overviewModule(ctx, uiBox);
+  wrap.appendChild(uiBox);
 
   wrap.appendChild(sectionTitle(tc("补档", "Backfill")));
   wrap.appendChild(backfillModule());
