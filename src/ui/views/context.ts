@@ -34,6 +34,7 @@ export interface SettingsViewState {
   genders: readonly string[];
   caps: Caps;
   overview: OverviewLayout;
+  wideLayout: boolean;
   notifyOn: boolean;
   previewCounted: boolean;
   /** 标签筛选按钮是否显示（发现页工具栏与「发现」tab） */
@@ -53,6 +54,9 @@ export interface SettingsPatch {
   genders?: string[];
   caps?: Partial<Caps>;
   overview?: OverviewLayout;
+  wideLayout?: boolean;
+  /** 恢复界面默认布局（角标 / 上限 / 总览模块 / 宽屏布局），不动其他设置 */
+  resetUiLayout?: boolean;
   notifyOn?: boolean;
   previewCounted?: boolean;
   tagButton?: boolean;

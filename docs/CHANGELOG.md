@@ -660,6 +660,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **初始化按钮**：「初始化插件？」弹窗「初始化」按钮改为红底 `#c0392b` 白字（`.ssd-dp-btn-danger`）。
 - 验证：lint / format:check / typecheck / build / 370 前端单测全绿；9999 实机 1280/390 验证：文案、角标 margin-top 6px、两个弹窗说明在框外且与完成按钮同一行、初始化按钮 computed `rgb(192,57,43)` / `rgb(255,255,255)`、无横向溢出；性别真机跨设备：本地镜像改成 MALE 后启动被服务端默认值覆盖，点选 MALE 后 `meta-gender.json` rev 3→4 写入，第二套独立 Chrome profile 打开设置页读到三项；测试后恢复默认偏好（rev 5/7）并把 searchPerHour 恢复 60。施工清单 `docs/dev/settings-gender-copy-dialog-1219.md`。
 
+### 第七十七轮：界面模块重排、宽屏布局、文案与网络说明简化
+
+- **弹窗文案**：「总览与列表上限」footer 说明删后半句 →「上限只作用于总览、最新与工作室列表。」；「总览模块」删后半句 →「关闭的模块不参与总览渲染。」；「初始化插件？」副标题改「会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。」（英文同步）。
+- **界面模块重排**：单个 `.ssd-set-box` 顺序改为：最上「宽屏布局」滑块开关 →「总览与列表上限」→「总览模块」→ 三个角标行 → 底部说明行。删除上一轮的 `.ssd-set-hint-gap`（6px margin-top），改为 `.ssd-set-hint-row` 上方 `1px solid var(--ssd-line)` 间隔线；hint 自身 margin/padding 归零，右侧新增「恢复默认布局」按钮。
+- **恢复默认布局**：`applySettingsPatch` 新增 `resetUiLayout`，写回界面默认值（角标 `tl/tr/text`、五项上限 `2/2/2/6/6`、总览默认顺序/全开/默认行数/并排开、`wideLayout=false`），不动排序、每页、源、筛选、通知等设置。
+- **宽屏布局**：`PagePrefs.wideLayout`（默认关、仅本机）+ `SettingsPatch.wideLayout`；`renderChrome` 对非设置视图挂 `.ssd-dp-page.is-wide`。CSS 去掉页面 1600px max-width 与左右 padding，并用 `--ssd-wide-bleed-left/right`（挂载/缩放读取父容器 padding）负边距吃掉 Stash `.main.container-fluid` 的 15px 内边距，使页面、tab 栏、子 tab、刷新按钮与卡片网格贴到视口左右边；工具栏 `border-bottom-color: transparent`。设置页不挂 `is-wide`，`.ssd-set` 保持 860px 限宽。
+- **网络状态文案**：底部说明简化为「耗时取最近一次加载；丢包=失败请求占比，抖动=相邻刷新耗时差均值。 最慢：xxx（ms）」。
+- 验证：lint / format:check / typecheck / build / 370 前端单测全绿；9999 实机 1280/390 验证：界面顺序、说明行分隔线与右侧按钮、两处弹窗文案、初始化副标题、网络 hint、重置回滚且保留 perPage/sort、宽屏 1280 下页面/网格 1280px 且 tabs/subtabs/刷新按钮贴边、工具栏底边透明、设置页仍 860 居中、390 宽屏页面 390px 且设置页无横向溢出，控制台无异常。施工清单 `docs/dev/settings-wide-layout-copy-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

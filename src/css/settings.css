@@ -96,8 +96,25 @@
   color: var(--ssd-tx2);
 }
 
-.ssd-set-hint.ssd-set-hint-gap {
-  margin-top: 6px;
+/* 界面模块底部说明行：上方 1px 间隔线，右侧「恢复默认布局」按钮 */
+.ssd-set-hint-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-top: 1px solid var(--ssd-line);
+}
+
+.ssd-set-hint-row .ssd-set-hint {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 0;
+}
+
+.ssd-set-hint-row .ssd-set-btn {
+  flex: 0 0 auto;
 }
 
 /* ─── 性别偏好：五档按钮（原版 34×32，选中实色，最后一档禁用）───────────── */

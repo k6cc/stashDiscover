@@ -54,6 +54,8 @@ export interface PagePrefs {
   mergeTrendPreview?: boolean;
   /** 总览每个模块展示几行（1–3；旧实现同名键） */
   overviewRows?: Record<string, number>;
+  /** 宽屏布局：发现页横向铺满、贴边、工具栏隐藏底框（默认关；仅本机） */
+  wideLayout?: boolean;
 }
 
 export function readPagePrefs(): PagePrefs {

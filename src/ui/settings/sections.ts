@@ -871,15 +871,35 @@ function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
   );
   box.appendChild(duration.row);
 
-  box.appendChild(
+  const foot = el("div", "ssd-set-hint-row");
+  foot.append(
     hint(
       tc(
         "只影响发现页和演员弹层的场景卡，演员详情「发现」标签不变。",
         "Affects Discover scene cards and performer overlays; the performer detail Discover tab keeps its own layout.",
       ),
-      "ssd-set-hint-gap",
+    ),
+    actionButton({
+      label: tc("恢复默认布局", "Reset default layout"),
+      onClick: () => ctx.onSettings({ resetUiLayout: true }),
+    }),
+  );
+  box.appendChild(foot);
+  return box;
+}
+
+/** 宽屏布局：发现页横向铺满、贴边、工具栏隐藏底框（默认关） */
+function wideLayoutRow(ctx: ViewContext, target?: HTMLElement): HTMLElement {
+  const box = target ?? settingBox();
+  const row = settingRow(tc("宽屏布局", "Wide layout"));
+  row.control.appendChild(
+    switchToggle(
+      ctx.settings.wideLayout,
+      (on) => ctx.onSettings({ wideLayout: on }),
+      tc("宽屏布局", "Wide layout"),
     ),
   );
+  box.appendChild(row.row);
   return box;
 }
 
@@ -995,8 +1015,8 @@ function capsModule(ctx: ViewContext, target?: HTMLElement): HTMLElement {
       icon: ICONS.settings,
       onClick: () => {
         openLiveSettingsPanelDialog(ctx, "总览与列表上限", "Overview and list limits", capsBox, {
-          zh: "上限只作用于总览、最新与工作室列表；钻取页仍显示全部。",
-          en: "Limits apply to Overview, Latest and the studio list; drill-down pages show everything.",
+          zh: "上限只作用于总览、最新与工作室列表。",
+          en: "Limits apply to Overview, Latest and the studio list.",
         });
       },
     }),
@@ -1022,8 +1042,8 @@ function overviewModule(ctx: ViewContext, target?: HTMLElement): HTMLElement {
       icon: ICONS.overview,
       onClick: () => {
         openLiveSettingsPanelDialog(ctx, "总览模块", "Overview modules", overviewBox, {
-          zh: "关闭的模块不参与总览渲染；顺序按这里的上下移动。",
-          en: "Disabled modules are hidden; order follows the arrows.",
+          zh: "关闭的模块不参与总览渲染。",
+          en: "Disabled modules are hidden.",
         });
       },
     }),
@@ -1357,8 +1377,8 @@ function openInitConfirm(ctx: ViewContext): void {
   const title = el("div", "ssd-dlg-title", tc("初始化插件？", "Reset the plugin?"));
   const text = el("div", "ssd-dlg-hint");
   text.textContent = tc(
-    "会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。完成后停在设置页，不会发起源站查询。",
-    "This deletes all local SSD:* preferences and both browser databases, plus the five server metas (follow / ignore / gender / read / prefs) and the whole mirror directory. It reloads on Settings and makes no source queries.",
+    "会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。",
+    "This deletes all local SSD:* preferences and both browser databases, plus the five server metas (follow / ignore / gender / read / prefs) and the whole mirror directory. This cannot be undone.",
   );
   body.append(title, text);
 
@@ -1420,9 +1440,10 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
 
   wrap.appendChild(sectionTitle(tc("界面", "Interface")));
   const uiBox = settingBox();
-  badgeBox(ctx, uiBox);
+  wideLayoutRow(ctx, uiBox);
   capsModule(ctx, uiBox);
   overviewModule(ctx, uiBox);
+  badgeBox(ctx, uiBox);
   wrap.appendChild(uiBox);
 
   wrap.appendChild(sectionTitle(tc("补档", "Backfill")));

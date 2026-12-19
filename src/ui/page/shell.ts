@@ -33,7 +33,12 @@ import { POLL_EVENT } from "../../core/poll";
 import { appUrl } from "../../core/url";
 import { type StorageLike, saveReturn, takeReturn } from "../../domain/back-stack";
 import { capPerPerformer } from "../../domain/caps";
-import { type DatasetKey, datasetsFor, type OverviewModule } from "../../domain/datasets";
+import {
+  type DatasetKey,
+  datasetsFor,
+  OVERVIEW_MODULES,
+  type OverviewModule,
+} from "../../domain/datasets";
 import { ageFromBirth, countryIso } from "../../domain/format";
 import { sceneFollowCandidates } from "../../domain/follow-batch";
 import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../domain/gender";
@@ -62,6 +67,8 @@ import {
   type BadgePos,
   type Caps,
   capsFromPrefs,
+  DEFAULT_CAPS,
+  DEFAULT_OVERVIEW_ROWS,
   type DurationBadge,
   normalizeBadgePos,
   normalizeDurationBadge,
@@ -283,6 +290,7 @@ interface ShellState {
   durationBadge: DurationBadge;
   caps: Caps;
   overview: OverviewLayout;
+  wideLayout: boolean;
   pageByView: Record<string, number>;
   latest: { items: SceneItem[]; sourceName: string; generatedAt: number; host: string } | null;
   trending: SceneDataset | null;
@@ -352,6 +360,7 @@ function prefsNow(): {
   durationBadge: DurationBadge;
   caps: Caps;
   overview: OverviewLayout;
+  wideLayout: boolean;
 } {
   const prefs = readPagePrefs();
   return {
@@ -374,6 +383,7 @@ function prefsNow(): {
     durationBadge: normalizeDurationBadge(prefs.durationBadge),
     caps: capsFromPrefs(prefs as Record<string, unknown>),
     overview: overviewLayoutFromPrefs(prefs),
+    wideLayout: prefs.wideLayout === true,
   };
 }
 
@@ -389,6 +399,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   syncStickTop();
   window.addEventListener("resize", syncStickTop);
+  // 宽屏布局需要把父容器（Stash `.main.container-fluid`）的左右内边距负向吃掉，才能真正贴到视口边
+  const syncWideBleed = (): void => {
+    const parent = host.parentElement;
+    if (parent === null) return;
+    const cs = getComputedStyle(parent);
+    host.style.setProperty("--ssd-wide-bleed-left", `${parseFloat(cs.paddingLeft) || 0}px`);
+    host.style.setProperty("--ssd-wide-bleed-right", `${parseFloat(cs.paddingRight) || 0}px`);
+  };
+  syncWideBleed();
+  window.addEventListener("resize", syncWideBleed);
   const prefs = prefsNow();
   const restored = takeReturn(sessionStore(), location.pathname + location.search);
   const restoredView =
@@ -430,6 +450,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     durationBadge: prefs.durationBadge,
     caps: prefs.caps,
     overview: prefs.overview,
+    wideLayout: prefs.wideLayout,
     pageByView: {},
     latest: null,
     trending: null,
@@ -1551,6 +1572,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         genders: state.genders,
         caps: state.caps,
         overview: state.overview,
+        wideLayout: state.wideLayout,
         notifyOn: state.notifyOn,
         previewCounted: state.previewCounted,
         tagButton: state.tagButton,
@@ -1813,6 +1835,32 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (patch.askTags !== undefined) {
       if (!persistPrefs({ askTags: patch.askTags })) return;
       state.askTags = patch.askTags;
+    }
+    if (patch.resetUiLayout === true) {
+      const defaults = {
+        badgePos: "tl",
+        studioBadge: "tr",
+        durationBadge: "text",
+        wideLayout: false,
+        ...DEFAULT_CAPS,
+        overviewOrder: [...OVERVIEW_MODULES],
+        overviewModules: Object.fromEntries(OVERVIEW_MODULES.map((id) => [id, true])),
+        mergeTrendPreview: true,
+        overviewRows: { ...DEFAULT_OVERVIEW_ROWS },
+      };
+      if (!persistPrefs(defaults)) return;
+      state.badgePos = "tl";
+      state.studioBadge = "tr";
+      state.durationBadge = "text";
+      state.wideLayout = false;
+      state.caps = capsFromPrefs(defaults as Record<string, unknown>);
+      state.overview = overviewLayoutFromPrefs(defaults);
+      render();
+      return;
+    }
+    if (patch.wideLayout !== undefined) {
+      if (!persistPrefs({ wideLayout: patch.wideLayout })) return;
+      state.wideLayout = patch.wideLayout;
     }
     if (patch.badgePos !== undefined) {
       if (!persistPrefs({ badgePos: patch.badgePos })) return;
@@ -4046,6 +4094,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
     host.classList.toggle("is-selecting", selecting);
+    host.classList.toggle("is-wide", state.wideLayout && state.view !== "settings");
     toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
     if (!selecting) {
       if (selectedPerfs.size > 0) selectedPerfs.clear();

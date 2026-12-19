@@ -19,6 +19,20 @@
   color: var(--ssd-tx);
 }
 
+/* 宽屏布局：发现页横向铺满、左右贴边（设置页不挂 is-wide，自身保持 860 限宽） */
+.ssd-dp-page.is-wide {
+  max-width: none;
+  margin: 0;
+  margin-right: calc(-1 * var(--ssd-wide-bleed-right, 15px));
+  margin-left: calc(-1 * var(--ssd-wide-bleed-left, 15px));
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.ssd-dp-page.is-wide .ssd-dp-toolbar {
+  border-bottom-color: transparent;
+}
+
 /* ─── 一级 tab 条：分段胶囊，底条 --ssd-bar，选中片是主色 26% + --ssd-ui2 ─── */
 
 .ssd-dp-tabs {

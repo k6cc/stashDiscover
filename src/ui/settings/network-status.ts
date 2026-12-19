@@ -344,15 +344,15 @@ export function networkStatusBox(): HTMLElement {
   const slowest = summary.slowest;
   const slowText = slowest
     ? tc(
-        `当前最慢模块：${moduleLabel(slowest.key)}（${fmtMs(slowest.ms)}）`,
-        `Slowest module now: ${moduleLabel(slowest.key)} (${fmtMs(slowest.ms)})`,
+        `最慢：${moduleLabel(slowest.key)}（${fmtMs(slowest.ms)}）`,
+        `Slowest: ${moduleLabel(slowest.key)} (${fmtMs(slowest.ms)})`,
       )
     : "";
   box.appendChild(
     hint(
       tc(
-        "模块耗时取最近一次真实加载；丢包按失败模块请求占比，抖动按相邻刷新耗时差均值估算。",
-        "Module times use the latest real load; packet loss is failed module requests; jitter is the mean gap between refresh totals.",
+        "耗时取最近一次加载；丢包=失败请求占比，抖动=相邻刷新耗时差均值。",
+        "Times = latest load; loss = failed request share; jitter = mean Δ between refreshes.",
       ) + (slowText === "" ? "" : " " + slowText),
     ),
   );
