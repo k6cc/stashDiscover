@@ -634,7 +634,7 @@ items
 | `previewDays` | string | 空 = 7 | tab 预告窗口；-1 隐藏，0 全部 |
 | `indexer` / `indexerUrl` / `indexerApiKey` / `netTimeout` | string | 空（旧配置有 URL 推断 `jackett`）/ 空 / 空 / 120 s | Indexer（资源搜索与补档共用；`jackett` / `prowlarr`）；旧 `jackettUrl` / `jackettApiKey` / `jackettTimeout` 自动回退 |
 | `downloaderType` | string | 空 = qb | `qb` / `motrix` |
-| `downloaderUrl` / `downloaderUsername` / `downloaderPassword` / `downloaderCategory` | string | 空 | 下载器 |
+| `downloaderUrl` / `downloaderUsername` / `downloaderPassword` | string | 空 | 下载器；qB 推送分类改由补档「推送」模块 `pushCategory` 统一提供（旧 `downloaderCategory` 已删除，不再读取） |
 | `whisparrUrl` / `whisparrApiKey` | string | 空 | 空则不显示 Whisparr 按钮 |
 | `preferredBox` | string | 空 | tab 首选源（endpoint 子串） |
 | `codeDedupe` | boolean | false | 番号去重；刷新后生效 |
@@ -764,9 +764,10 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 ### 22.1 定位与数据目录
 
 - SceneBackfill（SB 1.3.2）并入 3.0，**默认 SB 不存在**、不迁 9999 旧数据、不做跨插件层。
-- 服务端数据目录：`plugin-data/stashDiscover/backfill/`（`state.json`、`history.json`、`locks/`）；引擎设 `PLUGIN_ID="stashDiscover"`、`DATA_SUBDIR="backfill"`。
-- 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` / `downloaderCategory` 共用。Stash 原生插件设置页按 Indexer / Downloader / Whisparr 同类字段相邻成组，删除重复的 `jackettUrl` / `jackettApiKey` / `jackettTimeout`；前端 `normalizeSettings` 与后端 `_normalize_config` 对旧配置回退：`indexerUrl←jackettUrl`、`indexerApiKey←jackettApiKey`、`netTimeout←jackettTimeout`，新 `indexer` 为空且旧 URL 存在时推断 `indexer="jackett"`。
-- 自动化开关与筛选存服务端 control（`backfill_control`）：总开关 `enabled`（默认开启）、`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；筛选规则存 `state.json` 的 `rules`（`backfill_rules`，含 DSL `text`、范围/门槛/未知策略、排序偏好与高级项）；推送设置存 `data/settings.json`（`backfill_settings` / `backfill_settings_update`：`whisparrProfile` / `pushCategory` / `pushTagsOn` / `pushTags`）。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
+- 服务端数据目录：`plugin-data/stashDiscover/backfill/`（`state.json`、`history.json`、`settings.json`、`locks/`）；引擎设 `PLUGIN_ID="stashDiscover"`、`DATA_SUBDIR="backfill"`，**不读原版 `plugin-data/SceneBackfill/`**（旧独立插件即使仍安装也当不存在）。
+- 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` 共用；`downloaderCategory` 已从 Stash 插件设置页删除（`downloaderCategory` 键不再存在于 yml / 前端 Settings）。Stash 原生插件设置页按 Indexer / Downloader / Whisparr 同类字段相邻成组，删除重复的 `jackettUrl` / `jackettApiKey` / `jackettTimeout`；前端 `normalizeSettings` 与后端 `_normalize_config` 对旧配置回退：`indexerUrl←jackettUrl`、`indexerApiKey←jackettApiKey`、`netTimeout←jackettTimeout`，新 `indexer` 为空且旧 URL 存在时推断 `indexer="jackett"`。
+- 下载器分类唯一来源：补档配置弹窗「推送」模块 `pushCategory`（存 `backfill/settings.json`，允许留空原样保存）。有值时补档推送与发现页 / 发现 tab 场景弹窗「找资源」推送共用；发现页「找资源」每次推送前经 `backfill_settings` 读取（不受 `enableDiscoverPage=false` 影响），有值传该值、为空或读取失败传空串（保留旧找资源无分类行为）；补档自身推送空值时回落默认 `SceneBackfill`。原版 `SceneBackfill` 的 `settings.json` 不参与读取。
+- 自动化开关与筛选存服务端 control（`backfill_control`）：总开关 `enabled`（默认开启）、`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；筛选规则存 `state.json` 的 `rules`（`backfill_rules`，含 DSL `text`、范围/门槛/未知策略、排序偏好与高级项）；推送设置存 `backfill/settings.json`（`backfill_settings` / `backfill_settings_update`：`whisparrProfile` / `pushCategory` / `pushTagsOn` / `pushTags`；`pushCategory` 默认空串且原样保存）。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
 - 补档总开关关闭（`enabled=false`）：`do_tick` 直接返回 `disabled` idle 不执行任何动作，`ticker` 视作 idle；保存关闭时会写 stop 标记并通知在跑 worker 退出（仅在本次确实带 `enabled` 参数时处理停标记）；前端隐藏补档 tab 与胶囊、停止胶囊轮询，当前在补档页则回总览，`?view=backfill` 深链落到总览；已有订阅、下载、记录数据保留，重新开启恢复。
 
 ### 22.2 两类订阅与状态机

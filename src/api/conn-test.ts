@@ -130,7 +130,6 @@ export async function connectionTest(settings: Settings): Promise<CheckItem[]> {
     downloaderUrl: settings.downloaderUrl,
     downloaderUsername: settings.downloaderUsername,
     downloaderPassword: settings.downloaderPassword,
-    downloaderCategory: settings.downloaderCategory,
     whisparrUrl: settings.whisparrUrl,
     whisparrApiKey: settings.whisparrApiKey,
   });

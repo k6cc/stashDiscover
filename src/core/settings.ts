@@ -14,7 +14,6 @@ export interface Settings {
   downloaderUrl: string;
   downloaderUsername: string;
   downloaderPassword: string;
-  downloaderCategory: string;
   whisparrUrl: string;
   whisparrApiKey: string;
   preferredBox: string;
@@ -39,7 +38,6 @@ const STRING_KEYS = [
   "downloaderUrl",
   "downloaderUsername",
   "downloaderPassword",
-  "downloaderCategory",
   "whisparrUrl",
   "whisparrApiKey",
   "preferredBox",
@@ -60,7 +58,6 @@ export const DEFAULT_SETTINGS: Settings = {
   downloaderUrl: "",
   downloaderUsername: "",
   downloaderPassword: "",
-  downloaderCategory: "",
   whisparrUrl: "",
   whisparrApiKey: "",
   preferredBox: "",

@@ -181,7 +181,6 @@ describe("connectionTest", () => {
       downloaderUrl: "http://qb:8080",
       downloaderUsername: "u",
       downloaderPassword: "p",
-      downloaderCategory: "",
       whisparrUrl: "",
       whisparrApiKey: "",
       preferredBox: "",

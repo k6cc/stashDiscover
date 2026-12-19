@@ -11,7 +11,6 @@ const SETTINGS_KEYS = [
   "downloaderUrl",
   "downloaderUsername",
   "downloaderPassword",
-  "downloaderCategory",
   "whisparrUrl",
   "whisparrApiKey",
   "preferredBox",

@@ -399,6 +399,59 @@ class BackfillMergedSettingsTests(unittest.TestCase):
         self.assertEqual(cfg["indexerApiKey"], "new")
         self.assertEqual(engine.net_timeout(cfg), 60)
 
+    def test_push_category_round_trip_keeps_empty(self):
+        from backend.backfill import engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(engine, "data_dir", return_value=tmp):
+                ctx = engine.Ctx({"server_connection": {}, "args": {}})
+                self.assertEqual(engine.load_settings(ctx)["pushCategory"], "")
+                saved = engine.save_settings(ctx, {"pushCategory": " movies "})
+                self.assertEqual(saved["pushCategory"], "movies")
+                self.assertEqual(engine.load_settings(ctx)["pushCategory"], "movies")
+                saved = engine.save_settings(ctx, {"pushCategory": "  "})
+                self.assertEqual(saved["pushCategory"], "")
+                self.assertEqual(engine.load_settings(ctx)["pushCategory"], "")
+                self.assertTrue(Path(tmp, "settings.json").is_file())
+
+    def test_backfill_data_dir_isolated_from_original_scenebackfill(self):
+        from backend.backfill import engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "config.yml").write_text("api_key: x\n", encoding="utf-8")
+            plugin_dir = base / "plugins" / "k6cc" / "stashDiscover"
+            plugin_dir.mkdir(parents=True)
+            old_dir = base / "plugin-data" / "SceneBackfill"
+            old_dir.mkdir(parents=True)
+            old_text = '{"pushCategory": "OLD_SB", "whisparrProfile": "999"}'
+            (old_dir / "settings.json").write_text(old_text, encoding="utf-8")
+            ctx = engine.Ctx({"server_connection": {}, "args": {}})
+            ctx.plugin_dir = str(plugin_dir)
+            data = Path(engine.data_dir(ctx))
+            self.assertEqual(data, base / "plugin-data" / "stashDiscover" / "backfill")
+            loaded = engine.load_settings(ctx)
+            self.assertEqual(loaded["pushCategory"], "")
+            self.assertEqual(loaded["whisparrProfile"], "")
+            self.assertEqual((old_dir / "settings.json").read_text(encoding="utf-8"), old_text)
+
+    def test_push_category_readable_with_discover_page_disabled(self):
+        from backend.backfill import engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(engine, "data_dir", return_value=tmp):
+                ctx = engine.Ctx({"server_connection": {}, "args": {}})
+                engine.save_settings(ctx, {"pushCategory": "movies"})
+                ctx.gql = mock.Mock(
+                    return_value={
+                        "configuration": {
+                            "plugins": {"stashDiscover": {"enableDiscoverPage": False}}
+                        }
+                    }
+                )
+                out = engine.do_settings(ctx)
+                self.assertEqual(out["pushCategory"], "movies")
+
 
 class BackfillManifestTests(unittest.TestCase):
     def test_yml_tasks_match_ops_tasks(self):

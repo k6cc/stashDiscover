@@ -675,6 +675,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第八十八轮：下载器分类统一到补档推送设置
+
+- **删除插件设置页 `Downloader Category`**：`src/plugin/stashDiscover.yml` 删除 `downloaderCategory` 项；`src/core/settings.ts` 从 `Settings` / `STRING_KEYS` / `DEFAULT_SETTINGS` 移除；`conn-test.ts` 与相关单测同步移除；旧 `config.yml` 残留键被 `normalizeSettings` 忽略。
+- **补档分类唯一来源**：`backend/backfill/engine.py` 的 `load_settings` 默认 `pushCategory` 改为空串、`save_settings` 原样保存允许留空、`settings_view` 返回原值；补档自己的推送仍在空值时回落 `DEFAULT_CATEGORY`（`SceneBackfill`）。补档设置落盘固定为 `plugin-data/stashDiscover/backfill/settings.json`（注释 `data/settings.json` 歧义改正）；新增用例验证默认空值/保存往返，以及即使磁盘存在 `plugin-data/SceneBackfill/settings.json` 也不读取。
+- **发现页「找资源」共用分类**：`find-dialog.ts::pushResult` 并行读取插件设置与 `fetchBackfillSettings()`，把 `pushCategory.trim()` 作为 `downloaderCategory` 发送；为空或读取失败发送空串（保留旧无分类行为）；`backfill_*` 后端分发不检查 `enableDiscoverPage`，发现页关闭后仍可读到值（新增 Python 用例覆盖）。
+- 验证：biome format / lint / format:check / typecheck / build 通过；前端 378 单测、ruff、Python 95 单测全绿；部署 9999 后实机 GraphQL 调用确认保存 `movies` 写入 `E:\stashAPP\plugin-data\stashDiscover\backfill\settings.json`、`pushCategory` 读回与清空正常，`E:\stashAPP\plugin-data\SceneBackfill\settings.json` 未被修改；无头 Chrome mock 实测「找资源」推送 1 带 `downloaderCategory="movies"`、配置清空后推送 2 为空串；`verify-backfill-ui.mjs` 32 项全 PASS，无控制台异常。施工清单 `docs/dev/downloader-category-unify-1220.md`。
+
 ### 第八十七轮：补档工具行与子 tab 宽屏同行
 
 - **结构**：`paint()` 头部改 `.ssd-dp-headrow.ssd-bf-headrow`；`renderSubs(head)` / `renderDownloads(head)` 将 `listBar(...)` 直接 append 到头部（原放在内容面板顶部），`renderHistory(head)` 筛选段改用 `listBar(seg)` 挂到头部且宽屏下 `.sb-listbar-meta:has(> .sb-seg)` 去掉外层底框避免双框；错误 / 加载态只渲染子 tab 行。

@@ -47,10 +47,6 @@ settings:
     displayName: "Downloader Password / RPC Secret"
     description: "qBittorrent password, or a qB 5.2+ API key (qbt_...) which ignores the username. Motrix: desktop --rpc-secret or Server 2.4+ Web login key."
     type: STRING
-  downloaderCategory:
-    displayName: "Downloader Category"
-    description: "qBittorrent only. Category for pushed torrents, e.g. movies. Empty = none. The connection test checks it exists."
-    type: STRING
   savePath:
     displayName: "Downloader Save Path"
     description: "Backfill: save path passed to the downloader when pushing. Leave empty for /downloads."

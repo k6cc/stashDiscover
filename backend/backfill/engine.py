@@ -238,7 +238,7 @@ def load_settings(ctx):
     out = {
         "whisparrProfile": "",
         "pushTags": [],
-        "pushCategory": DEFAULT_CATEGORY,
+        "pushCategory": "",
         "pushTagsOn": False,
     }
     try:
@@ -250,7 +250,7 @@ def load_settings(ctx):
         return out
     out["whisparrProfile"] = str(d.get("whisparrProfile") or "").strip()
     out["pushTags"] = push_tags(d.get("pushTags"))
-    out["pushCategory"] = str(d.get("pushCategory") or "").strip() or DEFAULT_CATEGORY
+    out["pushCategory"] = str(d.get("pushCategory") or "").strip()
     out["pushTagsOn"] = _as_bool(d.get("pushTagsOn"))
     return out
 
@@ -264,8 +264,8 @@ def save_settings(ctx, patch):
     if "pushTagsOn" in patch:
         cur["pushTagsOn"] = _as_bool(patch.get("pushTagsOn"))
     if "pushCategory" in patch:
-        # 留空 = 回到出厂分类，不让用户把任务推进「无分类」
-        cur["pushCategory"] = str(patch.get("pushCategory") or "").strip() or DEFAULT_CATEGORY
+        # 原样保存：空值表示「未设置分类」——补档推送时回落默认分类，发现页找资源保持无分类
+        cur["pushCategory"] = str(patch.get("pushCategory") or "").strip()
     path = settings_path(ctx)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -1888,7 +1888,7 @@ def _drop_tag(qb, sid):
 
 
 def settings_view(cfg, local=None):
-    local = local or {"whisparrProfile": "", "pushTags": [], "pushCategory": DEFAULT_CATEGORY}
+    local = local or {"whisparrProfile": "", "pushTags": [], "pushCategory": ""}
     return {
         "pipeline": pipeline_kind(cfg),
         "indexer": indexer_kind(cfg),
@@ -1902,7 +1902,7 @@ def settings_view(cfg, local=None):
         "whisparrStashRoot": _settings_str(cfg, "whisparrStashRoot"),
         "whisparrProfile": local.get("whisparrProfile") or "",
         "pushTags": ", ".join(local.get("pushTags") or []),
-        "pushCategory": local.get("pushCategory") or DEFAULT_CATEGORY,
+        "pushCategory": local.get("pushCategory") or "",
         "pushTagsOn": bool(local.get("pushTagsOn")),
         "savePath": _settings_str(cfg, "savePath"),
         "stashPath": _settings_str(cfg, "stashPath"),
@@ -7539,7 +7539,7 @@ def do_settings(ctx):
 
 
 def do_settings_update(ctx):
-    """保存插件设置：只动 data/settings.json，不碰 config.yml。
+    """保存插件设置：只动 backfill/settings.json，不碰 config.yml。
 
     两种入参：单键 `{key, value}`（旧口径，仍可用），或批量
     `{values: {pushCategory: "x", pushTags: "a, b", pushTagsOn: true}}`——

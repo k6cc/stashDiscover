@@ -6,6 +6,7 @@
  * 搜索栏 32 高、来源标签贴在输入框右侧、结果是一整块反色面板（行间只留分隔线）。
  */
 
+import { fetchBackfillSettings } from "../../api/backfill";
 import {
   pushDownload,
   type SearchArgs,
@@ -129,7 +130,11 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
     button: HTMLButtonElement,
     rowStatus: HTMLElement,
   ): Promise<void> {
-    const settings = await readSettings();
+    const [settings, backfill] = await Promise.all([
+      readSettings(),
+      fetchBackfillSettings().catch(() => null),
+    ]);
+    const category = String(backfill?.pushCategory ?? "").trim();
     if (settings.downloaderUrl.trim() === "") {
       rowStatus.textContent = tc("下载器未配置", "Downloader not configured");
       return;
@@ -143,7 +148,7 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
         downloaderUrl: settings.downloaderUrl,
         downloaderUsername: settings.downloaderUsername,
         downloaderPassword: settings.downloaderPassword,
-        downloaderCategory: settings.downloaderCategory,
+        downloaderCategory: category,
         magnet: result.magnet,
         link: result.link,
       });
