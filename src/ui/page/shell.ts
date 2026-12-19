@@ -385,6 +385,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   // 片单写进新源（state.host 已被改掉，`??` 也不会纠正），还会挡住新源这一轮取数。
   let dataEpoch = 0;
   const loadEpoch = new Map<DatasetKey, number>();
+  /** 每次 loadDataset 的唯一运行号：超时收尾后迟到的旧请求不能清理/覆盖新请求 */
+  let loadRunSeq = 0;
+  const loadRun = new Map<DatasetKey, number>();
   /** 在途的数据集请求（缓存先出后，后台刷新仍算在途，避免重复发起） */
   const inFlight = new Set<DatasetKey>();
   /** 首屏渲染前从持久缓存预填的数据集（后续仍需做一次校验 / 后台刷新） */
@@ -2522,8 +2525,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
 
   function overviewBusyModules(): Set<OverviewModule> {
+    // 只有尚未出数的加载态（state.loading）与手动刷新才转圈/压暗；
+    // 陈旧缓存先出后的 SWR 后台刷新不算忙碌（原版 syncBusyMarks 同口径），
+    // 否则缓存命中时模块会一直转圈、已显示的卡片被 .is-busy 压暗发黑。
     const keys = new Set<DatasetKey>(state.loading);
-    for (const key of inFlight) keys.add(key);
     if (state.refreshing) {
       for (const key of ["latest", "trending", "performers", "studios"] as const) keys.add(key);
     }
@@ -2730,17 +2735,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (cachePreApplied) bootHydrated.delete(key);
     if (!force && !cachePreApplied && isLoaded(key)) return;
     const myEpoch = dataEpoch;
+    const myRun = ++loadRunSeq;
     loadEpoch.set(key, myEpoch);
+    loadRun.set(key, myRun);
     inFlight.add(key);
     let cacheShown = false;
     let networkOk = false;
+    let timedOut = false;
 
     if (cachePreApplied && prehit !== undefined) {
       cacheShown = true;
       // 首屏已经用持久缓存画过：新鲜源站数据直接跳过源站请求与重绘；
       // latest / studios 走本机镜像，仍要校验一次，但全程不出现加载占位。
       if (prehit.fresh && key !== "latest" && key !== "studios") {
-        if (loadEpoch.get(key) === myEpoch) {
+        if (loadRun.get(key) === myRun) {
+          loadRun.delete(key);
           loadEpoch.delete(key);
           inFlight.delete(key);
         }
@@ -2749,7 +2758,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     } else if (!force && requestCacheKey !== null) {
       const cache = await getViewCache();
       if (myEpoch !== dataEpoch) {
-        if (loadEpoch.get(key) === myEpoch) {
+        if (loadRun.get(key) === myRun) {
+          loadRun.delete(key);
           loadEpoch.delete(key);
           inFlight.delete(key);
         }
@@ -2758,7 +2768,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (cache !== null) {
         const hit = await cache.read<unknown>(requestCacheKey);
         if (myEpoch !== dataEpoch) {
-          if (loadEpoch.get(key) === myEpoch) {
+          if (loadRun.get(key) === myRun) {
+            loadRun.delete(key);
             loadEpoch.delete(key);
             inFlight.delete(key);
           }
@@ -2769,7 +2780,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           cacheShown = true;
           afterDataset(key);
           if (hit.fresh && key !== "latest" && key !== "studios") {
-            if (loadEpoch.get(key) === myEpoch) {
+            if (loadRun.get(key) === myRun) {
+              loadRun.delete(key);
               loadEpoch.delete(key);
               inFlight.delete(key);
             }
@@ -2779,26 +2791,34 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
     }
 
-    if (!cacheShown) {
-      state.loading.add(key);
-      // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头永远停在「加载中」
-      const watchMs = isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS;
-      watchdog.arm("data:" + key, watchMs, (waited) => {
-        if (loadEpoch.get(key) !== myEpoch || !state.loading.has(key)) return;
-        state.loading.delete(key);
+    if (!cacheShown) state.loading.add(key);
+    // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头/模块永远停在加载态。
+    // 缓存先出后的后台刷新同样要收尾，否则 inFlight 会把后续同名请求一直挡在门外。
+    const watchMs = isTpdbHost(state.host) ? TPDB_WATCH_MS : BOOT_WATCH_MS;
+    watchdog.arm("data:" + key, watchMs, (waited) => {
+      if (loadRun.get(key) !== myRun || myEpoch !== dataEpoch) return;
+      timedOut = true;
+      loadRun.delete(key);
+      loadEpoch.delete(key);
+      inFlight.delete(key);
+      state.loading.delete(key);
+      if (!cacheShown) {
         state.errors[key] = tc(
           "数据源 " + Math.round(waited / 1000) + " 秒内没有响应",
           "The source did not answer within " + Math.round(waited / 1000) + "s",
         );
         afterDataset(key);
-      });
-    }
+      } else {
+        // 陈旧缓存已经展示：保留画面，只收掉忙碌态；不重建模块避免封面重新解码
+        renderHeaderAndToolbar();
+      }
+    });
     delete state.errors[key];
     renderHeaderAndToolbar();
     try {
       if (key === "latest") {
         const local = await data.mirror.load(state.host);
-        if (myEpoch !== dataEpoch) return;
+        if (myEpoch !== dataEpoch || timedOut) return;
         if (local !== null) {
           state.latest = {
             items: local.items,
@@ -2815,7 +2835,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         networkOk = true;
       } else if (key === "trending") {
         const result = await data.trending(state.host, genderOptions());
-        if (myEpoch !== dataEpoch) return;
+        if (myEpoch !== dataEpoch || timedOut) return;
         state.trending = result;
         state.degraded.trending = result.degraded;
         writeDatasetCache(key, requestCacheKey, result);
@@ -2826,14 +2846,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ...genderOptions(),
           ...(dateAfter === undefined ? {} : { dateAfter }),
         });
-        if (myEpoch !== dataEpoch) return;
+        if (myEpoch !== dataEpoch || timedOut) return;
         state.popular = result;
         state.degraded.popular = result.degraded;
         writeDatasetCache(key, requestCacheKey, result);
         networkOk = true;
       } else if (key === "performers") {
         const result = await data.performers(state.host, { genders: state.genders });
-        if (myEpoch !== dataEpoch) return;
+        if (myEpoch !== dataEpoch || timedOut) return;
         state.performers = result;
         state.degraded.performers = result.degraded;
         writeDatasetCache(key, requestCacheKey, result);
@@ -2843,21 +2863,23 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           windowDays: state.lookbackDays,
           genders: state.genders,
         });
-        if (myEpoch !== dataEpoch) return;
+        if (myEpoch !== dataEpoch || timedOut) return;
         state.studios = result;
         writeDatasetCache(key, requestCacheKey, result);
         networkOk = true;
       }
     } catch (error) {
-      // 陈旧缓存已经展示时，后台刷新失败不清掉画面，也不把模块打成错误框
-      if (myEpoch === dataEpoch && !cacheShown) {
+      // 陈旧缓存已经展示时，后台刷新失败不清掉画面，也不把模块打成错误框；
+      // 已经超时收尾过的旧请求不再回写错误。
+      if (!timedOut && myEpoch === dataEpoch && !cacheShown) {
         state.errors[key] = error instanceof AppError ? error.message : describeError(error);
       }
     } finally {
-      watchdog.disarm("data:" + key);
-      if (loadEpoch.get(key) === myEpoch) {
+      if (loadRun.get(key) === myRun) {
+        loadRun.delete(key);
         loadEpoch.delete(key);
         inFlight.delete(key);
+        watchdog.disarm("data:" + key);
         state.loading.delete(key);
         if (!cacheShown || networkOk) afterDataset(key);
         else renderHeaderAndToolbar();
@@ -4231,6 +4253,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     // 同时清空在途标记，让新源这一轮不必等旧请求跑完。
     dataEpoch += 1;
     loadEpoch.clear();
+    loadRun.clear();
     inFlight.clear();
     bootHydrated.clear();
     state.loading.clear();

@@ -375,7 +375,7 @@ items
 - 行数默认：`actors 1 / latest 2 / trending 1 / preview 1 / studios 1 / performers 1`。
 - 刷新首屏：启动最早阶段预填持久缓存（见 §4.3），各模块直接用缓存内容渲染，不显示「正在取数…」等加载占位；随后在后台静默校验/刷新，命中新鲜期不请求源站。
 - 模块标题图标按原版色相着色，变量 `--ssd-mod-c` 与主 tab 同一套色并混入 `--ssd-tx1b` 自适应深浅主题：`actors` 粉 `#f472b6`、`latest` 绿 `#34d399`、`trending` 橙 `#fb923c`、`preview` 蓝 `#60a5fa`、`studios` 青 `#22d3ee`、`performers` 紫 `#a78bfa`（均按 78% 混色）。
-- 模块刷新态：模块依赖的数据集正在加载 / 后台刷新，或整页刷新中时，模块带 `.is-busy`：原图标淡出，同位置显示模块色的发散条纹旋转圈（`repeating-conic-gradient` + 环形 mask，0.8s 旋转），模块内容降为半透明（0.5）；数据落地后自动恢复。`prefers-reduced-motion` 下停用旋转动画。
+- 模块刷新态：仅当模块依赖的数据集处于「尚无数据的加载态」（`state.loading`），或手动刷新（`state.refreshing`）时，模块带 `.is-busy`：原图标淡出，同位置显示模块色的发散条纹旋转圈（`repeating-conic-gradient` + 环形 mask，0.8s 旋转），模块内容降为半透明（0.5）。陈旧缓存先出后的 SWR 后台刷新不标忙碌（与原版 `syncBusyMarks` 一致），避免缓存命中时模块常驻转圈、卡片被压暗发黑；后台刷新超时也会清理 `inFlight` 并保留旧画面，迟到响应丢弃。`prefers-reduced-motion` 下停用旋转动画。
 - 排序：总览工具栏的排序下拉可用，选择写入全局 `sort` 偏好（原版同口径）；选「未读场景」时最新发布按 `follow3` 三档排，工作室新发布先从全量筛未读再排序、按工作室上限截断，即将发布未读优先且档内仍按档期升序。
 - 未读红框按模块区分：最新发布默认只标关注演员未读，选「未读场景」时标所有未读；即将发布仅在开启「预告也计入统计」后标关注演员未读，否则不标且点开不写已读；工作室新发布标所有未读；热门不标红框且点开不写已读。
 
@@ -612,6 +612,7 @@ items
 - 样式必须覆盖：默认、Sticky 与其余四套主题、340–480 窄屏。
 - 窄屏（≤760px / ≤480px）布局：页面两侧内边距 6px / `max(4px, env(safe-area-inset-*))`；≤480 卡片档位直接映射列数 3 / 2 / 1（`data-csize=0/1/2`，排除忽略页 `.ssd-dp-iggrid`）；关注分组网格用 `--ssd-grid-pad`（桌面 14 / 窄屏 6）负 margin 贴齐分组卡内沿；外部演员弹窗窄屏 overlay 4 / body 8 / head `8px 36px 8px 8px` / close `top:8px; right:10px`，弹窗内网格 `column-gap:6px; row-gap:10px`。
 - 卡片三档（`data-csize`）：小档正文走窄卡压缩（标题 12px/1.3/1 行、简介 11px/1.35/2 行、日期 11px、计数 10px、分隔线 4px、`.card-section` padding `6px 6px 0`）；标准档保持原生；大档封面浮层/徽章放大（工作室 12px、时长 14px、自定义徽章 12px，内缩 8px），正文仍为原生；窄屏封面浮层整体按档位下移为 9 / 9.5 / 10.5px，贴边/gap 3px、徽章 padding `0 4px`。卡片简介统一 `white-space: normal` 折叠源站文本里的 `\n` / `\n\n`，避免 clamp 把空白行算入行数导致省略号独占一行或简介与图标间多出空行。场景网格 `.ssd-card-grid` 使用 `align-items: stretch`，同一行卡片等高；卡片 `hr` 恢复原生 `margin-top: auto`（底边距 5px），桌面标准/大档标题块预留两行（`min-height: 2lh`），使简介到图标间距稳定为 20px、同行日期/简介/图标对齐。
+- 页面纵向间距按原版三档复刻：`.ssd-dp-page` gap 桌面 `1.1rem`（14px 根字号下 15.4px）/ `≤768px` 10px / `≤720px` 8px；`.ssd-dp-headrow` 与独立 `.ssd-dp-subhead` gap + margin 桌面 `12px / 4px 0 12px`、`≤768px` `10px / 2px 0 10px`、`≤720px` `8px / 2px 0 8px`；独立 `.ssd-dp-subtabs` 下边距 14 / 10 / 8px，嵌在 headrow 内归 0；`.ssd-dp-toolbar` gap 桌面 `0.6rem` / `≤720px` 8px。总览模块 flex gap `0.6rem`、模块下边距 `2.1rem`（末块 0），`.ssd-dp-duo` 下边距 `2.1rem`、内部模块 0、`≤900px` 堆叠 row-gap `2.1rem`；最新/热门/演员/工作室视图改回块级流，避免父级 flex gap 与 headrow 下边距叠加；补档 `.ssd-bf` gap 归 0，子 tab 到内容间距统一走 headrow 12/10/8px。
 - `svg { margin: 0 }` 在五个根容器上统一清零，避免 FontAwesome 运行时写内联 `margin`。
 
 ## 17. 双语与文案

@@ -15,6 +15,13 @@
   border-radius: 9px;
 }
 
+/* 原版 ≤720 工具栏内间距收一档 */
+@media (max-width: 720px) {
+  .ssd-dp-toolbar {
+    gap: 8px;
+  }
+}
+
 .ssd-dp-searchwrap {
   position: relative;
   display: flex;

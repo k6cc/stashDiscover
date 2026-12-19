@@ -29,7 +29,8 @@
 .ssd-bf {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  /* 子 tab 所在 .ssd-dp-headrow 自带 12/10/8 下边距，这里不再叠加 gap */
+  gap: 0;
   color: var(--bf-tx);
 }
 

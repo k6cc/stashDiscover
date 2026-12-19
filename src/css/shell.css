@@ -153,9 +153,15 @@
 /* ─── 子 tab（已发布 / 预告、场景 / 演员）：同一套分段胶囊 ────────────────
    桌面上按内容宽（原版 headrow 里 90px 一颗），窄屏才等分铺开。 */
 
+/* 原版独立子 tab 自带下边距（14 / 10 / 8）；嵌在标题行里时由 headrow 统管 */
 .ssd-dp-tabs.ssd-dp-subtabs {
   display: flex;
   width: fit-content;
+  margin-bottom: 14px;
+}
+
+.ssd-dp-headrow > .ssd-dp-tabs,
+.ssd-dp-subhead > .ssd-dp-tabs {
   margin-bottom: 0;
 }
 
@@ -164,13 +170,14 @@
   justify-content: center;
 }
 
-/* 子 tab 行：左侧子 tab（+ 时间范围），右侧「共 N 部」与页码，下边距 12px */
+/* 子 tab 行：左侧子 tab（+ 时间范围），右侧「共 N 部」与页码。
+   原版分档：桌面 margin 4/12 + gap 12；≤768 margin 2/10 + gap 10；≤720 margin 2/8 + gap 8 */
 .ssd-dp-headrow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-bottom: 12px;
+  margin: 4px 0 12px;
 }
 
 .ssd-dp-headrow .ssd-pager {
@@ -182,6 +189,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+  margin: 4px 0 12px;
+}
+
+/* 热门把 subhead 嵌进 pagedScenes 的 headrow：外层已有 margin，内层不再叠加 */
+.ssd-dp-headrow > .ssd-dp-subhead {
+  margin: 0;
 }
 
 /* ─── 内容 / 空态 ──────────────────────────────────────────────────────── */
@@ -205,11 +218,69 @@
   color: var(--ssd-tx2);
 }
 
+/* 原版页面纵向间距三档：桌面 1.1rem / ≤768 10px / ≤720 8px */
+@media (max-width: 768px) {
+  .ssd-dp-page {
+    gap: 10px;
+  }
+
+  .ssd-dp-tabs.ssd-dp-subtabs {
+    margin-bottom: 10px;
+  }
+
+  .ssd-dp-headrow > .ssd-dp-tabs,
+  .ssd-dp-subhead > .ssd-dp-tabs {
+    margin-bottom: 0;
+  }
+
+  .ssd-dp-headrow {
+    gap: 10px;
+    margin: 2px 0 10px;
+  }
+
+  .ssd-dp-subhead {
+    gap: 10px;
+    margin: 2px 0 10px;
+  }
+
+  .ssd-dp-headrow > .ssd-dp-subhead {
+    margin: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .ssd-dp-page {
+    gap: 8px;
+  }
+
+  .ssd-dp-tabs.ssd-dp-subtabs {
+    margin-bottom: 8px;
+  }
+
+  .ssd-dp-headrow > .ssd-dp-tabs,
+  .ssd-dp-subhead > .ssd-dp-tabs {
+    margin-bottom: 0;
+  }
+
+  .ssd-dp-headrow {
+    gap: 8px;
+    margin: 2px 0 8px;
+  }
+
+  .ssd-dp-subhead {
+    gap: 8px;
+    margin: 2px 0 8px;
+  }
+
+  .ssd-dp-headrow > .ssd-dp-subhead {
+    margin: 0;
+  }
+}
+
 /* ─── 窄屏：tab 条铺满，四列等宽；更窄时收起图标 ─────────────────────── */
 
 @media (max-width: 760px) {
   .ssd-dp-page {
-    gap: 8px;
     padding-left: 6px;
     padding-right: 6px;
   }
@@ -238,15 +309,6 @@
 
   .ssd-dp-subtabs .ssd-dp-tab {
     flex: 1 1 0;
-  }
-
-  .ssd-dp-headrow,
-  .ssd-dp-subhead {
-    gap: 8px;
-  }
-
-  .ssd-dp-headrow {
-    margin-bottom: 8px;
   }
 }
 

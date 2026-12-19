@@ -7,6 +7,16 @@
   gap: 1.1rem;
 }
 
+/* 最新 / 热门 / 演员 / 工作室：原版内容区是块级流，子 tab 行自带 12/10/8 下边距；
+   flex gap 会再叠 1.1rem，这里改回块布局避免双倍间距。
+   关注页仍保留 flex gap（它靠 followbar + 演员分组排列）。 */
+.ssd-view-latest,
+.ssd-view-trending,
+.ssd-view-performers,
+.ssd-view-studios {
+  display: block;
+}
+
 /* ─── 模块标题行 ───────────────────────────────────────────────────────── */
 
 /* 模块标题行：原版 15/650 标题 + 图标 + 12px 次要说明 + 右侧主色「查看更多 →」 */
@@ -145,10 +155,20 @@
 
 /* ─── 总览模块 ─────────────────────────────────────────────────────────── */
 
+/* 原版内容区是块级流：模块之间靠自身 2.1rem 下边距，而不是父级 flex gap */
+.ssd-view-overview {
+  display: block;
+}
+
 .ssd-overview-module {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0.6rem;
+  margin-bottom: 2.1rem;
+}
+
+.ssd-overview-module:last-child {
+  margin-bottom: 0;
 }
 
 .ssd-overview-module .ssd-studio-group {
@@ -160,6 +180,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1.1rem;
+  margin-bottom: 2.1rem;
+}
+
+.ssd-dp-duo > .ssd-overview-module {
+  margin-bottom: 0;
 }
 
 /* 半宽列里的卡片网格封顶 265，避免大档卡片退成一张巨型单卡（原版同口径）；
@@ -173,6 +198,7 @@
 @media (max-width: 900px) {
   .ssd-dp-duo {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 2.1rem;
   }
 }
 

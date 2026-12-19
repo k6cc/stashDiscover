@@ -596,6 +596,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **tab 栏折中**：桌面一级 tab 栏 50→44px、tab 40→34px、字号 14.5→13.5px、图标 18→16px、内边距 16→14px；选中态保持 700；761–840px 收为字号 13px、图标 15px、内边距 11px、gap 0.35rem，768 宽度带长补档计数仍单行；宽屏补档胶囊高 34px。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/1024/768 最新页 24 卡简介到图标间距均为 20px、同行高度 spread=0、图标底边一致、标题 min-height 42px；总览 17 卡同理；390 窄屏保持 13px 间距与紧凑 tab；小档 title min-height 不生效；施工清单 `docs/dev/card-gap-tab-compromise-1219.md`。
 
+### 第六十九轮：热门模块常驻转圈/发黑修复 + 原版间距分档复刻
+
+- **热门模块常驻转圈/黑卡**：`overviewBusyModules()` 不再把缓存 SWR 后台刷新的 `inFlight` 算作忙碌，只认 `state.loading` 与手动 `state.refreshing`（对齐原版 `syncBusyMarks`）；`loadDataset()` 为缓存先出的后台刷新也挂看门狗，超时清理 `inFlight`/`loadEpoch`/`state.loading` 并保留旧画面，用 `timedOut` 丢弃迟到响应，避免模块永久 `.is-busy` 转圈且内容被 0.5 不透明度压黑。
+- **原版间距分档**：`.ssd-dp-page` gap 桌面 `1.1rem` / `≤768px` 10px / `≤720px` 8px；`.ssd-dp-headrow` 与独立 `.ssd-dp-subhead` 恢复 `4/12`、`2/10`、`2/8` 三档 gap+margin；独立 `.ssd-dp-subtabs` 恢复 14/10/8 下边距（headrow 内归 0）；工具栏 `≤720px` gap 8px；总览模块 gap `0.6rem`、模块/duo 下边距 `2.1rem`、`≤900px` duo row-gap `2.1rem`；最新/热门/演员/工作室改块级流、补档 `.ssd-bf` gap 归 0，消除 flex gap 与 headrow 下边距叠加。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280/768/720/390 实测 page gap 15.4/10/8/8px，最新与补档 headrow 下边距 12/10/8/8px 且子 tab 到内容同值，总览模块下边距 29.4px、模块内 gap 8.4px、duo row-gap 29.4px（≤900）；CDP 构造 24h 陈旧 trending 缓存并暂停源请求：模块 `is-busy=false`、内容 opacity 1、缓存卡正常显示；施工清单 `docs/dev/trending-busy-spacing-tiers-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。
