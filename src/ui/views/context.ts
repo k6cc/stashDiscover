@@ -2,7 +2,7 @@
  * 视图渲染上下文：外壳把「数据 + 交互」打包给各视图，视图只画、不改状态。
  * 每个数据集都可能独立失败（`errors`）或还在路上（`loading`）。
  */
-import type { DatasetKey } from "../../domain/datasets";
+import type { DatasetKey, OverviewModule } from "../../domain/datasets";
 import type { CardSize, SortKey, ViewMode } from "../../domain/list";
 import type { CoStarGroup, PerformerSceneGroup, PerformerTab } from "../../domain/performers";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
@@ -156,6 +156,8 @@ export interface ViewContext {
   degraded: DegradedFlags;
   errors: Partial<Record<DatasetKey, string>>;
   loading: ReadonlySet<DatasetKey>;
+  /** 总览当前正在加载/后台刷新的模块：标题图标换成旋转圈、内容降半透明 */
+  busyModules: ReadonlySet<OverviewModule>;
 
   /** 热门视图的子 tab：近期 / 累计 */
   trendingTab: "recent" | "popular";

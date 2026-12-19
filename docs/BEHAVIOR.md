@@ -374,6 +374,8 @@ items
 - 并排打开时：两块强制相邻、行数一致；上移/下移整对一起动。
 - 行数默认：`actors 1 / latest 2 / trending 1 / preview 1 / studios 1 / performers 1`。
 - 刷新首屏：启动最早阶段预填持久缓存（见 §4.3），各模块直接用缓存内容渲染，不显示「正在取数…」等加载占位；随后在后台静默校验/刷新，命中新鲜期不请求源站。
+- 模块标题图标按原版色相着色，变量 `--ssd-mod-c` 与主 tab 同一套色并混入 `--ssd-tx1b` 自适应深浅主题：`actors` 粉 `#f472b6`、`latest` 绿 `#34d399`、`trending` 橙 `#fb923c`、`preview` 蓝 `#60a5fa`、`studios` 青 `#22d3ee`、`performers` 紫 `#a78bfa`（均按 78% 混色）。
+- 模块刷新态：模块依赖的数据集正在加载 / 后台刷新，或整页刷新中时，模块带 `.is-busy`：原图标淡出，同位置显示模块色的发散条纹旋转圈（`repeating-conic-gradient` + 环形 mask，0.8s 旋转），模块内容降为半透明（0.5）；数据落地后自动恢复。`prefers-reduced-motion` 下停用旋转动画。
 
 ### 9.2 最新
 

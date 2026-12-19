@@ -550,6 +550,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **启动效率**：`loadDataset` 对预填键区分新鲜态（源站数据集新鲜则跳过请求与重绘；latest/studios 仍校验本机数据但不显示加载占位）；`data.sources()` / `readSettings()` 与 `syncSharedPrefs()` 并行，`loadFollow()` 与 `bootstrapRead()` 并行；boot 末尾只局部刷新 chrome/页头，总览不再整页重建；换源时清理预填状态并更新提示。
 - 验证：typecheck / format / 353 前端单测 / build 全绿；9999 实机连续刷新总览多次采样，模块出现即全部有缓存内容，无加载占位，且刷新后 0 条 javstash 源站请求；施工清单 `docs/dev/tabbar-height-cache-first-paint-1218.md`。
 
+### 第六十二轮：总览模块标题图标配色 + 刷新旋转态
+
+- **图标配色**：`views.css` 为 `.ssd-overview-module[data-mod]` 定义 `--ssd-mod-c`（与原版一致的六组色相，混入 `--ssd-tx1b` 适配主题），`.ssd-sec-ico` 改吃该变量。
+- **刷新旋转态**：新增 `.ssd-overview-module.is-busy` 样式——标题 `::before` 用 `repeating-conic-gradient` + 环形 mask 画模块色发散条纹旋转圈，原图标淡出、内容降半透明，`prefers-reduced-motion` 下不转；`ViewContext.busyModules` 由 `shell.ts` 按 `state.loading` / `inFlight` / `state.refreshing` 汇总各模块依赖数据集，`renderOverviewModule` 与 `syncOverviewBusy()` 同步类名，数据落地后自动恢复。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机检查六模块图标 computed color 为各自模块色、刷新中带 `is-busy` 且伪元素 `ssd-mod-spin` 生效、落地后恢复；施工清单 `docs/dev/overview-module-icon-busy-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。

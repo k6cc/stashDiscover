@@ -19,6 +19,7 @@
 }
 
 .ssd-sec-title {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -33,13 +34,91 @@
   flex: none;
   width: 15px;
   height: 15px;
-  color: var(--ssd-hi);
+  color: var(--ssd-mod-c, var(--ssd-hi));
+  transition: opacity 0.18s;
 }
 
 .ssd-sec-ico svg {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* 总览模块标题图标配色：与一级 tab 同一套色相；原图标和刷新旋转圈共用 --ssd-mod-c */
+.ssd-overview-module[data-mod="actors"] {
+  --ssd-mod-c: color-mix(in srgb, #f472b6 78%, var(--ssd-tx1b));
+}
+
+.ssd-overview-module[data-mod="latest"] {
+  --ssd-mod-c: color-mix(in srgb, #34d399 78%, var(--ssd-tx1b));
+}
+
+.ssd-overview-module[data-mod="trending"] {
+  --ssd-mod-c: color-mix(in srgb, #fb923c 78%, var(--ssd-tx1b));
+}
+
+.ssd-overview-module[data-mod="preview"] {
+  --ssd-mod-c: color-mix(in srgb, #60a5fa 78%, var(--ssd-tx1b));
+}
+
+.ssd-overview-module[data-mod="studios"] {
+  --ssd-mod-c: color-mix(in srgb, #22d3ee 78%, var(--ssd-tx1b));
+}
+
+.ssd-overview-module[data-mod="performers"] {
+  --ssd-mod-c: color-mix(in srgb, #a78bfa 78%, var(--ssd-tx1b));
+}
+
+/* 模块刷新中：原图标淡出，同位置换成模块色发散条纹旋转圈（原版同款，无额外图标资源） */
+.ssd-sec-title::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1em;
+  height: 1em;
+  margin-top: -0.5em;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: repeating-conic-gradient(
+    from 0deg,
+    var(--ssd-mod-c, var(--ssd-hi)) 0deg 8deg,
+    color-mix(in srgb, var(--ssd-mod-c, var(--ssd-hi)) 30%, transparent) 10deg 22deg,
+    transparent 24deg 30deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent 58%, #000 59%);
+  mask: radial-gradient(farthest-side, transparent 58%, #000 59%);
+  transition: opacity 0.18s;
+}
+
+.ssd-overview-module.is-busy .ssd-sec-title::before {
+  opacity: 1;
+  animation: ssd-mod-spin 0.8s linear infinite;
+}
+
+.ssd-overview-module.is-busy .ssd-sec-title .ssd-sec-ico {
+  opacity: 0;
+}
+
+@keyframes ssd-mod-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ssd-overview-module > .ssd-overview-body {
+  transition: opacity 0.2s;
+}
+
+.ssd-overview-module.is-busy > .ssd-overview-body {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssd-overview-module.is-busy .ssd-sec-title::before {
+    animation: none;
+  }
 }
 
 .ssd-sec-count {

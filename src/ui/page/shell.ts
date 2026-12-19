@@ -1403,6 +1403,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       degraded: state.degraded,
       errors: state.errors,
       loading: state.loading,
+      busyModules: overviewBusyModules(),
       trendingTab: state.trendingTab,
       latestTab: state.latestTab,
       popRange: state.popRange,
@@ -2498,6 +2499,41 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     studios: ["studios"],
   };
 
+  /** 总览模块依赖的数据集：任一份在加载 / 后台刷新中，该模块图标就转圈 */
+  const OVERVIEW_MODULE_DATASETS: Record<OverviewModule, readonly DatasetKey[]> = {
+    actors: ["latest"],
+    latest: ["latest"],
+    trending: ["trending"],
+    preview: ["latest"],
+    studios: ["studios"],
+    performers: ["performers"],
+  };
+
+  function overviewBusyModules(): Set<OverviewModule> {
+    const keys = new Set<DatasetKey>(state.loading);
+    for (const key of inFlight) keys.add(key);
+    if (state.refreshing) {
+      for (const key of ["latest", "trending", "performers", "studios"] as const) keys.add(key);
+    }
+    const busy = new Set<OverviewModule>();
+    for (const id of Object.keys(OVERVIEW_MODULE_DATASETS) as OverviewModule[]) {
+      if (OVERVIEW_MODULE_DATASETS[id].some((key) => keys.has(key))) busy.add(id);
+    }
+    return busy;
+  }
+
+  function syncOverviewBusy(): void {
+    if (state.view !== "overview" || state.drill !== null) return;
+    const wrap = content.querySelector<HTMLElement>(".ssd-view-overview");
+    if (wrap === null) return;
+    const busy = overviewBusyModules();
+    for (const section of wrap.querySelectorAll<HTMLElement>(".ssd-overview-module[data-mod]")) {
+      const id = section.dataset.mod as OverviewModule | undefined;
+      if (id === undefined) continue;
+      section.classList.toggle("is-busy", busy.has(id));
+    }
+  }
+
   /** 就地替换总览里受某几份数据集影响的模块；返回 false = 当前 DOM 不能局部刷新 */
   function refreshOverviewModules(keys: readonly DatasetKey[]): boolean {
     if (state.view !== "overview" || state.drill !== null) return false;
@@ -2932,6 +2968,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           }
         : {}),
     });
+    syncOverviewBusy();
   }
 
   // ── 渲染 ────────────────────────────────────────────────────────────────

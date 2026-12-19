@@ -426,6 +426,7 @@ const BLOCKS: Record<OverviewModule, (ctx: ViewContext) => HTMLElement> = {
 export function renderOverviewModule(id: OverviewModule, ctx: ViewContext): HTMLElement {
   const section = BLOCKS[id](ctx);
   section.dataset.mod = id;
+  section.classList.toggle("is-busy", ctx.busyModules.has(id));
   return section;
 }
 
