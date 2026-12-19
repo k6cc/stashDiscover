@@ -244,9 +244,13 @@
   -webkit-line-clamp: 2;
 }
 
+/* 原生 .TruncatedText 带 white-space:pre-line，源站简介里的 \n / \n\n 会变成
+   强制换行和空行；行数 clamp 会把空白行算进去，导致省略号单独占一行、简介
+   与下方图标之间多出空行。卡片简介按普通段落折叠换行，省略号留在末行末尾。 */
 .ssd-scene-card .scene-card__description {
   display: -webkit-box;
   overflow: hidden;
+  white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }

@@ -569,6 +569,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **窄屏**：`mobile.css` 正文块补齐原版标题行高 1.3 / margin-bottom 2px 与 `.card-section` padding；封面浮层按 `data-csize` 下移为 9 / 9.5 / 10.5px，工作室/时长/徽章容器贴边与 gap 3px、徽章 padding `0 4px`、工作室 line-height 1.1。
 - 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 1280 桌面逐档 computed：小档正文 12/11/11 + 徽章 10.5、标准 17.5/14/14 + 10.5、大档浮层徽章 12/12/14（8px）；390 移动端三档徽章/工作室/时长 9/9.5/10.5（3px、padding `0 4px`），正文统一 12/11/11 且 section padding 6px；施工清单 `docs/dev/card-csize-typography-badges-1219.md`。
 
+### 第六十五轮：卡片简介折叠源换行，消除空行与独占省略号
+
+- **根因**：原生 `.TruncatedText` 带 `white-space: pre-line`，源站简介里的 `\n` / `\n\n` 被保留为强制换行与空行；行数 clamp 把空白行也计入行盒，导致省略号随空白行落到单独一行、简介与下方图标之间多出一行空白。
+- **修复**：`card.css` 给 `.ssd-scene-card .scene-card__description` 补 `white-space: normal`，简介按普通段落连续排版，`-webkit-line-clamp` 将省略号稳定留在最后一行末尾。
+- 验证：typecheck / format / 354 前端单测 / build 全绿；9999 实机 390 与 1280 各 8 张卡中 4 张含换行，`white-space` 均为 `normal`，字符行间无空白行（`badCount=0`）；施工清单 `docs/dev/card-desc-newline-ellipsis-1219.md`。
+
 ### 实机验证记录（摘要）
 
 - TPDB 热门页：无子 tab、无累计热度、19 张卡。
