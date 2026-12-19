@@ -660,6 +660,17 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **初始化按钮**：「初始化插件？」弹窗「初始化」按钮改为红底 `#c0392b` 白字（`.ssd-dp-btn-danger`）。
 - 验证：lint / format:check / typecheck / build / 370 前端单测全绿；9999 实机 1280/390 验证：文案、角标 margin-top 6px、两个弹窗说明在框外且与完成按钮同一行、初始化按钮 computed `rgb(192,57,43)` / `rgb(255,255,255)`、无横向溢出；性别真机跨设备：本地镜像改成 MALE 后启动被服务端默认值覆盖，点选 MALE 后 `meta-gender.json` rev 3→4 写入，第二套独立 Chrome profile 打开设置页读到三项；测试后恢复默认偏好（rev 5/7）并把 searchPerHour 恢复 60。施工清单 `docs/dev/settings-gender-copy-dialog-1219.md`。
 
+### 第七十八轮：软底按钮、网络状态侧项耗时与后台更新轮次、宽屏即时生效
+
+- **软底按钮**：`actionButton` 增加 `soft` → `.ssd-set-btn.is-soft`（accent 13% 半透明底 + 38% 描边，hover 20%，非实心）；设置页「从收藏导入关注」「恢复默认布局」均改用软底。
+- **网络状态**：
+  - `NetworkStats.side` 新增 `server` / `followPoll` 最近耗时；`network-status.ts` 在模块图例末尾追加 `.ssd-net-legend-divider` 虚线，再列「服务端」「关注轮询」两行（仅 ms，失败红标，不参与 `networkModuleShares` 百分比与横条）；仅有侧项时也显示图例。
+  - `runPluginOp` 计时调 `recordServerOperation`，把本轮内所有插件服务端操作耗时累加到活动轮次 `serverMs`，落盘时同步 `side.server`；`follow-poll.ts` 真正轮询（匹配源后）记录起止调 `recordNetworkSide("followPoll", ...)`，早退不覆盖。
+  - `ensureDatasets()` 的所有后台数据集加载与 `onPollUpdate` 的 latest 重读包成 `background: true` 轮次（`beginNetworkRound({ background })` / `finishBackgroundRound`），全命中缓存不落盘；后台轮次进入 `rounds`，因此「近 7 次刷新总耗时」折线图与「本次耗时（最近一次刷新）」都计入后台更新耗时，折线点悬停带「后台更新」。
+  - 网络状态 hint 更新为「耗时取最近一次加载；服务端 / 关注轮询单列，不计入占比；丢包=失败请求占比，抖动=相邻刷新耗时差均值。 最慢：xxx（ms）」。
+- **宽屏布局修正**：`renderChrome` 的 `is-wide` 不再排除 settings，设置页切开关即刻改变页头 / tab 栏 / 刷新按钮宽度（设置内容 `.ssd-set` 仍 860 居中）；删除 `syncWideBleed` 负边距与 `--ssd-wide-bleed-*`，保留父容器 `.main.container-fluid` 原生约 15px 左右留白（不再完全贴到视口边），仅去掉页面自身 1600 max-width 与左右 padding。
+- 验证：新增 3 项网络单测（合计 373 项全绿）；lint / format:check / typecheck / build 通过；9999 实机 1280 实测：两按钮 `is-soft` 背景 `color(... / 0.13)` 半透明、图例顺序 latest/trending/分隔线/服务端120ms/关注轮询888ms失败、模块占比仍 25%/75%、最近一次刷新与图表最新点 700ms（后台更新轮次）、真实打开总览录得 `background:true` 轮次（5944ms，3 任务，serverMs 340ms）且 `side.server.ms=340`、设置页切宽屏后 tab 栏左移 / 刷新按钮右移到 15px 原生留白边且设置内容仍 860 居中，无控制台异常。施工清单 `docs/dev/settings-wide-polish-network-1219b.md`。
+
 ### 第七十七轮：界面模块重排、宽屏布局、文案与网络说明简化
 
 - **弹窗文案**：「总览与列表上限」footer 说明删后半句 →「上限只作用于总览、最新与工作室列表。」；「总览模块」删后半句 →「关闭的模块不参与总览渲染。」；「初始化插件？」副标题改「会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。」（英文同步）。

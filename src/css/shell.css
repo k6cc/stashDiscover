@@ -23,8 +23,6 @@
 .ssd-dp-page.is-wide {
   max-width: none;
   margin: 0;
-  margin-right: calc(-1 * var(--ssd-wide-bleed-right, 15px));
-  margin-left: calc(-1 * var(--ssd-wide-bleed-left, 15px));
   padding-right: 0;
   padding-left: 0;
 }

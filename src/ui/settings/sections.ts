@@ -226,6 +226,7 @@ function appendGeneralRows(box: HTMLElement, ctx: ViewContext): void {
     actionButton({
       label: tc("从收藏导入关注", "Import follows from favorites"),
       icon: ICONS.follow,
+      soft: true,
       onClick: () => ctx.onImportFollow(),
     }),
   );
@@ -881,6 +882,7 @@ function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
     ),
     actionButton({
       label: tc("恢复默认布局", "Reset default layout"),
+      soft: true,
       onClick: () => ctx.onSettings({ resetUiLayout: true }),
     }),
   );

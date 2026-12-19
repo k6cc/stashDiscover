@@ -308,6 +308,8 @@ export interface ActionButtonOptions {
   onClick: () => void;
   primary?: boolean;
   danger?: boolean;
+  /** 半透明底非实心按钮 */
+  soft?: boolean;
   title?: string;
 }
 
@@ -316,7 +318,8 @@ export function actionButton(options: ActionButtonOptions): HTMLButtonElement {
     "button",
     "ssd-set-btn" +
       (options.primary === true ? " is-primary" : "") +
-      (options.danger === true ? " is-danger" : ""),
+      (options.danger === true ? " is-danger" : "") +
+      (options.soft === true ? " is-soft" : ""),
     (options.icon ?? "") + `<span>${options.label}</span>`,
   );
   button.type = "button";

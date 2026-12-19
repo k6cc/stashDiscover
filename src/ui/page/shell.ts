@@ -120,6 +120,7 @@ import {
   beginNetworkRound,
   cancelNetworkRound,
   claimNetworkRoundTask,
+  finishBackgroundRound,
   finishNetworkRoundMirror,
   type NetworkRoundToken,
   recordNetworkModule,
@@ -399,16 +400,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   syncStickTop();
   window.addEventListener("resize", syncStickTop);
-  // 宽屏布局需要把父容器（Stash `.main.container-fluid`）的左右内边距负向吃掉，才能真正贴到视口边
-  const syncWideBleed = (): void => {
-    const parent = host.parentElement;
-    if (parent === null) return;
-    const cs = getComputedStyle(parent);
-    host.style.setProperty("--ssd-wide-bleed-left", `${parseFloat(cs.paddingLeft) || 0}px`);
-    host.style.setProperty("--ssd-wide-bleed-right", `${parseFloat(cs.paddingRight) || 0}px`);
-  };
-  syncWideBleed();
-  window.addEventListener("resize", syncWideBleed);
   const prefs = prefsNow();
   const restored = takeReturn(sessionStore(), location.pathname + location.search);
   const restoredView =
@@ -3083,11 +3074,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   function ensureDatasets(): void {
+    const round = beginNetworkRound({ background: true });
+    const loads: Promise<void>[] = [];
     for (const key of loadKeys()) {
       if (bootHydrated.has(key) || (!isLoaded(key) && !state.loading.has(key))) {
-        void loadDataset(key);
+        loads.push(loadDataset(key, false, round));
       }
     }
+    void Promise.allSettled(loads).finally(() => finishBackgroundRound(round));
   }
 
   async function loadPerformerScenes(drill: Extract<Drill, { kind: "performer" }>): Promise<void> {
@@ -4094,7 +4088,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const selecting = picker.isOn();
     selbar.hidden = !selecting;
     host.classList.toggle("is-selecting", selecting);
-    host.classList.toggle("is-wide", state.wideLayout && state.view !== "settings");
+    host.classList.toggle("is-wide", state.wideLayout);
     toolbar.el.hidden = state.view === "ignored" || state.view === "settings";
     if (!selecting) {
       if (selectedPerfs.size > 0) selectedPerfs.clear();
@@ -4537,10 +4531,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const genAt = Number(detail?.genAt ?? 0);
     if (!Number.isFinite(genAt) || genAt <= state.pollGenAt) return;
     state.pollGenAt = genAt;
-    void loadDataset("latest", true).then(() => {
-      rebuildFollow(true);
-      render();
-    });
+    const round = beginNetworkRound({ background: true });
+    void loadDataset("latest", true, round)
+      .then(() => {
+        rebuildFollow(true);
+        render();
+      })
+      .finally(() => finishBackgroundRound(round));
   };
   window.addEventListener(POLL_EVENT, onPollUpdate);
 

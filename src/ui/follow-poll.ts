@@ -14,6 +14,7 @@ import { normalizeLookbackDays } from "../domain/settings-prefs";
 import { groupFollowedScenes, totalUnread } from "../domain/unread";
 import { loadFollow } from "../store/follow";
 import { ignoreKey, isPerformerIgnored, isSceneIgnored } from "../store/ignore";
+import { recordNetworkSide } from "../store/network-stats";
 import { readPagePrefs } from "../store/page-prefs";
 import { readPollState, writePollState } from "../store/poll";
 import { bootstrapRead, isRead } from "../store/read";
@@ -96,6 +97,7 @@ async function run(options: FollowPollOptions): Promise<number> {
     wanted === "" ? sources[0] : sources.find((source) => source.endpoint.toLowerCase() === wanted);
   const box = matched;
   if (box === undefined) return readCachedUnread();
+  const pollStartedAt = performance.now();
 
   const today = todayIso();
   const windowDays = normalizeLookbackDays(prefs.lookbackDays);
@@ -146,8 +148,10 @@ async function run(options: FollowPollOptions): Promise<number> {
     writePollState(nextPollState(state, box.host, dataset.generatedAt));
     // 计算期间发现页可能刚挂上：交给页面发布，别用这里的源口径覆盖它
     if (!pageActive) publishUnread(n);
+    recordNetworkSide("followPoll", Math.max(0, performance.now() - pollStartedAt), true);
     return n;
   } catch (error) {
+    recordNetworkSide("followPoll", Math.max(0, performance.now() - pollStartedAt), false);
     warn("关注轮询失败:", error);
     return readCachedUnread();
   }

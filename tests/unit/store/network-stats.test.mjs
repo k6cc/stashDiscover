@@ -5,12 +5,15 @@ import {
   beginNetworkRound,
   cancelNetworkRound,
   claimNetworkRoundTask,
+  finishBackgroundRound,
   finishNetworkRoundMirror,
   NETWORK_ROUND_LIMIT,
   networkModuleShares,
   normalizeNetworkStats,
   readNetworkStats,
   recordNetworkModule,
+  recordNetworkSide,
+  recordServerOperation,
   summarizeNetworkStats,
 } from "../../../src/store/network-stats";
 
@@ -127,6 +130,58 @@ describe("刷新轮次采样", () => {
       finishNetworkRoundMirror(token, 100, true);
       finishTask("trending", 100, true);
       expect(readNetworkStats().rounds).toHaveLength(0);
+    });
+  });
+
+  it("后台更新轮次：任务完成后落盘并带 background 标记；无真实请求不记", () => {
+    withMemoryStorage(() => {
+      const empty = beginNetworkRound({ background: true });
+      finishBackgroundRound(empty);
+      expect(readNetworkStats().rounds).toHaveLength(0);
+
+      const token = beginNetworkRound({ background: true });
+      const finishTask = claimNetworkRoundTask(token);
+      finishBackgroundRound(token);
+      expect(readNetworkStats().rounds).toHaveLength(0);
+      finishTask("trending", 120, true);
+      const rounds = readNetworkStats().rounds;
+      expect(rounds).toHaveLength(1);
+      expect(rounds[0]).toMatchObject({
+        background: true,
+        requests: 1,
+        modules: { trending: { ms: 120, ok: true } },
+      });
+    });
+  });
+
+  it("服务端操作耗时累加到当前轮并同步到 side.server；侧项不计入模块占比", () => {
+    withMemoryStorage(() => {
+      const token = beginNetworkRound();
+      recordServerOperation(40, true);
+      recordServerOperation(30, false);
+      const finishTask = claimNetworkRoundTask(token);
+      finishNetworkRoundMirror(token, 100, true);
+      recordNetworkModule("trending", 90, true);
+      finishTask("trending", 90, true);
+      const stats = readNetworkStats();
+      expect(stats.rounds[0].serverMs).toBe(70);
+      expect(stats.side.server).toMatchObject({ ms: 70, ok: false });
+      const shares = networkModuleShares(stats);
+      expect(shares.map((item) => item.key)).toEqual(["latest", "trending"]);
+      expect(shares[0].pct).toBeCloseTo((100 / 190) * 100, 5);
+    });
+  });
+
+  it("关注轮询耗时单独记录，可归一化读回", () => {
+    withMemoryStorage(() => {
+      recordNetworkSide("followPoll", 321.6, true);
+      const stats = readNetworkStats();
+      expect(stats.side.followPoll).toMatchObject({ ms: 322, ok: true });
+      const normalized = normalizeNetworkStats({
+        side: { followPoll: { ms: 99, ok: false, at: 5 }, nope: { ms: 1 } },
+      });
+      expect(normalized.side.followPoll).toEqual({ ms: 99, ok: false, at: 5 });
+      expect(normalized.side.nope).toBeUndefined();
     });
   });
 });

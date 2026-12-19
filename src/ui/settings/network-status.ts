@@ -8,6 +8,8 @@ import {
   NETWORK_MODULE_KEYS,
   type NetworkModuleShare,
   type NetworkRound,
+  type NetworkSideKey,
+  type NetworkSideTiming,
   networkModuleShares,
   readNetworkStats,
   summarizeNetworkStats,
@@ -21,6 +23,13 @@ const MODULE_META: Record<DatasetKey, { zh: string; en: string; color: string }>
   popular: { zh: "累计热门", en: "Popular", color: "#f472b6" },
   performers: { zh: "发现演员", en: "Performers", color: "#a78bfa" },
   studios: { zh: "工作室", en: "Studios", color: "#22d3ee" },
+};
+
+const SIDE_KEYS: readonly NetworkSideKey[] = ["server", "followPoll"];
+
+const SIDE_META: Record<NetworkSideKey, { zh: string; en: string; color: string }> = {
+  server: { zh: "服务端", en: "Server", color: "#60a5fa" },
+  followPoll: { zh: "关注轮询", en: "Follow poll", color: "#fbbf24" },
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -75,8 +84,12 @@ function renderEmpty(text: string): HTMLElement {
   return el("div", "ssd-net-empty", text);
 }
 
-function renderBar(shares: readonly NetworkModuleShare[]): HTMLElement {
+function renderBar(
+  shares: readonly NetworkModuleShare[],
+  side: Partial<Record<NetworkSideKey, NetworkSideTiming>> = {},
+): HTMLElement {
   const wrap = el("div", "ssd-net-bars");
+  const sideItems = SIDE_KEYS.filter((key) => side[key] !== undefined);
   if (shares.length === 0) {
     wrap.appendChild(
       renderEmpty(
@@ -86,25 +99,30 @@ function renderBar(shares: readonly NetworkModuleShare[]): HTMLElement {
         ),
       ),
     );
-    return wrap;
+  } else {
+    const bar = el("div", "ssd-net-bar");
+    bar.dataset.testid = "net-bar";
+    bar.setAttribute(
+      "aria-label",
+      tc("各模块最近一次加载耗时占比", "Share of latest module load times"),
+    );
+    for (const share of shares) {
+      const meta = MODULE_META[share.key];
+      const label = moduleLabel(share.key);
+      const seg = el("span", "ssd-net-seg" + (share.ok ? "" : " is-bad"));
+      seg.dataset.key = share.key;
+      seg.style.width = `${share.weight * 100}%`;
+      seg.style.background = share.ok ? meta.color : "var(--ssd-danger)";
+      seg.title = `${label}: ${fmtMs(share.ms)} (${fmtPct(share.pct)})${share.ok ? "" : tc(" · 失败", " · failed")}`;
+      bar.appendChild(seg);
+    }
+    wrap.appendChild(bar);
   }
-  const bar = el("div", "ssd-net-bar");
-  bar.dataset.testid = "net-bar";
-  bar.setAttribute(
-    "aria-label",
-    tc("各模块最近一次加载耗时占比", "Share of latest module load times"),
-  );
+
   const legend = el("div", "ssd-net-legend");
   for (const share of shares) {
     const meta = MODULE_META[share.key];
     const label = moduleLabel(share.key);
-    const seg = el("span", "ssd-net-seg" + (share.ok ? "" : " is-bad"));
-    seg.dataset.key = share.key;
-    seg.style.width = `${share.weight * 100}%`;
-    seg.style.background = share.ok ? meta.color : "var(--ssd-danger)";
-    seg.title = `${label}: ${fmtMs(share.ms)} (${fmtPct(share.pct)})${share.ok ? "" : tc(" · 失败", " · failed")}`;
-    bar.appendChild(seg);
-
     const row = el("div", "ssd-net-legend-item" + (share.ok ? "" : " is-bad"));
     row.dataset.key = share.key;
     const dot = el("span", "ssd-net-dot");
@@ -120,7 +138,35 @@ function renderBar(shares: readonly NetworkModuleShare[]): HTMLElement {
     }
     legend.appendChild(row);
   }
-  wrap.append(bar, legend);
+
+  // 服务端 / 关注轮询：间隔线隔开，只显示耗时，不参与上面的占比与横条
+  if (sideItems.length > 0) {
+    const divider = el("div", "ssd-net-legend-divider");
+    divider.dataset.testid = "net-legend-divider";
+    legend.appendChild(divider);
+    for (const key of sideItems) {
+      const timing = side[key];
+      if (timing === undefined) continue;
+      const meta = SIDE_META[key];
+      const label = tc(meta.zh, meta.en);
+      const row = el("div", "ssd-net-legend-item is-side" + (timing.ok ? "" : " is-bad"));
+      row.dataset.key = key;
+      const dot = el("span", "ssd-net-dot");
+      dot.style.background = timing.ok ? meta.color : "var(--ssd-danger)";
+      const name = el("span", "ssd-net-legend-name");
+      name.textContent = label;
+      const value = el("span", "ssd-net-legend-val");
+      value.textContent = fmtMs(timing.ms);
+      row.append(dot, name, value);
+      if (!timing.ok) {
+        const fail = el("span", "ssd-net-fail", tc("失败", "failed"));
+        row.appendChild(fail);
+      }
+      legend.appendChild(row);
+    }
+  }
+
+  if (legend.childElementCount > 0) wrap.appendChild(legend);
   return wrap;
 }
 
@@ -222,8 +268,8 @@ function renderTrendChart(rounds: readonly NetworkRound[]): HTMLElement {
         });
         const title = svgEl("title");
         title.textContent = `${fmtClock(point.round.at)} · ${fmtMs(point.round.totalMs)}${
-          point.round.ok ? "" : tc(" · 有失败", " · failed")
-        }`;
+          point.round.background === true ? tc(" · 后台更新", " · background") : ""
+        }${point.round.ok ? "" : tc(" · 有失败", " · failed")}`;
         dot.appendChild(title);
         svg.appendChild(dot);
       }
@@ -323,7 +369,7 @@ export function networkStatusBox(): HTMLElement {
       ? tc("尚无记录", "No data")
       : tc(`最近 ${latestModule.length} 个模块`, `Last ${latestModule.length} modules`);
   barHead.append(barTitle, barBadge);
-  barPanel.append(barHead, renderBar(shares));
+  barPanel.append(barHead, renderBar(shares, stats.side));
 
   const trendPanel = el("section", "ssd-net-panel");
   const trendHead = el("div", "ssd-net-panel-head");
@@ -351,8 +397,8 @@ export function networkStatusBox(): HTMLElement {
   box.appendChild(
     hint(
       tc(
-        "耗时取最近一次加载；丢包=失败请求占比，抖动=相邻刷新耗时差均值。",
-        "Times = latest load; loss = failed request share; jitter = mean Δ between refreshes.",
+        "耗时取最近一次加载；服务端 / 关注轮询单列，不计入占比；丢包=失败请求占比，抖动=相邻刷新耗时差均值。",
+        "Times = latest load; Server / Follow poll are listed separately and excluded from the share; loss = failed request share; jitter = mean Δ between refreshes.",
       ) + (slowText === "" ? "" : " " + slowText),
     ),
   );
