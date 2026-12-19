@@ -675,6 +675,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第八十七轮：补档工具行与子 tab 宽屏同行
+
+- **结构**：`paint()` 头部改 `.ssd-dp-headrow.ssd-bf-headrow`；`renderSubs(head)` / `renderDownloads(head)` 将 `listBar(...)` 直接 append 到头部（原放在内容面板顶部），`renderHistory(head)` 筛选段改用 `listBar(seg)` 挂到头部且宽屏下 `.sb-listbar-meta:has(> .sb-seg)` 去掉外层底框避免双框；错误 / 加载态只渲染子 tab 行。
+- **样式**：宽屏 `.ssd-dp-headrow.ssd-bf-headrow` 不换行、底部间距 14px，直接子级 `.sb-listbar` `flex:1` 占满余宽且 `margin-bottom:0`——子 tab 在左，左工具紧跟子 tab 右侧（间距 12px），右按钮组贴右对齐；≤760px 恢复换行，工具行 `flex:1 1 100%` 独立占满一行，沿用窄屏单底框；工具行与内容区间距由头部 14px 控制。
+- 验证：format / lint / format:check / typecheck / build 通过、378 前端单测全绿；部署 9999 后无头 Chrome mock 实测（订阅 / 下载 / 记录三子 tab 同行几何：中心线差 ≤2px、左间距 12px、右贴齐、与内容间距 14px、记录分段无双重边框；390 窄屏工具行换行占满、单底框、无横向溢出；既有弹窗 / 多选断言全 PASS）；截图 `E:\Temp\inline-subs.png` / `inline-downloads.png` / `inline-history.png` 目检通过。施工清单 `docs/dev/backfill-toolbar-inline-1220.md`。
+
 ### 第八十六轮：补档自动化状态药丸化、卡片弹窗移植与设置项合并
 
 - **自动化状态药丸化**：订阅页三个只读状态由 28×28 深底方块改为药丸形（`height:26px`、`padding:0 9px`、`gap:5px`、`border-radius:999px`），结构改为 `.sb-auto-dot` 圆点在前 + `.sb-auto-ico` 语义图标在后，仍无文字、纯 CSS tooltip 悬停显示名称且悬停不变色；未开启由深色 `--bf-sink` 改为 10% 中性灰半透明底（`color-mix(in srgb, var(--bf-tx3) 10%, transparent)` + 70% 边线），开启保持绿色 12% 底。

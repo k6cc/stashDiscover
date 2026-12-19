@@ -993,6 +993,43 @@
   display: none;
 }
 
+/* 记录筛选段自带边框底色，宽屏不再套一层左组底框 */
+.ssd-bf .sb-listbar--wide > .sb-listbar-meta:has(> .sb-seg) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+}
+
+/* 宽屏：工具行与子 tab 同行，左工具紧跟子 tab 右侧，右侧按钮靠右 */
+.ssd-dp-headrow.ssd-bf-headrow {
+  flex-wrap: nowrap;
+  margin-bottom: 14px;
+}
+
+.ssd-dp-headrow.ssd-bf-headrow > .ssd-dp-tabs {
+  flex: 0 0 auto;
+}
+
+.ssd-dp-headrow.ssd-bf-headrow > .sb-listbar {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+/* 窄屏：子 tab 一行，工具行另起一行占满（单底框） */
+@media (max-width: 760px) {
+  .ssd-dp-headrow.ssd-bf-headrow {
+    flex-wrap: wrap;
+  }
+
+  .ssd-dp-headrow.ssd-bf-headrow > .sb-listbar {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+
 /* 窄屏：左右底框合并成一个底框，子组不再单独描边 */
 @media (max-width: 760px) {
   .ssd-bf .sb-listbar--wide {

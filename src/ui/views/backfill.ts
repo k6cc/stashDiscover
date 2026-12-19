@@ -965,7 +965,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
   });
 }
 
-function renderSubs(): HTMLElement {
+function renderSubs(barHost: HTMLElement): HTMLElement {
   const wrap = el("div", "ssd-bf-panel");
   const filtered = filterScenesByQuery(state.scenes, state.query);
   const groups = groupSubscriptions(filtered);
@@ -986,7 +986,7 @@ function renderSubs(): HTMLElement {
   auto.appendChild(
     autoFlag(tc("自动入库", "Auto import"), state.control.autoImport === true, ICONS.download),
   );
-  wrap.appendChild(
+  barHost.appendChild(
     listBar(auto, [
       btn("+ " + tc("导入", "Import"), "primary", () => {
         void openImportDialog();
@@ -2202,7 +2202,7 @@ function downloadRow(
   });
 }
 
-function renderDownloads(): HTMLElement {
+function renderDownloads(barHost: HTMLElement): HTMLElement {
   const wrap = el("div", "ssd-bf-panel");
   const sceneById: Record<string, BackfillScene> = {};
   for (const scene of state.scenes) sceneById[scene.id] = scene;
@@ -2292,7 +2292,7 @@ function renderDownloads(): HTMLElement {
       !anyMissing,
     ),
   );
-  wrap.appendChild(listBar(conn, bulkActions));
+  barHost.appendChild(listBar(conn, bulkActions));
 
   const total = rows.length;
   if (total === 0) {
@@ -2442,10 +2442,9 @@ function historyRow(entry: BackfillHistoryEntry): HTMLElement {
   });
 }
 
-function renderHistory(): HTMLElement {
+function renderHistory(barHost: HTMLElement): HTMLElement {
   const wrap = el("div", "ssd-bf-panel");
   const counts = historyCounts(state.history);
-  const bar = el("div", "sb-listbar");
   const seg = el("div", "sb-seg");
   const segments: [string, "all" | "linked" | "deleted", string, number][] = [
     ["all", "all", tc("全部", "All"), counts.all],
@@ -2466,8 +2465,7 @@ function renderHistory(): HTMLElement {
     });
     seg.appendChild(b);
   }
-  bar.appendChild(seg);
-  wrap.appendChild(bar);
+  barHost.appendChild(listBar(seg));
 
   const filtered = filterHistory(state.history, state.historyKind, state.query);
   if (filtered.length === 0) {
@@ -2657,7 +2655,7 @@ function paint(): void {
   if (host === null) return;
   host.replaceChildren();
 
-  const head = el("div", "ssd-dp-headrow");
+  const head = el("div", "ssd-dp-headrow ssd-bf-headrow");
   const subGroups = groupSubscriptions(state.scenes);
   const subTotal = subGroups.push.length + subGroups.judge.length + subGroups.seek.length;
   let dlTotal = 0;
@@ -2678,9 +2676,8 @@ function paint(): void {
       { subs: subTotal, downloads: dlTotal, history: linkedTotal },
     ),
   );
-  host.appendChild(head);
-
   if (state.error !== "") {
+    host.appendChild(head);
     const err = el("div", "sb-empty sb-err");
     err.textContent = tc("读取失败：", "Load failed: ") + state.error;
     const retryWrap = el("div", "ssd-bf-more");
@@ -2694,12 +2691,17 @@ function paint(): void {
     return;
   }
   if (state.loading) {
+    host.appendChild(head);
     const loading = el("div", "ssd-bf-empty");
     loading.textContent = tc("正在读取…", "Loading…");
     host.appendChild(loading);
     return;
   }
-  if (state.tab === "subs") host.appendChild(renderSubs());
-  else if (state.tab === "downloads") host.appendChild(renderDownloads());
-  else host.appendChild(renderHistory());
+  const panel =
+    state.tab === "subs"
+      ? renderSubs(head)
+      : state.tab === "downloads"
+        ? renderDownloads(head)
+        : renderHistory(head);
+  host.append(head, panel);
 }
