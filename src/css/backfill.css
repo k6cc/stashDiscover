@@ -775,13 +775,13 @@
 }
 
 .ssd-bf .sb-auto-flag {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  font-size: 11.5px;
-  font-weight: 500;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   color: var(--bf-tx3);
   background: var(--bf-sink);
   border: 1px solid var(--bf-line);
@@ -790,24 +790,74 @@
   user-select: none;
 }
 
+/* 仅展示状态：悬停不变色 */
+.ssd-bf .sb-auto-flag:hover {
+  color: var(--bf-tx3);
+  background: var(--bf-sink);
+  border-color: var(--bf-line);
+}
+
 .ssd-bf .sb-auto-flag.is-on {
   color: var(--bf-gr);
   border-color: color-mix(in srgb, var(--bf-gr) 42%, var(--bf-line));
   background: color-mix(in srgb, var(--bf-gr) 9%, transparent);
 }
 
-.ssd-bf .sb-auto-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--bf-tx3);
-  opacity: 0.45;
+.ssd-bf .sb-auto-flag.is-on:hover {
+  color: var(--bf-gr);
+  border-color: color-mix(in srgb, var(--bf-gr) 42%, var(--bf-line));
+  background: color-mix(in srgb, var(--bf-gr) 9%, transparent);
 }
 
-.ssd-bf .sb-auto-flag.is-on .sb-auto-dot {
-  background: var(--bf-gr);
+.ssd-bf .sb-auto-flag .sb-auto-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+}
+
+.ssd-bf .sb-auto-flag .sb-auto-ico svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 悬停提示文字（纯 CSS，无原生 title 双提示） */
+.ssd-bf .sb-auto-flag[data-tip]::after,
+.ssd-dp-capgroup .ssd-dp-cap-grp[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  z-index: 40;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ssd-hi);
+  background: var(--ssd-bar);
+  border: 1px solid var(--ssd-deep);
+  border-radius: 6px;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, -3px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease,
+    visibility 0.12s;
+}
+
+.ssd-bf .sb-auto-flag[data-tip]:hover::after,
+.ssd-bf .sb-auto-flag[data-tip]:focus-visible::after,
+.ssd-dp-capgroup .ssd-dp-cap-grp[data-tip]:hover::after,
+.ssd-dp-capgroup .ssd-dp-cap-grp[data-tip]:focus-visible::after {
   opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
 }
 
 /* ── 多选勾选（补档卡片 / 列表行）────────────────────────────── */
@@ -1034,26 +1084,198 @@
   margin-bottom: 0.4rem;
 }
 
+.ssd-bf-dialog.ssd-bf-import-dialog {
+  width: min(800px, 94vw);
+}
+
 .ssd-bf-import-bar {
   display: flex;
-  gap: 0.4rem;
-  margin-bottom: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.ssd-bf-imp-all {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--bf-tx2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ssd-bf-imp-all input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--bf-or);
 }
 
 .ssd-bf-import-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  max-height: 50vh;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+  gap: 10px;
+  max-height: min(56vh, 520px);
   overflow: auto;
+  padding: 2px 4px 2px 2px;
 }
 
-.ssd-bf-import-row {
+.ssd-bf-imp-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bf-raise);
+  border: 1px solid var(--bf-line);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.ssd-bf-imp-card:hover {
+  border-color: color-mix(in srgb, var(--bf-or) 55%, var(--bf-line));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+.ssd-bf-imp-card.is-picked {
+  border-color: var(--bf-or);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bf-or) 40%, transparent);
+}
+
+.ssd-bf-imp-card.is-disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+
+.ssd-bf-imp-card.is-disabled:hover {
+  border-color: var(--bf-line);
+  box-shadow: none;
+}
+
+.ssd-bf-imp-cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--bf-sink), var(--bf-raise));
+}
+
+.ssd-bf-imp-cover img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ssd-bf-imp-ph {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  justify-content: center;
+  padding: 0 8px;
   font-size: 12px;
+  font-weight: 650;
+  color: var(--bf-tx3);
+  text-align: center;
+  overflow: hidden;
+}
+
+.ssd-bf-imp-check {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.ssd-bf-imp-check input {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--bf-or);
+  cursor: pointer;
+}
+
+.ssd-bf-imp-check input:disabled {
+  cursor: default;
+}
+
+.ssd-bf-imp-chip {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.ssd-bf-imp-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 9px 9px;
+}
+
+.ssd-bf-imp-code {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--bf-or);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ssd-bf-imp-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  min-height: 2.7em;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
   color: var(--bf-tx);
+}
+
+.ssd-bf-imp-meta,
+.ssd-bf-imp-cast {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--bf-tx3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 520px) {
+  .ssd-bf-import-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-height: 52vh;
+  }
 }
 
 .ssd-bf-confirm-title {
@@ -1371,19 +1593,19 @@
 }
 
 .ssd-dp-capgroup {
+  position: relative;
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   height: 34px;
-  padding: 0 12px;
+  padding: 0 4px;
   font-size: 12px;
   line-height: 1;
   color: var(--ssd-tx1b);
   background: var(--ssd-bar);
   border: 1px solid var(--ssd-deep);
   border-radius: 999px;
-  cursor: pointer;
   white-space: nowrap;
 }
 
@@ -1403,16 +1625,75 @@
 }
 
 .ssd-dp-cap-grp {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+
+.ssd-dp-cap-grp:hover {
+  color: var(--ssd-hi);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.ssd-dp-cap-grp:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
+}
+
+.ssd-dp-cap-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.ssd-dp-cap-ico svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ssd-dp-cap-n {
+  line-height: 1;
+}
+
+/* 最后一组在右侧贴边，提示框改为右对齐避免溢出视口 */
+.ssd-dp-capgroup .ssd-dp-cap-grp:last-of-type[data-tip]::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-3px);
+}
+
+.ssd-dp-capgroup .ssd-dp-cap-grp:last-of-type[data-tip]:hover::after,
+.ssd-dp-capgroup .ssd-dp-cap-grp:last-of-type[data-tip]:focus-visible::after {
+  transform: translateY(0);
 }
 
 .ssd-dp-cap-dot {
   width: 6px;
   height: 6px;
+  margin: 0 3px 0 1px;
   border-radius: 50%;
   background: var(--ssd-danger);
+  flex: none;
 }
 
 /* 窄屏档（≤760px）：tab 栏 4 列网格；补档 tab 正常占格，胶囊不给 */

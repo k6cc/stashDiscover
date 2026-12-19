@@ -675,6 +675,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第八十五轮：补档图标化、按钮简写与导入卡片
+
+- **胶囊图标化**：发现页补档胶囊三组由文字标签改为语义图标 + 数量（待推送上传 / 待判断眼睛 / 待搜索放大镜 / 下载中下载 / 已关联链接），悬停纯 CSS tooltip 显示文字；三组改为独立可点击 `button`，分别进入订阅 / 下载 / 记录子 tab（`views/backfill.ts` 导出 `openBackfillSubtab`）。图标表补 `search/upload/download/link/eye`。
+- **订阅自动化状态**：三个只读状态改成纯图标方形状态块（自动搜索 / 自动推送/自动加片 / 自动入库），悬停 tooltip 显示名称，未开启中性灰、开启绿色；不可点击且悬停不变色。
+- **按钮简写**：下载页右侧批量按钮「全部继续 / 全部暂停 / 移除任务丢失」→「启动 / 暂停 / 移除」（功能不变）；订阅多选「推送最佳/交给 Whisparr / 立即搜索 / 搁置」→「推送 / 搜索 / 删除」（行为不变），下载多选继续同步为「启动 / 暂停 / 移除」。
+- **导入弹窗卡片化**：`ssd-bf-import-dialog`（宽 800）改为带 16:9 封面卡片的响应式网格（≤520px 两列），右上已订阅角标/置灰禁用、左上勾选框、番号/两行标题/日期·工作室/演员；「全选」移入工具栏左侧，「导入选中 (N)」实时显示已选数量，刷新与提交流程不变。
+- 验证：format / lint / format:check / typecheck / build、前端 377 单测、ruff、Python 89 单测全绿；9999 部署后用 mock 无头 Chrome 实测 22 项全 PASS（胶囊三组图标/提示/点击切子 tab/记录清零、自动化纯图标悬停提示且不变色且关闭中性灰、订阅多选简写与行为、导入卡片封面/禁用/全选/提交/窄屏两列、下载三按钮简写与批量/多选动作、窄屏胶囊隐藏、无控制台异常）。施工清单 `docs/dev/backfill-ui-polish-1220b.md`。
+
 ### 第八十四轮：补档 UI 对齐原版 SceneBackfill
 
 - **一级 tab 与导航角标**：`VIEWS` 中「补档」移到「设置」左侧；补档 tab 后新增 `.ssd-dp-tab-n` 角标，按原版 `pickBadge` 优先级（`found > ready > active > doneInc(+) > pending`）与 `gr/bl/cy/ye` 色调显示非零数字，99 截断；`domain/backfill.ts` 新增 `pendingCapsule` / `pickBackfillBadge` / `backfillBadgeText` 并补单测 3 项。

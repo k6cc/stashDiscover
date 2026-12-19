@@ -227,6 +227,11 @@ export function backfillCanSelect(): boolean {
   return state.tab !== "history";
 }
 
+/** 外部（补档胶囊）直接切子 tab；已挂载时同步重绘 */
+export function openBackfillSubtab(tab: BackfillSubTab): void {
+  setTab(tab);
+}
+
 function setTab(tab: BackfillSubTab): void {
   if (state.tab === tab) return;
   if (viewOpts.selecting === true) viewOpts.onExitSelect?.();
@@ -328,14 +333,13 @@ function iconTextBtn(
   return b;
 }
 
-function autoFlag(label: string, on: boolean): HTMLElement {
+function autoFlag(label: string, on: boolean, icon: string): HTMLElement {
   const node = el("span", "sb-auto-flag" + (on ? " is-on" : ""));
   node.setAttribute("role", "status");
   node.setAttribute("aria-disabled", "true");
-  node.title = on
-    ? tc("已开启（自动运行中）", "On (running automatically)")
-    : tc("未开启（仅显示状态）", "Off (status only)");
-  node.append(el("span", "sb-auto-dot"), document.createTextNode(label));
+  node.setAttribute("aria-label", `${label}：${on ? tc("已开启", "On") : tc("未开启", "Off")}`);
+  node.dataset.tip = label;
+  node.append(iconSpan(icon, "sb-auto-ico"));
   return node;
 }
 
@@ -932,14 +936,19 @@ function renderSubs(): HTMLElement {
   const auto = el("div", "sb-auto-flags");
   const isWsp = state.pipeline === "whisparr";
   if (!isWsp)
-    auto.appendChild(autoFlag(tc("自动搜索", "Auto search"), state.control.autoSearch === true));
+    auto.appendChild(
+      autoFlag(tc("自动搜索", "Auto search"), state.control.autoSearch === true, ICONS.search),
+    );
   auto.appendChild(
     autoFlag(
       isWsp ? tc("自动加片", "Auto add") : tc("自动推送", "Auto push"),
       state.control.autoPush === true,
+      ICONS.upload,
     ),
   );
-  auto.appendChild(autoFlag(tc("自动入库", "Auto import"), state.control.autoImport === true));
+  auto.appendChild(
+    autoFlag(tc("自动入库", "Auto import"), state.control.autoImport === true, ICONS.download),
+  );
   wrap.appendChild(
     listBar(auto, [
       btn("+ " + tc("导入", "Import"), "primary", () => {
@@ -1001,7 +1010,6 @@ async function openImportDialog(): Promise<void> {
   status.textContent = tc("正在读取…", "Loading…");
   const selected = new Set<string>();
   let rows: ImportScanScene[] = [];
-  let allBox: HTMLInputElement | null = null;
 
   const submit = btn(tc("导入选中", "Import selected"), "primary", () => {
     if (selected.size === 0) return;
@@ -1013,52 +1021,112 @@ async function openImportDialog(): Promise<void> {
   });
   submit.disabled = true;
   const reload = btn(tc("刷新", "Refresh"), "", () => void load());
-  toolbar.append(submit, reload);
+  const allWrap = el("label", "ssd-bf-imp-all");
+  const allBox = document.createElement("input");
+  allBox.type = "checkbox";
+  allBox.disabled = true;
+  allWrap.append(allBox, document.createTextNode(tc("全选", "Select all")));
+  toolbar.append(allWrap, submit, reload);
   body.append(title, hint, toolbar, status, list);
 
-  const dialog = openDialog({ label: tc("导入", "Import"), className: "ssd-bf-dialog", body });
+  const dialog = openDialog({
+    label: tc("导入", "Import"),
+    className: "ssd-bf-dialog ssd-bf-import-dialog",
+    body,
+  });
+
+  const selectableRows = (): ImportScanScene[] => rows.filter((r) => r.subscribed !== true);
+
+  function updateBar(): void {
+    const selectable = selectableRows();
+    allBox.disabled = selectable.length === 0;
+    allBox.checked = selectable.length > 0 && selected.size === selectable.length;
+    allBox.indeterminate = selected.size > 0 && selected.size < selectable.length;
+    submit.disabled = selected.size === 0;
+    submit.textContent =
+      selected.size > 0
+        ? tc(`导入选中 (${selected.size})`, `Import selected (${selected.size})`)
+        : tc("导入选中", "Import selected");
+  }
+
+  allBox.addEventListener("change", () => {
+    selected.clear();
+    if (allBox.checked) for (const r of selectableRows()) selected.add(r.id);
+    paintRows();
+  });
 
   function paintRows(): void {
     list.replaceChildren();
     if (rows.length === 0) {
       status.textContent = tc("没有可导入的无文件场景。", "No metadata-only scenes to import.");
+      updateBar();
       return;
     }
-    const selectable = rows.filter((r) => r.subscribed !== true);
+    const selectable = selectableRows();
     status.textContent = tc(
       `共 ${rows.length} 条，可选 ${selectable.length} 条`,
       `${rows.length} rows, ${selectable.length} selectable`,
     );
-    allBox = document.createElement("input");
-    allBox.type = "checkbox";
-    allBox.checked = selectable.length > 0 && selected.size === selectable.length;
-    allBox.addEventListener("change", () => {
-      selected.clear();
-      if (allBox?.checked === true) for (const r of selectable) selected.add(r.id);
-      submit.disabled = selected.size === 0;
-      paintRows();
-    });
-    const allRow = el("label", "ssd-bf-import-row");
-    allRow.append(allBox, document.createTextNode(tc(" 全选", " Select all")));
-    list.appendChild(allRow);
     for (const row of rows) {
-      const line = el("label", "ssd-bf-import-row");
+      const disabled = row.subscribed === true;
+      const card = el(
+        "label",
+        "ssd-bf-imp-card" +
+          (disabled ? " is-disabled" : "") +
+          (selected.has(row.id) ? " is-picked" : ""),
+      );
+      const cover = el("div", "ssd-bf-imp-cover");
+      const ph = el("span", "ssd-bf-imp-ph");
+      ph.textContent = row.code || "—";
+      cover.appendChild(ph);
+      const shot = mediaUrl(row.shot);
+      if (shot !== "") {
+        const img = document.createElement("img");
+        img.src = shot;
+        img.alt = "";
+        img.loading = "lazy";
+        img.addEventListener("error", () => img.remove());
+        cover.appendChild(img);
+      }
+      const checkWrap = el("span", "ssd-bf-imp-check");
       const box = document.createElement("input");
       box.type = "checkbox";
-      box.disabled = row.subscribed === true;
+      box.disabled = disabled;
       box.checked = selected.has(row.id);
+      box.setAttribute("aria-label", [row.code, row.title].filter((x) => x).join(" · ") || row.id);
       box.addEventListener("change", () => {
         if (box.checked) selected.add(row.id);
         else selected.delete(row.id);
-        submit.disabled = selected.size === 0;
+        card.classList.toggle("is-picked", box.checked);
+        updateBar();
       });
-      const text = document.createElement("span");
-      text.textContent =
-        [row.code, row.title].filter((x) => x).join(" · ") +
-        (row.subscribed === true ? tc("（已订阅）", " (subscribed)") : "");
-      line.append(box, text);
-      list.appendChild(line);
+      checkWrap.appendChild(box);
+      cover.appendChild(checkWrap);
+      if (disabled) {
+        const chip = el("span", "ssd-bf-imp-chip");
+        chip.textContent = tc("已订阅", "Subscribed");
+        cover.appendChild(chip);
+      }
+      const info = el("div", "ssd-bf-imp-info");
+      const code = el("div", "ssd-bf-imp-code");
+      code.textContent = row.code || "—";
+      const name = el("div", "ssd-bf-imp-title");
+      name.textContent = row.title || "";
+      name.title = row.title || "";
+      const meta = el("div", "ssd-bf-imp-meta");
+      meta.textContent =
+        [row.date, row.studio].filter((x) => x).join(" · ") || tc("无元数据", "No metadata");
+      info.append(code, name, meta);
+      if (row.performers.length > 0) {
+        const cast = el("div", "ssd-bf-imp-cast");
+        cast.textContent = row.performers.join(" / ");
+        cast.title = cast.textContent;
+        info.append(cast);
+      }
+      card.append(cover, info);
+      list.appendChild(card);
     }
+    updateBar();
   }
 
   async function load(): Promise<void> {
@@ -1067,10 +1135,10 @@ async function openImportDialog(): Promise<void> {
       const out = await scanBackfillImport(1, 200);
       rows = out.scenes ?? [];
       selected.clear();
-      submit.disabled = true;
       paintRows();
     } catch (error) {
       status.textContent = tc("读取失败：", "Failed: ") + errText(error);
+      updateBar();
     }
   }
   void load();
@@ -1347,7 +1415,7 @@ function renderDownloads(): HTMLElement {
     bulkActions.push(
       iconTextBtn(
         ICONS.play,
-        tc("全部继续", "Resume all"),
+        tc("启动", "Start"),
         "primary",
         () => {
           void runAction(
@@ -1361,7 +1429,7 @@ function renderDownloads(): HTMLElement {
     bulkActions.push(
       iconTextBtn(
         ICONS.pause,
-        tc("全部暂停", "Pause all"),
+        tc("暂停", "Pause"),
         "",
         () => {
           void runAction(
@@ -1376,7 +1444,7 @@ function renderDownloads(): HTMLElement {
   bulkActions.push(
     iconTextBtn(
       ICONS.trash,
-      tc("移除任务丢失", "Remove lost"),
+      tc("移除", "Remove"),
       "danger",
       () => {
         void confirmDialog(
@@ -1642,7 +1710,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
     if (allMatched) {
       actions.push({
         key: "push",
-        label: isWsp ? tc("交给 Whisparr", "Send to Whisparr") : tc("推送最佳", "Push best"),
+        label: tc("推送", "Push"),
         icon: ICONS.check,
         variant: "primary",
         disabled: state.busy,
@@ -1659,7 +1727,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
     } else if (allOther && !isWsp) {
       actions.push({
         key: "search",
-        label: tc("立即搜索", "Search now"),
+        label: tc("搜索", "Search"),
         icon: ICONS.refresh,
         variant: "primary",
         disabled: state.busy,
@@ -1674,7 +1742,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
     }
     actions.push({
       key: "ignore",
-      label: tc("搁置", "Park"),
+      label: tc("删除", "Delete"),
       icon: ICONS.ban,
       variant: "danger",
       disabled: state.busy,
@@ -1693,7 +1761,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
     if (!isWsp) {
       actions.push({
         key: "resume",
-        label: tc("继续", "Resume"),
+        label: tc("启动", "Start"),
         icon: ICONS.play,
         variant: "primary",
         disabled: state.busy,

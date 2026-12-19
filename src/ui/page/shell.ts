@@ -154,7 +154,12 @@ import type {
   SettingsPatch,
   ViewContext,
 } from "../views/context";
-import { backfillCanSelect, backfillSelectionActions, renderBackfillView } from "../views/backfill";
+import {
+  backfillCanSelect,
+  backfillSelectionActions,
+  openBackfillSubtab,
+  renderBackfillView,
+} from "../views/backfill";
 import { renderFollowView } from "../views/follow";
 import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
@@ -680,17 +685,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   const content = el("div", "ssd-dp-content");
-  const capsule = el("button", "ssd-dp-capgroup");
-  capsule.type = "button";
-  const capSub = el("span", "ssd-dp-cap-grp");
-  const capDl = el("span", "ssd-dp-cap-grp");
-  const capRec = el("span", "ssd-dp-cap-grp");
+  const capsule = el("div", "ssd-dp-capgroup");
+  const capSub = el("button", "ssd-dp-cap-grp");
+  const capDl = el("button", "ssd-dp-cap-grp");
+  const capRec = el("button", "ssd-dp-cap-grp");
   const capDot = el("span", "ssd-dp-cap-dot");
+  for (const b of [capSub, capDl, capRec]) {
+    b.type = "button";
+  }
   capsule.append(capSub, capDl, capRec, capDot);
   capDot.hidden = true;
   capsule.hidden = true;
-  capsule.title = tc("打开补档", "Open Backfill");
-  capsule.addEventListener("click", () => setView("backfill"));
+  const openCapsuleTab = (tab: "subs" | "downloads" | "history"): void => {
+    openBackfillSubtab(tab);
+    if (state.view !== "backfill") setView("backfill");
+  };
+  capSub.addEventListener("click", () => openCapsuleTab("subs"));
+  capDl.addEventListener("click", () => openCapsuleTab("downloads"));
+  capRec.addEventListener("click", () => openCapsuleTab("history"));
   const tabbar = el("div", "ssd-dp-tabbar");
   tabbar.append(tabs, capsule);
   const bfTabBadge = el("span", "ssd-dp-tab-n");
@@ -765,6 +777,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     bfTabBadge.title = tc(`补档待处理 ${badge.n} 项`, `${badge.n} backfill item(s)`);
   }
 
+  function paintCapGroup(btn: HTMLButtonElement, icon: string, tip: string, count: number): void {
+    const ico = el("span", "ssd-dp-cap-ico");
+    ico.innerHTML = icon;
+    const num = el("span", "ssd-dp-cap-n");
+    num.textContent = String(count);
+    btn.replaceChildren(ico, num);
+    btn.dataset.tip = tip;
+    btn.setAttribute("aria-label", `${tip} ${count}`);
+  }
+
   function paintBackfillCapsule(): void {
     if (!backfillEnabled) {
       capsule.hidden = true;
@@ -772,9 +794,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     const pending = pendingCapsule({ push: bfCap.push, judge: bfCap.judge, seek: bfCap.seek });
-    capSub.textContent = tc(pending.zh, pending.en) + " " + pending.n;
-    capDl.textContent = tc("下载中 ", "Downloading ") + bfCap.dl;
-    capRec.textContent = tc("已关联 ", "Linked ") + bfCap.rec;
+    const pendingIcon =
+      pending.zh === "待判断" ? ICONS.eye : pending.zh === "待搜索" ? ICONS.search : ICONS.upload;
+    paintCapGroup(capSub, pendingIcon, tc(pending.zh, pending.en), pending.n);
+    paintCapGroup(capDl, ICONS.download, tc("下载中", "Downloading"), bfCap.dl);
+    paintCapGroup(capRec, ICONS.link, tc("已关联", "Linked"), bfCap.rec);
     capDot.hidden = !bfCap.warn;
     capsule.classList.toggle("has-warn", bfCap.warn);
     paintBackfillBadge();
