@@ -948,6 +948,11 @@
   border: 0.667px solid var(--ssd-ui3);
   border-radius: 8px;
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-dp-btn svg {
@@ -974,6 +979,11 @@
 .ssd-dp-btn:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+/* 原版按压反馈：按下去缩到 97%，松开弹回 */
+.ssd-dp-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .ssd-dp-btn.primary {
@@ -1006,6 +1016,16 @@
 
 .ssd-dp-btn.tonal.icon-only {
   padding: 5px 7px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssd-dp-btn {
+    transition: none;
+  }
+
+  .ssd-dp-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 /* ─── 数据集错误 / 加载 ────────────────────────────────────────────────── */

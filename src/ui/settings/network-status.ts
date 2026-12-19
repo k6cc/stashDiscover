@@ -27,9 +27,17 @@ const MODULE_META: Record<DatasetKey, { zh: string; en: string; color: string }>
 
 const SIDE_KEYS: readonly NetworkSideKey[] = ["server", "followPoll"];
 
-const SIDE_META: Record<NetworkSideKey, { zh: string; en: string; color: string }> = {
-  server: { zh: "服务端", en: "Server", color: "#60a5fa" },
-  followPoll: { zh: "关注轮询", en: "Follow poll", color: "#fbbf24" },
+const SIDE_META: Record<NetworkSideKey, { zh: string; en: string }> = {
+  server: { zh: "服务端", en: "Server" },
+  followPoll: { zh: "关注轮询", en: "Follow poll" },
+};
+
+/** 侧项不用彩色圆点（不代表占比），改用线性图标区分 */
+const SIDE_ICON: Record<NetworkSideKey, string> = {
+  server:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/></svg>',
+  followPoll:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg>',
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -151,13 +159,13 @@ function renderBar(
       const label = tc(meta.zh, meta.en);
       const row = el("div", "ssd-net-legend-item is-side" + (timing.ok ? "" : " is-bad"));
       row.dataset.key = key;
-      const dot = el("span", "ssd-net-dot");
-      dot.style.background = timing.ok ? meta.color : "var(--ssd-danger)";
+      const icon = el("span", "ssd-net-sideico");
+      icon.innerHTML = SIDE_ICON[key];
       const name = el("span", "ssd-net-legend-name");
       name.textContent = label;
       const value = el("span", "ssd-net-legend-val");
       value.textContent = fmtMs(timing.ms);
-      row.append(dot, name, value);
+      row.append(icon, name, value);
       if (!timing.ok) {
         const fail = el("span", "ssd-net-fail", tc("失败", "failed"));
         row.appendChild(fail);

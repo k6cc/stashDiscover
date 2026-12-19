@@ -101,6 +101,8 @@ export interface NetworkRoundToken {
   /** 本轮是否已停止接收新任务（手动轮镜像结束 / 后台轮所有 loadDataset 发起完） */
   closed: boolean;
   background: boolean;
+  /** 是否把本轮写入 rounds（首屏加载只更新侧项与模块耗时，不计入刷新耗时） */
+  track: boolean;
   serverMs: number;
   serverFailures: number;
   ended: boolean;
@@ -324,6 +326,8 @@ export function recordServerOperation(ms: number, ok: boolean): void {
 export interface NetworkRoundOptions {
   /** 后台更新轮次（自动 / SWR / 轮询触发）：不需要镜像完成即可收尾 */
   background?: boolean;
+  /** 是否计入刷新耗时（默认 true；刷新网页的首屏加载传 false） */
+  track?: boolean;
 }
 
 export function beginNetworkRound(options: NetworkRoundOptions = {}): NetworkRoundToken {
@@ -337,6 +341,7 @@ export function beginNetworkRound(options: NetworkRoundOptions = {}): NetworkRou
     mirrorOk: true,
     closed: false,
     background: options.background === true,
+    track: options.track !== false,
     serverMs: 0,
     serverFailures: 0,
     ended: false,
@@ -397,29 +402,35 @@ function maybeFinishRound(token: NetworkRoundToken): void {
   if (token.ended || !token.mirrorDone || !token.closed || token.pending > 0) return;
   token.ended = true;
   activeRounds.delete(token);
-  // 后台轮次没有任何真实网络加载（全部新鲜缓存跳过了）时不记一轮
+  // 没有任何真实网络加载（全部新鲜缓存跳过了）时不记一轮
   if (token.requests === 0) return;
+  const at = Date.now();
   const totalMs = Math.max(0, Math.round(nowMs() - token.startedAt));
-  const round: NetworkRound = {
-    at: Date.now(),
-    totalMs,
-    ok: token.mirrorOk && token.failures === 0,
-    requests: token.requests,
-    failures: token.failures,
-    modules: token.modules,
-    ...(token.background ? { background: true } : {}),
-    ...(token.serverMs > 0 ? { serverMs: Math.round(token.serverMs) } : {}),
-  };
-  const stats = appendNetworkRound(readNetworkStats(), round);
+  let stats = readNetworkStats();
+  if (token.track) {
+    const round: NetworkRound = {
+      at,
+      totalMs,
+      ok: token.mirrorOk && token.failures === 0,
+      requests: token.requests,
+      failures: token.failures,
+      modules: token.modules,
+      ...(token.background ? { background: true } : {}),
+      ...(token.serverMs > 0 ? { serverMs: Math.round(token.serverMs) } : {}),
+    };
+    stats = appendNetworkRound(stats, round);
+  }
+  let changed = token.track;
   if (token.serverMs > 0) {
     stats.side = {
       ...(stats.side ?? {}),
       server: {
         ms: Math.round(token.serverMs),
         ok: token.serverFailures === 0,
-        at: round.at,
+        at,
       },
     };
+    changed = true;
   }
-  persistStats(stats);
+  if (changed) persistStats(stats);
 }

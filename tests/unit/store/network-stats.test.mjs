@@ -172,6 +172,19 @@ describe("刷新轮次采样", () => {
     });
   });
 
+  it("track:false 的首屏轮次不计刷新耗时，但服务端耗时仍单独更新", () => {
+    withMemoryStorage(() => {
+      const token = beginNetworkRound({ background: true, track: false });
+      const finishTask = claimNetworkRoundTask(token);
+      recordServerOperation(55, true);
+      finishBackgroundRound(token);
+      finishTask("latest", 80, true);
+      const stats = readNetworkStats();
+      expect(stats.rounds).toHaveLength(0);
+      expect(stats.side.server).toMatchObject({ ms: 55, ok: true });
+    });
+  });
+
   it("关注轮询耗时单独记录，可归一化读回", () => {
     withMemoryStorage(() => {
       recordNetworkSide("followPoll", 321.6, true);

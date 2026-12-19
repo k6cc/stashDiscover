@@ -3073,8 +3073,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return keys;
   }
 
-  function ensureDatasets(): void {
-    const round = beginNetworkRound({ background: true });
+  function ensureDatasets(options: { track?: boolean } = {}): void {
+    const round = beginNetworkRound({
+      background: true,
+      track: options.track !== false,
+    });
     const loads: Promise<void>[] = [];
     for (const key of loadKeys()) {
       if (bootHydrated.has(key) || (!isLoaded(key) && !state.loading.has(key))) {
@@ -4182,7 +4185,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     });
   }
 
-  async function doRefresh(options: { silent?: boolean } = {}): Promise<void> {
+  async function doRefresh(options: { silent?: boolean; track?: boolean } = {}): Promise<void> {
     if (data === null || state.refreshing) return;
     const myEpoch = dataEpoch;
     host.classList.remove("is-refresh-fail");
@@ -4208,7 +4211,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.refreshDone = 0;
     state.refreshTotal = 1;
     state.note = null;
-    const round = beginNetworkRound();
+    const round = beginNetworkRound({
+      background: options.silent === true,
+      track: options.track !== false,
+    });
     let mirrorStartedAt = performance.now();
     armRefreshWatch();
     renderHeaderAndToolbar();
@@ -4415,8 +4421,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       renderHeaderAndToolbar();
       if (state.view !== "overview" || state.drill !== null) renderContent();
       if (picker.isOn()) renderSelCount();
-      if (state.latest === null || state.stale) await doRefresh({ silent: true });
-      ensureDatasets();
+      if (state.latest === null || state.stale) await doRefresh({ silent: true, track: false });
+      ensureDatasets({ track: false });
       restoreScroll();
     } catch (error) {
       state.booting = false;

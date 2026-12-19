@@ -421,6 +421,11 @@
   background: var(--ssd-ui3);
   border: 0.667px solid var(--ssd-ui3);
   border-radius: 8px;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-set-btn svg {
@@ -435,6 +440,21 @@
 .ssd-set-btn:disabled {
   cursor: default;
   opacity: 0.55;
+}
+
+/* 设置页按钮同款按压反馈 */
+.ssd-set-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssd-set-btn {
+    transition: none;
+  }
+
+  .ssd-set-btn:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .ssd-set-btn.is-primary {
@@ -976,6 +996,26 @@
 
 .ssd-net-legend-item.is-side .ssd-net-legend-name {
   color: var(--ssd-tx2);
+}
+
+.ssd-net-sideico {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-net-sideico svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.ssd-net-legend-item.is-bad .ssd-net-sideico {
+  color: var(--ssd-danger);
 }
 
 .ssd-net-dot {

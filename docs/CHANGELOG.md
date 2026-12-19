@@ -671,6 +671,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **宽屏布局修正**：`renderChrome` 的 `is-wide` 不再排除 settings，设置页切开关即刻改变页头 / tab 栏 / 刷新按钮宽度（设置内容 `.ssd-set` 仍 860 居中）；删除 `syncWideBleed` 负边距与 `--ssd-wide-bleed-*`，保留父容器 `.main.container-fluid` 原生约 15px 左右留白（不再完全贴到视口边），仅去掉页面自身 1600 max-width 与左右 padding。
 - 验证：新增 3 项网络单测（合计 373 项全绿）；lint / format:check / typecheck / build 通过；9999 实机 1280 实测：两按钮 `is-soft` 背景 `color(... / 0.13)` 半透明、图例顺序 latest/trending/分隔线/服务端120ms/关注轮询888ms失败、模块占比仍 25%/75%、最近一次刷新与图表最新点 700ms（后台更新轮次）、真实打开总览录得 `background:true` 轮次（5944ms，3 任务，serverMs 340ms）且 `side.server.ms=340`、设置页切宽屏后 tab 栏左移 / 刷新按钮右移到 15px 原生留白边且设置内容仍 860 居中，无控制台异常。施工清单 `docs/dev/settings-wide-polish-network-1219b.md`。
 
+### 第七十九轮：按钮按压动画、网络状态刷新耗时口径与侧项图标
+
+- **按钮按压动画**：`.ssd-dp-btn`（views.css）与 `.ssd-set-btn`（settings.css）transition 增加 `transform 0.12s ease`，`:active:not(:disabled)` 时 `transform: scale(0.97)`；`prefers-reduced-motion: reduce` 下取消过渡与缩放。覆盖关注页「从收藏导入」、设置页「从收藏导入关注」「恢复默认布局」。
+- **网络状态刷新耗时口径**：
+  - `network-stats.ts`：`NetworkRoundOptions/Token` 新增 `track`（默认 true）；`maybeFinishRound` 仅 `track` 为 true 时追加 `rounds`，`serverMs > 0` 仍更新 `side.server`（首屏 `track:false` 轮次也会单独更新服务端耗时）。
+  - `shell.ts`：`doRefresh({ silent, track })` 中静默刷新记 `background:true`、`track` 默认 true；`ensureDatasets({ track })` 默认 `background:true, track:true`；boot 首屏调用改为 `doRefresh({ silent: true, track: false })` 与 `ensureDatasets({ track: false })`，刷新网页不再写入刷新耗时。手动刷新仍为 `background:false` 且计入；设置页离开触发的静默刷新 / 页面内后台数据集更新计入 `background:true` 轮次。
+- **侧项改图标**：`network-status.ts` 删除 `SIDE_META.color`，侧项行由 `.ssd-net-dot` 彩色圆点改为 `.ssd-net-sideico` 内联 SVG 线性图标（服务端=服务器机架、关注轮询=循环箭头），中性色 `--ssd-tx2`、失败 `--ssd-danger`；模块项仍保留彩色圆点，分隔线与顺序不变。
+- 验证：新增 `track:false` 单测（合计 374 项全绿）；lint / format:check / typecheck / build 通过；9999 实机 1280 实测：首屏与刷新网页 `rounds` 均为 0（服务端耗时仍写 `side.server`）、手动刷新新增 1 轮且非 background、设置页切到发现页的后台更新记 `background:true` 轮次、三按钮 `:active` computed transform 为 `matrix(0.97, ...)` 且松开复位、侧项两行有 SVG 图标无圆点且失败图标转危险色、顺序 latest/trending/分隔线/服务端/关注轮询，控制台无异常。施工清单 `docs/dev/settings-press-network-track-1219c.md`。
+
 ### 第七十七轮：界面模块重排、宽屏布局、文案与网络说明简化
 
 - **弹窗文案**：「总览与列表上限」footer 说明删后半句 →「上限只作用于总览、最新与工作室列表。」；「总览模块」删后半句 →「关闭的模块不参与总览渲染。」；「初始化插件？」副标题改「会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。」（英文同步）。
