@@ -667,6 +667,11 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **移植 SceneBackfill 三模块**：新增 `src/ui/settings/backfill-panels.ts`（全部 TS 渲染，不加载原版 JS/CSS），删除旧 `backfillBox` 简化控制区；自动化（三开关 + 四项限额 + 守护状态/占用/本小时搜索/最近动作 + 保存与启动停止守护，Whisparr 隐藏搜索项并改文案）、筛选规则（数字/分辨率与格式 chips/标题三栏/四个下拉/高级折叠排序表与偏好词表/取清单强度/磁力补取/规则原文/错误行/保存与恢复默认，完整移植 parseForm/buildText/prefTokens 等）、推送（Whisparr 档案下拉 / Motrix 不支持提示 / qB 分类 + 推送标签开关与 fixed 悬浮多选，输入过滤、回车新建或选择、上下键、Esc 只关浮层、点击外部关闭；保存走 `values` 批量入参）。`src/api/backfill.ts` 补齐 control/worker/rules/settings/qb_tags 包装与类型；`settings.css` 新增 `.ssd-sb-*` 样式映射 `--ssd-*` 令牌。
 - 验证：biome format / lint / format:check / typecheck / build 通过，374 前端单测全绿；9999 实机 CDP（1280/390，保存类请求用页面 fetch mock 避免写用户真实配置）验证：恢复默认布局 ok 绿色实心「已恢复」+ `ssd-dp-pop` → 1.4s 恢复；配置行改名；弹窗 820px、三面板真实加载（橙/蓝/绿强调色）；自动化浅色改动→保存 payload 7 项不含 `enabled`；规则 chip 改动→保存 payload 含文本与 `suffixList/adFileList` 数组及高级字段、高级折叠 4 偏好卡 + 5 行排序表；推送改分类 + 新建标签 `backfill_qb_tag_create` + 浮层 Esc 不关闭弹窗 + 保存 `values` 带选中标签与 `pushTagsOn=true`；390 窄屏无横向溢出，控制台无异常。施工清单 `docs/dev/reset-fx-backfill-panels-1220.md`。
 
+### 第八十二轮：修复补档配置弹窗窄屏底部空白
+
+- **窄屏底部空白**：`settings.css` 中 `.ssd-sb-modal .ssd-modal-body` 移除固定 `max-height: min(88vh, 860px)`，改为 `flex: 1 1 auto; min-height: 0` 随弹窗高度填满并内部滚动；窄屏（≤760px）body 内边距改为 14px。根因是窄屏 `.ssd-modal` 被撑到 816px 而 body 最高只到 743px，底部露出约 72px 空白。
+- 验证：390×844 下 modal `14→830`、body `15→829` 贴合，滚到底「完成」按钮 `802→830` 完整可见；1280×900 下 modal `30→870`、body `31→869`，滚到底按钮完整可见；typecheck / format:check / 374 单测 / build 通过，9999 已部署；施工清单 `docs/dev/fix-sb-modal-narrow-1220.md`。
+
 ### 第七十八轮：软底按钮、网络状态侧项耗时与后台更新轮次、宽屏即时生效
 
 - **软底按钮**：`actionButton` 增加 `soft` → `.ssd-set-btn.is-soft`（accent 13% 半透明底 + 38% 描边，hover 20%，非实心）；设置页「从收藏导入关注」「恢复默认布局」均改用软底。

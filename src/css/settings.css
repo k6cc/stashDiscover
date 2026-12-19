@@ -1529,10 +1529,17 @@
 }
 
 .ssd-sb-modal .ssd-modal-body {
-  max-height: min(88vh, 860px);
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 16px 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+@media (max-width: 760px) {
+  .ssd-sb-modal .ssd-modal-body {
+    padding: 14px;
+  }
 }
 
 .ssd-sb-settings {
