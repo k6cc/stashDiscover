@@ -253,6 +253,25 @@ async function pruneMetaChunks(deps: MirrorDeps, keys: readonly string[]): Promi
   }
 }
 
+/** 按 catalog 体积把待拉块键切批，单批不超过 4MB */
+function batchKeysByBytes(keys: readonly string[], remote: Map<string, CatalogChunk>): string[][] {
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let batchBytes = 0;
+  for (const key of keys) {
+    const size = remote.get(key)?.bytes ?? 0;
+    if (batch.length > 0 && batchBytes + size > PULL_BATCH_BYTES) {
+      batches.push(batch);
+      batch = [];
+      batchBytes = 0;
+    }
+    batch.push(key);
+    batchBytes += size;
+  }
+  if (batch.length > 0) batches.push(batch);
+  return batches;
+}
+
 /** 对指纹、拉变化块、写 meta；返回这一轮发生了什么 */
 export async function pull(
   deps: MirrorDeps,
@@ -319,22 +338,7 @@ export async function pull(
   }
 
   // 按体积分批，单次不超过 4MB
-  const batches: string[][] = [];
-  let batch: string[] = [];
-  let batchBytes = 0;
-  for (const key of changed) {
-    const size = remote.get(key)?.bytes ?? 0;
-    if (batch.length > 0 && batchBytes + size > PULL_BATCH_BYTES) {
-      batches.push(batch);
-      batch = [];
-      batchBytes = 0;
-    }
-    batch.push(key);
-    batchBytes += size;
-  }
-  if (batch.length > 0) batches.push(batch);
-
-  for (const keys of batches) {
+  for (const keys of batchKeysByBytes(changed, remote)) {
     const got = await runOp<{ chunks?: Record<string, Record<string, unknown>> }>({
       mode: "chunk_get",
       host,
@@ -368,6 +372,8 @@ interface MirrorScopePayload {
   catalog?: Catalog | null;
   chunks?: Record<string, Record<string, unknown>>;
   missing?: string[];
+  /** 本次预算内没放下全部变化块，余下用 chunk_get 分批补齐 */
+  more?: boolean;
 }
 
 export interface PullScopesOptions {
@@ -408,6 +414,8 @@ export async function pullScopes(
     mode: "mirror_get",
     host,
     scopes: requested,
+    // 与 pull / V2 同口径：单次响应里的变化块合计不超过 4MB
+    maxChunkBytes: PULL_BATCH_BYTES,
   });
   const info: Partial<Record<Scope, PullInfo>> = {};
   const hasCatalog: Partial<Record<Scope, boolean>> = {};
@@ -455,9 +463,10 @@ export async function pullScopes(
     }
     const removed = Object.keys(localHashes).filter((key) => !remote.has(key));
     const generatedAt = catalogTime(catalog);
+    const changedSet = new Set(changed);
     const hashes: Record<string, string> = {};
     for (const [key, chunk] of remote) {
-      if (!changed.includes(key)) hashes[key] = chunk.hash;
+      if (!changedSet.has(key)) hashes[key] = chunk.hash;
     }
     if (changed.length === 0 && removed.length === 0) {
       await writeMeta(deps, ns, catalog, localHashes);
@@ -481,6 +490,22 @@ export async function pullScopes(
       if (!chunk) continue;
       await saveChunk(deps, ns, chunk);
       hashes[key] = String(chunk.hash ?? remote.get(key)?.hash ?? "");
+    }
+    // mirror_get 按 4MB 预算只回了一部分时，剩余块继续按 4MB 分批用 chunk_get 补齐
+    const leftovers = changed.filter((key) => chunks[key] === undefined);
+    for (const keys of batchKeysByBytes(leftovers, remote)) {
+      const got = await runOp<{ chunks?: Record<string, Record<string, unknown>> }>({
+        mode: "chunk_get",
+        host,
+        scope,
+        keys,
+      });
+      for (const key of keys) {
+        const chunk = got.chunks?.[key];
+        if (!chunk) continue;
+        await saveChunk(deps, ns, chunk);
+        hashes[key] = String(chunk.hash ?? remote.get(key)?.hash ?? "");
+      }
     }
     await writeMeta(deps, ns, catalog, hashes);
     wrote = true;

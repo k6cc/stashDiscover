@@ -675,6 +675,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第九十一轮：通信裁剪补齐原版口径（按需首读 / 忽略节流 / 4MB 分批 / 文件头 peek）
+
+- **首屏按需读取**：`entry/index.ts` 不再在任意 Stash 页面无条件 `primeBootstrap()`；只有发现页路径（以及 SPA 切入发现页 `DiscoverPage` 挂载）才调用 `primeDiscoverMeta()`（带忽略节流 / rev 参数）。共享设置与性别偏好只在发现页或演员/工作室详情页首拉，普通页面仅注册同步监听；关注轮询先判 `pollDue`，未到点连 prefs / follow / read 都不读，到点才并行同步 prefs + follow。`bootstrap.ts` 支持 `revs / skip` 参数与 `unchanged / skipped` 快照；`bootstrapMetaGet` 遇到无 data 条目安全回退实时 `meta_get`。
+- **忽略名单节流与条件读取**：恢复原版同键 `SSD:ign:syncedAt`（5 分钟 sessionStorage 节流）与 `SSD:ign:rev`；`ignorePrefetchOptions()` 在节流命中时 `skip:["ignore"]`，否则带本机 `rev` 请求 `bootstrap_get`。`bootstrapIgnore()` 消耗快照时支持 `unchanged`（服务端确认 rev 一致，不回 id 集，本机 id 集缺失时回退 `idsOnly`）；成功后写 session 键，merge / stale adopt 后更新 rev；演员/工作室「发现」tab 挂载时同样触发 `bootstrapIgnore()`。
+- **服务端条件读**：新增 `meta_peek_rev(name, root)` 只读前 96 字节取 rev 并校验文件尾 `}`；`do_meta_query` 在 `limit=0 && !q && !idsOnly` 走 peek 快速路径（返回 `peek:true, trimmed:0, total:0`，不解析整份 JSON，与 V2 同口径）；`do_bootstrap_get` 支持 `revs`（文件头一致只回 `{rev, unchanged:true}`，不读整份也不回 `data / ids`）与 `skip`（本轮不读不回）。
+- **镜像 4MB 预算**：`do_mirror_get` 新增 `maxChunkBytes`，跨口径共享预算、至少放行第一块、超预算标 `more:true`；`pullScopes` 固定传 `4MB`，剩余变化块按 catalog 体积 `batchKeysByBytes` 切批后用 `chunk_get` 补齐（`pull` 复用同一分批函数）。
+- **忽略合并分批**：`batchIgnoreOps` 改为按 `key + record` 实际 JSON 的 UTF-8 字节估算 300KB（删除项同样按实际字节），不再固定每条 400 字节。
+- **测试与验证**：新增 Python 用例（`bootstrap_get` 条件 rev / skip、`meta_peek_rev` 尾部校验、`mirror_get` 预算与 `more`、`meta_query limit=0 peek`），更新前端单测（简单 800 条合 1 批、超长中文记录多批、`pullScopes` 超 4MB 预算补 `chunk_get`）；ruff、Python 102 单测、前端 46 文件 381 单测、typecheck / lint / format:check / build 全绿；部署 9999 后无头 Chrome 实测：普通首页不发 `bootstrap_get`（首次轮询到点只读 prefs/follow/read），发现页首载 `bootstrap_get` 一次；刷新 5 分钟内 `bootstrap_get.skip=["ignore"]`，清 sessionStorage 后带 `revs:{ignore:22}`；直连 GraphQL 验证 `meta_query limit=0` 返回 `peek:true rev:22`、`bootstrap_get revs ignore:22` 仅回 `rev/unchanged/updatedAt`、`skip:["ignore"]` 不含 ignore；`mirror_get` 实机带 `maxChunkBytes:4194304`；`verify-backfill-ui.mjs` 32 项全 PASS。施工清单 `docs/dev/comm-parity-1220.md` 已清理。未改版本号、未 push。
+
 ### 第九十轮：修复已读 meta_patch 写入形状错误导致刷新后未读回滚
 
 - **根因**：前端 `marksOf` 读取 `meta-read.json` 的 `data.marks`，但后端 `do_meta_patch` 把扁平批次直接合到 `data` 顶层，新已读键落在 `data["<endpoint>:<sceneId>"]`，刷新后 `bootstrapRead` 按 `data.marks` 接管时看不到它们，未读回来了。本机实测 `meta-read.json` rev=54 时 `marks` 仅旧 20 条、顶层散落 24 个键。

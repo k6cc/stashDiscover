@@ -724,6 +724,35 @@ def meta_empty():
     return {"rev": 0, "updatedAt": 0, "data": None}
 
 
+# meta_save 固定按 rev / updatedAt / data 顺序写，rev 永远是文件第一个键。
+# 只问「现在是第几版」时读前 96 字节即可：满额忽略表整份 json.load 很慢，读文件头不到 1ms。
+_REV_HEAD = re.compile(r'\s*\{\s*"rev"\s*:\s*(\d+)')
+
+
+def meta_peek_rev(name, root=None):
+    """只读文件头取 rev，并确认文件尾是 `}`；取不到返回 None 由调用方回退 meta_load。
+
+    尾部校验防「头部 rev 完整、后面被截断」的坏文件：那种情况必须走 meta_load
+    才能照旧留 .bad 现场并从空重建，不能拿可疑 rev 继续用。
+    """
+    p = meta_path(name, root)
+    try:
+        size = os.path.getsize(p)
+        with open(p, "rb") as f:
+            head = f.read(96)
+            if size > 96:
+                f.seek(size - 64)
+                tail = f.read()
+            else:
+                tail = head
+    except OSError:
+        return None
+    m = _REV_HEAD.match(head.decode("utf-8", "ignore"))
+    if not m or not tail.decode("utf-8", "ignore").rstrip().endswith("}"):
+        return None
+    return int(m.group(1))
+
+
 def meta_load(name, root=None):
     p = meta_path(name, root)
     try:
@@ -961,6 +990,13 @@ def do_meta_query(args, root=None):
     ids_only = bool(_arg(args, "idsOnly", False))
     qq = ign_norm(_arg(args, "q", "") or "")
 
+    # 只问 rev：读文件头即可，不解析整份；trimmed/total 在这里不保证真值（与 V2 同口径）
+    if limit == 0 and not qq and not ids_only:
+        peek = meta_peek_rev(name, root)
+        if peek is not None:
+            return {"name": name, "ok": True, "rev": peek, "trimmed": 0,
+                    "kind": kind, "total": 0, "peek": True}
+
     doc = meta_load(name, root)
     data = doc.get("data") if isinstance(doc.get("data"), dict) else {}
     rev = int(doc.get("rev") or 0)
@@ -1060,6 +1096,9 @@ def do_mirror_get(args, root=None):
 
     args.scopes: {"perf": {key: hash}, "studios": {...}}；某 scope 传 {} 表示
     本端没有该口径镜像，需要全量块。
+    args.maxChunkBytes > 0 时，本次响应里各口径的变化块合计不超过该预算
+    （至少放行第一块，避免大块卡死）；没放下的块标记 scope.more=true，
+    由前端按 4MB 分批用 chunk_get 补齐。
     """
     host = str(_arg(args, "host", "") or "").strip()
     if not host:
@@ -1067,19 +1106,25 @@ def do_mirror_get(args, root=None):
     scopes = _arg(args, "scopes", None)
     if not isinstance(scopes, dict) or not scopes:
         raise ValueError("scopes must be an object")
+    try:
+        max_bytes = max(0, int(_arg(args, "maxChunkBytes", 0) or 0))
+    except (TypeError, ValueError):
+        max_bytes = 0
+    used_bytes = 0
     out = {}
     for raw_scope, have in scopes.items():
         scope = _norm_scope(raw_scope)
         d = _scope_dir(host, scope, root)
         if not os.path.isfile(os.path.join(d, "catalog.json")):
-            out[scope] = {"catalog": None, "chunks": {}, "missing": []}
+            out[scope] = {"catalog": None, "chunks": {}, "missing": [], "more": False}
             continue
         cat = _load_catalog(d)
         if not cat:
-            out[scope] = {"catalog": None, "chunks": {}, "missing": []}
+            out[scope] = {"catalog": None, "chunks": {}, "missing": [], "more": False}
             continue
         have_map = have if isinstance(have, dict) else {}
         chunks, missing = {}, []
+        more = False
         for item in cat.get("chunks") or []:
             key = str(item.get("key") or "")
             if not key:
@@ -1087,12 +1132,20 @@ def do_mirror_get(args, root=None):
             # 同哈希块复用本端缓存，不再回传
             if str(have_map.get(key) or "") == str(item.get("hash") or ""):
                 continue
+            try:
+                size = max(0, int(item.get("bytes") or 0))
+            except (TypeError, ValueError):
+                size = 0
+            if max_bytes > 0 and used_bytes > 0 and used_bytes + size > max_bytes:
+                more = True
+                break
             chunk = _read_chunk(d, key)
             if chunk:
                 chunks[key] = chunk
+                used_bytes += size or len(_canonical(chunk).encode("utf-8"))
             else:
                 missing.append(key)
-        out[scope] = {"catalog": cat, "chunks": chunks, "missing": missing}
+        out[scope] = {"catalog": cat, "chunks": chunks, "missing": missing, "more": more}
     return {"host": host, "scopes": out}
 
 
@@ -1104,14 +1157,48 @@ def do_meta_get(args, root=None):
             "data": data, "ids": _meta_ids(data)}
 
 
+def _same_meta_rev(name, revs, root=None):
+    """客户端带了本机 rev 且与服务端文件头一致时返回该 rev，否则 None。
+
+    命中时调用方可跳过 meta_load：既不解析大 JSON，也不把 data / ignore ids 回传。
+    """
+    raw = revs.get(name) if isinstance(revs, dict) else None
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        want = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if want < 0:
+        return None
+    peek = meta_peek_rev(name, root)
+    return peek if peek is not None and peek == want else None
+
+
 def do_bootstrap_get(args, root=None):
     """一次读完首屏需要的持久化状态，省掉 5 次独立 Python 启动。
 
     prefs / gender / follow / read 返回完整 meta 记录；ignore 只回 id 集与
     rev/trimmed（完整的 1 万条记录可能 4.7MB，管理页仍按 meta_query 分块读）。
+    可选 `revs`（本机已知版本表）与 `skip`（本轮不需要的名字）：rev 命中只回
+    `{rev, unchanged: true}`，跳过整份读取与回传。
     """
     out = {}
+    revs = _arg(args, "revs", None)
+    raw_skip = _arg(args, "skip", None)
+    skipped = set()
+    if isinstance(raw_skip, list):
+        skipped = {str(item).strip().lower() for item in raw_skip if str(item).strip()}
+    elif isinstance(raw_skip, str) and raw_skip.strip():
+        skipped = {raw_skip.strip().lower()}
+
     for name in ("prefs", "gender", "follow", "read"):
+        if name in skipped:
+            continue
+        same = _same_meta_rev(name, revs, root)
+        if same is not None:
+            out[name] = {"rev": same, "updatedAt": 0, "unchanged": True}
+            continue
         doc = meta_load(name, root)
         data = _read_data_view(doc.get("data")) if name == "read" else doc.get("data")
         out[name] = {
@@ -1119,14 +1206,19 @@ def do_bootstrap_get(args, root=None):
             "updatedAt": int(doc.get("updatedAt") or 0),
             "data": data,
         }
-    ign = meta_load("ignore", root)
-    idata = ign.get("data") if isinstance(ign.get("data"), dict) else {}
-    out["ignore"] = {
-        "rev": int(ign.get("rev") or 0),
-        "updatedAt": int(ign.get("updatedAt") or 0),
-        "trimmed": int(idata.get("trimmed") or 0),
-        "ids": _ignore_ids(idata),
-    }
+    if "ignore" not in skipped:
+        same = _same_meta_rev("ignore", revs, root)
+        if same is not None:
+            out["ignore"] = {"rev": same, "updatedAt": 0, "unchanged": True}
+        else:
+            ign = meta_load("ignore", root)
+            idata = ign.get("data") if isinstance(ign.get("data"), dict) else {}
+            out["ignore"] = {
+                "rev": int(ign.get("rev") or 0),
+                "updatedAt": int(ign.get("updatedAt") or 0),
+                "trimmed": int(idata.get("trimmed") or 0),
+                "ids": _ignore_ids(idata),
+            }
     return {"meta": out}
 
 

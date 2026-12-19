@@ -17,6 +17,7 @@ import { banner, info, warn } from "../core/log";
 import { installThemeTokens } from "../core/theme";
 import { PREF_KEYS, readRaw, removeKey, writeRaw } from "../store/prefs-local";
 import { onImportPrefsWritten } from "../store/import-prefs";
+import { ignorePrefetchOptions } from "../store/ignore";
 import { onPagePrefsWritten } from "../store/page-prefs";
 import { onSharedPrefsWarn, queueSharedPrefs, syncSharedPrefs } from "../store/shared-prefs";
 import { syncGender } from "../store/gender";
@@ -64,8 +65,10 @@ if (api === null) {
 }
 
 function start(pluginApi: PluginApi): void {
-  // 先把持久化元数据一次读齐（一个 Python）：各 store 首读直接消费快照
-  void primeBootstrap();
+  const discoverPath = onDiscoverPath();
+  const detailPath = onDetailPath();
+  // 按需首读：只有发现页一次读齐持久化元数据（并顺带按忽略 rev / 5 分钟节流裁剪）
+  if (discoverPath) primeDiscoverMeta();
 
   // 主题令牌：把正文色采下来挂成 --ssd-*，主题切换时重算
   installThemeTokens();
@@ -91,7 +94,7 @@ function start(pluginApi: PluginApi): void {
     // 当前已在发现页时不跑入口轮询：发现页自己会算未读并同步角标，避免并发重复拉取
     if (!onDiscoverPath()) void startFollowPoll();
   }
-  startSharedPrefs();
+  startSharedPrefs(discoverPath || detailPath);
   refreshSettings(pluginApi);
   // 打开任意 Stash 页面时问一次后端：自动化开关若有开的就自动拉起守护
   // （与原版 App 桥 3 秒后调 worker auto 一致）；Stash 重启后 worker 会断，靠这里自愈。
@@ -104,7 +107,7 @@ function start(pluginApi: PluginApi): void {
  * 设置跨设备（meta-prefs）：挂写入监听 + 拉一次服务器那份。
  * 不挂在发现页上 —— 标签两项作用在演员页的「发现」tab，发现页关着也可能被改过。
  */
-function startSharedPrefs(): void {
+function startSharedPrefs(fetchNow: boolean): void {
   onPagePrefsWritten((patch) => {
     queueSharedPrefs({ prefs: patch as Record<string, unknown> });
   });
@@ -126,6 +129,9 @@ function startSharedPrefs(): void {
       warn("设置同步提示失败:", error);
     }
   });
+  // 与 V2 同口径：只有发现页 / 演员页 / 工作室页首拉共享设置与性别偏好；
+  // 其他页面由 6 小时到点的关注轮询在真正需要时再补读。
+  if (!fetchNow) return;
   void syncSharedPrefs().catch((error: unknown) => warn("设置同步失败:", error));
   // 性别偏好也走服务端（meta-gender），非发现页（演员/工作室「发现」tab）同样需要镜像
   void syncGender();
@@ -401,6 +407,19 @@ function onDiscoverPath(): boolean {
   return path === NAV_PATH || path.startsWith(NAV_PATH + "/");
 }
 
+/** 演员 / 工作室详情页（有「发现」tab 注入；编辑/合并等子路由不算） */
+function onDetailPath(): boolean {
+  if (typeof location === "undefined") return false;
+  const path = location.pathname;
+  if (/\/(edit|update|delete|merge)(\/|$)/.test(path)) return false;
+  return /\/performers?\/(\d+)/.test(path) || /\/studios?\/(\d+)/.test(path);
+}
+
+/** 发现页首屏预热：只读所需 meta，并带上忽略名单的节流 / rev 信息 */
+function primeDiscoverMeta(): void {
+  void primeBootstrap(ignorePrefetchOptions());
+}
+
 function disposePageSession(): void {
   if (pageSession === null) return;
   const { host, shell } = pageSession;
@@ -421,6 +440,8 @@ function createPage(react: ReactLike): () => unknown {
       const slot = ref.current;
       if (!slot) return undefined;
       if (pageSession === null) {
+        // SPA 从别的页面切到发现页时也要先预热一次 meta（已预热则复用同一个 Promise）
+        primeDiscoverMeta();
         const host = document.createElement("div");
         host.className = "ssd-dp-page";
         // 先入 DOM 再 mountShell：首屏宽度测量（胶囊/吸顶）需要真实布局

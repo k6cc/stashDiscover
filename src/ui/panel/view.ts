@@ -21,6 +21,7 @@ import {
 import { readSettings } from "../../api/settings";
 import { readPagePrefs } from "../../store/page-prefs";
 import {
+  bootstrapIgnore,
   ignoreKey,
   ignoreScene,
   isSceneIgnored,
@@ -76,6 +77,8 @@ function stopText(stop: PanelStop | null): string | null {
 }
 
 export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () => void {
+  // 与原版同口径：打开详情页「发现」tab 时才对齐忽略名单（5 分钟节流 + rev 检查）
+  void bootstrapIgnore();
   let seq = 0;
   let destroyed = false;
   let result: PanelResult | null = null;

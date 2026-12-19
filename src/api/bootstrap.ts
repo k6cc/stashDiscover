@@ -9,18 +9,35 @@
 import { type IgnoreIds, type MetaName, type MetaRecord, metaGet } from "./meta";
 import { runPluginOp } from "./plugin-op";
 
+interface BootstrapEntry {
+  rev?: number;
+  updatedAt?: number;
+  data?: unknown;
+  /** 服务端确认本机 rev 已是最新：不回 data，调用方保留本机镜像 */
+  unchanged?: boolean;
+  /** 本轮明确跳过该项 */
+  skipped?: boolean;
+}
 interface BootstrapMeta {
-  prefs?: { rev?: number; updatedAt?: number; data?: unknown };
-  gender?: { rev?: number; updatedAt?: number; data?: unknown };
-  follow?: { rev?: number; updatedAt?: number; data?: unknown };
-  read?: { rev?: number; updatedAt?: number; data?: unknown };
-  ignore?: { rev?: number; updatedAt?: number; trimmed?: number; ids?: IgnoreIds };
+  prefs?: BootstrapEntry;
+  gender?: BootstrapEntry;
+  follow?: BootstrapEntry;
+  read?: BootstrapEntry;
+  ignore?: BootstrapEntry & { trimmed?: number; ids?: IgnoreIds };
+}
+
+export interface BootstrapOptions {
+  /** 本机已知 rev：服务端文件头一致时只回 rev，不回 data/ids */
+  revs?: Partial<Record<MetaName, number>>;
+  /** 本轮不需要的名字：后端不读文件也不回传 */
+  skip?: MetaName[];
 }
 
 export interface BootstrapIgnoreSnapshot {
   rev: number;
   trimmed: number;
-  ids: IgnoreIds;
+  ids?: IgnoreIds;
+  unchanged?: boolean;
 }
 
 let priming: Promise<void> | null = null;
@@ -28,10 +45,15 @@ let started = false;
 let cache: BootstrapMeta | null = null;
 const used = new Set<MetaName>();
 
-export function primeBootstrap(): Promise<void> {
+export function primeBootstrap(options: BootstrapOptions = {}): Promise<void> {
   if (priming !== null) return priming;
   started = true;
-  priming = runPluginOp<{ meta?: BootstrapMeta }>({ mode: "bootstrap_get" })
+  const args: { mode: string; [key: string]: unknown } = { mode: "bootstrap_get" };
+  if (options.revs !== undefined && Object.keys(options.revs).length > 0) {
+    args.revs = options.revs;
+  }
+  if (options.skip !== undefined && options.skip.length > 0) args.skip = options.skip;
+  priming = runPluginOp<{ meta?: BootstrapMeta }>(args)
     .then((result) => {
       if (result && typeof result.meta === "object" && result.meta !== null) {
         cache = result.meta;
@@ -67,23 +89,29 @@ export async function bootstrapMetaGet<T = unknown>(
     const entry = snap?.[name];
     if (entry !== undefined && entry !== null) {
       used.add(name);
-      return {
-        rev: Number(entry.rev ?? 0),
-        updatedAt: Number(entry.updatedAt ?? 0),
-        data: (entry.data ?? null) as T | null,
-      };
+      // unchanged / skipped 没有 data；完整 meta 只有 4 份小文件，安全回退实时读取
+      if (entry.unchanged !== true && entry.skipped !== true) {
+        return {
+          rev: Number(entry.rev ?? 0),
+          updatedAt: Number(entry.updatedAt ?? 0),
+          data: (entry.data ?? null) as T | null,
+        };
+      }
     }
   }
   return metaGet<T>(name);
 }
 
-/** 忽略名单首读快照：没有预热/已消费返回 null，由调用方走原 metaQuery 路径。 */
+/** 忽略名单首读快照：没有预热/已消费/被跳过返回 null，由调用方走原 metaQuery 路径。 */
 export async function bootstrapIgnoreSnapshot(): Promise<BootstrapIgnoreSnapshot | null> {
   if (used.has("ignore")) return null;
   const snap = await snapshot();
   const entry = snap?.ignore;
-  if (entry === undefined || entry === null) return null;
+  if (entry === undefined || entry === null || entry.skipped === true) return null;
   used.add("ignore");
+  if (entry.unchanged === true) {
+    return { rev: Number(entry.rev ?? 0), trimmed: 0, unchanged: true };
+  }
   return {
     rev: Number(entry.rev ?? 0),
     trimmed: Number(entry.trimmed ?? 0) || 0,

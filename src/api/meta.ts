@@ -99,6 +99,8 @@ export interface MetaQueryResult {
   limit?: number;
   ids?: IgnoreIds;
   rows?: Record<string, unknown>[];
+  /** limit=0 只读文件头拿 rev（不解析整份）：trimmed / total 不保证真值 */
+  peek?: boolean;
 }
 
 /** 忽略管理页分块读：offset / limit 切片 + 服务端搜索 */

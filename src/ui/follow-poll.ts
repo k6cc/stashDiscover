@@ -18,6 +18,7 @@ import { recordNetworkSide } from "../store/network-stats";
 import { readPagePrefs } from "../store/page-prefs";
 import { readPollState, writePollState } from "../store/poll";
 import { bootstrapRead, isRead } from "../store/read";
+import { syncSharedPrefs } from "../store/shared-prefs";
 import {
   notifyMuted,
   publishUnread,
@@ -64,13 +65,6 @@ async function run(options: FollowPollOptions): Promise<number> {
   // 发现页已打开：页面会按当前源自己算，轮询不必再拉一轮
   if (pageActive) return readCachedUnread();
 
-  const follow = await loadFollow();
-  if (Object.keys(follow.store.performers).length === 0) {
-    // 没有关注就不必写缓存；初始化后不要把刚清掉的 SSD:* 又建回来
-    if (readCachedUnread() !== 0) publishUnread(0);
-    return 0;
-  }
-
   const state = readPollState();
   // 缓存里的口径版本变了（换装/改口径）：跳过 6h 节流，立刻重算一次，
   // 否则角标会顶着旧口径的数字（或版本不符时读出的 0）一直等到下次到点。
@@ -79,6 +73,18 @@ async function run(options: FollowPollOptions): Promise<number> {
     const cached = readCachedUnread();
     publishUnread(cached);
     return cached;
+  }
+
+  // 与 V2 同口径：真正到点才同步源设置与关注名单（6h 至多各一次）；
+  // 节流命中时连这两个小请求也不发。
+  const [follow] = await Promise.all([
+    loadFollow().catch(() => ({ store: { performers: {} }, rev: 0 })),
+    syncSharedPrefs().catch(() => false),
+  ]);
+  if (Object.keys(follow.store.performers).length === 0) {
+    // 没有关注就不必写缓存；初始化后不要把刚清掉的 SSD:* 又建回来
+    if (readCachedUnread() !== 0) publishUnread(0);
+    return 0;
   }
 
   let sources: Awaited<ReturnType<typeof mirror.sources>>;

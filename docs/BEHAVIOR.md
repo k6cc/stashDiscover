@@ -171,6 +171,7 @@ needsFullRefetch = !windowCovers
   - 首次渲染前先按 `SSD:dp:viewHint.v1`（`{host, endpoint, codeDedupe}`）异步预填 IDB 缓存，
     同时在渲染前同步垫入本机关注镜像与库内演员锚点缓存，使刷新总览首屏直接呈现缓存内容；
   - `ssdDiscoverSync` 镜像的新鲜度与容量规则不变。
+- **批量拉取也受 4MB 预算约束**：发现页 `load / refresh / studios` 走 `mirror_get`，一次 op 同时取多口径 catalog 与变化块，但响应内变化块合计不超过 `maxChunkBytes = 4MB`（至少放行第一块并标记 `more`）；余下变化块由前端按 catalog 体积继续切批，用 `chunk_get` 每批 ≤4MB 补齐。老 `pull` 同样按 4MB 分批。
 
 ### 4.4 缓存失效清单
 
@@ -222,6 +223,7 @@ needsFullRefetch = !windowCovers
   - 服务端有记录 → **整份接管**（本机多出来的不合并），接管前先按当前窗口 TTL 裁一遍。
   - 服务端为空 + 本机有旧记录 + 未迁移过 → `meta_put` 一次性上传，并写 `SSD:dp:read.seeded.v1 = "1"`。
   - 通道不可用 → 保留本机，不抛错。
+- 发现页首帧由 `bootstrap_get` 一并带回 `read`；非发现页的轮询到点才单独 `meta_get`，未预热时行为不依赖入口预热。
 
 ## 6. 未读与角标
 
@@ -274,8 +276,8 @@ needsFullRefetch = !windowCovers
 
 1. `notifyMuted()` → 返回缓存角标，不轮询、不改缓存。
 2. 发现页正在打开（`pageActive`）→ 返回缓存，页面自己算。
-3. 关注名单为空 → 若缓存非 0 则发布 0。
-4. 节流判定：`pollDue(state, now, force || outdated)`；`outdated = cachedUnreadVersion() !== UNREAD_VERSION`。
+3. 节流判定：`pollDue(state, now, force || outdated)`；`outdated = cachedUnreadVersion() !== UNREAD_VERSION`。未到点直接返回缓存，连 prefs / follow 都不读。
+4. 到点后并行 `loadFollow()` + `syncSharedPrefs()`（6 小时至多各一次）；关注名单为空 → 若缓存非 0 则发布 0。
 5. 读源列表；失败或为空 → 返回缓存。
 6. 选源：设备偏好 `source` 为空取 `sources[0]`；指定了却匹配不上 → **整轮不发请求、不写 poll、角标保持**
    （回退到别的源会把角标算成另一个源的未读，还会锁 6 小时）。
@@ -483,13 +485,17 @@ items
 | 本地存什么 | 只有 id 集（`SSD:dp:ignore.v3`，按 endpoint 分组），约 400 KB 量级 |
 | 服务端存什么 | `meta-ignore.json`：带标题/番号/工作室/日期/前 4 位演员/总数/封面；演员带别名/头像/生日/国籍/性别 |
 | 为什么分开 | 完整快照约 4.7 MB，`localStorage` 装不下；列表过滤每帧都要问本地 id 集 |
-| 写路径 | 立即改内存与本地 → 500 ms 合并 → `meta_merge` 增量（单批 300 KB） |
+| 写路径 | 立即改内存与本地 → 500 ms 合并 → `meta_merge` 增量（单批 300 KB，按每条实际 JSON 的 UTF-8 字节估算切批） |
 | stale | adopt 服务端 id 集后重放本批 |
 | 淘汰 | 每类上限 10000，服务端按 `at` 淘汰并回传 `droppedKeys`，本地照着删 |
-| 管理页取数 | `meta_query` 分块，一屏 96 行，上限 200 |
+| 首读对齐 | 发现页走 `bootstrap_get`；同标签页 5 分钟内 `sessionStorage.SSD:ign:syncedAt` 节流直接 `skip:["ignore"]`，否则带本地 `rev` 条件读（服务端 `meta_peek_rev` 文件头一致只回 `{rev, unchanged:true}`，不回 ids）；演员/工作室「发现」tab 挂载时才 `bootstrapIgnore`，无快照回退 `meta_query limit=0` 文件头快读 |
+| 管理页取数 | `meta_query` 分块，一屏 96 行，上限 200；`limit=0 && !q && !idsOnly` 只读文件头 rev（`peek:true`，不解析整份 JSON） |
 | 导出 | 只带键 `endpoint:id` |
 | 导入 | 只补本地没有的键，不覆盖已有记录与忽略时间；展示字段缺省时管理页显示「已忽略的记录」 |
 | 恢复全部 | 本地一次删完 + 服务端一次批量删（不逐条 unignore） |
+
+- 首屏 `bootstrap_get` 只在发现页路径（含 SPA 切入发现页时）预热；普通 Stash 页面不预热、不读五份 meta，只在 6 小时轮询到点时才同步 prefs / follow / read。演员 / 工作室详情页仅首拉 prefs / gender；打开「发现」tab 时才对忽略名单做节流对齐。
+- `bootstrap_get` 支持 `revs`（本机已知版本表）：服务端 `meta_peek_rev` 与客户端 rev 一致时只回 `{rev, unchanged:true}`，不 `meta_load` 整份也不回 `data / ids`；`skip` 列表中的名字本轮直接不读取、不回传。
 
 ## 14. 找资源与推送
 

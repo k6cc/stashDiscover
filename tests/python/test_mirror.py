@@ -203,6 +203,23 @@ class MirrorTest(unittest.TestCase):
         missing = SD.do_mirror_get({"host": "no-such.test", "scopes": {"perf": {}}})
         self.assertIsNone(missing["scopes"]["perf"]["catalog"])
 
+    def test_mirror_get_respects_chunk_budget(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10"), scene("b1", "2026-12-03")], mode="full")
+        cat = SD.do_chunk_get({"host": HOST, "scope": "perf"})["catalog"]
+        self.assertEqual(len(cat["chunks"]), 2)
+
+        got = SD.do_mirror_get({
+            "host": HOST, "scopes": {"perf": {}}, "maxChunkBytes": 1,
+        })["scopes"]["perf"]
+        self.assertEqual(len(got["chunks"]), 1)
+        self.assertTrue(got["more"])
+
+        full = SD.do_mirror_get({
+            "host": HOST, "scopes": {"perf": {}}, "maxChunkBytes": 16 * 1024 * 1024,
+        })["scopes"]["perf"]
+        self.assertEqual(len(full["chunks"]), 2)
+        self.assertFalse(full["more"])
+
     def test_bootstrap_get_reads_all_meta_in_one_call(self):
         SD.meta_save("prefs", 3, {"prefs": {"source": "https://javstash.org/graphql"}})
         SD.meta_save("gender", 2, {"filter": ["FEMALE"]})
@@ -223,6 +240,29 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(out["ignore"]["rev"], 1)
         self.assertEqual(out["ignore"]["trimmed"], 0)
         self.assertEqual(out["ignore"]["ids"]["scenes"]["https://stashdb.org/graphql"], ["s1"])
+
+    def test_bootstrap_get_conditional_rev_and_skip(self):
+        SD.meta_save("prefs", 3, {"prefs": {"source": "https://javstash.org/graphql"}})
+        SD.meta_save("read", 4, {"marks": {"ep:s1": 123}})
+        SD.do_meta_merge({
+            "name": "ignore", "rev": 0,
+            "add": {"scenes": {"https://stashdb.org/graphql:s1": {"at": 10}},
+                    "performers": {}},
+            "del": [],
+        })
+        same = SD.do_bootstrap_get({"revs": {"prefs": 3, "ignore": 1}})["meta"]
+        self.assertEqual(same["prefs"], {"rev": 3, "updatedAt": 0, "unchanged": True})
+        self.assertEqual(same["ignore"], {"rev": 1, "updatedAt": 0, "unchanged": True})
+        self.assertIn("data", same["read"])
+
+        changed = SD.do_bootstrap_get({"revs": {"ignore": 0}})["meta"]["ignore"]
+        self.assertEqual(changed["rev"], 1)
+        self.assertIn("ids", changed)
+
+        skipped = SD.do_bootstrap_get({"skip": ["prefs", "ignore"]})["meta"]
+        self.assertNotIn("prefs", skipped)
+        self.assertNotIn("ignore", skipped)
+        self.assertIn("follow", skipped)
 
     def test_chunk_key_for_bad_date(self):
         SD.ingest(HOST, [scene("x", "")], mode="full")

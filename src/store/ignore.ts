@@ -10,7 +10,7 @@
  * stale 时 adopt 服务端 id 集后重放本批；条数上限由服务端按 `at` 淘汰，
  * 它回传 `droppedKeys`，这里照着从本地删掉。
  */
-import { bootstrapIgnoreSnapshot } from "../api/bootstrap";
+import { bootstrapIgnoreSnapshot, type BootstrapOptions } from "../api/bootstrap";
 import { metaMerge, metaQuery, type IgnoreIds } from "../api/meta";
 import { readJson, writeJson } from "./prefs-local";
 
@@ -18,6 +18,59 @@ export const IGNORE_KEY = "SSD:dp:ignore.v3";
 export const IGNORE_CHANGED = "ssd:ignore-changed";
 export const IGNORE_BATCH_BYTES = 300_000;
 export const IGNORE_FLUSH_MS = 500;
+/** 与原版同键：同标签页 5 分钟内不再问服务端忽略名单，且记住上次对齐的 rev */
+const IGNORE_SYNC_KEY = "SSD:ign:syncedAt";
+const IGNORE_REV_KEY = "SSD:ign:rev";
+const IGNORE_SYNC_MS = 5 * 60 * 1000;
+const UTF8 = new TextEncoder();
+
+function sessionGet(key: string): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function sessionSet(key: string, value: string): void {
+  try {
+    if (typeof window !== "undefined") window.sessionStorage.setItem(key, value);
+  } catch {
+    // 隐私模式 / 配额：忽略
+  }
+}
+
+function sessionIgnoreRev(): number | null {
+  const raw = sessionGet(IGNORE_REV_KEY);
+  if (raw === null || raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null;
+}
+
+function ignoreSyncedRecently(now = Date.now()): boolean {
+  const at = Number(sessionGet(IGNORE_SYNC_KEY) ?? 0);
+  const rv = sessionGet(IGNORE_REV_KEY);
+  return at > 0 && now - at < IGNORE_SYNC_MS && rv !== null && rv !== "";
+}
+
+function rememberIgnoreSynced(nextRev: number): void {
+  sessionSet(IGNORE_REV_KEY, String(nextRev));
+  sessionSet(IGNORE_SYNC_KEY, String(Date.now()));
+}
+
+function rememberIgnoreRev(nextRev: number): void {
+  sessionSet(IGNORE_REV_KEY, String(nextRev));
+}
+
+/**
+ * 发现页首帧 `bootstrap_get` 的忽略参数：5 分钟节流命中直接跳过忽略；
+ * 否则带上本机已落盘的 rev，服务端文件头一致就不回完整 id 集。
+ */
+export function ignorePrefetchOptions(): BootstrapOptions {
+  if (ignoreSyncedRecently()) return { skip: ["ignore"] };
+  const localRev = ignoreState().rev;
+  return localRev > 0 ? { revs: { ignore: localRev } } : {};
+}
 
 export type IgnoreKind = "scenes" | "performers";
 
@@ -379,7 +432,8 @@ export interface IgnoreBatch {
 
 /**
  * 按 300KB 切批（反代默认 1MB body，留三倍余量）；删除先发 —— 删比加便宜，
- * 先让「恢复」落地。纯函数，供单测与 flush 共用。
+ * 先让「恢复」落地。按每条实际 JSON 的 UTF-8 字节估算（与原版同口径，中文更准），
+ * 不再用固定 400 字节。纯函数，供单测与 flush 共用。
  */
 export function batchIgnoreOps(ops: PendingOps): IgnoreBatch[] {
   const batches: IgnoreBatch[] = [];
@@ -405,14 +459,23 @@ export function batchIgnoreOps(ops: PendingOps): IgnoreBatch[] {
   for (const text of Object.keys(ops.del)) {
     const [kind, key] = text.split("\u0000") as [IgnoreKind, string];
     const item = kind + ":" + key;
-    const bytes = item.length + 3;
+    const bytes = UTF8.encode(JSON.stringify(item)).byteLength + 1;
     if (size + bytes > IGNORE_BATCH_BYTES) flush();
     current.del.push(item);
     size += bytes;
   }
   for (const kind of ["scenes", "performers"] as const) {
     for (const [key, record] of Object.entries(ops[kind])) {
-      const bytes = 400;
+      let bytes = 400;
+      try {
+        bytes =
+          UTF8.encode(JSON.stringify(key)).byteLength +
+          1 +
+          UTF8.encode(JSON.stringify(record)).byteLength +
+          1;
+      } catch {
+        // 序列化异常（循环引用等）：退回粗估，至少不会死循环
+      }
       if (size + bytes > IGNORE_BATCH_BYTES) flush();
       current.add[kind][key] = record;
       size += bytes;
@@ -431,12 +494,15 @@ async function submitSnapshot(ops: PendingOps, allowStale: boolean): Promise<boo
         const state = ignoreState();
         if (typeof result.trimmed === "number") state.trimmed = result.trimmed;
         saveLocal();
+        rememberIgnoreRev(rev);
         dropLocalKeys(result.droppedKeys);
         continue;
       }
       if (result.stale === true && allowStale) {
         // 别的设备先写过：服务端 id 集为准，叠回这批后带新 rev 重发一次
-        adoptIgnoreIds(result.ids, Number(result.rev ?? 0));
+        const nextRev = Number(result.rev ?? 0);
+        adoptIgnoreIds(result.ids, nextRev);
+        rememberIgnoreRev(nextRev);
         reapplyLocal(ops);
         return submitSnapshot(ops, false);
       }
@@ -482,23 +548,49 @@ export function flushIgnore(): Promise<void> {
 }
 
 /**
- * 首屏对齐服务端：先只问 rev（很小）；版本不同就拉 id 集重建本地，
- * 服务端为空而本地有记录时增量补推一次（幂等）。
+ * 首屏对齐服务端：同标签页 5 分钟内直接复用上次结果；否则只问 rev（很小），
+ * 版本不同才拉 id 集重建本地；服务端为空而本地有记录时增量补推一次（幂等）。
  */
 export function bootstrapIgnore(): Promise<void> {
   if (booted !== null) return booted;
   booted = (async () => {
     try {
+      const local = ignoreState();
+      if (ignoreSyncedRecently()) {
+        rev = sessionIgnoreRev() ?? local.rev;
+        return;
+      }
       const snap = await bootstrapIgnoreSnapshot();
-      const peek =
+      const peek: { ok: boolean; error?: string; rev?: number; trimmed?: number; peek?: boolean } =
         snap !== null
-          ? { ok: true as const, rev: snap.rev, trimmed: snap.trimmed, ids: snap.ids }
+          ? { ok: true, rev: snap.rev, trimmed: snap.trimmed }
           : await metaQuery({ kind: "scenes", limit: 0 });
       if (peek.ok !== true) return;
       const serverRev = Number(peek.rev ?? 0);
-      const trimmed = Number(peek.trimmed ?? 0) || 0;
-      const local = ignoreState();
       const localCount = Object.keys(local.scenes).length + Object.keys(local.performers).length;
+
+      // 服务端确认本机 rev 已是最新（未回 ids）：直接用本地 id 集
+      if (snap?.unchanged === true) {
+        if (serverRev === local.rev && localCount > 0) {
+          rev = serverRev;
+          saveLocal();
+          rememberIgnoreSynced(serverRev);
+          return;
+        }
+        const ids = (await metaQuery({ kind: "scenes", idsOnly: true })).ids;
+        if (ids === undefined) return;
+        adoptIgnoreIds(ids, serverRev, local.trimmed);
+        emitChanged();
+        rememberIgnoreSynced(serverRev);
+        return;
+      }
+
+      const trimmed =
+        snap !== null
+          ? Number(snap.trimmed ?? 0) || 0
+          : peek.peek === true
+            ? local.trimmed
+            : Number(peek.trimmed ?? 0) || 0;
       if (serverRev === 0) {
         rev = 0;
         if (localCount > 0) {
@@ -511,19 +603,21 @@ export function bootstrapIgnore(): Promise<void> {
           }
           await flushIgnore();
         }
+        if (pendingCount() === 0) rememberIgnoreSynced(rev);
         return;
       }
       rev = serverRev;
       if (local.rev === serverRev && localCount > 0) {
         local.trimmed = trimmed;
         saveLocal();
+        rememberIgnoreSynced(serverRev);
         return;
       }
-      const ids =
-        snap !== null ? snap.ids : (await metaQuery({ kind: "scenes", idsOnly: true })).ids;
+      const ids = snap?.ids ?? (await metaQuery({ kind: "scenes", idsOnly: true })).ids;
       if (ids === undefined) return;
       adoptIgnoreIds(ids, serverRev, trimmed);
       emitChanged();
+      rememberIgnoreSynced(serverRev);
     } catch {
       // 通道不可用：继续用本机 id 集；写入时 stale 会再对一次
     }

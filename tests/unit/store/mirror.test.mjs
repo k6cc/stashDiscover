@@ -69,15 +69,25 @@ function fakeBackend() {
     }
     if (args.mode === "mirror_get") {
       const scopes = {};
+      const limit = Number(args.maxChunkBytes ?? 0) || 0;
+      let used = 0;
+      let included = 0;
       for (const [scope, have] of Object.entries(args.scopes ?? {})) {
         const catalog = { ...state.catalog, scope };
         const chunks = {};
+        let more = false;
         for (const item of catalog.chunks) {
-          if (String(have?.[item.key] ?? "") !== item.hash && state.chunks[item.key]) {
-            chunks[item.key] = state.chunks[item.key];
+          if (String(have?.[item.key] ?? "") === item.hash || !state.chunks[item.key]) continue;
+          const size = Number(item.bytes ?? 0) || 0;
+          if (limit > 0 && included > 0 && used + size > limit) {
+            more = true;
+            break;
           }
+          chunks[item.key] = state.chunks[item.key];
+          included++;
+          used += size;
         }
-        scopes[scope] = { catalog, chunks };
+        scopes[scope] = { catalog, chunks, more };
       }
       return { scopes };
     }
@@ -196,6 +206,23 @@ describe("镜像首建与拼装", () => {
     expect(second.info.perf.reused).toBe(true);
     expect(second.info.perf.changed).toEqual([]);
     expect(state.calls).toHaveLength(1);
+  });
+
+  it("pullScopes：mirror_get 超出 4MB 预算时，剩余块按批走 chunk_get 补齐", async () => {
+    const db = memoryDb();
+    const { state, runOp } = fakeBackend();
+    seed(state, [
+      { key: "2026-W49", chunk: chunkOf("2026-W49", [scene("b1", "2026-12-03")]) },
+      { key: "2026-W50", chunk: chunkOf("2026-W50", [scene("a1", "2026-12-10")]) },
+    ]);
+    // 两块各 3MB：mirror_get 预算 4MB 只会先回一块
+    for (const item of state.catalog.chunks) item.bytes = 3 * 1024 * 1024;
+    const result = await pullScopes({ db, runOp }, HOST, { scopes: ["perf"] });
+    expect(state.calls.map((call) => call.mode)).toEqual(["mirror_get", "chunk_get"]);
+    expect(state.calls[1].keys).toEqual(["2026-W50"]);
+    expect(result.info.perf.changed.sort()).toEqual(["2026-W49", "2026-W50"]);
+    const assembled = await assemble({ db, runOp }, HOST);
+    expect(assembled.scenes.map((row) => row.id).sort()).toEqual(["a1", "b1"]);
   });
 });
 

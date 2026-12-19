@@ -136,7 +136,17 @@ class IgnoreQueryTest(unittest.TestCase):
         peek = SD.do_meta_query({"name": "ignore", "kind": "scenes", "limit": 0})
         self.assertEqual(peek["rev"], ids["rev"])
         self.assertNotIn("rows", peek)
-        self.assertEqual(peek["total"], 3)
+        self.assertTrue(peek["peek"])
+        # 文件头快速路径不解析整份，trimmed/total 不保证真值（与原版同口径）
+        self.assertEqual(peek["total"], 0)
+
+    def test_meta_peek_rev_rejects_truncated_tail(self):
+        SD.meta_save("ignore", 7, {"scenes": {}, "performers": {}, "trimmed": 0})
+        self.assertEqual(SD.meta_peek_rev("ignore"), 7)
+        p = SD.meta_path("ignore")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write('{"rev":9,"updatedAt":1,"data":{')
+        self.assertIsNone(SD.meta_peek_rev("ignore"))
 
     def test_limit_capped_and_kind_validated(self):
         page = SD.do_meta_query({"name": "ignore", "kind": "scenes", "limit": 999})
