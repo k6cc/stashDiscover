@@ -1176,42 +1176,239 @@
 }
 
 .ssd-bf-dialog.ssd-bf-import-dialog {
-  width: min(800px, 94vw);
+  width: min(820px, 94vw);
+}
+
+/* 导入弹窗：头部 / 内容面板 / 底部操作区三分区，滚动只发生在卡片区 */
+.ssd-bf-import-dialog > .ssd-modal-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.ssd-bf-import {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ssd-bf-import-head {
+  display: flex;
+  align-items: flex-start;
+  flex: none;
+  gap: 12px;
+  padding: 17px 58px 15px 18px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--bf-or) 8%, transparent), transparent 60%),
+    var(--bf-raise);
+  border-bottom: 1px solid var(--bf-line);
+}
+
+.ssd-bf-import-badge {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--bf-or);
+  background: color-mix(in srgb, var(--bf-or) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bf-or) 32%, var(--bf-line));
+  border-radius: 11px;
+}
+
+.ssd-bf-import-badge .sb-ico {
+  width: 19px;
+  height: 19px;
+}
+
+.ssd-bf-import-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ssd-bf-import-head .ssd-bf-dialog-title {
+  margin: 0 0 3px;
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: var(--bf-tx-strong);
+}
+
+.ssd-bf-import-head .ssd-bf-dialog-hint {
+  max-width: 60ch;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ssd-bf-import-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 14px 18px;
+  overflow: hidden;
+  background: var(--bf-sink);
+  border: 1px solid var(--bf-line);
+  border-radius: 12px;
+}
+
+.ssd-bf-import-panelhead {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 11px 9px 12px;
+  background: color-mix(in srgb, var(--bf-raise) 88%, var(--bf-sink));
+  border-bottom: 1px solid var(--bf-line-soft);
+}
+
+.ssd-bf-import-panel-title {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  color: var(--bf-tx2);
+}
+
+.ssd-bf-import-panel-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--bf-or);
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bf-or) 16%, transparent);
+}
+
+.ssd-bf-import-panelmeta {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.ssd-bf-import-status {
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bf-tx3);
+  overflow-wrap: anywhere;
+}
+
+.ssd-bf-import-panelhead .sb-btn {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.ssd-bf-import-listwrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(48vh, 460px);
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(
+      circle at 20% 0%,
+      color-mix(in srgb, var(--bf-or) 4%, transparent),
+      transparent 55%
+    ),
+    var(--bf-sink);
+}
+
+.ssd-bf-import-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.ssd-bf-import-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  padding: 24px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bf-tx3);
+  text-align: center;
+  background: color-mix(in srgb, var(--bf-raise) 55%, transparent);
+  border: 1px dashed var(--bf-line);
+  border-radius: 9px;
+}
+
+.ssd-bf-import-empty.is-error {
+  color: var(--bf-re);
+  background: color-mix(in srgb, var(--bf-re) 7%, transparent);
+  border-color: color-mix(in srgb, var(--bf-re) 35%, var(--bf-line));
 }
 
 .ssd-bf-import-bar {
   display: flex;
   align-items: center;
+  flex: none;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 18px;
+  background: var(--bf-raise);
+  border-top: 1px solid var(--bf-line);
+}
+
+.ssd-bf-import-bar .sb-btn {
+  height: 32px;
+  padding: 0 14px;
 }
 
 .ssd-bf-imp-all {
-  margin-right: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  margin-right: auto;
+  padding: 5px 10px 5px 8px;
   font-size: 12px;
   color: var(--bf-tx2);
   cursor: pointer;
   user-select: none;
+  background: var(--bf-sink);
+  border: 1px solid var(--bf-line);
+  border-radius: 8px;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.ssd-bf-imp-all:hover {
+  color: var(--bf-hi);
+  border-color: color-mix(in srgb, var(--bf-or) 45%, var(--bf-line));
+}
+
+.ssd-bf-imp-all:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ssd-bf-imp-all:has(input:disabled):hover {
+  color: var(--bf-tx2);
+  border-color: var(--bf-line);
 }
 
 .ssd-bf-imp-all input {
-  margin: 0;
   width: 15px;
   height: 15px;
+  margin: 0;
   accent-color: var(--bf-or);
-}
-
-.ssd-bf-import-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
-  gap: 10px;
-  max-height: min(56vh, 520px);
-  overflow: auto;
-  padding: 2px 4px 2px 2px;
 }
 
 .ssd-bf-imp-card {
@@ -1361,11 +1558,47 @@
   text-overflow: ellipsis;
 }
 
+@media (max-width: 560px) {
+  .ssd-bf-import-head {
+    gap: 10px;
+    padding: 15px 54px 12px 14px;
+  }
+
+  .ssd-bf-import-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+
+  .ssd-bf-import-badge .sb-ico {
+    width: 17px;
+    height: 17px;
+  }
+
+  .ssd-bf-import-panel {
+    margin: 10px 12px;
+    border-radius: 10px;
+  }
+
+  .ssd-bf-import-panelhead {
+    padding: 8px 10px;
+  }
+
+  .ssd-bf-import-listwrap {
+    max-height: none;
+    padding: 10px;
+  }
+
+  .ssd-bf-import-bar {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+}
+
 @media (max-width: 520px) {
   .ssd-bf-import-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    max-height: 52vh;
   }
 }
 

@@ -675,6 +675,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第九十五轮：导入弹窗分区美化
+
+- **三分区结构**：`openImportDialog` 重排为「头部 / 内容面板 / 底部操作区」——头部为强调色图标块 + 标题 + 说明（带底部分隔线）；内容面板为带 1px 边框、12px 圆角、内边距的独立框，顶部条显示「扫描结果」+ 数量状态 + 刷新按钮，卡片网格只在该面板内部滚动；底部操作条独立底框与上分隔线，左侧「全选」做成胶囊，右侧「导入选中 (N)」带下载图标。
+- **视觉与状态**：面板底色 `--bf-sink` + 细边框，卡片悬停 / 选中态沿用原样式；空态与读取失败在列表区内显示虚线提示块（失败红调）；宽度 `min(820px, 94vw)`，≤560px 全屏时列表区撑满剩余高度，≤520px 保持两列卡片。
+- 验证：typecheck / lint / format:check / 46 文件 382 单测 / build 全绿；9999 部署后 `verify-backfill-ui.mjs` 35 PASS（新增头部底边、面板 1px 边框与 18px 内缩、底部上边框、刷新按钮位于面板头等分区断言）；1280×900 与 390×844 截图检查布局正常、无控制台异常。施工清单 `docs/dev/import-dialog-polish-1220.md`。未改版本号、未 push。
+
 ### 第九十二轮：忽略图标与已忽略管理对齐、网络状态口径修正
 
 - **忽略图标固定深红**：`ICONS.ban` 换回原版 512 实心禁止符；场景弹窗 `actionButton` / `adoptButton` 按按钮 class 把图标槽包成 `.ssd-dp-banico`（`ssd-dp-banbtn`）或 `.ssd-dp-bico`；关注页统一走 `openSceneDialog` 的 `actions.ignore`，删除 `ignore-btn.ts` 与 `.ssd-ignore-btn` 死代码；设置页「已忽略管理」按钮加 `ssd-set-ignbtn`，图标固定 `var(--ssd-re-d, #af3029)`。

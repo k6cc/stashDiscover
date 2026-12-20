@@ -487,7 +487,7 @@ try {
     8000,
   );
   const imp = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];return {hasAll:!!d.querySelector('.ssd-bf-import-bar .ssd-bf-imp-all input'),gridDisplay:getComputedStyle(grid).display,cards:cards.length,imgs:d.querySelectorAll('.ssd-bf-imp-cover img').length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,chips:d.querySelectorAll('.ssd-bf-imp-chip').length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,coverH:Math.round(d.querySelector('.ssd-bf-imp-cover').getBoundingClientRect().height),code:cards[0]?.querySelector('.ssd-bf-imp-code')?.textContent||'',title:cards[0]?.querySelector('.ssd-bf-imp-title')?.textContent||'',meta:cards[0]?.querySelector('.ssd-bf-imp-meta')?.textContent||'',cast:cards[0]?.querySelector('.ssd-bf-imp-cast')?.textContent||''};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];const head=d.querySelector('.ssd-bf-import-head');const panel=d.querySelector('.ssd-bf-import-panel');const wrap=d.querySelector('.ssd-bf-import-listwrap');const bar=d.querySelector('.ssd-bf-import-bar');const dr=d.getBoundingClientRect();const pr=panel?.getBoundingClientRect();const hr=head?.getBoundingClientRect();return {hasAll:!!d.querySelector('.ssd-bf-import-bar .ssd-bf-imp-all input'),gridDisplay:getComputedStyle(grid).display,cards:cards.length,imgs:d.querySelectorAll('.ssd-bf-imp-cover img').length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,chips:d.querySelectorAll('.ssd-bf-imp-chip').length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,coverH:Math.round(d.querySelector('.ssd-bf-imp-cover').getBoundingClientRect().height),code:cards[0]?.querySelector('.ssd-bf-imp-code')?.textContent||'',title:cards[0]?.querySelector('.ssd-bf-imp-title')?.textContent||'',meta:cards[0]?.querySelector('.ssd-bf-imp-meta')?.textContent||'',cast:cards[0]?.querySelector('.ssd-bf-imp-cast')?.textContent||'',headBorder:head?getComputedStyle(head).borderBottomWidth:'',panelBorder:panel?getComputedStyle(panel).borderTopWidth:'',panelInset:pr&&hr?Math.round(pr.left-dr.left):0,panelGap:pr&&hr?Math.round(pr.top-hr.bottom):0,wrapScroll:wrap?getComputedStyle(wrap).overflowY:'',barBorder:bar?getComputedStyle(bar).borderTopWidth:'',refreshInHead:!!d.querySelector('.ssd-bf-import-panelhead .sb-btn')};})()`,
   );
   assert(
     "import dialog uses card grid with covers and subscribed disabled state",
@@ -504,6 +504,20 @@ try {
       imp.meta.includes("2026-12-10") &&
       imp.meta.includes("Studio I") &&
       imp.cast.includes("Actor A"),
+    JSON.stringify(imp),
+  );
+  assert(
+    "import dialog is sectioned into header, bordered panel and footer bar",
+    imp.headBorder !== "" &&
+      imp.headBorder !== "0px" &&
+      imp.panelBorder !== "" &&
+      imp.panelBorder !== "0px" &&
+      imp.panelInset > 0 &&
+      imp.panelGap > 0 &&
+      imp.wrapScroll === "auto" &&
+      imp.barBorder !== "" &&
+      imp.barBorder !== "0px" &&
+      imp.refreshInHead,
     JSON.stringify(imp),
   );
   await ev(`document.querySelector('.ssd-bf-imp-card .ssd-bf-imp-check input').click()`);
