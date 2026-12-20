@@ -874,10 +874,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         const bucket = downloadBucketOf(row);
         if (bucket === "downloading") {
           active += 1;
-          if ((Number(row.progress) || 0) <= 0) noProgress = true;
+          // 原版 SB：qB 报 stalledDL 即「无进度」（长时间没动静），显示黄点；暂停/0% 不算
+          if (row.state === "stalledDL") noProgress = true;
         } else if (bucket === "paused") {
           paused += 1;
-          noProgress = true;
         } else if (bucket === "failed" || bucket === "missing") {
           failed += 1;
         }

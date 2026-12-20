@@ -25,7 +25,7 @@
 | 位置 | 名称 | 计数来源 | 颜色 / 标记 |
 |---|---|---|---|
 | 第 1 组（动态图标） | 待推送 / 待判断 / 待搜索 | `pendingCapsule({ push, judge, seek })`：优先级 `push > judge > seek`，全 0 默认「待推送 0」 | 图标与数字同色：**待推送** = 绿色勾 `#1f9d63`（`.is-gr`，同时表示「有结果待推送」，不再加右上角绿点）；**待判断** = 黄色三角 `#e0a516`（`.is-ye`）；**待搜索** = 中性放大镜 `var(--ssd-tx2)`（`.is-mut`） |
-| 第 2 组 | 下载中 | 实时 `progress.torrents` 按 `downloadBucketOf` 分桶，只统计 `downloading` + `paused`（不含待关联 `awaiting`、失败 `failed`/`missing`） | 数字：存在下载中任务（`active > 0`）用主题色 `var(--ssd-acc)`（`.is-active`）；只有暂停任务（`active === 0 && paused > 0`）用黄色 `#e0a516`（`.is-pause`）；无任务继承胶囊文字色。图标右上角：**失败/任务丢失**（failed/missing 或 `capsule.warn`）显示红点 `var(--ssd-danger)`（`.has-fail`），且胶囊边框同步变红（`.has-warn`）；否则存在无进度任务（有暂停任务，或下载中任务 `progress <= 0`）显示黄点 `#e0a516`（`.has-noprogress`），边框不变；失败红点优先级更高 |
+| 第 2 组 | 下载中 | 实时 `progress.torrents` 按 `downloadBucketOf` 分桶，只统计 `downloading` + `paused`（不含待关联 `awaiting`、失败 `failed`/`missing`） | 数字：存在下载中任务（`active > 0`）用主题色 `var(--ssd-acc)`（`.is-active`）；只有暂停任务（`active === 0 && paused > 0`）用黄色 `#e0a516`（`.is-pause`）；无任务继承胶囊文字色。图标右上角：**失败/任务丢失**（failed/missing 或 `capsule.warn`）显示红点 `var(--ssd-danger)`（`.has-fail`），且胶囊边框同步变红（`.has-warn`）；否则存在**无进度任务**（qB `state === "stalledDL"`，对应原版 SB 统计栏心跳图标的「长时间没动静」语义；暂停任务与 0% 下载不算）显示黄点 `#e0a516`（`.has-noprogress`），边框不变；失败红点优先级更高 |
 | 第 3 组 | 已关联 | 同主 tab 第 4 项：上次看过记录后新增的 linked 条数（`SSD:backfillHistSeen` 之后） | 数字继承胶囊文字色；打开记录子 tab 后归零（胶囊与记录子 tab 同步） |
 
 - 胶囊右侧旧 `cap-dot` 红点节点已删除：失败告警改由第 2 组图标红点 + 胶囊红边框表达，不再占右侧额外位置。
@@ -38,7 +38,7 @@
 | 子 tab | 计数来源 | 特殊标记 |
 |---|---|---|
 | 订阅 | 该页订阅三组全部结果数：`push + judge + seek` | 无 |
-| 下载 | 该页 `progress` 中除「待关联」（`awaiting`）以外的全部结果数：`downloading + paused + failed/missing` | 存在失败/任务丢失（`failed`/`missing`）时数字徽章加 `.is-warn`：数字透明、用红色三角 `#e8705f` 覆盖；存在待关联（`awaiting`）时不影响数字，改为「下载」标签右上角蓝点 `#3b82f6`（`.ssd-dp-subtab-label.has-dot`） |
+| 下载 | 该页 `progress` 中除「待关联」（`awaiting`）以外的全部结果数：`downloading + paused + failed/missing` | 存在失败/任务丢失（`failed`/`missing`）时数字徽章加 `.is-warn`：改用补档 `BF_ICONS.alert` 红色「三角形 + 感叹号」图标 `#e8705f` 覆盖（不再是纯色三角；原数字保留在 aria-label）；存在待关联（`awaiting`）时不影响数字，改为「下载」标签右上角蓝点 `#3b82f6`（`.ssd-dp-subtab-label.has-dot`） |
 | 记录 | 仅统计已关联**增量**：`history.items` 中 `kind === "linked"` 且 `at > SSD:backfillHistSeen` | 打开记录子 tab 即把基线推进到最新已关联 `at` 并清零（胶囊第 3 组同步）；记录页内筛选按钮上的全部/已关联/已删除总数仍按全部历史计数，不受增量口径影响 |
 
 > 「待关联」故意不计入下载数字，只以标签蓝点提示存在；避免把下载任务数和待处理入库混在一个数字里。
@@ -48,11 +48,11 @@
 - **主 tab 角标**：有结果且优先于其他状态时显示绿色 `push` 数（Whisparr 模式不计）。
 - **胶囊第 1 组**：优先级最高；显示「待推送 N」时图标与数字统一为绿色勾 + 绿色数字（不再另加绿点）。
 - **订阅子 tab**：数字为三组总和（含待推送）；进页后「待推送」分组组头显示该组条数。
-- **不额外加红点**：待推送结果用绿色；红色只保留给失败/任务丢失告警（下载子 tab 红色三角、胶囊第 2 组红点与红边框）。
+- **不额外加红点**：待推送结果用绿色；红色只保留给失败/任务丢失告警（下载子 tab 红色 alert 图标、胶囊第 2 组红点与红边框）。
 
 ## 5. 相关颜色与截断
 
 - 主 tab 角标底：绿 `#1f9d63`、蓝 `#3b82f6`、青 `#0ea5c6`（字 `#06131a`）、黄 `#e0a516`（字 `#1a1300`）。
 - 胶囊：待推送绿 `#1f9d63`、待判断/仅暂停/黄点 `#e0a516`、下载中活动数字 `var(--ssd-acc)`、失败红点与告警边 `var(--ssd-danger)`。
-- 子 tab：计数强调色胶囊；失败覆盖红三角 `#e8705f`；待关联蓝点 `#3b82f6`。
+- 子 tab：计数强调色胶囊；失败覆盖红色 alert（三角 + 感叹号）图标 `#e8705f`；待关联蓝点 `#3b82f6`。
 - 所有数字 `>99` 截断：普通 `99+`，带 `+` 增量显示 `+99`。

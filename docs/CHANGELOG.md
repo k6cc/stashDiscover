@@ -675,6 +675,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零九轮：移动端弹窗单滚动条与满高、失败角标改 alert 图标、stalledDL 无进度黄点、补档三档卡片尺寸
+
+- **窄屏移动端弹窗**：修复原版 SceneBackfill 全局 `.sb-modal`（≤640 的 `overflow-y:auto`、边框/背景等）与集成弹窗同名冲突——`.ssd-bf.sb-modal` 基础重置 `width/border/background/box-shadow/max-height/overflow`；≤560px `.ssd-modal.ssd-bf-dialog` 的 `max-height` 改为 `calc(100dvh - 16px)`，上下不再多留 32px；详情 / 下载弹窗仅外层 `.ssd-modal-body` 单一滚动容器并隐藏原生滚动条（触摸仍滚），关闭钮仍完整盖封面。
+- **失败角标**：下载子 tab 的 `.is-warn` 不再用 CSS 纯色三角，改为 `BF_ICONS.alert` 红色「三角形 + 感叹号」SVG（15×15 盒，`#e8705f`，原数字保留在 aria-label）。
+- **无进度黄点回归原版语义**：胶囊第 2 组只在实时进度中存在 qB `state === "stalledDL"`（原版 SB 统计栏心跳 = 长时间无进度）时显示黄点；暂停任务与 0% 下载不再误触发。仅暂停仍只把数字染黄。
+- **补档卡片三档尺寸**：沿用发现页 `data-csize=0/1/2`——≤640px 按 160 / 250 / 300px minmax 自动列数，≤480px 直接映射 3 / 2 / 1 列（桌面 160 / 250 / 300、641–900 小/中档 3 列保持）。
+- **验证**：verify mock 增加 `stalled` 模式；覆盖暂停无黄点、stalledDL 黄点、alert 失败图标、窄屏 375×667 上下 8px / 单一滚动容器 / 内层 hidden / 滚动条隐藏 / 关闭钮盖封面、窄屏 3/2/1 列与桌面三档卡片宽度；并在关闭 `--hide-scrollbars` 的诊断浏览器实测真实滚动槽下仍只有一个滚动容器。typecheck / format:check / build / 前端 381 单测 / 部署 / verify 全 PASS；未改版本号、未 push。
+
 ### 第一百零八轮：补档角标新口径、胶囊实时下载态、磁铁居中与详情弹窗内滚动
 
 - **磁铁图标居中**：`ICONS.backfill` 的 `viewBox` 由 `-32 -48 512 608` 改为 `64 32 512 608`，按 FA6 magnet 实际字形包围盒（x 96..544 / y 96..576）双向居中，修正主 tab 图标偏下（并兼顾偏右）；`MAGNET_PATH` 不再导出。

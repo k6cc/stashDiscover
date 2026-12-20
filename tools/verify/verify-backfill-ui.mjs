@@ -112,6 +112,11 @@ const mockScript = `(() => {
   const progressRows = () => {
     const mode = window.__bfCapsuleMode || "all";
     if (mode === "paused") return progress.filter((r) => r.sceneId === "s2");
+    if (mode === "stalled") {
+      return progress
+        .filter((r) => r.sceneId === "s1")
+        .map((r) => ({ ...r, state: "stalledDL", dlspeed: 0 }));
+    }
     return progress;
   };
   const progressResult = () => ({ ok: true, torrents: progressRows(), conn: window.__bfConnOk ? { ok: true, error: "", qbVersion: "v5" } : { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
@@ -244,28 +249,53 @@ try {
     JSON.stringify(capTip),
   );
 
-  // 暂停-only：下载中数字转黄色，无失败时红点变黄点、胶囊边框不告警
+  // 暂停-only：下载中数字转黄色，但暂停不算「无进度」，不显示黄点/不告警
   await ev(
     `(()=>{window.__bfCapsuleMode='paused';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
   );
   const capPaused = await waitFor(
     () =>
       ev(
-        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('is-pause'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',nColor:getComputedStyle(b.querySelector('.ssd-dp-cap-n')).color,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
+        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('is-pause'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',nColor:getComputedStyle(b.querySelector('.ssd-dp-cap-n')).color,dotContent:getComputedStyle(ico,'::after').content,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
       ),
     8000,
   );
   assert(
-    "paused-only capsule downloads: yellow count, yellow no-progress dot, no warning border",
+    "paused-only capsule downloads: yellow count, no no-progress dot, no warning border",
     capPaused &&
       capPaused.n === "1" &&
-      capPaused.bcls.includes("has-noprogress") &&
+      !capPaused.bcls.includes("has-noprogress") &&
       !capPaused.bcls.includes("has-fail") &&
       capPaused.nColor === "rgb(224, 165, 22)" &&
-      capPaused.dotBg === "rgb(224, 165, 22)" &&
+      capPaused.dotContent === "none" &&
       !capPaused.cls.includes("has-warn") &&
       capPaused.border !== cap.border,
     JSON.stringify({ capPaused, warnBorder: cap.border }),
+  );
+  // stalledDL：原版 SB 的「无进度」语义 → 黄点，数字保持主题色，不触发红点/告警边框
+  await ev(
+    `(()=>{window.__bfCapsuleMode='stalled';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
+  );
+  const capStalled = await waitFor(
+    () =>
+      ev(
+        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('has-noprogress'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',nColor:getComputedStyle(b.querySelector('.ssd-dp-cap-n')).color,dotContent:getComputedStyle(ico,'::after').content,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
+      ),
+    8000,
+  );
+  assert(
+    "stalledDL capsule downloads: theme count, yellow no-progress dot, no warning border",
+    capStalled &&
+      capStalled.n === "1" &&
+      capStalled.bcls.includes("is-active") &&
+      capStalled.bcls.includes("has-noprogress") &&
+      !capStalled.bcls.includes("has-fail") &&
+      capStalled.nColor === cap.acc &&
+      capStalled.dotContent !== "none" &&
+      capStalled.dotBg === "rgb(224, 165, 22)" &&
+      !capStalled.cls.includes("has-warn") &&
+      capStalled.border !== cap.border,
+    JSON.stringify({ capStalled, acc: cap.acc, warnBorder: cap.border }),
   );
   await ev(
     `(()=>{window.__bfCapsuleMode='all';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
@@ -331,18 +361,22 @@ try {
   await waitFor(() => ev(`!!document.querySelector('.sb-auto-flags .sb-auto-flag')`), 8000);
   await sleep(300);
   const subBadges = await ev(
-    `(()=>{const tabs=[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')];return tabs.map(b=>{const n=b.querySelector('.ssd-dp-subtab-n');const l=b.querySelector('.ssd-dp-subtab-label');const s=n?getComputedStyle(n):null;const a=n?getComputedStyle(n,'::after'):null;return {t:b.textContent.trim(),warn:!!n?.classList.contains('is-warn'),num:n?.textContent||'',color:s?.color||'',bg:s?.backgroundColor||'',tri:a?a.borderBottomColor:'',dot:!!l?.classList.contains('has-dot'),dotBg:l?getComputedStyle(l,'::after').backgroundColor:''};});})()`,
+    `(()=>{const tabs=[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')];return tabs.map(b=>{const n=b.querySelector('.ssd-dp-subtab-n');const l=b.querySelector('.ssd-dp-subtab-label');const s=n?getComputedStyle(n):null;const svg=n?.querySelector('svg');return {t:b.textContent.trim(),warn:!!n?.classList.contains('is-warn'),num:n?.textContent||'',color:s?.color||'',bg:s?.backgroundColor||'',hasSvg:!!svg,svgHtml:svg?.innerHTML||'',svgColor:svg?getComputedStyle(svg).color:'',dot:!!l?.classList.contains('has-dot'),dotBg:l?getComputedStyle(l,'::after').backgroundColor:''};});})()`,
   );
   assert(
-    "subtab badges: subscriptions = all results; downloads excludes awaiting, red triangle on failure, blue dot when awaiting; history increment cleared",
+    "subtab badges: subscriptions = all results; downloads excludes awaiting, red alert-icon badge on failure, blue dot when awaiting; history increment cleared",
     subBadges.length === 3 &&
       subBadges[0].num === "5" &&
-      subBadges[1].num === "3" &&
+      subBadges[1].num === "" &&
       subBadges[1].warn &&
-      subBadges[1].color === "rgba(0, 0, 0, 0)" &&
+      subBadges[1].hasSvg &&
+      subBadges[1].svgHtml.includes("M8 2.8 14 13H2z") &&
+      subBadges[1].svgHtml.includes("M8 6.6v3.1") &&
+      subBadges[1].color === "rgb(232, 112, 95)" &&
+      subBadges[1].svgColor === "rgb(232, 112, 95)" &&
+      subBadges[1].bg === "rgba(0, 0, 0, 0)" &&
       subBadges[1].dot &&
       subBadges[1].dotBg === "rgb(59, 130, 246)" &&
-      subBadges[1].tri === "rgb(232, 112, 95)" &&
       subBadges[2].num === "" &&
       !subBadges[2].warn,
     JSON.stringify(subBadges),
@@ -1491,6 +1525,44 @@ try {
       barNarrow.overflow <= 0,
     JSON.stringify(barNarrow),
   );
+  const gridMobile = await ev(
+    `(()=>{const g=document.querySelector('.ssd-bf .sb-cards');if(!g)return null;const orig=g.dataset.csize;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const t=g.querySelector('.sb-tile')?.getBoundingClientRect();sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0)};}g.dataset.csize=orig;return {orig,sizes};})()`,
+  );
+  assert(
+    "narrow backfill grid adapts to all three card sizes with 3/2/1 columns",
+    gridMobile &&
+      gridMobile.orig === "1" &&
+      gridMobile.sizes["0"].cols === 3 &&
+      gridMobile.sizes["1"].cols === 2 &&
+      gridMobile.sizes["2"].cols === 1 &&
+      gridMobile.sizes["0"].w < gridMobile.sizes["1"].w &&
+      gridMobile.sizes["1"].w < gridMobile.sizes["2"].w,
+    JSON.stringify(gridMobile),
+  );
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(300);
+  const gridDesktop = await ev(
+    `(()=>{const g=document.querySelector('.ssd-bf .sb-cards');if(!g)return null;const orig=g.dataset.csize;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const t=g.querySelector('.sb-tile')?.getBoundingClientRect();sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0)};}g.dataset.csize=orig;return {orig,sizes};})()`,
+  );
+  assert(
+    "desktop backfill grid adapts to all three card sizes with increasing card width",
+    gridDesktop &&
+      gridDesktop.sizes["0"].w < gridDesktop.sizes["1"].w &&
+      gridDesktop.sizes["1"].w < gridDesktop.sizes["2"].w,
+    JSON.stringify(gridDesktop),
+  );
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(300);
   const narrow = await ev(
     `(()=>{const c=document.querySelector('.ssd-dp-capgroup');const t=document.querySelector('.ssd-dp-tab[data-view="backfill"]');return {capDisplay:getComputedStyle(c).display,tabDisplay:getComputedStyle(t).display};})()`,
   );
@@ -1501,6 +1573,13 @@ try {
   );
 
   // 窄屏补档详情 / 下载 / 记录弹窗：统一 8px 近边留白 + 高度随内容/居中；详情关闭钮盖封面
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 375,
+    height: 667,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(320);
   await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-title')?.click()`);
   await waitFor(() => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal')`), 6000);
   await sleep(250);
@@ -1513,6 +1592,7 @@ try {
     const head=d.querySelector('.sb-modal-head');
     const r=d.getBoundingClientRect(), br=body.getBoundingClientRect(), ir=inner.getBoundingClientRect(), cr=close.getBoundingClientRect(), cvr=cover.getBoundingClientRect();
     const overflowing=body.scrollHeight>body.clientHeight+1;
+    const scrollers=[...d.querySelectorAll('*')].filter(e=>{const s=getComputedStyle(e);return /(auto|scroll)/.test(s.overflowY)&&e.scrollHeight>e.clientHeight+1;}).length;
     return {
       left:Math.round(r.left), right:Math.round(innerWidth-r.right), top:Math.round(r.top), bottom:Math.round(innerHeight-r.bottom),
       centered:Math.abs(r.top-(innerHeight-r.bottom))<=1, radius:getComputedStyle(d).borderRadius,
@@ -1523,17 +1603,19 @@ try {
       closeRect:{l:Math.round(cr.left),t:Math.round(cr.top),r:Math.round(cr.right),b:Math.round(cr.bottom)},
       coverRect:{l:Math.round(cvr.left),t:Math.round(cvr.top),r:Math.round(cvr.right),b:Math.round(cvr.bottom)},
       bodyW:Math.round(br.width), bodyClientW:body.clientWidth, bodyScrollH:body.scrollHeight, bodyClientH:body.clientHeight,
-      innerH:Math.round(ir.height), gutter:getComputedStyle(body).scrollbarGutter,
+      innerH:Math.round(ir.height), innerW:Math.round(ir.width), gutter:getComputedStyle(body).scrollbarGutter,
+      bodyOverflowY:getComputedStyle(body).overflowY, bodyScrollbar:getComputedStyle(body).scrollbarWidth, innerOverflow:getComputedStyle(inner).overflow,
+      scrollers,
       headPadRight:getComputedStyle(head).paddingRight,
       innerFills:overflowing||Math.abs(ir.bottom-br.bottom)<=1, overflowing
     };
   })()`);
   assert(
-    "narrow detail modal sits 8px from edges with semi-transparent bordered 26px close over cover",
+    "narrow detail modal uses full height with 8px edges, single outer scrollbar, and semi-transparent bordered 26px close over cover",
     detailNarrow.left === 8 &&
       detailNarrow.right === 8 &&
-      detailNarrow.top >= 8 &&
-      detailNarrow.bottom >= 8 &&
+      detailNarrow.top === 8 &&
+      detailNarrow.bottom === 8 &&
       detailNarrow.centered &&
       detailNarrow.radius === "14px" &&
       detailNarrow.closeW === 26 &&
@@ -1543,11 +1625,23 @@ try {
       detailNarrow.closeBorderColor !== "rgba(0, 0, 0, 0)" &&
       detailNarrow.overCover &&
       detailNarrow.headPadRight === "14px" &&
+      detailNarrow.bodyOverflowY === "auto" &&
+      detailNarrow.bodyScrollbar === "none" &&
+      detailNarrow.innerOverflow === "hidden" &&
+      detailNarrow.scrollers === 1 &&
+      detailNarrow.bodyScrollH > detailNarrow.bodyClientH + 1 &&
       detailNarrow.innerFills,
     JSON.stringify(detailNarrow),
   );
   await ev(`document.querySelector('.ssd-bf-detail-dialog > .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(280);
 
   const modalEdgeProbe = (sel) => `(()=>{
     const d=document.querySelector(${JSON.stringify(sel)});

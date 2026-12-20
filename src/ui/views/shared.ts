@@ -11,6 +11,7 @@ import { matchesQuery } from "../../domain/search";
 import { isTagActive, tagMatches } from "../../domain/tags";
 import { buildSceneCard } from "../cards/scene-card";
 import { sceneKey } from "../cards/selection";
+import { BF_ICONS } from "../backfill-icons";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
 import { ICONS } from "../icons";
@@ -450,7 +451,12 @@ export function subtabs<T extends string>(
     const n = counts?.[tab.id] ?? 0;
     if (n > 0) {
       const badge = el("span", "ssd-dp-subtab-n" + (extra?.warn === true ? " is-warn" : ""));
-      badge.textContent = n > 99 ? "99+" : String(n);
+      if (extra?.warn === true) {
+        // 失败 / 任务丢失：复用补档的「红三角 + 感叹号」图标覆盖数字（数字仍在 aria-label 中）
+        badge.innerHTML = BF_ICONS.alert;
+      } else {
+        badge.textContent = n > 99 ? "99+" : String(n);
+      }
       button.appendChild(badge);
     }
     const aria = n > 0 ? `${tab.label} ${n}` : tab.label;

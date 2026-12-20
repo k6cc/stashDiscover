@@ -1823,10 +1823,19 @@
 }
 
 @media (max-width: 640px) {
+  /* 补档网格三档跟随发现页口径：481–640 按 160/250/300 自动列数；≤480 直接 3/2/1 列 */
   .ssd-bf .sb-cards,
-  .ssd-bf .sb-cards[data-csize] {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  .ssd-bf .sb-cards[data-csize="0"] {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: 8px;
+  }
+
+  .ssd-bf .sb-cards[data-csize="1"] {
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  }
+
+  .ssd-bf .sb-cards[data-csize="2"] {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   }
 
   .ssd-bf .sb-tile-body {
@@ -2062,6 +2071,26 @@
   scrollbar-gutter: auto;
 }
 
+/* 窄屏移动端：四周只留 8px，充分用满可用高度（覆盖桌面 64px 上下留白）；
+   整页由外层 .ssd-modal-body 单一容器滚动，隐藏原生滚动条（触摸/滚轮照常滚动，与原版移动端手势一致） */
+@media (max-width: 560px) {
+  .ssd-modal.ssd-bf-dialog,
+  .ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog,
+  .ssd-modal.ssd-bf-dialog.ssd-bf-download-dialog {
+    max-height: calc(100dvh - 16px);
+  }
+
+  .ssd-modal.ssd-bf-detail-dialog > .ssd-modal-body,
+  .ssd-modal.ssd-bf-download-dialog > .ssd-modal-body {
+    scrollbar-width: none;
+  }
+
+  .ssd-modal.ssd-bf-detail-dialog > .ssd-modal-body::-webkit-scrollbar,
+  .ssd-modal.ssd-bf-download-dialog > .ssd-modal-body::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* 桌面端按原版 SF 结构滚动：头部/封面固定，只滚内容区（.sb-modal-body），
    不再让外层 .ssd-modal-body 出现贯穿整高的原生滚动条；窄屏仍整页滚动。 */
 @media (min-width: 641px) {
@@ -2118,7 +2147,16 @@
   display: flex;
   flex-direction: column;
   gap: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
   padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+  overscroll-behavior: auto;
   color: var(--bf-tx);
   font-size: 12px;
 }
@@ -2628,6 +2666,23 @@
   outline-offset: 2px;
 }
 
+@media (max-width: 480px) {
+  .ssd-bf .sb-cards,
+  .ssd-bf .sb-cards[data-csize] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .ssd-bf .sb-cards[data-csize="0"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 6px;
+  }
+
+  .ssd-bf .sb-cards[data-csize="2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 640px) {
   .ssd-bf .sb-modal-head {
     flex-direction: column;
@@ -2804,7 +2859,8 @@
   color: #e0a516;
 }
 
-/* 第 2 组图标右上角状态点：失败/任务丢失=红点（胶囊边框同步变红，优先级最高）；无进度/暂停=黄点 */
+/* 第 2 组图标右上角状态点：失败/任务丢失=红点（胶囊边框同步变红，优先级最高）；
+   无进度（qB stalledDL，对应原版心跳语义）=黄点且边框不变 */
 .ssd-dp-cap-grp.has-fail .ssd-dp-cap-ico::after,
 .ssd-dp-cap-grp.has-noprogress .ssd-dp-cap-ico::after {
   content: "";

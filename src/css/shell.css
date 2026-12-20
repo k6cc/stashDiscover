@@ -224,25 +224,20 @@
   background: color-mix(in srgb, var(--ssd-acc) 72%, transparent);
 }
 
-/* 失败 / 任务丢失：红色三角覆盖数字 */
+/* 失败 / 任务丢失：用补档「三角形 + 感叹号」红色图标覆盖数字 */
 .ssd-dp-subtabs .ssd-dp-subtab-n.is-warn {
-  position: relative;
-  overflow: hidden;
-  color: transparent;
+  width: 15px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0;
+  color: #e8705f;
   background: transparent;
 }
 
-.ssd-dp-subtabs .ssd-dp-subtab-n.is-warn::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 0;
-  height: 0;
-  transform: translate(-50%, -50%);
-  border-right: 5.5px solid transparent;
-  border-bottom: 9.5px solid #e8705f;
-  border-left: 5.5px solid transparent;
+.ssd-dp-subtabs .ssd-dp-subtab-n.is-warn svg {
+  display: block;
+  width: 13px;
+  height: 13px;
 }
 
 /* 子 tab 行：左侧子 tab（+ 时间范围），右侧「共 N 部」与页码。
