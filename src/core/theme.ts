@@ -32,6 +32,8 @@ export interface ThemeTokens {
   "acc-d": string;
   "acc-l": string;
   "acc-tx": string;
+  /** 主题成功绿（补档 SF 的「确定色」）：采样 .btn-success / .text-success 后按对比度拟合 */
+  success: string;
   [key: string]: string;
 }
 
@@ -231,6 +233,8 @@ interface Sample {
   accentInk?: string;
   btnBorder?: string;
   btnText?: string;
+  successBg?: string;
+  successFg?: string;
 }
 
 function sample(): Sample {
@@ -251,7 +255,8 @@ function sample(): Sample {
   box.style.cssText =
     "position:absolute;left:-9999px;top:0;width:10px;height:10px;visibility:hidden;pointer-events:none";
   box.innerHTML =
-    '<div class="scene-card card"><div class="card"><span class="text-muted">x</span><button type="button" class="btn btn-primary">x</button></div></div>';
+    '<div class="scene-card card"><div class="card"><span class="text-muted">x</span><span class="text-success">x</span><button type="button" class="btn btn-primary">x</button></div></div>' +
+    '<button type="button" class="btn btn-success">x</button>';
   body.appendChild(box);
   const sheetProbe = document.createElement("div");
   sheetProbe.className = "detail-header full-width";
@@ -279,6 +284,10 @@ function sample(): Sample {
       out.btnBorder = btnCs.borderTopColor;
       out.btnText = btnCs.color;
     }
+    const successFgNode = card.querySelector(".text-success");
+    if (successFgNode) out.successFg = cs(successFgNode).color;
+    const successBtn = box.querySelector(".btn-success");
+    if (successBtn) out.successBg = cs(successBtn).backgroundColor;
     if (cardCs.color !== "") out.text = cardCs.color;
     const tokens = cs(box);
     const token = (n: string): string => (tokens.getPropertyValue(n) || "").trim();
@@ -346,6 +355,14 @@ function sample(): Sample {
     // 采样失败就按默认基线走
   }
   return out;
+}
+
+/** 成功绿：与原版 SF 同口径——优先 .btn-success 实底，其次 .text-success 前景，最后回退橄榄绿 */
+function fitSuccess(sampleIn: Sample, dark: boolean, against: RGB[], fallback: RGB): RGB {
+  const bg = sampleIn.successBg ? parseColor(sampleIn.successBg) : null;
+  const fg = sampleIn.successFg ? parseColor(sampleIn.successFg) : null;
+  const raw = bg && bg[3] > 0.5 ? bg : (fg ?? fallback);
+  return fit(raw, against, 3, dark);
 }
 
 function derive(sampleIn: Sample): ThemeTokens {
@@ -428,6 +445,7 @@ function derive(sampleIn: Sample): ThemeTokens {
     "acc-d": "",
     "acc-l": "",
     "acc-tx": "",
+    success: "",
   };
 
   // 面板层次：壳 < 框 ≤ 卡（与原版 panelFor 同规则）
@@ -451,6 +469,9 @@ function derive(sampleIn: Sample): ThemeTokens {
       ? (parseColor(HUES.re?.[1] ?? "#AF3029") ?? tx)
       : mix(parseColor(tokens.re ?? "#D14D41") ?? tx, [0, 0, 0, 1], 0.2),
   );
+  tokens.success = toHex(
+    fitSuccess(sampleIn, dark, [ui, bgRgb], parseColor(dark ? "#a9ba5a" : "#66800b") ?? tx),
+  );
 
   const primarySample = sampleIn.primary ? parseColor(sampleIn.primary) : null;
   let acc =
@@ -471,7 +492,13 @@ function derive(sampleIn: Sample): ThemeTokens {
 
 function computeTokens(): ThemeTokens {
   if (flexokiOn()) {
-    const tokens = { ...FLEX, panel: "", "panel-strong": "", panel2: "" } as ThemeTokens;
+    const tokens = {
+      ...FLEX,
+      panel: "",
+      "panel-strong": "",
+      panel2: "",
+      success: "",
+    } as ThemeTokens;
     tokens.sheet = tokens.bg ?? "#100F0F";
     const accent = parseColor(readVar("--fx-acc"));
     if (accent) tokens.acc = toHex(accent);
@@ -479,6 +506,10 @@ function computeTokens(): ThemeTokens {
     tokens["acc-d"] = toHex(mix(acc, [0, 0, 0, 1], 0.2));
     const ui = parseColor(tokens.ui ?? "#282726") ?? acc;
     const bg = parseColor(tokens.bg ?? "#100F0F") ?? acc;
+    const darkFx = luminance(bg) < 0.35;
+    tokens.success = toHex(
+      fitSuccess(sample(), darkFx, [ui, bg], parseColor(darkFx ? "#a9ba5a" : "#66800b") ?? acc),
+    );
     tokens["acc-l"] = toHex(fit(mix(acc, [255, 255, 255, 1], 0.25), [ui, bg], 4.5, true));
     const bg2 = parseColor(tokens.bg2 ?? "#1C1B1A") ?? ui;
     const useBar = contrast(bg2, bg) >= 1.1;

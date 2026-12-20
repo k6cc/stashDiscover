@@ -834,9 +834,9 @@ function searchBadge(scene: BackfillScene): string {
   return code;
 }
 
-function allFree(scene: BackfillScene): boolean {
-  const list = scene.candidates ?? [];
-  return list.length > 0 && list.every((c) => c.freeleech === true);
+/** 待搜索组里从未搜索过的卡片（刚采集进来） */
+function neverSearched(scene: BackfillScene): boolean {
+  return (scene.attempts ?? 0) === 0 && (scene.status ?? "captured") === "captured";
 }
 
 function isVrTitle(title: string): boolean {
@@ -884,11 +884,7 @@ function sceneExtraMarks(scene: BackfillScene): HTMLElement[] {
   return out;
 }
 
-function releaseBadges(
-  candidate: BackfillCandidate,
-  hideFree: boolean,
-  showIndexer = false,
-): HTMLElement[] {
+function releaseBadges(candidate: BackfillCandidate, showIndexer = false): HTMLElement[] {
   const out: HTMLElement[] = [];
   if (candidate.resolution) out.push(resBadge(candidate));
   if (candidate.size) out.push(badge("", formatSize(candidate.size), tc("文件大小", "Size")));
@@ -904,18 +900,6 @@ function releaseBadges(
   }
   if (showIndexer && candidate.indexer) {
     out.push(badgeIco("", BF_ICONS.folder, candidate.indexer, tc("来源站", "indexer")));
-  }
-  if (candidate.freeleech === true && !hideFree) {
-    out.push(
-      badge(
-        "gr",
-        tc("免比率", "Freeleech"),
-        tc(
-          "站点把这条标为免费：下载量不计入分享率",
-          "The tracker marks this freeleech: the download does not count against your ratio",
-        ),
-      ),
-    );
   }
   if (candidate.tag) {
     out.push(
@@ -1055,20 +1039,9 @@ function pendingBadges(scene: BackfillScene): HTMLElement[] {
   return out;
 }
 
-/** 结果卡（推送/待确认）封面只放 freeleech / tag；状态由分组标题表达，不再重复状态 pill */
+/** 结果卡（推送/待确认）封面只放 tag；状态由分组标题表达，不再重复状态 pill */
 function coverPillOf(scene: BackfillScene): HTMLElement | null {
   const best = bestCandidate(scene)?.candidate;
-  if (best?.freeleech === true && !allFree(scene)) {
-    return pill(
-      "gr",
-      "",
-      tc("免比率", "Freeleech"),
-      tc(
-        "站点把这条标为免费：下载量不计入分享率",
-        "The tracker marks this freeleech: the download does not count against your ratio",
-      ),
-    );
-  }
   if (best?.tag) return pill("or", "", best.tag);
   return null;
 }
@@ -1096,12 +1069,6 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
     score.append(...counts);
     body.push(score);
   }
-  if (scene.query && group === "seek") {
-    const line = el("div", "sb-meta");
-    line.textContent = tc("搜索词：", "Query: ") + scene.query;
-    line.title = scene.query;
-    body.push(line);
-  }
   if (best) {
     const bestBox = el("div", "sb-best");
     const bestTitle = el("div", "sb-cand-title ");
@@ -1109,7 +1076,7 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
     bestTitle.title = best.candidate.title ?? "";
     const badges = el("div", "sb-row-badges");
     badges.style.marginTop = "4px";
-    badges.append(...releaseBadges(best.candidate, allFree(scene)));
+    badges.append(...releaseBadges(best.candidate));
     bestBox.append(bestTitle, badges);
     body.push(bestBox);
   }
@@ -1134,10 +1101,20 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
       }),
     );
   }
+  if (group === "seek" && neverSearched(scene)) {
+    foot.push(
+      iconTextBtn(BF_ICONS.search, tc("搜索", "Search"), "primary", () => {
+        void runAction(() => searchBackfill(scene.id), tc("已开始搜索", "Search started"));
+      }),
+    );
+  } else {
+    foot.push(
+      iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
+        void runAction(() => retryBackfill(scene.id));
+      }),
+    );
+  }
   foot.push(
-    iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
-      void runAction(() => retryBackfill(scene.id));
-    }),
     iconBtn(
       BF_ICONS.trash,
       tc("删除", "Delete"),
@@ -1163,11 +1140,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     group === "judge" ? "low_confidence" : group === "push" ? "matched" : "captured",
   );
   const badges =
-    group === "seek"
-      ? pendingBadges(scene)
-      : best
-        ? releaseBadges(best.candidate, allFree(scene))
-        : [];
+    group === "seek" ? pendingBadges(scene) : best ? releaseBadges(best.candidate) : [];
   const statusNode = pill(statusMeta.hue, statusMeta.icon, tc(statusMeta.zh, statusMeta.en));
   let stateNode: Node = statusNode;
   if (group !== "seek") {
@@ -1203,10 +1176,25 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
       ),
     );
   }
+  if (group === "seek" && neverSearched(scene)) {
+    actions.push(
+      iconBtn(
+        BF_ICONS.search,
+        tc("搜索", "Search"),
+        () => {
+          void runAction(() => searchBackfill(scene.id), tc("已开始搜索", "Search started"));
+        },
+        "is-acc",
+      ),
+    );
+  } else {
+    actions.push(
+      iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
+        void runAction(() => retryBackfill(scene.id));
+      }),
+    );
+  }
   actions.push(
-    iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
-      void runAction(() => retryBackfill(scene.id));
-    }),
     iconBtn(
       BF_ICONS.trash,
       tc("删除", "Delete"),
@@ -1636,8 +1624,18 @@ function modalShot(shot: string, code: string): HTMLElement {
     img.src = shot;
     img.alt = "";
     img.loading = "lazy";
+    // 封面完整显示：宽图跟随自然比例缩短；方图/竖图封顶在 4:3 容器内，用 contain 居中留边
+    const fitRatio = (): void => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      if (w <= 0 || h <= 0) return;
+      wrap.style.aspectRatio = w / h > 4 / 3 ? `${w} / ${h}` : "4 / 3";
+    };
+    img.addEventListener("load", fitRatio);
+    if (img.complete) fitRatio();
     img.addEventListener("error", () => {
       img.remove();
+      wrap.style.aspectRatio = "";
       const ph = el("span", "sb-shot-ph");
       ph.textContent = code || "—";
       wrap.appendChild(ph);
@@ -1709,7 +1707,7 @@ function modalCandRow(
   scene: BackfillScene,
   candidate: BackfillCandidate,
   index: number,
-  opts: { best: boolean; hideFree: boolean },
+  opts: { best: boolean },
 ): HTMLElement {
   const pass = candidate.verdict === "pass" || candidate.verdict === "pending";
   const row = el(
@@ -1721,7 +1719,7 @@ function modalCandRow(
   title.textContent = candidate.title || "—";
   title.title = candidate.title || "";
   const badges = el("div", "sb-row-badges");
-  badges.append(...releaseBadges(candidate, opts.hideFree, true));
+  badges.append(...releaseBadges(candidate, true));
   main.append(title, badges);
   if (candidate.failed && candidate.failed.length > 0) {
     const rcs = el("div", "sb-rcs");
@@ -1752,7 +1750,6 @@ function modalGroup(
   items: { candidate: BackfillCandidate; index: number }[],
   scene: BackfillScene,
   bestIndex: number,
-  hideFree: boolean,
   fold?: { folded: boolean; onToggle: () => void },
 ): HTMLElement | null {
   if (items.length === 0) return null;
@@ -1786,7 +1783,6 @@ function modalGroup(
       cands.appendChild(
         modalCandRow(scene, item.candidate, item.index, {
           best: item.index === bestIndex,
-          hideFree,
         }),
       );
     }
@@ -1809,7 +1805,6 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   const bad = entries.filter((e) => e.candidate.verdict === "fail");
   const bestInfo = bestCandidate(scene);
   const best = bestInfo ? entries.find((e) => e.index === bestInfo.index) : undefined;
-  const hideFree = allFree(scene);
   const isWsp = state.pipeline === "whisparr";
 
   const actions: Node[] = [];
@@ -1861,17 +1856,26 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       ),
     );
   } else {
-    const park = iconTextBtn(
-      BF_ICONS.ban,
-      tc("搁置", "Park"),
-      "warn",
-      () => {
-        activeModalClose?.();
-        void runAction(() => ignoreBackfill([scene.id]), tc("已搁置", "Parked"));
-      },
-      state.busy,
+    actions.push(
+      iconTextBtn(
+        BF_ICONS.trash,
+        tc("删除", "Delete"),
+        "warn",
+        () => {
+          void confirmDialog(
+            tc("删除这条订阅？", "Delete this subscription?"),
+            tc("删除后会进入「记录 · 已删除」。", "It will move to History · Deleted."),
+            tc("删除", "Delete"),
+          ).then((ok) => {
+            if (ok) {
+              activeModalClose?.();
+              void runAction(() => deleteBackfill([scene.id]), tc("已删除", "Deleted"));
+            }
+          });
+        },
+        state.busy,
+      ),
     );
-    actions.push(park);
   }
 
   const head = el("div", "sb-modal-head");
@@ -1979,7 +1983,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       name.textContent = best.candidate.title ?? "";
       name.title = best.candidate.title ?? "";
       const badges = el("div", "sb-row-badges");
-      badges.append(...releaseBadges(best.candidate, hideFree, true));
+      badges.append(...releaseBadges(best.candidate, true));
       const reasons = reasonRow(scene, best.candidate);
       const foot = el("div", "sb-pick-foot");
       const push = iconTextBtn(
@@ -2003,15 +2007,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       bodyWrap.appendChild(pick);
     }
     const groups = [
-      modalGroup(
-        tc("通过", "Passed"),
-        "gr",
-        BF_ICONS.check,
-        pass,
-        scene,
-        bestInfo?.index ?? -1,
-        false,
-      ),
+      modalGroup(tc("通过", "Passed"), "gr", BF_ICONS.check, pass, scene, bestInfo?.index ?? -1),
       modalGroup(
         tc("缺清单（磁力）", "No list (magnet)"),
         "cy",
@@ -2019,7 +2015,6 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
         wait,
         scene,
         bestInfo?.index ?? -1,
-        false,
       ),
       modalGroup(
         tc("待确认", "Needs a call"),
@@ -2028,23 +2023,13 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
         unk,
         scene,
         bestInfo?.index ?? -1,
-        false,
       ),
-      modalGroup(
-        tc("已淘汰", "Rejected"),
-        "tx3",
-        BF_ICONS.x,
-        bad,
-        scene,
-        bestInfo?.index ?? -1,
-        true,
-        {
-          folded: rejFolded,
-          onToggle: () => {
-            modalFoldToggle?.();
-          },
+      modalGroup(tc("已淘汰", "Rejected"), "tx3", BF_ICONS.x, bad, scene, bestInfo?.index ?? -1, {
+        folded: rejFolded,
+        onToggle: () => {
+          modalFoldToggle?.();
         },
-      ),
+      }),
     ];
     for (const g of groups) if (g) bodyWrap.appendChild(g);
   }
@@ -2129,7 +2114,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
     stateRow.appendChild(
       pill(
         "re",
-        "",
+        BF_ICONS.x,
         isWsp
           ? tc("Whisparr 里没有这个场景", "not in Whisparr")
           : tc("下载器里没有这个任务", "not in the downloader"),
@@ -2927,15 +2912,15 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
       });
     }
     actions.push({
-      key: "ignore",
+      key: "delete",
       label: tc("删除", "Delete"),
       icon: BF_ICONS.trash,
       variant: "danger",
       disabled: state.busy,
       run: () =>
         runAction(
-          () => ignoreBackfill(ids),
-          tc(`已搁置 ${ids.length} 条`, `Parked ${ids.length} item(s)`),
+          () => deleteBackfill(ids),
+          tc(`已删除 ${ids.length} 条`, `Deleted ${ids.length} item(s)`),
         ),
     });
     return actions;

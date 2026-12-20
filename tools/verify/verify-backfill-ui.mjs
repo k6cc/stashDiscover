@@ -92,10 +92,10 @@ const mockScript = `(() => {
   window.__bfScans = 0;
   const shot = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23334455'/%3E%3C/svg%3E";
   const scenes = [
-    { id: "s1", status: "matched", code: "ABC-001", title: "Scene One", studio: "Studio A", date: "2026-12-01", performers: ["Actor A", "Actor B"], tags: ["Tag A", "Tag B"], details: "Details for Scene One.", rating: 88, candidates: [{ title: "ABC-001.1080p", verdict: "pass", score: 90, seeders: 12, size: 1000000000, resolution: "1080p", indexer: "Indexer A", prefetched: true }, { title: "ABC-001.bad", verdict: "fail", score: 10, seeders: 1, size: 100, failed: ["size"] }] },
+    { id: "s1", status: "matched", code: "ABC-001", title: "Scene One", studio: "Studio A", date: "2026-12-01", performers: ["Actor A", "Actor B"], tags: ["Tag A", "Tag B"], details: "Details for Scene One.", rating: 88, shot, candidates: [{ title: "ABC-001.1080p", verdict: "pass", score: 90, seeders: 12, size: 1000000000, resolution: "1080p", indexer: "Indexer A", prefetched: true, freeleech: true }, { title: "ABC-001.bad", verdict: "fail", score: 10, seeders: 1, size: 100, failed: ["size"] }] },
     { id: "s2", status: "matched", code: "ABC-002", title: "Scene Two", studio: "Studio B", date: "2026-12-02", candidates: [{ title: "ABC-002.1080p", verdict: "pass", score: 88, seeders: 8, size: 900000000 }] },
     { id: "s3", status: "low_confidence", code: "ABC-003", title: "Scene Three", studio: "Studio C", date: "2026-12-03", candidates: [{ title: "ABC-003 maybe", verdict: "pending", score: 40, seeders: 2 }] },
-    { id: "s4", status: "captured", code: "ABC-004", title: "Scene Four", studio: "Studio D", date: "2026-12-04" },
+    { id: "s4", status: "captured", code: "ABC-004", title: "Scene Four", studio: "Studio D", date: "2026-12-04", query: "Scene Four", queryKind: "title", attempts: 0 },
   ];
   const control = { enabled: true, autoSearch: true, autoPush: false, autoImport: true, maxTotalGB: 0, maxPerDay: 0, searchGap: 15, searchPerHour: 60 };
   const counts = { push: 2, judge: 1, seek: 1, downloading: 1, awaitLink: 1, subs: 4 };
@@ -136,7 +136,7 @@ const mockScript = `(() => {
         window.__bfScans += 1;
         return reply({ ok: true, total: importRows.length, page: 1, scenes: importRows });
       }
-      if (mode === "backfill_push" || mode === "backfill_confirm" || mode === "backfill_search" || mode === "backfill_ignore" || mode === "backfill_torrent" || mode === "backfill_import") {
+      if (mode === "backfill_push" || mode === "backfill_confirm" || mode === "backfill_search" || mode === "backfill_ignore" || mode === "backfill_delete" || mode === "backfill_torrent" || mode === "backfill_import") {
         window.__bfOps.push({ mode, a });
         return reply({ ok: true, count: Array.isArray(a.ids) ? a.ids.length : 1, action: a.action || "", status: "ok", added: a.ids || [] });
       }
@@ -307,6 +307,21 @@ try {
   );
 
   // 2a) 补档图标整体切换为原版 SF 的 16 网格 / 1.6 线宽；三组头分别为 勾 / 警示 / 放大镜
+  // 确定色：采样主题成功绿（.btn-success / .text-success），不再写死草绿
+  const green = await ev(
+    `(()=>{const root=getComputedStyle(document.documentElement);const tile=document.querySelector('.ssd-bf .sb-tile');const badge=document.querySelector('.sb-tile .sb-score .sb-badge.is-h-gr');return {success:root.getPropertyValue('--ssd-success').trim().toLowerCase(),bfGr:tile?getComputedStyle(tile).getPropertyValue('--bf-gr').trim().toLowerCase():'',badge:badge?getComputedStyle(badge).color:''};})()`,
+  );
+  assert(
+    "backfill positive/confirm color follows sampled Stash success green (not hardcoded grass green)",
+    green &&
+      /^#[0-9a-f]{6}$/.test(green.success) &&
+      green.bfGr === green.success &&
+      green.badge !== "" &&
+      green.badge !== "rgb(169, 186, 90)" &&
+      green.badge !== "rgb(102, 128, 11)",
+    JSON.stringify(green),
+  );
+
   const bfIcons = await ev(
     `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>({name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||''}));const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));return {gh,all};})()`,
   );
@@ -324,21 +339,44 @@ try {
     JSON.stringify(bfIcons),
   );
 
-  // 2a-2) 卡片徽章：结果卡用 SF 的带图标计数徽章，封面仅显示免比率/标签，不再叠状态 pill
+  // 2a-2) 卡片徽章：结果卡用 SF 的带图标计数徽章，封面不显示「免比率」，只保留标签；封面左下角显示搜索词
   const cardBadges = await ev(
-    `(()=>{const t=document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"]');if(!t)return null;const score=[...t.querySelectorAll('.sb-score .sb-badge')].map(b=>({t:b.textContent.trim(),ico:!!b.querySelector('.sb-ico svg'),hue:b.className}));const best=[...t.querySelectorAll('.sb-best .sb-badge')].map(b=>({t:b.textContent.trim(),ico:!!b.querySelector('.sb-ico svg'),cls:b.className}));const pills=[...t.querySelectorAll('.sb-shot .sb-pill')].map(p=>p.textContent.trim());return {score,best,pills};})()`,
+    `(()=>{const t=document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"]');if(!t)return null;const score=[...t.querySelectorAll('.sb-score .sb-badge')].map(b=>({t:b.textContent.trim(),ico:!!b.querySelector('.sb-ico svg'),hue:b.className}));const best=[...t.querySelectorAll('.sb-best .sb-badge')].map(b=>({t:b.textContent.trim(),ico:!!b.querySelector('.sb-ico svg'),cls:b.className}));const pills=[...t.querySelectorAll('.sb-shot .sb-pill')].map(p=>p.textContent.trim());const s4=document.querySelector('.sb-tile[data-bf-key="bf:sub:s4"]');const s4body=s4?.querySelector('.sb-tile-body')?.textContent||'';const s4foot=[...(s4?.querySelectorAll('.sb-tile-foot button')||[])].map(b=>({text:b.textContent.trim(),title:b.title,ico:!!b.querySelector('.sb-ico svg')}));return {score,best,pills,noFree:!t.textContent.includes('免比率'),termS1:t.querySelector('.sb-shot-code')?.textContent.trim()||'',termS4:s4?.querySelector('.sb-shot-code')?.textContent.trim()||'',s4HasQueryLine:s4body.includes('搜索词'),s4Foot:s4foot};})()`,
   );
   assert(
-    "subscription cards use SF icon count badges; cover shows only freeleech/tag pills",
+    "subscription cards use SF icon count badges; no freeleech badge/pill; cover code/title term badge",
     cardBadges &&
       cardBadges.score.length > 0 &&
       cardBadges.score.every((x) => x.ico && /^\d+$/.test(x.t)) &&
       cardBadges.best.some((x) => x.ico) &&
       cardBadges.best.some((x) => x.cls.includes("sb-badge--res")) &&
+      cardBadges.best.every((x) => !x.t.includes("免比率")) &&
+      cardBadges.noFree &&
       cardBadges.pills.every(
-        (p) => !["待推送", "待判断", "待搜索", "已关联", "找不到", "无结果", "已删除"].includes(p),
-      ),
+        (p) =>
+          ![
+            "待推送",
+            "待判断",
+            "待搜索",
+            "已关联",
+            "找不到",
+            "无结果",
+            "已删除",
+            "免比率",
+          ].includes(p),
+      ) &&
+      cardBadges.termS1 === "ABC-001" &&
+      cardBadges.termS4 === "标题" &&
+      cardBadges.s4HasQueryLine === false,
     JSON.stringify(cardBadges),
+  );
+  assert(
+    "never-searched seek card shows search button instead of retry icon",
+    cardBadges?.s4Foot.length === 2 &&
+      cardBadges.s4Foot[0].text === "搜索" &&
+      cardBadges.s4Foot[0].ico &&
+      cardBadges.s4Foot.every((x) => x.title !== "重试"),
+    JSON.stringify(cardBadges?.s4Foot),
   );
 
   // 2b) tab / 子 tab 数字更紧凑
@@ -388,9 +426,16 @@ try {
     () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail .sb-pick')`),
     6000,
   );
+  await waitFor(
+    () =>
+      ev(
+        `(()=>{const i=document.querySelector('.ssd-bf-detail-dialog .sb-modal-shot img');return !!(i&&i.complete&&i.naturalWidth>0)})()`,
+      ),
+    5000,
+  );
   await sleep(200);
   const detail = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const box=d.querySelector('.sb-modal');const close=d.querySelector('.ssd-modal-close');const pick=d.querySelector('.sb-pick');const cand=d.querySelector('.sb-cand');const head=d.querySelector('.sb-modal-head');const cs=box?getComputedStyle(box):null;const ss=close?getComputedStyle(close):null;const ps=pick?getComputedStyle(pick):null;const cds=cand?getComputedStyle(cand):null;const hs=head?getComputedStyle(head):null;return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',cast:[...d.querySelectorAll('.sb-modal-info .sb-tags')].map(x=>x.textContent).join('|'),detail:d.querySelector('.sb-modal-details')?.textContent||'',rating:d.querySelector('.sb-score .sb-meta')?.textContent||'',pick:d.querySelector('.sb-pick .sb-pick-name')?.textContent||'',visible:d.querySelectorAll('.sb-cand').length,groups:[...d.querySelectorAll('.sb-gh')].map(x=>x.textContent.trim()),boxDisplay:cs?.display||'',boxFont:cs?.fontSize||'',closeW:Math.round(close?.getBoundingClientRect().width||0),closeBg:ss?.backgroundColor||'',closeBorder:ss?.borderTopColor||'',headPad:hs?.padding||'',pickRadius:ps?.borderRadius||'',pickBg:ps?.backgroundColor||'',candBorder:cds?.borderTopWidth||'',icons:d.querySelectorAll('.sb-ico svg').length,badges:d.querySelectorAll('.sb-pill .sb-ico svg').length};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const box=d.querySelector('.sb-modal');const close=d.querySelector('.ssd-modal-close');const pick=d.querySelector('.sb-pick');const cand=d.querySelector('.sb-cand');const head=d.querySelector('.sb-modal-head');const cs=box?getComputedStyle(box):null;const ss=close?getComputedStyle(close):null;const ps=pick?getComputedStyle(pick):null;const cds=cand?getComputedStyle(cand):null;const hs=head?getComputedStyle(head):null;const im=d.querySelector('.sb-modal-shot img');const wrap=d.querySelector('.sb-modal-shot');const wr=wrap.getBoundingClientRect();return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',cast:[...d.querySelectorAll('.sb-modal-info .sb-tags')].map(x=>x.textContent).join('|'),detail:d.querySelector('.sb-modal-details')?.textContent||'',rating:d.querySelector('.sb-score .sb-meta')?.textContent||'',pick:d.querySelector('.sb-pick .sb-pick-name')?.textContent||'',visible:d.querySelectorAll('.sb-cand').length,groups:[...d.querySelectorAll('.sb-gh')].map(x=>x.textContent.trim()),boxDisplay:cs?.display||'',boxFont:cs?.fontSize||'',closeW:Math.round(close?.getBoundingClientRect().width||0),closeBg:ss?.backgroundColor||'',closeBorder:ss?.borderTopColor||'',headPad:hs?.padding||'',pickRadius:ps?.borderRadius||'',pickBg:ps?.backgroundColor||'',candBorder:cds?.borderTopWidth||'',icons:d.querySelectorAll('.sb-ico svg').length,badges:d.querySelectorAll('.sb-pill .sb-ico svg').length,shotFit:im?getComputedStyle(im).objectFit:'',shotAR:wrap?getComputedStyle(wrap).aspectRatio:'',shotW:Math.round(wr.width),shotH:Math.round(wr.height),noFree:!d.textContent.includes('免比率'),actions:[...d.querySelectorAll('.sb-modal-actions .sb-btn')].map(b=>b.textContent.trim())};})()`,
   );
   assert(
     "clicking subscription card opens SB detail modal with metadata and best pick",
@@ -403,11 +448,14 @@ try {
       detail.pick.includes("ABC-001.1080p") &&
       detail.visible === 1 &&
       detail.groups.some((g) => g.includes("通过") && g.includes("1")) &&
-      detail.groups.some((g) => g.includes("已淘汰") && g.includes("1")),
+      detail.groups.some((g) => g.includes("已淘汰") && g.includes("1")) &&
+      detail.noFree &&
+      detail.actions.includes("删除") &&
+      !detail.actions.includes("搁置"),
     JSON.stringify(detail),
   );
   assert(
-    "detail modal matches SF layout and tokens (box flex, close 26px sink, pick radius 11, row candidates)",
+    "detail modal matches SF layout and tokens (box flex, close 26px sink, pick radius 11, row candidates, contained cover capped at 4:3)",
     detail.boxDisplay === "flex" &&
       detail.boxFont === "12px" &&
       detail.closeW === 26 &&
@@ -418,7 +466,11 @@ try {
       detail.pickBg.includes("0.09") &&
       detail.candBorder === "0px" &&
       detail.icons > 0 &&
-      detail.badges > 0,
+      detail.badges > 0 &&
+      detail.shotFit === "contain" &&
+      detail.shotAR === "160 / 90" &&
+      detail.shotW === 264 &&
+      Math.abs(detail.shotH - 148) <= 1,
     JSON.stringify(detail),
   );
   // 抛掉分组默认折叠，点击展开
@@ -516,19 +568,19 @@ try {
     subActs2.includes("搜索") && subActs2.includes("删除") && !subActs2.includes("立即搜索"),
     JSON.stringify(subActs2),
   );
-  // 执行 删除（原搁置）走 backfill_ignore
+  // 执行 删除（无搁置功能）走 backfill_delete
   await ev(
     `window.__bfOps=[]; [...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].find(b=>b.textContent.includes('删除'))?.click()`,
   );
   await waitFor(
-    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_ignore').length === 1`),
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_delete').length === 1`),
     8000,
   );
-  const ignoreOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_ignore')?.a || null`);
+  const deleteOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_delete')?.a || null`);
   assert(
-    "删除 action still sends backfill_ignore ids",
-    ignoreOp && Array.isArray(ignoreOp.ids) && ignoreOp.ids.includes("s3"),
-    JSON.stringify(ignoreOp),
+    "删除 action sends backfill_delete ids",
+    deleteOp && Array.isArray(deleteOp.ids) && deleteOp.ids.includes("s3"),
+    JSON.stringify(deleteOp),
   );
   await sleep(400);
 
@@ -816,6 +868,32 @@ try {
     JSON.stringify(dlPauseOp),
   );
   await sleep(500);
+  await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+
+  // 5b-2) 下载弹窗任务丢失：两枚徽章同行对齐且都有图标
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf .sb-tile')].find(t=>t.textContent.includes('ABC-004'))?.querySelector('.sb-tile-body')?.click()`,
+  );
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl .sb-dl-state')`),
+    6000,
+  );
+  await sleep(150);
+  const dlMissingRow = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-download-dialog');const row=d.querySelector('.sb-dl-state');const pills=[...row.querySelectorAll('.sb-pill')].map(p=>{const r=p.getBoundingClientRect();return {t:p.textContent.trim(),ico:!!p.querySelector('.sb-ico svg'),top:Math.round(r.top),h:Math.round(r.height)};});return {align:getComputedStyle(row).alignItems,pills};})()`,
+  );
+  assert(
+    "download modal lost-task badges align on one row with matching height and icons",
+    dlMissingRow.align === "center" &&
+      dlMissingRow.pills.length === 2 &&
+      dlMissingRow.pills.some((p) => p.t.includes("任务丢失")) &&
+      dlMissingRow.pills.some((p) => p.t.includes("下载器里没有这个任务")) &&
+      dlMissingRow.pills.every((p) => p.ico) &&
+      Math.abs(dlMissingRow.pills[0].top - dlMissingRow.pills[1].top) <= 1 &&
+      Math.abs(dlMissingRow.pills[0].h - dlMissingRow.pills[1].h) <= 1,
+    JSON.stringify(dlMissingRow),
+  );
   await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
 

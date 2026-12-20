@@ -26,7 +26,8 @@
   --bf-on: var(--ssd-acc-tx, #fff);
   /* 语义色取原版 SF 明亮档（暗色），不再用 3.0 主题里偏暗的中档 --ssd-*，
      且 cy 单独定义，不能像以前那样误映射到蓝 bl */
-  --bf-gr: light-dark(#66800b, #a9ba5a);
+  /* 确定色：跟主题成功绿（与原版 SF 同口径）；采不到才回退原版橄榄绿 */
+  --bf-gr: var(--ssd-success, light-dark(#66800b, #a9ba5a));
   --bf-re: light-dark(#af3029, #e8705f);
   --bf-ye: light-dark(#ad8301, #dfb431);
   --bf-cy: light-dark(#24837b, #5abdac);
@@ -2020,7 +2021,8 @@
   justify-content: center;
   flex: 0 0 264px;
   width: 264px;
-  aspect-ratio: var(--bf-cover-ar, 16 / 9);
+  /* 完整显示封面，容器最宽不超过 4:3（高图/方图封顶留 sink 底；宽图加载后由 JS 换成自然比例） */
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   border-radius: 9px;
   background: var(--bf-sink);
@@ -2032,7 +2034,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .ssd-bf .sb-modal-info {
@@ -2344,7 +2346,7 @@
 
 .ssd-bf .sb-dl-state {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }

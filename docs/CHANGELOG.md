@@ -675,6 +675,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零三轮：补档弹窗封面完整显示、删除动作、主题成功绿、移除免比率与搜索词/首次搜索细节
+
+- **弹窗封面**：`.sb-modal-shot` 默认 `aspect-ratio: 4/3`（容器高上限 = 宽 × 3/4），`img` 改 `object-fit: contain` 完整显示不裁切；`modalShot()` 在图片 load 后按自然比例设置：宽图（w/h > 4/3）改为自然宽高比缩短高度，方图 / 竖图保持 4:3 居中留 `--bf-sink` 边；无图占位沿用 4:3。
+- **详情动作「搁置」→「删除」**：集成版无搁置功能——详情弹窗按钮改为 `trash` 图标「删除」，点击走确认弹窗并调用 `deleteBackfill([scene.id])`（`backfill_delete`，进记录·已删除，关闭弹窗、toast 已删除）；不再调用 `ignoreBackfill`。订阅批量多选「删除」同步由 `backfill_ignore`（已搁置）改为 `backfill_delete`（已删除），移除「Parked」文案；仅保留旧 ignored 数据的「恢复」分支。
+- **确定色采样主题成功绿**：`src/core/theme.ts` 的采样探针补 `.text-success` 前景与 `.btn-success` 背景，新增 `fitSuccess()`（实底 alpha > .5 优先，其次前景，最后回退原版橄榄绿；`fit(..., [ui, bg], 3, dark)`），导出 `--ssd-success`（derive 与 Flexoki 两条分支都产出）；`backfill.css` 的 `--bf-gr` 改为 `var(--ssd-success, light-dark(#66800b, #a9ba5a))`，实际 Stash 主题下解析为 `#199d66`（不再写死草绿 `#a9ba5a`）。
+- **移除免比率**：删除 `allFree()`、`releaseBadges()` 的 freeleech 分支与 `hideFree` 参数（含 `modalCandRow` / `modalGroup`），`coverPillOf()` 只保留 tag 分支；结果卡封面不再有免比率 pill，候选与最佳选择块不再显示「免比率」徽章。
+- **搜索词徽章与首次搜索**：封面左下角 `sb-shot-code` 在所有订阅卡片表示搜索词（番号查询显示番号，标题查询显示「标题」）；删除待搜索卡片正文的「搜索词：…」重复行；待搜索组从未搜索过（`attempts === 0` 且 captured）的卡片底部显示 `search` 图标「搜索」主按钮、列表行动作显示 `search` 图标按钮，不再显示 refresh「重试」图标；搜过的保持重试。
+- **下载弹窗徽章对齐**：`.sb-dl-state` 由 `align-items: baseline` 改 `center`；「下载器里没有这个任务 / Whisparr 里没有这个场景」补 `x` 图标，与同行「任务丢失」等等高且顶部对齐（24px；顶部差 0）。
+- **验证**：`verify-backfill-ui.mjs` 新增主题成功绿断言（`#199d66` / 非草绿）、卡片无免比率 + 封面搜索词「ABC-001」/「标题」+ 无正文搜索词行、从未搜索卡显示「搜索」而非重试、详情封面 `object-fit: contain` + 160/90 比例 + 动作含「删除」不含「搁置」、下载丢失任务两徽章对齐、订阅批量删走 `backfill_delete`；mock 的 s1 候选补 `freeleech: true`、s4 改标题查询并加 shot。typecheck / 382 前端单测 / 102 Python 单测 / build / 部署 / 全量 verify 通过。未改版本号、未 push。
+
 ### 第一百零二轮：补档徽章、弹窗排版与颜色令牌对齐原版 SF
 
 - **图标补齐**：`src/ui/backfill-icons.ts` 新增 SF 的 `seed` / `folder` / `hourglass` 三枚 16×16 描边图标（做种、来源站、ETA）。
