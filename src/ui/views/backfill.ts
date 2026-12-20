@@ -51,7 +51,7 @@ import { type CardSize, DEFAULT_CARD_SIZE, DEFAULT_MODE, type ViewMode } from ".
 import { readRaw, writeRaw } from "../../store/prefs-local";
 import { openDialog } from "../dialogs/base";
 import { el } from "../dom";
-import { ICONS } from "../icons";
+import { BF_ICONS } from "../backfill-icons";
 import { mountBackfillPanels } from "../settings/backfill-panels";
 import { showToast } from "../toast";
 import { subtabs } from "./shared";
@@ -424,7 +424,7 @@ function groupHead(
   const countNode = head.querySelector(".sb-gn");
   if (countNode) countNode.textContent = String(count);
   head.appendChild(el("span", "sb-gh-tail"));
-  head.appendChild(iconSpan(ICONS.caretDown, "sb-gh-caret"));
+  head.appendChild(iconSpan(BF_ICONS.chevron, "sb-gh-caret"));
   head.addEventListener("click", () => {
     state.folded[foldKey] = !folded;
     paint();
@@ -461,19 +461,19 @@ interface StatusMeta {
 }
 
 const SMETA: Record<string, StatusMeta> = {
-  captured: { hue: "tx3", icon: ICONS.backfill, zh: "待搜索", en: "New" },
-  searching: { hue: "bl", icon: ICONS.refresh, zh: "搜索中", en: "Searching" },
-  matched: { hue: "gr", icon: ICONS.check, zh: "有结果", en: "Found" },
-  low_confidence: { hue: "ye", icon: ICONS.edit, zh: "需确认", en: "Check" },
-  no_result: { hue: "tx3", icon: ICONS.ban, zh: "无结果", en: "No result" },
-  pushed: { hue: "bl", icon: ICONS.backfill, zh: "下载中", en: "Downloading" },
-  downloaded: { hue: "bl", icon: ICONS.backfill, zh: "待关联", en: "To link" },
-  importing: { hue: "bl", icon: ICONS.refresh, zh: "关联中", en: "Linking" },
-  imported: { hue: "gr", icon: ICONS.check, zh: "已关联", en: "Linked" },
-  missing: { hue: "re", icon: ICONS.close, zh: "任务丢失", en: "Lost" },
-  ignored: { hue: "tx3", icon: ICONS.ban, zh: "已搁置", en: "Parked" },
-  linked: { hue: "gr", icon: ICONS.check, zh: "已关联", en: "Linked" },
-  deleted: { hue: "re", icon: ICONS.ban, zh: "已删除", en: "Deleted" },
+  captured: { hue: "tx3", icon: BF_ICONS.clock, zh: "待搜索", en: "New" },
+  searching: { hue: "bl", icon: BF_ICONS.search, zh: "搜索中", en: "Searching" },
+  matched: { hue: "gr", icon: BF_ICONS.check, zh: "有结果", en: "Found" },
+  low_confidence: { hue: "ye", icon: BF_ICONS.alert, zh: "需确认", en: "Check" },
+  no_result: { hue: "tx3", icon: BF_ICONS.search, zh: "无结果", en: "No result" },
+  pushed: { hue: "cy", icon: BF_ICONS.download, zh: "下载中", en: "Downloading" },
+  downloaded: { hue: "bl", icon: BF_ICONS.download, zh: "待关联", en: "To link" },
+  importing: { hue: "cy", icon: BF_ICONS.refresh, zh: "关联中", en: "Linking" },
+  imported: { hue: "gr", icon: BF_ICONS.check, zh: "已关联", en: "Linked" },
+  missing: { hue: "re", icon: BF_ICONS.x, zh: "任务丢失", en: "Lost" },
+  ignored: { hue: "tx3", icon: BF_ICONS.ban, zh: "已搁置", en: "Parked" },
+  linked: { hue: "gr", icon: BF_ICONS.check, zh: "已关联", en: "Linked" },
+  deleted: { hue: "tx3", icon: BF_ICONS.trash, zh: "已删除", en: "Deleted" },
 };
 
 function metaOf(status: string | undefined, fallback = "captured"): StatusMeta {
@@ -487,9 +487,9 @@ function statusPill(status: string | undefined, fallback = "captured"): HTMLElem
 
 const SUB_HUE: Record<SubGroupId, string> = { push: "gr", judge: "ye", seek: "tx3" };
 const SUB_ICON: Record<SubGroupId, string> = {
-  push: ICONS.check,
-  judge: ICONS.edit,
-  seek: ICONS.backfill,
+  push: BF_ICONS.check,
+  judge: BF_ICONS.alert,
+  seek: BF_ICONS.search,
 };
 
 // ── 封面 / 卡片 / 行外壳 ────────────────────────────────────────────────────
@@ -869,7 +869,7 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
   const bestIndex = best?.index ?? 0;
   if (group === "push") {
     foot.push(
-      btn(tc("推送", "Push"), "primary", () => {
+      iconTextBtn(BF_ICONS.download, tc("推送", "Push"), "primary", () => {
         void runAction(() => pushBackfill(scene.id, bestIndex), tc("已推送", "Pushed"));
       }),
     );
@@ -881,11 +881,11 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
     );
   }
   foot.push(
-    iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
+    iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
       void runAction(() => retryBackfill(scene.id));
     }),
     iconBtn(
-      ICONS.ban,
+      BF_ICONS.trash,
       tc("删除", "Delete"),
       () => {
         void confirmDialog(
@@ -917,7 +917,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
   if (group === "push") {
     actions.push(
       iconBtn(
-        ICONS.check,
+        BF_ICONS.download,
         tc("推送", "Push"),
         () => {
           void runAction(() => pushBackfill(scene.id, bestIndex), tc("已推送", "Pushed"));
@@ -928,7 +928,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
   } else if (group === "judge") {
     actions.push(
       iconBtn(
-        ICONS.check,
+        BF_ICONS.check,
         tc("确认", "Confirm"),
         () => {
           void runAction(() => confirmBackfill(scene.id, bestIndex), tc("已确认", "Confirmed"));
@@ -938,11 +938,11 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     );
   }
   actions.push(
-    iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
+    iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
       void runAction(() => retryBackfill(scene.id));
     }),
     iconBtn(
-      ICONS.ban,
+      BF_ICONS.trash,
       tc("删除", "Delete"),
       () => {
         void confirmDialog(
@@ -979,24 +979,28 @@ function renderSubs(barHost: HTMLElement): HTMLElement {
   const isWsp = state.pipeline === "whisparr";
   if (!isWsp)
     auto.appendChild(
-      autoFlag(tc("自动搜索", "Auto search"), state.control.autoSearch === true, ICONS.search),
+      autoFlag(tc("自动搜索", "Auto search"), state.control.autoSearch === true, BF_ICONS.search),
     );
   auto.appendChild(
     autoFlag(
       isWsp ? tc("自动加片", "Auto add") : tc("自动推送", "Auto push"),
       state.control.autoPush === true,
-      ICONS.upload,
+      BF_ICONS.upload,
     ),
   );
   auto.appendChild(
-    autoFlag(tc("自动入库", "Auto import"), state.control.autoImport === true, ICONS.download),
+    autoFlag(tc("自动入库", "Auto import"), state.control.autoImport === true, BF_ICONS.download),
   );
   barHost.appendChild(
     listBar(auto, [
       btn("+ " + tc("导入", "Import"), "primary", () => {
         void openImportDialog();
       }),
-      iconBtn(ICONS.gear, tc("自动化开关与筛选", "Automation & filters"), openBackfillConfigDialog),
+      iconBtn(
+        BF_ICONS.gear,
+        tc("自动化开关与筛选", "Automation & filters"),
+        openBackfillConfigDialog,
+      ),
     ]),
   );
   if (total === 0) {
@@ -1042,7 +1046,7 @@ async function openImportDialog(): Promise<void> {
 
   const head = el("div", "ssd-bf-import-head");
   const badge = el("div", "ssd-bf-import-badge");
-  badge.appendChild(iconSpan(ICONS.backfill));
+  badge.appendChild(iconSpan(BF_ICONS.download));
   const heading = el("div", "ssd-bf-import-heading");
   const title = el("div", "ssd-bf-dialog-title");
   title.textContent = tc("导入库内无文件场景", "Import metadata-only scenes");
@@ -1080,7 +1084,7 @@ async function openImportDialog(): Promise<void> {
   allBox.type = "checkbox";
   allBox.disabled = true;
   allWrap.append(allBox, document.createTextNode(tc("全选", "Select all")));
-  const reload = iconTextBtn(ICONS.refresh, tc("刷新", "Refresh"), "", () => void load(true));
+  const reload = iconTextBtn(BF_ICONS.refresh, tc("刷新", "Refresh"), "", () => void load(true));
   toolbar.append(allWrap, reload, submit);
   body.append(head, listWrap, toolbar);
 
@@ -1105,7 +1109,7 @@ async function openImportDialog(): Promise<void> {
       selected.size > 0
         ? tc(`导入选中 (${selected.size})`, `Import selected (${selected.size})`)
         : tc("导入选中", "Import selected");
-    submit.replaceChildren(iconSpan(ICONS.download), document.createTextNode(label));
+    submit.replaceChildren(iconSpan(BF_ICONS.download), document.createTextNode(label));
   }
   setSubmitLabel();
 
@@ -1152,7 +1156,7 @@ async function openImportDialog(): Promise<void> {
       );
       const cover = el("div", "ssd-bf-imp-cover");
       const ph = el("span", "ssd-bf-imp-ph");
-      ph.innerHTML = ICONS.film;
+      ph.innerHTML = BF_ICONS.film;
       cover.appendChild(ph);
       const shot = mediaUrl(row.shot);
       if (shot !== "") {
@@ -1508,7 +1512,7 @@ function modalGroup(
     if (name) name.textContent = label;
     const count = button.querySelector(".sb-gn");
     if (count) count.textContent = String(items.length);
-    button.append(el("span", "sb-gh-tail"), iconSpan(ICONS.caretDown, "sb-gh-caret"));
+    button.append(el("span", "sb-gh-tail"), iconSpan(BF_ICONS.chevron, "sb-gh-caret"));
     button.addEventListener("click", fold.onToggle);
     head = button;
   } else {
@@ -1556,7 +1560,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   if (isWsp) {
     actions.push(
       iconTextBtn(
-        ICONS.download,
+        BF_ICONS.download,
         tc("交给 Whisparr", "Send to Whisparr"),
         "primary",
         () => {
@@ -1571,7 +1575,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   } else {
     actions.push(
       iconTextBtn(
-        ICONS.search,
+        BF_ICONS.search,
         tc("重新搜索", "Search again"),
         "primary",
         () => {
@@ -1583,7 +1587,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   }
   actions.push(
     modalLinkBtn(
-      ICONS.external,
+      BF_ICONS.external,
       tc("打开场景", "Open scene"),
       "/scenes/" + encodeURIComponent(scene.id),
     ),
@@ -1591,7 +1595,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   if (scene.status === "ignored") {
     actions.push(
       iconTextBtn(
-        ICONS.plus,
+        BF_ICONS.plus,
         tc("恢复", "Restore"),
         "",
         () => {
@@ -1602,7 +1606,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
     );
   } else {
     const park = iconTextBtn(
-      ICONS.ban,
+      BF_ICONS.ban,
       tc("搁置", "Park"),
       "danger",
       () => {
@@ -1637,7 +1641,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
     score.appendChild(
       modalCountBadge(
         "",
-        ICONS.search,
+        BF_ICONS.search,
         cands.length,
         tc(`搜到 ${cands.length} 个候选`, `${cands.length} candidates`),
       ),
@@ -1647,7 +1651,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
     score.appendChild(
       modalCountBadge(
         "gr",
-        ICONS.check,
+        BF_ICONS.check,
         pass.length,
         tc(`通过筛选 ${pass.length} 个`, `${pass.length} passed`),
       ),
@@ -1657,7 +1661,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
     score.appendChild(
       modalCountBadge(
         "cy",
-        ICONS.download,
+        BF_ICONS.magnet,
         wait.length,
         tc(`${wait.length} 个缺清单`, `${wait.length} without list`),
       ),
@@ -1724,7 +1728,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       const reasons = reasonRow(scene, best.candidate);
       const foot = el("div", "sb-pick-foot");
       const push = iconTextBtn(
-        ICONS.download,
+        BF_ICONS.download,
         state.busy ? tc("推送中…", "Pushing…") : tc("推送这条", "Push this one"),
         "primary",
         () => {
@@ -1747,7 +1751,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       modalGroup(
         tc("通过", "Passed"),
         "gr",
-        ICONS.check,
+        BF_ICONS.check,
         pass,
         scene,
         bestInfo?.index ?? -1,
@@ -1756,7 +1760,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       modalGroup(
         tc("缺清单（磁力）", "No list (magnet)"),
         "cy",
-        ICONS.download,
+        BF_ICONS.magnet,
         wait,
         scene,
         bestInfo?.index ?? -1,
@@ -1765,7 +1769,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       modalGroup(
         tc("待确认", "Needs a call"),
         "ye",
-        ICONS.edit,
+        BF_ICONS.alert,
         unk,
         scene,
         bestInfo?.index ?? -1,
@@ -1774,7 +1778,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       modalGroup(
         tc("已淘汰", "Rejected"),
         "tx3",
-        ICONS.close,
+        BF_ICONS.x,
         bad,
         scene,
         bestInfo?.index ?? -1,
@@ -1893,7 +1897,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   if (!isWsp && live && bucket !== "awaiting" && row.state !== "missing") {
     foot.append(
       iconTextBtn(
-        paused ? ICONS.play : ICONS.pause,
+        paused ? BF_ICONS.play : BF_ICONS.pause,
         paused ? tc("继续", "Resume") : tc("暂停", "Pause"),
         paused ? "primary" : "",
         () => {
@@ -1909,7 +1913,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   if (live && bucket === "failed") {
     foot.append(
       iconTextBtn(
-        ICONS.refresh,
+        BF_ICONS.refresh,
         tc("重试", "Retry"),
         "",
         () => {
@@ -1922,7 +1926,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   if (live && bucket !== "awaiting") {
     foot.append(
       iconTextBtn(
-        ICONS.trash,
+        BF_ICONS.trash,
         tc("移除任务", "Remove"),
         "danger",
         () => {
@@ -1948,7 +1952,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   }
   foot.appendChild(
     modalLinkBtn(
-      ICONS.external,
+      BF_ICONS.external,
       tc("打开场景", "Open scene"),
       "/scenes/" + encodeURIComponent(row.sceneId),
     ),
@@ -2012,7 +2016,7 @@ function fillHistoryDetail(box: HTMLElement, entry: BackfillHistoryEntry): void 
   if (entry.sceneId) {
     foot.appendChild(
       modalLinkBtn(
-        ICONS.external,
+        BF_ICONS.external,
         tc("打开场景", "Open scene"),
         "/scenes/" + encodeURIComponent(entry.sceneId),
       ),
@@ -2021,7 +2025,7 @@ function fillHistoryDetail(box: HTMLElement, entry: BackfillHistoryEntry): void 
   if (entry.kind === "deleted") {
     const dup = isAlreadySubscribed(entry, state.scenes);
     const again = iconTextBtn(
-      ICONS.plus,
+      BF_ICONS.plus,
       tc("重新订阅", "Resubscribe"),
       "primary",
       () => {
@@ -2070,10 +2074,10 @@ const DL_GROUPS: readonly {
   zh: string;
   en: string;
 }[] = [
-  { id: "downloading", hue: "bl", icon: ICONS.backfill, zh: "下载中", en: "Downloading" },
-  { id: "paused", hue: "ye", icon: ICONS.edit, zh: "暂停", en: "Paused" },
-  { id: "awaiting", hue: "bl", icon: ICONS.check, zh: "待关联", en: "To link" },
-  { id: "failed", hue: "re", icon: ICONS.close, zh: "失败 / 任务丢失", en: "Failed / lost" },
+  { id: "downloading", hue: "cy", icon: BF_ICONS.download, zh: "下载中", en: "Downloading" },
+  { id: "paused", hue: "or", icon: BF_ICONS.pause, zh: "暂停", en: "Paused" },
+  { id: "awaiting", hue: "bl", icon: BF_ICONS.download, zh: "待关联", en: "To link" },
+  { id: "failed", hue: "re", icon: BF_ICONS.alert, zh: "失败 / 任务丢失", en: "Failed / lost" },
 ];
 
 const PAUSED_STATES = new Set(["pausedDL", "pausedUP", "stoppedDL", "stoppedUP"]);
@@ -2092,6 +2096,11 @@ function fmtEta(eta: number | undefined): string {
   return `${(seconds / 86400).toFixed(1)}d`;
 }
 
+function epochMs(value: number | undefined): number {
+  const n = Number(value) || 0;
+  return n > 0 && n < 1e12 ? n * 1000 : n;
+}
+
 function fmtDay(ms: number | undefined): string {
   if (!ms) return "";
   const d = new Date(ms);
@@ -2108,30 +2117,32 @@ function fmtAt(ms: number): string {
 
 function dlStatePill(row: BackfillProgressRow, bucket: string): HTMLElement {
   if (bucket === "failed") {
-    const meta = metaOf(row.state === "missing" ? "missing" : "missing");
     if (row.importError || row.importFails) {
-      return pill("re", ICONS.close, tc("关联失败", "Link failed"));
+      return pill("re", BF_ICONS.alert, tc("关联失败", "Link failed"));
     }
-    if (row.state === "missing") return pill(meta.hue, meta.icon, tc("任务丢失", "Lost"));
-    return pill("re", ICONS.close, tc("失败", "Failed"));
+    if (row.state === "missing") {
+      const meta = metaOf("missing");
+      return pill(meta.hue, meta.icon, tc("任务丢失", "Lost"));
+    }
+    return pill("re", BF_ICONS.alert, tc("失败", "Failed"));
   }
-  if (bucket === "awaiting") return pill("bl", ICONS.backfill, tc("待关联", "To link"));
-  if (bucket === "paused") return pill("ye", ICONS.edit, tc("已暂停", "Paused"));
+  if (bucket === "awaiting") return pill("bl", BF_ICONS.download, tc("待关联", "To link"));
+  if (bucket === "paused") return pill("or", BF_ICONS.pause, tc("已暂停", "Paused"));
   switch (row.state) {
     case "queuedDL":
-      return pill("bl", ICONS.backfill, tc("排队中", "Queued"));
+      return pill("cy", BF_ICONS.clock, tc("排队中", "Queued"));
     case "forcedMetaDL":
     case "metaDL":
-      return pill("bl", ICONS.refresh, tc("取元数据", "Metadata"));
+      return pill("cy", BF_ICONS.magnet, tc("取元数据", "Metadata"));
     case "checkingDL":
     case "checkingResumeData":
     case "allocating":
     case "moving":
-      return pill("tx2", ICONS.refresh, tc("校验中", "Checking"));
+      return pill("tx2", BF_ICONS.refresh, tc("校验中", "Checking"));
     case "stalledDL":
-      return pill("ye", ICONS.edit, tc("无进度", "No progress"));
+      return pill("or", BF_ICONS.heartbeat, tc("无进度", "No progress"));
     default:
-      return pill("bl", ICONS.backfill, tc("下载中", "Downloading"));
+      return pill("cy", BF_ICONS.download, tc("下载中", "Downloading"));
   }
 }
 
@@ -2154,7 +2165,7 @@ function dlBadgeList(row: BackfillProgressRow, bucket: string, includePct = true
   if (row.seeders !== undefined) {
     out.push(badge("", tc("做种 ", "Seeds ") + row.seeders, tc("做种数", "seeders")));
   }
-  const at = ready ? Number(row.readyAt || row.pushedAt || 0) : Number(row.pushedAt || 0);
+  const at = epochMs(ready ? row.readyAt || row.pushedAt : row.pushedAt);
   const day = fmtDay(at);
   if (day !== "") {
     out.push(
@@ -2222,12 +2233,12 @@ function downloadCard(
   const foot: Node[] = [];
   if (bucket === "failed") {
     foot.push(
-      iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
+      iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
         void runAction(() => retryBackfill(row.sceneId));
       }),
     );
   }
-  foot.push(iconBtn(ICONS.ban, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
+  foot.push(iconBtn(BF_ICONS.trash, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
   const selectable = bucket === "downloading" || bucket === "paused";
   return tile(cover, body, foot, selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined, () =>
     openDownloadDetail(row.sceneId),
@@ -2244,12 +2255,12 @@ function downloadRow(
   const actions: Node[] = [];
   if (bucket === "failed") {
     actions.push(
-      iconBtn(ICONS.refresh, tc("重试", "Retry"), () => {
+      iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
         void runAction(() => retryBackfill(row.sceneId));
       }),
     );
   }
-  actions.push(iconBtn(ICONS.ban, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
+  actions.push(iconBtn(BF_ICONS.trash, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
   const selectable = bucket === "downloading" || bucket === "paused";
   return rowOf({
     shot: mediaUrl(row.shot || scene?.shot || scene?.image),
@@ -2304,7 +2315,7 @@ function renderDownloads(barHost: HTMLElement): HTMLElement {
   if (!isWsp) {
     bulkActions.push(
       iconTextBtn(
-        ICONS.play,
+        BF_ICONS.play,
         tc("启动", "Start"),
         "primary",
         () => {
@@ -2318,7 +2329,7 @@ function renderDownloads(barHost: HTMLElement): HTMLElement {
     );
     bulkActions.push(
       iconTextBtn(
-        ICONS.pause,
+        BF_ICONS.pause,
         tc("暂停", "Pause"),
         "",
         () => {
@@ -2333,7 +2344,7 @@ function renderDownloads(barHost: HTMLElement): HTMLElement {
   }
   bulkActions.push(
     iconTextBtn(
-      ICONS.trash,
+      BF_ICONS.trash,
       tc("移除", "Remove"),
       "danger",
       () => {
@@ -2545,7 +2556,13 @@ function renderHistory(barHost: HTMLElement): HTMLElement {
   for (const group of groupHistoryByDate(shown)) {
     const section = el("section", "sb-group");
     section.appendChild(
-      groupHead(`history:${group.label}`, "tx3", ICONS.calendar, group.label, group.items.length),
+      groupHead(
+        `history:${group.label}`,
+        "tx3",
+        BF_ICONS.calendar,
+        group.label,
+        group.items.length,
+      ),
     );
     if (state.folded[`history:${group.label}`] === true) {
       wrap.appendChild(section);
@@ -2602,7 +2619,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
       actions.push({
         key: "push",
         label: tc("推送", "Push"),
-        icon: ICONS.check,
+        icon: BF_ICONS.download,
         variant: "primary",
         disabled: state.busy,
         run: () =>
@@ -2619,7 +2636,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
       actions.push({
         key: "search",
         label: tc("搜索", "Search"),
-        icon: ICONS.refresh,
+        icon: BF_ICONS.search,
         variant: "primary",
         disabled: state.busy,
         run: () =>
@@ -2634,7 +2651,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
     actions.push({
       key: "ignore",
       label: tc("删除", "Delete"),
-      icon: ICONS.ban,
+      icon: BF_ICONS.trash,
       variant: "danger",
       disabled: state.busy,
       run: () =>
@@ -2653,7 +2670,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
       actions.push({
         key: "resume",
         label: tc("启动", "Start"),
-        icon: ICONS.play,
+        icon: BF_ICONS.play,
         variant: "primary",
         disabled: state.busy,
         run: () =>
@@ -2665,7 +2682,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
       actions.push({
         key: "pause",
         label: tc("暂停", "Pause"),
-        icon: ICONS.pause,
+        icon: BF_ICONS.pause,
         variant: "ghost",
         disabled: state.busy,
         run: () =>
@@ -2678,7 +2695,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
     actions.push({
       key: "remove",
       label: tc("移除", "Remove"),
-      icon: ICONS.trash,
+      icon: BF_ICONS.trash,
       variant: "danger",
       disabled: state.busy,
       run: async () => {

@@ -675,6 +675,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零一轮：补档图标对齐原版 SF、详情关闭钮半透明底、假数据保留
+
+- **补档图标体系对齐 SF**：新增 `src/ui/backfill-icons.ts`（移植原版 SceneBackfill `viewBox="0 0 16 16"`、`stroke-width="1.6"`、round cap/join 的描边图标 + 补档需要的 upload/film）；`backfill.ts` 全部补档图标从共享 24 网格 `ICONS` 切换为 `BF_ICONS`。语义同步原版：`SMETA` captured=clock / searching=search / matched=check / low_confidence=alert / no_result=search / pushed=cy download / downloaded=bl download / importing=refresh / imported=check / missing=x / ignored=ban / linked=check / deleted=trash；订阅三组头 push=check / judge=alert / seek=search（放大镜）；`DL_GROUPS` 下载中 cy download / 暂停 or pause / 待关联 bl download / 失败 alert；`dlStatePill` 排队 clock / 取元数据 magnet / 校验 refresh / 无进度 heartbeat；详情弹窗分组通过 check / 缺清单（磁力）magnet / 待确认 alert / 已淘汰 x，顶部候选数 search / 通过数 check / 缺清单数 magnet；卡片与多选动作推送 download、搜索 search、删除/移除 trash；`backfill.css` 补 `.is-h-cy` 语义色。
+- **详情关闭钮半透明底**：`.ssd-bf-detail-dialog > .ssd-modal-close` 由纯透明改为 `rgba(0,0,0,.48)` 深色半透明底 + `1px` `rgba(255,255,255,.24)` 细边 + 轻投影，hover 加深到 `rgba(0,0,0,.7)` / 38% 边；保持 26×26、不占头部布局与 ≤680px 盖封面。
+- **下载日期时间戳修正**：`dlBadgeList` 增加 `epochMs`，兼容后端 `pushedAt/readyAt` 秒级时间戳，避免显示 1970 日期。
+- **假数据填充并保留**：本地 `plugin-data/stashDiscover/backfill/state.json` 保留原真实记录 334，新增 12 条基于真实空场景 ID 的演示记录（待推送 2 / 待判断 2 / 待搜索 4 / 待关联 2 / 关联失败 1 / 任务丢失 1），含候选分组、content 缓存；新增 `history.json` 5 条记录（3 已关联 / 2 已删除，跨今天 / 昨天 / 月份分组）。通过 `holdAt`、远期 `searchedAt` / `nextImportAt`、`content` 缓存保护，守护进程轮询后仍完整保留（13 条 scenes + 5 条 history）；不写入仓库。
+- 验证：typecheck / format:check / 382 单测 / Python 102 单测 / build 通过；9999 部署后 `verify-backfill-ui.mjs` 全 PASS（新增 SF 图标网格/线宽/三组头形状断言，更新详情关闭钮半透明底 + 1px 边断言）；1280 实机真实数据截图核对订阅 / 详情 / 下载 / 记录四页，分组头与卡片/弹窗图标均为 16 网格 1.6 描边、待搜索为放大镜、关闭钮可见半透明框，假数据保留。施工清单 `docs/dev/backfill-icons-fake-data-1220.md`。未改版本号、未 push。
+
 ### 第一百轮：极窄屏弹窗统一近边自适应、详情关闭钮盖封面
 
 - **极窄屏弹窗高度自适应**：`src/css/dialog.css` ≤560px 不再把 `.ssd-modal` 拉成 `height:100%; border-radius:0`，改为遮罩 `padding:8px`、弹窗 `height:auto; max-height:calc(100dvh - 16px); border-radius:14px`；内容不足时随内容收缩并在遮罩内垂直居中，超长时内部滚动。`.ssd-modal-sm` 保持原 16px 侧边观感（宽度 `calc(100% - 16px)`、`max-height:calc(100dvh - 32px)`），设置页「总览与列表上限 / 总览模块」等普通弹窗同步受益。

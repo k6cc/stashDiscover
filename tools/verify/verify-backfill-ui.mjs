@@ -306,6 +306,24 @@ try {
     JSON.stringify({ before: auto[1], after: autoHoverOff }),
   );
 
+  // 2a) 补档图标整体切换为原版 SF 的 16 网格 / 1.6 线宽；三组头分别为 勾 / 警示 / 放大镜
+  const bfIcons = await ev(
+    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>({name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||''}));const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));return {gh,all};})()`,
+  );
+  const ghByName = Object.fromEntries(bfIcons.gh.map((x) => [x.name, x.html]));
+  assert(
+    "backfill group/card icons use SF 16-grid 1.6 stroke; seek group is a magnifier",
+    bfIcons.all.length > 0 &&
+      bfIcons.all.every(
+        (x) => x.vb === "0 0 16 16" && x.sw === "1.6" && x.cap === "round" && x.join === "round",
+      ) &&
+      ghByName["待推送"]?.includes("M3 8.6l3.2 3.1L13 4.9") &&
+      ghByName["待判断"]?.includes("M8 2.8 14 13H2z") &&
+      ghByName["待搜索"]?.includes('cx="7"') &&
+      ghByName["待搜索"]?.includes('r="4.2"'),
+    JSON.stringify(bfIcons),
+  );
+
   // 2b) tab / 子 tab 数字更紧凑
   const numSizes = await ev(
     `(()=>{const a=getComputedStyle(document.querySelector('.ssd-dp-tab .ssd-dp-tab-n'));const b=getComputedStyle(document.querySelector('.ssd-dp-subtabs .ssd-dp-subtab-n'));return {tab:{ml:a.marginLeft,h:a.height,fs:a.fontSize,pad:a.padding},sub:{ml:b.marginLeft,h:b.height,fs:b.fontSize,pad:b.padding}};})()`,
@@ -899,6 +917,8 @@ try {
       left:Math.round(r.left), right:Math.round(innerWidth-r.right), top:Math.round(r.top), bottom:Math.round(innerHeight-r.bottom),
       centered:Math.abs(r.top-(innerHeight-r.bottom))<=1, radius:getComputedStyle(d).borderRadius,
       closeW:Math.round(cr.width), closeH:Math.round(cr.height), closeBg:getComputedStyle(close).backgroundColor,
+      closeBorderW:getComputedStyle(close).borderTopWidth,
+      closeBorderColor:getComputedStyle(close).borderTopColor,
       overCover:cr.left>=cvr.left-1&&cr.right<=cvr.right+1&&cr.top>=cvr.top-1&&cr.bottom<=cvr.bottom+1,
       closeRect:{l:Math.round(cr.left),t:Math.round(cr.top),r:Math.round(cr.right),b:Math.round(cr.bottom)},
       coverRect:{l:Math.round(cvr.left),t:Math.round(cvr.top),r:Math.round(cvr.right),b:Math.round(cvr.bottom)},
@@ -909,7 +929,7 @@ try {
     };
   })()`);
   assert(
-    "narrow detail modal sits 8px from edges with transparent 26px close over cover",
+    "narrow detail modal sits 8px from edges with semi-transparent bordered 26px close over cover",
     detailNarrow.left === 8 &&
       detailNarrow.right === 8 &&
       detailNarrow.top >= 8 &&
@@ -918,7 +938,9 @@ try {
       detailNarrow.radius === "14px" &&
       detailNarrow.closeW === 26 &&
       detailNarrow.closeH === 26 &&
-      detailNarrow.closeBg === "rgba(0, 0, 0, 0)" &&
+      detailNarrow.closeBg === "rgba(0, 0, 0, 0.48)" &&
+      detailNarrow.closeBorderW === "1px" &&
+      detailNarrow.closeBorderColor !== "rgba(0, 0, 0, 0)" &&
       detailNarrow.overCover &&
       detailNarrow.headPadRight === "14px" &&
       detailNarrow.innerFills,
