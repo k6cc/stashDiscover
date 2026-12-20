@@ -82,7 +82,7 @@ const hover = async (selector) => {
   );
   if (!rect) throw new Error("hover target missing: " + selector);
   await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x, y: rect.y });
-  await sleep(220);
+  await sleep(320);
 };
 
 const mockScript = `(() => {
@@ -110,9 +110,9 @@ const mockScript = `(() => {
     { kind: "linked", at: now - 5000, sceneId: "s4", code: "ABC-004", title: "Scene Four", studio: "Studio D" },
   ] };
   const importRows = [
+    { id: "is3", code: "IMP-003", title: "Import Three", date: "2026-12-12", studio: "Studio K", performers: [], shot: "", subscribed: true },
     { id: "is1", code: "IMP-001", title: "Import One", date: "2026-12-10", studio: "Studio I", performers: ["Actor A", "Actor B"], shot, subscribed: false },
     { id: "is2", code: "IMP-002", title: "Import Two", date: "2026-12-11", studio: "Studio J", performers: ["Actor C"], shot, subscribed: false },
-    { id: "is3", code: "IMP-003", title: "Import Three", date: "2026-12-12", studio: "Studio K", performers: [], shot: "", subscribed: true },
   ];
   window.fetch = async (url, init) => {
     let payload = {};
@@ -491,7 +491,7 @@ try {
     8000,
   );
   const imp = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];const head=d.querySelector('.ssd-bf-import-head');const scan=d.querySelector('.ssd-bf-import-scanbar');const wrap=d.querySelector('.ssd-bf-import-listwrap');const bar=d.querySelector('.ssd-bf-import-bar');const dr=d.getBoundingClientRect();const sr=scan?.getBoundingClientRect();const hr=head?.getBoundingClientRect();return {hasAll:!!d.querySelector('.ssd-bf-import-bar .ssd-bf-imp-all input'),gridDisplay:getComputedStyle(grid).display,cards:cards.length,imgs:d.querySelectorAll('.ssd-bf-imp-cover img').length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,chips:d.querySelectorAll('.ssd-bf-imp-chip').length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,coverH:Math.round(d.querySelector('.ssd-bf-imp-cover').getBoundingClientRect().height),code:cards[0]?.querySelector('.ssd-bf-imp-cover .ssd-bf-imp-code')?.textContent||'',codeInCover:!!cards[0]?.querySelector('.ssd-bf-imp-cover .ssd-bf-imp-code'),infoCode:!!cards[0]?.querySelector('.ssd-bf-imp-info .ssd-bf-imp-code'),phSvg:d.querySelectorAll('.ssd-bf-imp-ph svg').length,title:cards[0]?.querySelector('.ssd-bf-imp-title')?.textContent||'',meta:cards[0]?.querySelector('.ssd-bf-imp-meta')?.textContent||'',cast:cards[0]?.querySelector('.ssd-bf-imp-cast')?.textContent||'',hint:d.querySelector('.ssd-bf-import-head .ssd-bf-dialog-hint')?.textContent||'',noPanel:!d.querySelector('.ssd-bf-import-panel'),headBorder:head?getComputedStyle(head).borderBottomWidth:'',scanBorder:scan?getComputedStyle(scan).borderTopWidth:'',scanInset:sr&&hr?Math.round(sr.left-dr.left):0,scanGap:sr&&hr?Math.round(sr.top-hr.bottom):0,scanH:sr?Math.round(sr.height):0,scanText:scan?.textContent||'',refreshInScan:!!scan?.querySelector('.sb-btn'),wrapBorder:wrap?getComputedStyle(wrap).borderTopWidth:'',wrapPadLeft:wrap?parseFloat(getComputedStyle(wrap).paddingLeft):0,wrapScroll:wrap?getComputedStyle(wrap).overflowY:'',barBorder:bar?getComputedStyle(bar).borderTopWidth:''};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const body=d.querySelector('.ssd-modal-body');const grid=d.querySelector('.ssd-bf-import-list');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];const head=d.querySelector('.ssd-bf-import-head');const scan=d.querySelector('.ssd-bf-import-scanbar');const wrap=d.querySelector('.ssd-bf-import-listwrap');const bar=d.querySelector('.ssd-bf-import-bar');const all=d.querySelector('.ssd-bf-imp-all');const submit=[...d.querySelectorAll('.ssd-bf-import-bar .sb-btn')].find(b=>b.textContent.includes('导入选中'));const check=d.querySelector('.ssd-bf-imp-check');const chip=d.querySelector('.ssd-bf-imp-chip');const codeEl=d.querySelector('.ssd-bf-imp-code');const dr=d.getBoundingClientRect();const sr=scan?.getBoundingClientRect();const hr=head?.getBoundingClientRect();const br=bar?.getBoundingClientRect();const ar=all?.getBoundingClientRect();const ur=submit?.getBoundingClientRect();return {hasAll:!!d.querySelector('.ssd-bf-import-bar .ssd-bf-imp-all input'),gridDisplay:getComputedStyle(grid).display,cards:cards.length,imgs:d.querySelectorAll('.ssd-bf-imp-cover img').length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,chips:d.querySelectorAll('.ssd-bf-imp-chip').length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,coverH:Math.round(d.querySelector('.ssd-bf-imp-cover').getBoundingClientRect().height),code:cards[0]?.querySelector('.ssd-bf-imp-cover .ssd-bf-imp-code')?.textContent||'',codes:cards.map(c=>c.querySelector('.ssd-bf-imp-code')?.textContent||''),disabledLast:cards[cards.length-1]?.classList.contains('is-disabled')===true,codeInCover:!!cards[0]?.querySelector('.ssd-bf-imp-cover .ssd-bf-imp-code'),infoCode:!!cards[0]?.querySelector('.ssd-bf-imp-info .ssd-bf-imp-code'),phSvg:d.querySelectorAll('.ssd-bf-imp-ph svg').length,title:cards[0]?.querySelector('.ssd-bf-imp-title')?.textContent||'',meta:cards[0]?.querySelector('.ssd-bf-imp-meta')?.textContent||'',cast:cards[0]?.querySelector('.ssd-bf-imp-cast')?.textContent||'',hint:d.querySelector('.ssd-bf-import-head .ssd-bf-dialog-hint')?.textContent||'',noPanel:!d.querySelector('.ssd-bf-import-panel'),headBorder:head?getComputedStyle(head).borderBottomWidth:'',scanBorder:scan?getComputedStyle(scan).borderTopWidth:'',scanInset:sr&&hr?Math.round(sr.left-dr.left):0,scanGap:sr&&hr?Math.round(sr.top-hr.bottom):0,scanH:sr?Math.round(sr.height):0,scanText:scan?.textContent||'',refreshInScan:!!scan?.querySelector('.sb-btn'),wrapBorder:wrap?getComputedStyle(wrap).borderTopWidth:'',wrapPadLeft:wrap?parseFloat(getComputedStyle(wrap).paddingLeft):0,wrapScroll:wrap?getComputedStyle(wrap).overflowY:'',barBorder:bar?getComputedStyle(bar).borderTopWidth:'',bodyGutter:body?getComputedStyle(body).scrollbarGutter:'',barRightGap:br?Math.round(dr.right-br.right):-1,checkW:check?Math.round(parseFloat(getComputedStyle(check).width)):0,checkLeft:check?parseFloat(getComputedStyle(check).left):-1,checkTop:check?parseFloat(getComputedStyle(check).top):-1,chipFont:chip?parseFloat(getComputedStyle(chip).fontSize):99,chipRight:chip?parseFloat(getComputedStyle(chip).right):99,chipTop:chip?parseFloat(getComputedStyle(chip).top):99,codeFont:codeEl?parseFloat(getComputedStyle(codeEl).fontSize):99,codeLeft:codeEl?parseFloat(getComputedStyle(codeEl).left):99,codeBottom:codeEl?parseFloat(getComputedStyle(codeEl).bottom):99,allH:ar?Math.round(ar.height):0,submitH:ur?Math.round(ur.height):0,barAlign:!!(ar&&ur&&Math.abs(ar.top-ur.top)<=1&&Math.abs(ar.height-ur.height)<=1)};})()`,
   );
   assert(
     "import dialog uses card grid with covers and subscribed disabled state",
@@ -504,6 +504,8 @@ try {
       imp.disBoxes === 1 &&
       imp.coverH > 40 &&
       imp.code === "IMP-001" &&
+      imp.codes.join(",") === "IMP-001,IMP-002,IMP-003" &&
+      imp.disabledLast &&
       imp.codeInCover &&
       !imp.infoCode &&
       imp.phSvg === 3 &&
@@ -532,6 +534,28 @@ try {
       imp.wrapScroll === "auto" &&
       imp.barBorder !== "" &&
       imp.barBorder !== "0px",
+    JSON.stringify(imp),
+  );
+  assert(
+    "import dialog body has no scrollbar gutter and footer controls align",
+    imp.bodyGutter === "auto" &&
+      imp.barRightGap <= 1 &&
+      imp.barAlign &&
+      imp.allH === 32 &&
+      imp.submitH === 32,
+    JSON.stringify(imp),
+  );
+  assert(
+    "import cover overlays are compact and tucked to cover edges",
+    imp.checkW <= 18 &&
+      imp.checkLeft <= 5 &&
+      imp.checkTop <= 5 &&
+      imp.chipFont <= 9.5 &&
+      imp.chipRight <= 5 &&
+      imp.chipTop <= 5 &&
+      imp.codeFont <= 9.5 &&
+      imp.codeLeft <= 5 &&
+      imp.codeBottom <= 5,
     JSON.stringify(imp),
   );
   await ev(`document.querySelector('.ssd-bf-imp-card .ssd-bf-imp-check input').click()`);

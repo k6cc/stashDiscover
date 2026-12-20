@@ -1185,6 +1185,7 @@
   flex-direction: column;
   padding: 0;
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
 
 .ssd-bf-import {
@@ -1357,10 +1358,13 @@
 .ssd-bf-imp-all {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  margin-right: auto;
-  padding: 5px 10px 5px 8px;
+  box-sizing: border-box;
+  gap: 6px;
+  height: 32px;
+  margin: 0 auto 0 0;
+  padding: 0 10px 0 8px;
   font-size: 12px;
+  line-height: 1;
   color: var(--bf-tx2);
   cursor: pointer;
   user-select: none;
@@ -1464,23 +1468,23 @@
 
 .ssd-bf-imp-check {
   position: absolute;
-  left: 7px;
-  top: 7px;
+  left: 5px;
+  top: 5px;
   z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
 .ssd-bf-imp-check input {
   margin: 0;
-  width: 14px;
-  height: 14px;
+  width: 11px;
+  height: 11px;
   accent-color: var(--bf-or);
   cursor: pointer;
 }
@@ -1491,13 +1495,14 @@
 
 .ssd-bf-imp-chip {
   position: absolute;
-  right: 7px;
-  top: 7px;
+  right: 5px;
+  top: 5px;
   z-index: 2;
-  padding: 2px 6px;
+  padding: 1px 5px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 600;
+  line-height: 1.4;
   color: #fff;
   background: rgba(0, 0, 0, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -1514,13 +1519,13 @@
 /* 番号小徽章：欧美场景番号无意义，只在封面左下角中性展示 */
 .ssd-bf-imp-code {
   position: absolute;
-  left: 7px;
-  bottom: 7px;
+  left: 5px;
+  bottom: 5px;
   z-index: 2;
   display: block;
-  max-width: calc(100% - 14px);
-  padding: 2px 6px;
-  font-size: 10px;
+  max-width: calc(100% - 10px);
+  padding: 1px 5px;
+  font-size: 9px;
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: 0.02em;

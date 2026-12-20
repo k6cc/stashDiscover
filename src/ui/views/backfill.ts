@@ -1150,7 +1150,10 @@ async function openImportDialog(): Promise<void> {
       `共 ${rows.length} 条，可选 ${selectable.length} 条`,
       `${rows.length} rows, ${selectable.length} selectable`,
     );
-    for (const row of rows) {
+    const ordered = [...rows].sort(
+      (a, b) => Number(a.subscribed === true) - Number(b.subscribed === true),
+    );
+    for (const row of ordered) {
       const disabled = row.subscribed === true;
       const card = el(
         "label",
