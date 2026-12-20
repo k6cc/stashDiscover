@@ -1694,6 +1694,13 @@
 }
 
 /* ── 响应式（对齐 SB）─────────────────────────────────── */
+@media (min-width: 1101px) {
+  /* 记录列表没有动作按钮的行，动作列也要占住 104px，否则 1fr 变宽把状态/徽章整列右推 */
+  .ssd-bf .sb-row.sb-row--hist {
+    grid-template-columns: 96px minmax(0, 1fr) 10% 25% 104px;
+  }
+}
+
 @media (max-width: 1100px) {
   .ssd-bf .sb-row {
     grid-template-columns: 84px minmax(0, 1fr) 92px 190px 104px;
@@ -1761,6 +1768,10 @@
     max-height: calc(5 * 19px + 16px);
   }
 
+  .ssd-bf .sb-row.sb-row--hist {
+    grid-template-columns: 84px minmax(0, 1fr) auto 104px;
+  }
+
   .ssd-bf .sb-row-shotwrap {
     width: 84px;
     grid-area: 1 / 1 / 3 / 2;
@@ -1800,6 +1811,10 @@
     padding-top: 4px;
     padding-bottom: 4px;
     max-height: calc(5 * 19px + 16px);
+  }
+
+  .ssd-bf .sb-row.sb-row--hist {
+    grid-template-columns: 74px minmax(0, 1fr) 104px;
   }
 
   .ssd-bf .sb-row-shotwrap {

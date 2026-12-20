@@ -675,6 +675,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零六轮：补档磁铁/上传/关联失败图标、记录列表对齐与组头折叠箭头
+
+- **主 tab 磁铁图标**：`ICONS.backfill` 改为原版 SF 导航同款 FontAwesome 实心磁铁（FA6 solid/magnet，448×512 path、`fill="currentColor"`），与描边图标区分开。
+- **关联失败徽章**：`dlStatePill` 将 `importError / importFails` 判断提前到分组状态之前（待关联组也适用），图标由红色三角 `alert` 换为红色关联 `link`，文案仍「关联失败」。
+- **记录列表对齐**：`historyRow` 行加 `sb-row--hist`；>1100px 桌面动作列固定 104px（与 ≤1100 档一致），641–759 与 ≤640 也固定动作列宽度，避免缺少动作按钮的行（如已关联记录 `sceneId` 为空）`max-content` 变 0 把状态/徽章列整体右推；订阅/下载列表不受影响。
+- **推送图标语义**：待推送卡片主按钮、列表行按钮、场景详情弹窗（Whisparr 交给按钮、最佳选择「推送这条」）与多选工具条「推送」均由向下 `download` 改为向上 `upload`；下载中、下载速度、待加片与导入仍用 `download`。
+- **分组折叠箭头**：`groupHead` 与详情弹窗 `modalGroup` 的 `.sb-gh-caret` 补上 `sb-ico` 类，恢复 14px 宽高与内部 SVG 100% 约束，原先因缺少 `.sb-ico` 尺寸规则不显示；折叠旋转逻辑不变。
+- **胶囊红点含义（确认，不改）**：`capsule.warn = any(scene.importError or scene.importFails)`，即自动入库/手动关联失败提醒；待关联数量（`awaitLink`）不计入下载子 tab 的 `dlTotal`，下载子 tab 统计/红点方案留待讨论后实施。
+- **验证**：`verify-backfill-ui.mjs` 新增 mock（待关联失败行 s5、无 sceneId 的历史记录），断言主 tab FA 磁铁 path、所有分组头/弹窗折叠组箭头宽高 >0、关联失败为红色 link pill + 卡片重试关联、待推送卡/弹窗按钮为 upload path、记录列表有/无动作行 `.sb-row-others` 与 `.sb-row-state` 左边界一致（823 / 691）。typecheck / format / 382 前端单测 / 102 Python 单测 / build / 部署 / 全量 verify 全通过；未改版本号、未 push。施工清单 `docs/dev/106-backfill-icons-align.md`（收尾删除）。
+
 ### 第一百零五轮：补档待判断动作/徽章、待关联手动关联与间距图标细节
 
 - **详情弹窗首组间距**：`.ssd-bf .sb-modal-body > .sb-group:first-child` 与 `.sb-pick + .sb-group` 补 12px 顶部内边距，修复待判断（`low_confidence`）无最佳选择时首个「缺清单（磁力）」分组贴住弹窗头部间隔条的问题。

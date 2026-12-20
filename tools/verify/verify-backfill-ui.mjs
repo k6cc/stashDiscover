@@ -107,10 +107,11 @@ const mockScript = `(() => {
     { sceneId: "s2", code: "ABC-002", name: "ABC-002.1080p", state: "pausedDL", progress: 0.3, size: 900000000, ready: false, status: "pushed", release: "ABC-002.1080p" },
     { sceneId: "s3", code: "ABC-003", name: "ABC-003.1080p", state: "uploading", progress: 1, size: 800000000, ready: true, status: "downloaded", release: "ABC-003.1080p" },
     { sceneId: "s4", code: "ABC-004", name: "ABC-004.1080p", state: "missing", progress: 0.1, size: 700000000, ready: false, status: "pushed", release: "ABC-004.1080p" },
+    { sceneId: "s5", code: "ABC-005", name: "ABC-005.bad", ready: true, progress: 1, size: 600000000, status: "pushed", release: "ABC-005.bad", importError: "入库失败：Stash 未返回场景 ID" },
   ];
   const history = { ok: true, total: 2, items: [
     { kind: "linked", at: now - 1000, sceneId: "s3", code: "ABC-003", title: "Scene Three", studio: "Studio C" },
-    { kind: "linked", at: now - 5000, sceneId: "s4", code: "ABC-004", title: "Scene Four", studio: "Studio D" },
+    { kind: "linked", at: now - 5000, sceneId: "", code: "ABC-004", title: "Scene Four", studio: "Studio D" },
   ] };
   const importRows = [
     { id: "is3", code: "IMP-003", title: "Import Three", date: "2026-12-12", studio: "Studio K", performers: [], shot: "", subscribed: true },
@@ -354,12 +355,16 @@ try {
   );
 
   const bfIcons = await ev(
-    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>({name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||''}));const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));return {tabHtml:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.innerHTML||'',gh,all};})()`,
+    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>{const c=h.querySelector('.sb-gh-caret');const r=c?c.getBoundingClientRect():null;return {name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||'',caret:!!c,caretW:r?Math.round(r.width):0,caretH:r?Math.round(r.height):0,caretSvg:!!c?.querySelector('svg')};});const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].filter(s=>!s.closest('.sb-gh-caret')).map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));return {tabHtml:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.innerHTML||'',tabVb:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('viewBox')||'',tabFill:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('fill')||'',gh,all};})()`,
   );
   const ghByName = Object.fromEntries(bfIcons.gh.map((x) => [x.name, x.html]));
   assert(
-    "backfill group/card icons use SF 16-grid 1.6 stroke; seek group is a magnifier; tab uses magnet",
-    bfIcons.tabHtml.includes("M6.3 4.5v6.6") &&
+    "backfill group/card icons use SF 16-grid 1.6 stroke; seek group is a magnifier; tab uses FA solid magnet; every group head has a visible caret",
+    bfIcons.tabVb === "0 0 448 512" &&
+      bfIcons.tabFill === "currentColor" &&
+      bfIcons.tabHtml.includes("M96 240v112") &&
+      bfIcons.gh.length >= 3 &&
+      bfIcons.gh.every((g) => g.caret && g.caretW > 0 && g.caretH > 0 && g.caretSvg) &&
       bfIcons.all.length > 0 &&
       bfIcons.all.every(
         (x) => x.vb === "0 0 16 16" && x.sw === "1.6" && x.cap === "round" && x.join === "round",
@@ -411,7 +416,7 @@ try {
     JSON.stringify(cardBadges?.s4Foot),
   );
   const pushJudgeCards = await ev(
-    `(()=>{const foot=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-tile-foot')?.querySelectorAll('button')||[])].map(b=>({text:b.textContent.trim(),title:b.title}));const badges=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-score')?.querySelectorAll('.sb-badge')||[])].map(b=>b.textContent.trim());const s5=document.querySelector('.sb-tile[data-bf-key="bf:sub:s5"]');return {s2:foot('s2'),s3:foot('s3'),s3err:document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-err')?.textContent||'',s3Badges:badges('s3'),s3Best:!!document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-best'),s4Badges:badges('s4'),s5Badges:badges('s5'),s5Foot:foot('s5')};})()`,
+    `(()=>{const foot=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-tile-foot')?.querySelectorAll('button')||[])].map(b=>({text:b.textContent.trim(),title:b.title,ico:b.querySelector('svg')?.innerHTML||''}));const badges=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-score')?.querySelectorAll('.sb-badge')||[])].map(b=>b.textContent.trim());const s5=document.querySelector('.sb-tile[data-bf-key="bf:sub:s5"]');return {s2:foot('s2'),s3:foot('s3'),s3err:document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-err')?.textContent||'',s3Badges:badges('s3'),s3Best:!!document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-best'),s4Badges:badges('s4'),s5Badges:badges('s5'),s5Foot:foot('s5')};})()`,
   );
   assert(
     "push / judge cards have no retry; judge card offers 搜索 instead of 确认",
@@ -421,7 +426,13 @@ try {
       pushJudgeCards.s3.every((b) => b.title !== "重试" && !b.text.includes("重试")) &&
       pushJudgeCards.s3.some((b) => b.title === "删除") &&
       pushJudgeCards.s3.some((b) => b.title === "搜索" || b.text.includes("搜索")) &&
-      !pushJudgeCards.s3.some((b) => b.title === "确认" || b.text.includes("确认")),
+      !pushJudgeCards.s3.some((b) => b.title === "确认" || b.text.includes("确认")) &&
+      pushJudgeCards.s2.some(
+        (b) =>
+          (b.title === "推送" || b.text.includes("推送")) &&
+          b.ico.includes("M8 10.4V3.2") &&
+          !b.ico.includes("M8 2.6v7.2"),
+      ),
     JSON.stringify(pushJudgeCards),
   );
   assert(
@@ -542,11 +553,13 @@ try {
   );
   await sleep(300);
   const detailExpanded = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');return {visible:d.querySelectorAll('.sb-cand').length,badges:d.querySelectorAll('.sb-cand .sb-rc').length};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const c=[...d.querySelectorAll('.sb-gh .sb-gh-caret')].map(x=>{const r=x.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),svg:!!x.querySelector('svg')};});return {visible:d.querySelectorAll('.sb-cand').length,badges:d.querySelectorAll('.sb-cand .sb-rc').length,carets:c};})()`,
   );
   assert(
-    "rejected group expands on click",
-    detailExpanded.visible === 2,
+    "rejected group expands on click; modal group heads have visible carets",
+    detailExpanded.visible === 2 &&
+      detailExpanded.carets.length >= 1 &&
+      detailExpanded.carets.every((c) => c.w > 0 && c.h > 0 && c.svg),
     JSON.stringify(detailExpanded),
   );
   // 重新搜索：点击后立即隐藏最佳选择（即使 matched），显示搜索中进度条；返回 prefetch job 后显示取清单进度
@@ -594,6 +607,14 @@ try {
     "best pick returns after prefetch completes",
     typeof restored === "string" && restored.includes("ABC-001.1080p"),
     JSON.stringify(restored),
+  );
+  const pushIco = await ev(
+    `(()=>{const b=[...document.querySelectorAll('.ssd-bf-detail-dialog .sb-pick .sb-btn')].find(b=>b.textContent.includes('推送这条'));return b?.querySelector('svg')?.innerHTML||'';})()`,
+  );
+  assert(
+    "detail modal push button uses upload icon",
+    pushIco.includes("M8 10.4V3.2") && !pushIco.includes("M8 2.6v7.2"),
+    JSON.stringify(pushIco),
   );
   // 推送最佳候选
   await ev(
@@ -663,7 +684,7 @@ try {
   );
   await sleep(200);
   const judgeModal = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const first=d.querySelector('.sb-modal-body > .sb-group');return {pick:!!d.querySelector('.sb-pick-name'),pf:!!d.querySelector('.sb-pick--pf'),bestCand:!!d.querySelector('.sb-cand.is-best'),cands:d.querySelectorAll('.sb-cand').length,title:d.querySelector('.sb-modal-title')?.textContent||'',firstG:first?.querySelector('.sb-gh-name')?.textContent||'',firstPad:first?parseFloat(getComputedStyle(first).paddingTop):0};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const first=d.querySelector('.sb-modal-body > .sb-group');return {pick:!!d.querySelector('.sb-pick-name'),pf:!!d.querySelector('.sb-pick--pf'),bestCand:!!d.querySelector('.sb-cand.is-best'),cands:d.querySelectorAll('.sb-cand').length,title:d.querySelector('.sb-modal-title')?.textContent||'',firstG:first?.querySelector('.sb-gh-name')?.textContent||'',firstPad:first?parseFloat(getComputedStyle(first).paddingTop):0,modalCarets:[...d.querySelectorAll('.sb-gh-caret')].map(c=>{const r=c.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),svg:!!c.querySelector('svg')};})};})()`,
   );
   assert(
     "low_confidence judge modal hides best pick and best highlight; first group clears the modal header divider",
@@ -673,7 +694,8 @@ try {
       judgeModal.cands >= 1 &&
       judgeModal.title.includes("Scene Three") &&
       judgeModal.firstG.includes("缺清单") &&
-      judgeModal.firstPad >= 10,
+      judgeModal.firstPad >= 10 &&
+      judgeModal.modalCarets.every((c) => c.w > 0 && c.h > 0 && c.svg),
     JSON.stringify(judgeModal),
   );
   await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
@@ -1043,6 +1065,18 @@ try {
       dlAwait.btns.some((b) => b.text === "关联" && b.ico),
     JSON.stringify(dlAwait),
   );
+  const dlBadLink = await ev(
+    `(()=>{const g=[...document.querySelectorAll('.ssd-bf .sb-group')].find(x=>x.querySelector('.sb-gh-name')?.textContent.includes('待关联'));const card=[...(g?.querySelectorAll('.sb-tile')||[])].find(t=>t.textContent.includes('ABC-005'));const pill=card?.querySelector('.sb-pill');return {pill:pill?.textContent.trim()||'',cls:pill?.className||'',svg:pill?.querySelector('svg')?.innerHTML||'',btns:[...(card?.querySelectorAll('.sb-tile-foot button')||[])].map(b=>b.textContent.trim())};})()`,
+  );
+  assert(
+    "link-failed pill uses red link icon (not triangle) and card offers retry link",
+    dlBadLink.pill === "关联失败" &&
+      dlBadLink.cls.includes("is-h-re") &&
+      dlBadLink.svg.includes("M6.6 9.4") &&
+      !dlBadLink.svg.includes("M8 2.8 14 13H2z") &&
+      dlBadLink.btns.includes("重试关联"),
+    JSON.stringify(dlBadLink),
+  );
   await ev(
     `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf .sb-tile')].find(t=>t.textContent.includes('ABC-003'))?.querySelector('.sb-tile-body')?.click()`,
   );
@@ -1223,6 +1257,33 @@ try {
   );
   await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+
+  // 记录列表：有/无动作按钮的行走同一动作列宽，状态与徽章列不因空动作列右移
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-row--hist').length >= 2`), 6000);
+  await sleep(250);
+  const histList = await ev(
+    `(()=>{const rows=[...document.querySelectorAll('.ssd-bf .sb-row--hist')];return rows.map(r=>{const o=r.querySelector('.sb-row-others')?.getBoundingClientRect();const s=r.querySelector('.sb-row-state')?.getBoundingClientRect();return {title:r.querySelector('.sb-row-title')?.textContent||'',acts:r.querySelector('.sb-row-act')?.children.length||0,othersLeft:o?Math.round(o.left):0,stateLeft:s?Math.round(s.left):0};});})()`,
+  );
+  assert(
+    "history list rows with and without action buttons keep badge/state columns aligned",
+    histList.length >= 2 &&
+      histList.some((r) => r.acts === 0) &&
+      histList.some((r) => r.acts > 0) &&
+      Math.max(...histList.map((r) => r.othersLeft)) -
+        Math.min(...histList.map((r) => r.othersLeft)) <=
+        1 &&
+      Math.max(...histList.map((r) => r.stateLeft)) -
+        Math.min(...histList.map((r) => r.stateLeft)) <=
+        1,
+    JSON.stringify(histList),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-row--hist').length === 0`), 6000);
   await ev(
     `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('订阅'))?.click()`,
   );

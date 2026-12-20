@@ -12,6 +12,9 @@ const svg = (body: string, fill = "none"): string =>
 export const MODAL_X_ICON =
   '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3.2 3.2l7.6 7.6M10.8 3.2l-7.6 7.6"/></svg>';
 
+/** 磁铁（FA6 solid/magnet）：导航项与补档 tab 共用，贴近原版 SF 导航的 faMagnet */
+export const MAGNET_PATH =
+  "M96 240v112c0 123.7 100.3 224 224 224s224-100.3 224-224V240H416v112c0 53-43 96-96 96s-96-43-96-96V240zm0-48h128v-64c0-17.7-14.3-32-32-32h-64c-17.7 0-32 14.3-32 32zm320 0h128v-64c0-17.7-14.3-32-32-32h-64c-17.7 0-32 14.3-32 32z";
 /** 卫星天线（FA6 solid/satellite-dish）的路径：导航项与页头共用 */
 export const SATELLITE_PATH =
   "M192 32c0-17.7 14.3-32 32-32C383.1 0 512 128.9 512 288c0 17.7-14.3 32-32 32s-32-14.3-32-32C448 164.3 347.7 64 224 64c-17.7 0-32-14.3-32-32zM60.6 220.6L164.7 324.7l28.4-28.4c-.7-2.6-1.1-5.4-1.1-8.3c0-17.7 14.3-32 32-32s32 14.3 32 32s-14.3 32-32 32c-2.9 0-5.6-.4-8.3-1.1l-28.4 28.4L291.4 451.4c14.5 14.5 11.8 38.8-7.3 46.3C260.5 506.9 234.9 512 208 512C93.1 512 0 418.9 0 304c0-26.9 5.1-52.5 14.4-76.1c7.5-19 31.8-21.8 46.3-7.3zM224 96c106 0 192 86 192 192c0 17.7-14.3 32-32 32s-32-14.3-32-32c0-70.7-57.3-128-128-128c-17.7 0-32-14.3-32-32s14.3-32 32-32z";
@@ -25,10 +28,8 @@ export const ICONS = {
   trending: svg(
     '<path d="M12 3s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-5 .5 1.5 1.5 2 2.5 2C11 7 11 5 12 3z"/>',
   ),
-  /** 补档：原版 SF 的磁力图标（magnet），24 网格 / 2px 描边与同栏 tab 一致 */
-  backfill: svg(
-    '<path d="M6.3 4.5v6.6a5.7 5.7 0 0 0 11.4 0V4.5"/><path d="M6.3 9.9h3.9M13.8 9.9h3.9"/>',
-  ),
+  /** 补档：原版 SF 导航同款 FontAwesome 磁铁（FA6 solid/magnet，fill 版） */
+  backfill: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 448 512" fill="currentColor" stroke="none" aria-hidden="true"><path d="${MAGNET_PATH}"/></svg>`,
   performers: svg(
     '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.8 1.2 2 2 3.5 2s2.7-.8 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/>',
   ),

@@ -728,7 +728,7 @@ function groupHead(
   const countNode = head.querySelector(".sb-gn");
   if (countNode) countNode.textContent = String(count);
   head.appendChild(el("span", "sb-gh-tail"));
-  head.appendChild(iconSpan(BF_ICONS.chevron, "sb-gh-caret"));
+  head.appendChild(iconSpan(BF_ICONS.chevron, "sb-ico sb-gh-caret"));
   head.addEventListener("click", () => {
     state.folded[foldKey] = !folded;
     paint();
@@ -1308,7 +1308,7 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
   const bestIndex = best?.index ?? 0;
   if (group === "push") {
     foot.push(
-      iconTextBtn(BF_ICONS.download, tc("推送", "Push"), "primary", () => {
+      iconTextBtn(BF_ICONS.upload, tc("推送", "Push"), "primary", () => {
         void runAction(() => pushBackfill(scene.id, bestIndex), tc("已推送", "Pushed"));
       }),
     );
@@ -1387,7 +1387,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
   if (group === "push") {
     actions.push(
       iconBtn(
-        BF_ICONS.download,
+        BF_ICONS.upload,
         tc("推送", "Push"),
         () => {
           void runAction(() => pushBackfill(scene.id, bestIndex), tc("已推送", "Pushed"));
@@ -2000,7 +2000,7 @@ function modalGroup(
     if (name) name.textContent = label;
     const count = button.querySelector(".sb-gn");
     if (count) count.textContent = String(items.length);
-    button.append(el("span", "sb-gh-tail"), iconSpan(BF_ICONS.chevron, "sb-gh-caret"));
+    button.append(el("span", "sb-gh-tail"), iconSpan(BF_ICONS.chevron, "sb-ico sb-gh-caret"));
     button.addEventListener("click", fold.onToggle);
     head = button;
   } else {
@@ -2102,7 +2102,7 @@ function fillSceneDetail(
   if (isWsp) {
     actions.push(
       iconTextBtn(
-        BF_ICONS.download,
+        BF_ICONS.upload,
         tc("交给 Whisparr", "Send to Whisparr"),
         "primary",
         () => {
@@ -2273,7 +2273,7 @@ function fillSceneDetail(
       const reasons = reasonRow(scene, best.candidate);
       const foot = el("div", "sb-pick-foot");
       const push = iconTextBtn(
-        BF_ICONS.download,
+        BF_ICONS.upload,
         state.busy ? tc("推送中…", "Pushing…") : tc("推送这条", "Push this one"),
         "primary",
         () => {
@@ -2670,10 +2670,11 @@ function fmtAt(ms: number): string {
 }
 
 function dlStatePill(row: BackfillProgressRow, bucket: string): HTMLElement {
+  // 自动入库/手动关联失败优先于下载器状态展示（待关联组也适用），用红色关联图标
+  if (row.importError || row.importFails) {
+    return pill("re", BF_ICONS.link, tc("关联失败", "Link failed"));
+  }
   if (bucket === "failed") {
-    if (row.importError || row.importFails) {
-      return pill("re", BF_ICONS.alert, tc("关联失败", "Link failed"));
-    }
     if (row.state === "missing") {
       const meta = metaOf("missing");
       return pill(meta.hue, meta.icon, tc("任务丢失", "Lost"));
@@ -3116,7 +3117,7 @@ function historyCard(entry: BackfillHistoryEntry): HTMLElement {
   );
 }
 
-function historyRow(entry: BackfillHistoryEntry): HTMLElement {
+function historyRowBase(entry: BackfillHistoryEntry): HTMLElement {
   const kind = entry.kind === "linked" ? "linked" : "deleted";
   const meta = metaOf(kind);
   return rowOf({
@@ -3130,6 +3131,12 @@ function historyRow(entry: BackfillHistoryEntry): HTMLElement {
     actions: historyActions(entry),
     onOpen: () => openHistoryDetail(entry),
   });
+}
+
+function historyRow(entry: BackfillHistoryEntry): HTMLElement {
+  const row = historyRowBase(entry);
+  row.classList.add("sb-row--hist");
+  return row;
 }
 
 function renderHistory(barHost: HTMLElement): HTMLElement {
@@ -3234,7 +3241,7 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
       actions.push({
         key: "push",
         label: tc("推送", "Push"),
-        icon: BF_ICONS.download,
+        icon: BF_ICONS.upload,
         variant: "primary",
         disabled: state.busy,
         run: () =>
