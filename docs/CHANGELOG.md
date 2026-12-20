@@ -675,6 +675,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第九十九轮：导入弹窗页头收紧、宽屏内容区增大
+
+- **页头高度收紧**：`.ssd-bf-import-head` 上下 padding 17/15 → 12/11，徽章块 40 → 34px（图标 19 → 17px），标题行高 1.35 → 1.3、下边距 3 → 1px，状态行高 1.5 → 1.35；桌面页头高约 75 → 62px。移动端 padding 15/12 → 11/10、徽章 34 → 32px。
+- **宽屏内容区增大**：弹窗 `width: min(920px, 94vw)` 并显式 `max-width: 920px`（原先被 `.ssd-modal` 的 `max-width: 820px` 卡住，1280 下仍 820；现为 920，卡片 4 → 5 列）；列表区 `max-height` 由 `min(48vh, 460px)` 提到 `min(60vh, 600px)`（900 高视口下 540px），≤560 手机全屏仍 `max-height: none`。
+- 验证：typecheck / lint / format:check / 382 前端单测 / build 全绿；9999 部署后 `verify-backfill-ui.mjs` 39 PASS（新增 `dialogW === 920`、页头高 ≤64px、`wrapMaxH >= 520` 断言）；1280 / 390 截图正常、无控制台异常。施工清单 `docs/dev/import-dialog-header-size-1220.md`。未改版本号、未 push。
+
 ### 第九十八轮：导入弹窗去扫描条、刷新移至全选右侧、数量替换副标题
 
 - **删除扫描条**：移除 `.ssd-bf-import-scanbar` 及全部 scanbar CSS / 移动端规则；列表区补 `14px` 顶部内边距（窄屏 `12px`），卡片不贴头部边框。

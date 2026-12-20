@@ -1176,7 +1176,8 @@
 }
 
 .ssd-bf-dialog.ssd-bf-import-dialog {
-  width: min(820px, 94vw);
+  width: min(920px, 94vw);
+  max-width: 920px;
 }
 
 /* 导入弹窗：头部 / 扫描条 / 卡片区 / 底部操作区，滚动只发生在卡片区 */
@@ -1200,7 +1201,7 @@
   align-items: flex-start;
   flex: none;
   gap: 12px;
-  padding: 17px 58px 15px 18px;
+  padding: 12px 58px 11px 18px;
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--bf-or) 8%, transparent), transparent 60%),
     var(--bf-raise);
@@ -1212,17 +1213,17 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   color: var(--bf-or);
   background: color-mix(in srgb, var(--bf-or) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--bf-or) 32%, var(--bf-line));
-  border-radius: 11px;
+  border-radius: 9px;
 }
 
 .ssd-bf-import-badge .sb-ico {
-  width: 19px;
-  height: 19px;
+  width: 17px;
+  height: 17px;
 }
 
 .ssd-bf-import-heading {
@@ -1231,9 +1232,9 @@
 }
 
 .ssd-bf-import-head .ssd-bf-dialog-title {
-  margin: 0 0 3px;
+  margin: 0 0 1px;
   font-size: 16px;
-  line-height: 1.35;
+  line-height: 1.3;
   letter-spacing: 0.01em;
   color: var(--bf-tx-strong);
 }
@@ -1242,7 +1243,7 @@
   max-width: 60ch;
   margin: 0;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.35;
   color: var(--bf-tx2);
   overflow-wrap: anywhere;
 }
@@ -1250,7 +1251,7 @@
 .ssd-bf-import-listwrap {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: min(48vh, 460px);
+  max-height: min(60vh, 600px);
   padding: 14px 18px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1513,18 +1514,18 @@
 @media (max-width: 560px) {
   .ssd-bf-import-head {
     gap: 10px;
-    padding: 15px 54px 12px 14px;
+    padding: 11px 54px 10px 14px;
   }
 
   .ssd-bf-import-badge {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
   }
 
   .ssd-bf-import-badge .sb-ico {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
   }
 
   .ssd-bf-import-listwrap {
