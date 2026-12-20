@@ -58,6 +58,12 @@ import { subtabs } from "./shared";
 
 const SUBTAB_KEY = "SSD:backfillSub";
 const HISTORY_PAGE = 50;
+/** 导入扫描结果：单次网页内复用，刷新按钮显式重扫；网页刷新后清空 */
+let importScanCache: ImportScanScene[] | null = null;
+
+function cloneImportRows(rows: readonly ImportScanScene[]): ImportScanScene[] {
+  return rows.map((row) => ({ ...row, performers: [...row.performers] }));
+}
 
 export interface BackfillViewOptions {
   mode?: ViewMode;
@@ -1041,26 +1047,22 @@ async function openImportDialog(): Promise<void> {
   const title = el("div", "ssd-bf-dialog-title");
   title.textContent = tc("导入库内无文件场景", "Import metadata-only scenes");
   const hint = el("div", "ssd-bf-dialog-hint");
-  hint.textContent = tc(
-    "只列出当前库里没有文件的场景；已订阅的会置灰。",
-    "Only scenes without files are listed; already subscribed ones are disabled.",
-  );
+  hint.textContent = tc("只列出当前库里没有文件的场景。", "Only scenes without files are listed.");
   heading.append(title, hint);
   head.append(badge, heading);
 
-  const panel = el("section", "ssd-bf-import-panel");
-  const panelHead = el("div", "ssd-bf-import-panelhead");
-  const panelTitle = el("div", "ssd-bf-import-panel-title");
-  panelTitle.append(
-    el("span", "ssd-bf-import-panel-dot"),
+  const scanbar = el("div", "ssd-bf-import-scanbar");
+  const scanTitle = el("div", "ssd-bf-import-scanbar-title");
+  scanTitle.append(
+    el("span", "ssd-bf-import-scanbar-dot"),
     document.createTextNode(tc("扫描结果", "Scan results")),
   );
-  const panelMeta = el("div", "ssd-bf-import-panelmeta");
+  const scanMeta = el("div", "ssd-bf-import-scanbar-meta");
   const status = el("div", "ssd-bf-import-status");
   status.textContent = tc("正在读取…", "Loading…");
-  const reload = iconTextBtn(ICONS.refresh, tc("刷新", "Refresh"), "", () => void load());
-  panelMeta.append(status, reload);
-  panelHead.append(panelTitle, panelMeta);
+  const reload = iconTextBtn(ICONS.refresh, tc("刷新", "Refresh"), "", () => void load(true));
+  scanMeta.append(status, reload);
+  scanbar.append(scanTitle, scanMeta);
 
   const listWrap = el("div", "ssd-bf-import-listwrap");
   const list = el("div", "ssd-bf-import-list");
@@ -1068,7 +1070,6 @@ async function openImportDialog(): Promise<void> {
   loading.textContent = tc("正在读取…", "Loading…");
   list.appendChild(loading);
   listWrap.appendChild(list);
-  panel.append(panelHead, listWrap);
 
   const toolbar = el("div", "ssd-bf-import-bar");
   const selected = new Set<string>();
@@ -1080,7 +1081,10 @@ async function openImportDialog(): Promise<void> {
     void runAction(
       () => pickBackfillImport(ids),
       tc(`已导入 ${ids.length} 条`, `Imported ${ids.length}`),
-    ).then(() => dialog.close());
+    ).then((ok) => {
+      if (ok) markImported(ids);
+      dialog.close();
+    });
   });
   submit.disabled = true;
   const allWrap = el("label", "ssd-bf-imp-all");
@@ -1089,7 +1093,7 @@ async function openImportDialog(): Promise<void> {
   allBox.disabled = true;
   allWrap.append(allBox, document.createTextNode(tc("全选", "Select all")));
   toolbar.append(allWrap, submit);
-  body.append(head, panel, toolbar);
+  body.append(head, scanbar, listWrap, toolbar);
 
   const dialog = openDialog({
     label: tc("导入", "Import"),
@@ -1098,6 +1102,14 @@ async function openImportDialog(): Promise<void> {
   });
 
   const selectableRows = (): ImportScanScene[] => rows.filter((r) => r.subscribed !== true);
+
+  function markImported(ids: readonly string[]): void {
+    const picked = new Set(ids);
+    const mark = (source: ImportScanScene[]): ImportScanScene[] =>
+      source.map((row) => (picked.has(row.id) ? { ...row, subscribed: true } : row));
+    rows = mark(rows);
+    if (importScanCache !== null) importScanCache = mark(importScanCache);
+  }
 
   function setSubmitLabel(): void {
     const label =
@@ -1148,7 +1160,7 @@ async function openImportDialog(): Promise<void> {
       );
       const cover = el("div", "ssd-bf-imp-cover");
       const ph = el("span", "ssd-bf-imp-ph");
-      ph.textContent = row.code || "—";
+      ph.innerHTML = ICONS.film;
       cover.appendChild(ph);
       const shot = mediaUrl(row.shot);
       if (shot !== "") {
@@ -1178,16 +1190,20 @@ async function openImportDialog(): Promise<void> {
         chip.textContent = tc("已订阅", "Subscribed");
         cover.appendChild(chip);
       }
+      if (row.code) {
+        const code = el("span", "ssd-bf-imp-code");
+        code.textContent = row.code;
+        code.title = row.code;
+        cover.appendChild(code);
+      }
       const info = el("div", "ssd-bf-imp-info");
-      const code = el("div", "ssd-bf-imp-code");
-      code.textContent = row.code || "—";
       const name = el("div", "ssd-bf-imp-title");
       name.textContent = row.title || "";
       name.title = row.title || "";
       const meta = el("div", "ssd-bf-imp-meta");
       meta.textContent =
         [row.date, row.studio].filter((x) => x).join(" · ") || tc("无元数据", "No metadata");
-      info.append(code, name, meta);
+      info.append(name, meta);
       if (row.performers.length > 0) {
         const cast = el("div", "ssd-bf-imp-cast");
         cast.textContent = row.performers.join(" / ");
@@ -1200,7 +1216,13 @@ async function openImportDialog(): Promise<void> {
     updateBar();
   }
 
-  async function load(): Promise<void> {
+  async function load(force = false): Promise<void> {
+    if (!force && importScanCache !== null) {
+      rows = cloneImportRows(importScanCache);
+      selected.clear();
+      paintRows();
+      return;
+    }
     status.textContent = tc("正在读取…", "Loading…");
     reload.disabled = true;
     if (rows.length === 0) {
@@ -1212,6 +1234,7 @@ async function openImportDialog(): Promise<void> {
     try {
       const out = await scanBackfillImport(1, 200);
       rows = out.scenes ?? [];
+      importScanCache = cloneImportRows(rows);
       selected.clear();
       paintRows();
     } catch (error) {

@@ -1179,7 +1179,7 @@
   width: min(820px, 94vw);
 }
 
-/* 导入弹窗：头部 / 内容面板 / 底部操作区三分区，滚动只发生在卡片区 */
+/* 导入弹窗：头部 / 扫描条 / 卡片区 / 底部操作区，滚动只发生在卡片区 */
 .ssd-bf-import-dialog > .ssd-modal-body {
   display: flex;
   flex-direction: column;
@@ -1243,30 +1243,20 @@
   line-height: 1.5;
 }
 
-.ssd-bf-import-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  margin: 14px 18px;
-  overflow: hidden;
-  background: var(--bf-sink);
-  border: 1px solid var(--bf-line);
-  border-radius: 12px;
-}
-
-.ssd-bf-import-panelhead {
+.ssd-bf-import-scanbar {
   display: flex;
   align-items: center;
   flex: none;
   flex-wrap: wrap;
   gap: 8px 12px;
+  margin: 14px 18px 12px;
   padding: 9px 11px 9px 12px;
-  background: color-mix(in srgb, var(--bf-raise) 88%, var(--bf-sink));
-  border-bottom: 1px solid var(--bf-line-soft);
+  background: var(--bf-raise);
+  border: 1px solid var(--bf-line);
+  border-radius: 10px;
 }
 
-.ssd-bf-import-panel-title {
+.ssd-bf-import-scanbar-title {
   display: inline-flex;
   align-items: center;
   flex: none;
@@ -1277,7 +1267,7 @@
   color: var(--bf-tx2);
 }
 
-.ssd-bf-import-panel-dot {
+.ssd-bf-import-scanbar-dot {
   width: 6px;
   height: 6px;
   background: var(--bf-or);
@@ -1285,7 +1275,7 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--bf-or) 16%, transparent);
 }
 
-.ssd-bf-import-panelmeta {
+.ssd-bf-import-scanbar-meta {
   display: flex;
   align-items: center;
   flex: 1 1 auto;
@@ -1303,7 +1293,7 @@
   overflow-wrap: anywhere;
 }
 
-.ssd-bf-import-panelhead .sb-btn {
+.ssd-bf-import-scanbar .sb-btn {
   flex: none;
   height: 26px;
   padding: 0 9px;
@@ -1314,16 +1304,9 @@
   flex: 1 1 auto;
   min-height: 0;
   max-height: min(48vh, 460px);
-  padding: 12px;
+  padding: 0 18px 14px;
   overflow: auto;
   overscroll-behavior: contain;
-  background:
-    radial-gradient(
-      circle at 20% 0%,
-      color-mix(in srgb, var(--bf-or) 4%, transparent),
-      transparent 55%
-    ),
-    var(--bf-sink);
 }
 
 .ssd-bf-import-list {
@@ -1469,12 +1452,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 8px;
-  font-size: 12px;
-  font-weight: 650;
   color: var(--bf-tx3);
-  text-align: center;
   overflow: hidden;
+}
+
+.ssd-bf-imp-ph svg {
+  width: 24px;
+  height: 24px;
+  opacity: 0.5;
 }
 
 .ssd-bf-imp-check {
@@ -1526,14 +1511,26 @@
   padding: 8px 9px 9px;
 }
 
+/* 番号小徽章：欧美场景番号无意义，只在封面左下角中性展示 */
 .ssd-bf-imp-code {
-  font-size: 11px;
-  font-weight: 650;
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  z-index: 2;
+  display: block;
+  max-width: calc(100% - 14px);
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
   letter-spacing: 0.02em;
-  color: var(--bf-or);
+  color: var(--bf-tx);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 5px;
 }
 
 .ssd-bf-imp-title {
@@ -1575,18 +1572,14 @@
     height: 17px;
   }
 
-  .ssd-bf-import-panel {
+  .ssd-bf-import-scanbar {
     margin: 10px 12px;
-    border-radius: 10px;
-  }
-
-  .ssd-bf-import-panelhead {
     padding: 8px 10px;
   }
 
   .ssd-bf-import-listwrap {
     max-height: none;
-    padding: 10px;
+    padding: 0 12px 12px;
   }
 
   .ssd-bf-import-bar {

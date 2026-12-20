@@ -89,6 +89,7 @@ const mockScript = `(() => {
   const now = Date.now();
   const realFetch = window.fetch.bind(window);
   window.__bfOps = [];
+  window.__bfScans = 0;
   const shot = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23334455'/%3E%3C/svg%3E";
   const scenes = [
     { id: "s1", status: "matched", code: "ABC-001", title: "Scene One", studio: "Studio A", date: "2026-12-01", performers: ["Actor A", "Actor B"], tags: ["Tag A", "Tag B"], details: "Details for Scene One.", rating: 88, candidates: [{ title: "ABC-001.1080p", verdict: "pass", score: 90, seeders: 12, size: 1000000000, resolution: "1080p", indexer: "Indexer A", prefetched: true }, { title: "ABC-001.bad", verdict: "fail", score: 10, seeders: 1, size: 100, failed: ["size"] }] },
@@ -131,7 +132,10 @@ const mockScript = `(() => {
       if (mode === "backfill_settings") return reply({ ok: true, settings: { whisper: "", whisparrProfile: "", pushTags: "", pushCategory: "SceneBackfill", pushTagsOn: false }, fields: [] });
       if (mode === "backfill_rules") return reply({ ok: true, rules: {}, errors: [], defaults: {} });
       if (mode === "backfill_qb_tags") return reply({ ok: true, tags: [] });
-      if (mode === "backfill_import_scan") return reply({ ok: true, total: importRows.length, page: 1, scenes: importRows });
+      if (mode === "backfill_import_scan") {
+        window.__bfScans += 1;
+        return reply({ ok: true, total: importRows.length, page: 1, scenes: importRows });
+      }
       if (mode === "backfill_push" || mode === "backfill_confirm" || mode === "backfill_search" || mode === "backfill_ignore" || mode === "backfill_torrent" || mode === "backfill_import") {
         window.__bfOps.push({ mode, a });
         return reply({ ok: true, count: Array.isArray(a.ids) ? a.ids.length : 1, action: a.action || "", status: "ok", added: a.ids || [] });
@@ -487,7 +491,7 @@ try {
     8000,
   );
   const imp = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];const head=d.querySelector('.ssd-bf-import-head');const panel=d.querySelector('.ssd-bf-import-panel');const wrap=d.querySelector('.ssd-bf-import-listwrap');const bar=d.querySelector('.ssd-bf-import-bar');const dr=d.getBoundingClientRect();const pr=panel?.getBoundingClientRect();const hr=head?.getBoundingClientRect();return {hasAll:!!d.querySelector('.ssd-bf-import-bar .ssd-bf-imp-all input'),gridDisplay:getComputedStyle(grid).display,cards:cards.length,imgs:d.querySelectorAll('.ssd-bf-imp-cover img').length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,chips:d.querySelectorAll('.ssd-bf-imp-chip').length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,coverH:Math.round(d.querySelector('.ssd-bf-imp-cover').getBoundingClientRect().height),code:cards[0]?.querySelector('.ssd-bf-imp-code')?.textContent||'',title:cards[0]?.querySelector('.ssd-bf-imp-title')?.textContent||'',meta:cards[0]?.querySelector('.ssd-bf-imp-meta')?.textContent||'',cast:cards[0]?.querySelector('.ssd-bf-imp-cast')?.textContent||'',headBorder:head?getComputedStyle(head).borderBottomWidth:'',panelBorder:panel?getComputedStyle(panel).borderTopWidth:'',panelInset:pr&&hr?Math.round(pr.left-dr.left):0,panelGap:pr&&hr?Math.round(pr.top-hr.bottom):0,wrapScroll:wrap?getComputedStyle(wrap).overflowY:'',barBorder:bar?getComputedStyle(bar).borderTopWidth:'',refreshInHead:!!d.querySelector('.ssd-bf-import-panelhead .sb-btn')};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];const head=d.querySelector('.ssd-bf-import-head');const scan=d.querySelector('.ssd-bf-import-scanbar');const wrap=d.querySelector('.ssd-bf-import-listwrap');const bar=d.querySelector('.ssd-bf-import-bar');const dr=d.getBoundingClientRect();const sr=scan?.getBoundingClientRect();const hr=head?.getBoundingClientRect();return {hasAll:!!d.querySelector('.ssd-bf-import-bar .ssd-bf-imp-all input'),gridDisplay:getComputedStyle(grid).display,cards:cards.length,imgs:d.querySelectorAll('.ssd-bf-imp-cover img').length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,chips:d.querySelectorAll('.ssd-bf-imp-chip').length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,coverH:Math.round(d.querySelector('.ssd-bf-imp-cover').getBoundingClientRect().height),code:cards[0]?.querySelector('.ssd-bf-imp-cover .ssd-bf-imp-code')?.textContent||'',codeInCover:!!cards[0]?.querySelector('.ssd-bf-imp-cover .ssd-bf-imp-code'),infoCode:!!cards[0]?.querySelector('.ssd-bf-imp-info .ssd-bf-imp-code'),phSvg:d.querySelectorAll('.ssd-bf-imp-ph svg').length,title:cards[0]?.querySelector('.ssd-bf-imp-title')?.textContent||'',meta:cards[0]?.querySelector('.ssd-bf-imp-meta')?.textContent||'',cast:cards[0]?.querySelector('.ssd-bf-imp-cast')?.textContent||'',hint:d.querySelector('.ssd-bf-import-head .ssd-bf-dialog-hint')?.textContent||'',noPanel:!d.querySelector('.ssd-bf-import-panel'),headBorder:head?getComputedStyle(head).borderBottomWidth:'',scanBorder:scan?getComputedStyle(scan).borderTopWidth:'',scanInset:sr&&hr?Math.round(sr.left-dr.left):0,scanGap:sr&&hr?Math.round(sr.top-hr.bottom):0,scanH:sr?Math.round(sr.height):0,scanText:scan?.textContent||'',refreshInScan:!!scan?.querySelector('.sb-btn'),wrapBorder:wrap?getComputedStyle(wrap).borderTopWidth:'',wrapPadLeft:wrap?parseFloat(getComputedStyle(wrap).paddingLeft):0,wrapScroll:wrap?getComputedStyle(wrap).overflowY:'',barBorder:bar?getComputedStyle(bar).borderTopWidth:''};})()`,
   );
   assert(
     "import dialog uses card grid with covers and subscribed disabled state",
@@ -500,6 +504,9 @@ try {
       imp.disBoxes === 1 &&
       imp.coverH > 40 &&
       imp.code === "IMP-001" &&
+      imp.codeInCover &&
+      !imp.infoCode &&
+      imp.phSvg === 3 &&
       imp.title === "Import One" &&
       imp.meta.includes("2026-12-10") &&
       imp.meta.includes("Studio I") &&
@@ -507,17 +514,24 @@ try {
     JSON.stringify(imp),
   );
   assert(
-    "import dialog is sectioned into header, bordered panel and footer bar",
-    imp.headBorder !== "" &&
+    "import dialog has standalone scan bar without outer scan panel",
+    imp.hint === "只列出当前库里没有文件的场景。" &&
+      imp.noPanel &&
+      imp.headBorder !== "" &&
       imp.headBorder !== "0px" &&
-      imp.panelBorder !== "" &&
-      imp.panelBorder !== "0px" &&
-      imp.panelInset > 0 &&
-      imp.panelGap > 0 &&
+      imp.scanBorder !== "" &&
+      imp.scanBorder !== "0px" &&
+      imp.scanInset > 0 &&
+      imp.scanGap > 0 &&
+      imp.scanH < 60 &&
+      imp.scanText.includes("扫描结果") &&
+      imp.scanText.includes("共 3 条，可选 2 条") &&
+      imp.refreshInScan &&
+      imp.wrapBorder === "0px" &&
+      imp.wrapPadLeft > 0 &&
       imp.wrapScroll === "auto" &&
       imp.barBorder !== "" &&
-      imp.barBorder !== "0px" &&
-      imp.refreshInHead,
+      imp.barBorder !== "0px",
     JSON.stringify(imp),
   );
   await ev(`document.querySelector('.ssd-bf-imp-card .ssd-bf-imp-check input').click()`);
@@ -557,6 +571,49 @@ try {
       impOp.ids.includes("is2"),
     JSON.stringify(impOp),
   );
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-import-dialog')`), 5000);
+
+  // 重开导入弹窗：单次网页内复用扫描缓存不重扫；导入成功的两条在缓存中已置灰
+  await ev(
+    `[...document.querySelectorAll('.sb-listbar .sb-btn')].find(b=>b.textContent.includes('导入'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf-import-dialog .ssd-bf-imp-card').length === 3`),
+    8000,
+  );
+  const impCached = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];return {scans:window.__bfScans,cards:cards.length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,allDisabled:!!d.querySelector('.ssd-bf-imp-all input')?.disabled,status:d.querySelector('.ssd-bf-import-status')?.textContent||''};})()`,
+  );
+  assert(
+    "reopening import dialog reuses cached scan and marks imported rows subscribed",
+    impCached.scans === 1 &&
+      impCached.cards === 3 &&
+      impCached.disabled === 3 &&
+      impCached.disBoxes === 3 &&
+      impCached.allDisabled &&
+      impCached.status.includes("可选 0 条"),
+    JSON.stringify(impCached),
+  );
+
+  // 刷新按钮：显式强制重扫并更新缓存
+  await ev(`document.querySelector('.ssd-bf-import-scanbar .sb-btn')?.click()`);
+  await waitFor(() => ev(`window.__bfScans === 2`), 8000);
+  await waitFor(
+    () => ev(`document.querySelector('.ssd-bf-import-status')?.textContent?.includes('可选 2 条')`),
+    8000,
+  );
+  const impRefreshed = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];return {scans:window.__bfScans,cards:cards.length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,status:d.querySelector('.ssd-bf-import-status')?.textContent||''};})()`,
+  );
+  assert(
+    "import dialog refresh forces a new scan",
+    impRefreshed.scans === 2 &&
+      impRefreshed.cards === 3 &&
+      impRefreshed.disabled === 1 &&
+      impRefreshed.status.includes("可选 2 条"),
+    JSON.stringify(impRefreshed),
+  );
+  await ev(`document.querySelector('.ssd-bf-import-dialog .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-import-dialog')`), 5000);
 
   // 窄屏打开导入弹窗：两列卡片
