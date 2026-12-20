@@ -675,6 +675,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百一十一轮：卡片内容限行截断、小档减左右留白与窄屏封面徽章贴边
+
+- **卡片限行截断**：`backfill.css` 标题保持 2 行 clamp 并补 `text-overflow: ellipsis` / `overflow-wrap: anywhere`；演员行 `.sb-tile-body .sb-meta` 显式单行 nowrap + ellipsis；卡片徽章区 `.sb-tile .sb-score` 的 `max-height` 改为按三档徽章高度计算 `calc(var(--bf-tile-badge-h) * 2 + 6px)`（删除窄屏固定 40px 覆盖）并 `align-content: flex-start`，超出两行裁切；最佳结果标题 `.sb-best .sb-cand-title` 单行 ellipsis，最佳徽章行 `.sb-best .sb-row-badges` 改 `nowrap` + `overflow: hidden`。
+- **小档减留白**：`data-csize=0` 卡片正文与底部横向内边距由 8px 收紧为 6px，小档最佳结果块 padding 收为 `7px 7px 6px`。
+- **窄屏封面徽章贴边**：≤640 紧凑断点下 `.sb-shot .sb-pill` left/top 2px、`.sb-shot-code` left 2px / bottom 1px、`.sb-shot-date` right 2px / bottom 1px；带进度条时 code/date bottom 6px。
+- **验证与文档**：`verify-backfill-ui.mjs` 新增长文本注入实测（标题 ≤2 行、演员行 ellipsis 溢出、徽章区两行裁切、最佳标题单行裁切、最佳徽章行 nowrap 裁切）、小档 6px 内边距以及 390 宽封面徽章 2px/1px 贴边断言；同步 `BEHAVIOR.md`、`tools/verify/README.md`。format:check / typecheck / build / 前端 381 单测 / Python 102 单测 / 部署 / verify 全 PASS；未改版本号、未 push。施工清单 `docs/dev/111-card-truncation-narrow-badges.md`（收尾删除）。
+
 ### 第一百一十轮：补档卡片三档排版与图标按钮、胶囊下载/已关联着色
 
 - **卡片三档排版**：`backfill.ts::iconTextBtn` 把按钮文案包进 `.sb-btn-t` span 并补 `title/aria-label`；`backfill.css` 在 `.sb-cards` 按 `data-csize=0/1/2` 定义标题 / 封面徽章 / 卡片徽章令牌（中档为现有默认：标题 13px、封面徽章 10.5px、卡片徽章 10.5px / 高 19px；小档 12 / 9.5 / 9.5px、高 17px；大档 15 / 12 / 12px、高 22px），并在 ≤1100 / ≤640 紧凑断点保留三档差距（中档沿用原紧凑基准，小/大档分别 9 / 10.5px 封面与徽章）；小档卡片底部动作按钮收为 26×26 纯图标，隐藏 `.sb-btn-t` 文字但保留 `title/aria-label` 与 SVG 图标。

@@ -594,7 +594,7 @@ try {
     JSON.stringify(pushJudgeCards.s3err),
   );
   const cardSizes = await ev(
-    `(()=>{const tile=document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"]')||[...document.querySelectorAll('.ssd-bf .sb-cards .sb-tile')].find(t=>t.querySelector('.sb-shot .sb-pill')&&t.querySelector('.sb-tile-foot .sb-btn .sb-btn-t'));const g=tile?.closest('.sb-cards');if(!g)return null;const orig=g.dataset.csize;const fs=(n)=>n?parseFloat(getComputedStyle(n).fontSize):0;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const title=tile.querySelector('.sb-tile-title');const cover=tile.querySelector('.sb-shot .sb-pill');const badge=tile.querySelector('.sb-score .sb-badge');const btn=tile.querySelector('.sb-tile-foot .sb-btn');const lab=btn?.querySelector('.sb-btn-t');sizes[v]={w:Math.round(tile.getBoundingClientRect().width||0),titleFs:fs(title),coverFs:fs(cover),badgeFs:fs(badge),badgeH:Math.round(badge?.getBoundingClientRect().height||0),btnW:Math.round(btn?.getBoundingClientRect().width||0),btnH:Math.round(btn?.getBoundingClientRect().height||0),labelDisplay:lab?getComputedStyle(lab).display:'',labelText:lab?.textContent||'',btnTitle:btn?.title||'',btnAria:btn?.getAttribute('aria-label')||'',btnIco:!!btn?.querySelector('.sb-ico svg')};}g.dataset.csize=orig;return {orig,sizes};})()`,
+    `(()=>{const tile=document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"]')||[...document.querySelectorAll('.ssd-bf .sb-cards .sb-tile')].find(t=>t.querySelector('.sb-shot .sb-pill')&&t.querySelector('.sb-tile-foot .sb-btn .sb-btn-t'));const g=tile?.closest('.sb-cards');if(!g)return null;const orig=g.dataset.csize;const fs=(n)=>n?parseFloat(getComputedStyle(n).fontSize):0;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const title=tile.querySelector('.sb-tile-title');const cover=tile.querySelector('.sb-shot .sb-pill');const badge=tile.querySelector('.sb-score .sb-badge');const btn=tile.querySelector('.sb-tile-foot .sb-btn');const lab=btn?.querySelector('.sb-btn-t');sizes[v]={w:Math.round(tile.getBoundingClientRect().width||0),titleFs:fs(title),coverFs:fs(cover),badgeFs:fs(badge),badgeH:Math.round(badge?.getBoundingClientRect().height||0),bodyPadL:parseFloat(getComputedStyle(tile.querySelector('.sb-tile-body')).paddingLeft||0),footPadL:parseFloat(getComputedStyle(tile.querySelector('.sb-tile-foot')).paddingLeft||0),btnW:Math.round(btn?.getBoundingClientRect().width||0),btnH:Math.round(btn?.getBoundingClientRect().height||0),labelDisplay:lab?getComputedStyle(lab).display:'',labelText:lab?.textContent||'',btnTitle:btn?.title||'',btnAria:btn?.getAttribute('aria-label')||'',btnIco:!!btn?.querySelector('.sb-ico svg')};}g.dataset.csize=orig;return {orig,sizes};})()`,
   );
   assert(
     "desktop card three sizes scale title/cover badge/card badge; small foot button hides label and shows icon only",
@@ -613,6 +613,10 @@ try {
       cardSizes.sizes["1"].badgeH < cardSizes.sizes["2"].badgeH &&
       cardSizes.sizes["0"].btnW === 26 &&
       cardSizes.sizes["0"].btnH === 26 &&
+      cardSizes.sizes["0"].bodyPadL === 6 &&
+      cardSizes.sizes["0"].footPadL === 6 &&
+      cardSizes.sizes["1"].bodyPadL === 11 &&
+      cardSizes.sizes["2"].bodyPadL === 11 &&
       cardSizes.sizes["0"].labelDisplay === "none" &&
       cardSizes.sizes["0"].labelText === "搜索" &&
       cardSizes.sizes["0"].btnTitle === "搜索" &&
@@ -621,6 +625,47 @@ try {
       cardSizes.sizes["1"].labelDisplay !== "none" &&
       cardSizes.sizes["2"].labelDisplay !== "none",
     JSON.stringify(cardSizes),
+  );
+  const cardTrunc = await ev(
+    `(()=>{const t=document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"]');if(!t)return null;const cs=e=>getComputedStyle(e);const title=t.querySelector('.sb-tile-title');const meta=t.querySelector('.sb-tile-body .sb-meta');const score=t.querySelector('.sb-tile .sb-score');const best=t.querySelector('.sb-best');const bestTitle=t.querySelector('.sb-best .sb-cand-title');const bestBadges=t.querySelector('.sb-best .sb-row-badges');if(!title||!meta||!score||!best||!bestTitle||!bestBadges)return null;
+const tcs=cs(title),mcs=cs(meta),scs=cs(score),btcs=cs(bestTitle),bbcs=cs(bestBadges);
+const titleOrig=title.textContent;title.textContent='超长标题'.repeat(40);const titleH=title.getBoundingClientRect().height;const lineH=parseFloat(tcs.lineHeight);title.textContent=titleOrig;
+const metaOrig=meta.textContent;meta.textContent='超长演员名字'.repeat(30);const metaClip=meta.scrollWidth>meta.clientWidth;const metaH=meta.getBoundingClientRect().height;meta.textContent=metaOrig;
+const badgeH=score.querySelector('.sb-badge')?.getBoundingClientRect().height||0;
+for(let i=0;i<12;i++){const c=score.firstElementChild?.cloneNode(true);if(c)score.appendChild(c);}const scoreScroll=score.scrollHeight;const scoreH=score.clientHeight;for(let i=0;i<12;i++)score.lastElementChild?.remove();
+const bestOrig=bestTitle.textContent;bestTitle.textContent='超长最佳结果文件名'.repeat(30);const bestClip=bestTitle.scrollWidth>bestTitle.clientWidth;const bestTitleH=bestTitle.getBoundingClientRect().height;bestTitle.textContent=bestOrig;
+const bbBefore=bestBadges.clientHeight;for(let i=0;i<10;i++){const c=bestBadges.firstElementChild?.cloneNode(true);if(c){c.style.marginTop='0';bestBadges.appendChild(c);}}const bbAfter=bestBadges.clientHeight;const bbScroll=bestBadges.scrollWidth;const bbW=bestBadges.clientWidth;for(let i=0;i<10;i++)bestBadges.lastElementChild?.remove();
+return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverflow:tcs.textOverflow,titleOverflowWrap:tcs.overflowWrap,titleH,lineH,titleClipped:titleH<=lineH*2+1.5,metaWhiteSpace:mcs.whiteSpace,metaOverflow:mcs.overflow,metaTextOverflow:mcs.textOverflow,metaClip,metaH,metaLineH:parseFloat(mcs.lineHeight),scoreMaxH:parseFloat(scs.maxHeight),scoreOverflow:scs.overflow,scoreWrap:scs.flexWrap,scoreAlign:scs.alignContent,scoreH,scoreScroll,badgeH,bestTitleWhiteSpace:btcs.whiteSpace,bestTitleTextOverflow:btcs.textOverflow,bestTitleOverflow:btcs.overflow,bestClip,bestTitleH,bestTitleLineH:parseFloat(btcs.lineHeight),bestBadgesWrap:bbcs.flexWrap,bestBadgesOverflow:bbcs.overflow,bestBadgesWhiteSpace:bbcs.whiteSpace,bbBefore,bbAfter,bbScroll,bbW};})()`,
+  );
+  assert(
+    "card content clamps lines: title 2, actor 1, badges 2, best title/badges 1 row",
+    cardTrunc &&
+      cardTrunc.titleClamp === "2" &&
+      cardTrunc.titleOverflow === "hidden" &&
+      cardTrunc.titleTextOverflow === "ellipsis" &&
+      cardTrunc.titleClipped &&
+      cardTrunc.metaWhiteSpace === "nowrap" &&
+      cardTrunc.metaOverflow === "hidden" &&
+      cardTrunc.metaTextOverflow === "ellipsis" &&
+      cardTrunc.metaClip &&
+      cardTrunc.metaH <= cardTrunc.metaLineH + 1 &&
+      cardTrunc.scoreOverflow === "hidden" &&
+      cardTrunc.scoreWrap === "wrap" &&
+      cardTrunc.scoreAlign.includes("start") &&
+      Math.abs(cardTrunc.scoreMaxH - (cardTrunc.badgeH * 2 + 6)) < 0.5 &&
+      cardTrunc.scoreH <= cardTrunc.scoreMaxH + 0.5 &&
+      cardTrunc.scoreScroll > cardTrunc.scoreH &&
+      cardTrunc.bestTitleWhiteSpace === "nowrap" &&
+      cardTrunc.bestTitleOverflow === "hidden" &&
+      cardTrunc.bestTitleTextOverflow === "ellipsis" &&
+      cardTrunc.bestClip &&
+      cardTrunc.bestTitleH <= cardTrunc.bestTitleLineH + 1 &&
+      cardTrunc.bestBadgesWrap === "nowrap" &&
+      cardTrunc.bestBadgesOverflow === "hidden" &&
+      cardTrunc.bestBadgesWhiteSpace === "nowrap" &&
+      cardTrunc.bbAfter === cardTrunc.bbBefore &&
+      cardTrunc.bbScroll > cardTrunc.bbW,
+    JSON.stringify(cardTrunc),
   );
 
   // 2b) tab / 子 tab 数字更紧凑
@@ -1587,7 +1632,7 @@ try {
     JSON.stringify(barNarrow),
   );
   const gridMobile = await ev(
-    `(()=>{const g=[...document.querySelectorAll('.ssd-bf .sb-cards')].find(x=>x.querySelector('.sb-tile'));if(!g)return null;const orig=g.dataset.csize;const fs=(n)=>n?parseFloat(getComputedStyle(n).fontSize):0;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const tile=g.querySelector('.sb-tile');const t=tile?.getBoundingClientRect();const title=tile?.querySelector('.sb-tile-title');const badge=tile?.querySelector('.sb-score .sb-badge');const btn=tile?.querySelector('.sb-tile-foot .sb-btn');const lab=btn?.querySelector('.sb-btn-t');sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0),titleFs:fs(title),badgeFs:fs(badge),badgeH:Math.round(badge?.getBoundingClientRect().height||0),btnW:Math.round(btn?.getBoundingClientRect().width||0),btnH:Math.round(btn?.getBoundingClientRect().height||0),labelDisplay:lab?getComputedStyle(lab).display:'',labelText:lab?.textContent||'',btnTitle:btn?.title||'',btnAria:btn?.getAttribute('aria-label')||'',btnIco:!!btn?.querySelector('.sb-ico svg')};}g.dataset.csize=orig;return {orig,sizes};})()`,
+    `(()=>{const g=[...document.querySelectorAll('.ssd-bf .sb-cards')].find(x=>x.querySelector('.sb-tile'));if(!g)return null;const orig=g.dataset.csize;const fs=(n)=>n?parseFloat(getComputedStyle(n).fontSize):0;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const tile=g.querySelector('.sb-tile');const t=tile?.getBoundingClientRect();const title=tile?.querySelector('.sb-tile-title');const badge=tile?.querySelector('.sb-score .sb-badge');const btn=tile?.querySelector('.sb-tile-foot .sb-btn');const lab=btn?.querySelector('.sb-btn-t');sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0),titleFs:fs(title),badgeFs:fs(badge),badgeH:Math.round(badge?.getBoundingClientRect().height||0),bodyPadL:parseFloat(getComputedStyle(tile.querySelector('.sb-tile-body')).paddingLeft||0),footPadL:parseFloat(getComputedStyle(tile.querySelector('.sb-tile-foot')).paddingLeft||0),btnW:Math.round(btn?.getBoundingClientRect().width||0),btnH:Math.round(btn?.getBoundingClientRect().height||0),labelDisplay:lab?getComputedStyle(lab).display:'',labelText:lab?.textContent||'',btnTitle:btn?.title||'',btnAria:btn?.getAttribute('aria-label')||'',btnIco:!!btn?.querySelector('.sb-ico svg')};}g.dataset.csize=orig;return {orig,sizes};})()`,
   );
   assert(
     "narrow backfill grid adapts to all three card sizes with 3/2/1 columns and scaled typography; small hides foot button labels",
@@ -1608,6 +1653,9 @@ try {
       gridMobile.sizes["1"].badgeH < gridMobile.sizes["2"].badgeH &&
       gridMobile.sizes["0"].btnW === 26 &&
       gridMobile.sizes["0"].btnH === 26 &&
+      gridMobile.sizes["0"].bodyPadL === 6 &&
+      gridMobile.sizes["0"].footPadL === 6 &&
+      gridMobile.sizes["0"].bodyPadL < gridMobile.sizes["1"].bodyPadL &&
       gridMobile.sizes["0"].labelDisplay === "none" &&
       gridMobile.sizes["0"].labelText !== "" &&
       gridMobile.sizes["0"].btnTitle === gridMobile.sizes["0"].labelText &&
@@ -1616,6 +1664,20 @@ try {
       gridMobile.sizes["1"].labelDisplay !== "none" &&
       gridMobile.sizes["2"].labelDisplay !== "none",
     JSON.stringify(gridMobile),
+  );
+  const narrowCover = await ev(
+    `(()=>{const t=[...document.querySelectorAll('.ssd-bf .sb-cards .sb-tile')].find(x=>x.querySelector('.sb-shot .sb-pill')&&x.querySelector('.sb-shot-code')&&x.querySelector('.sb-shot-date'));if(!t)return null;const c=e=>e?getComputedStyle(e):null;const p=c(t.querySelector('.sb-shot .sb-pill')),code=c(t.querySelector('.sb-shot-code')),d=c(t.querySelector('.sb-shot-date'));return {pillLeft:p.left,pillTop:p.top,codeLeft:code.left,codeBottom:code.bottom,dateRight:d.right,dateBottom:d.bottom};})()`,
+  );
+  assert(
+    "narrow compact cover badges sit closer to cover edges (2px inset, 1px bottom)",
+    narrowCover &&
+      narrowCover.pillLeft === "2px" &&
+      narrowCover.pillTop === "2px" &&
+      narrowCover.codeLeft === "2px" &&
+      narrowCover.codeBottom === "1px" &&
+      narrowCover.dateRight === "2px" &&
+      narrowCover.dateBottom === "1px",
+    JSON.stringify(narrowCover),
   );
   await send("Emulation.setDeviceMetricsOverride", {
     width: 1280,
