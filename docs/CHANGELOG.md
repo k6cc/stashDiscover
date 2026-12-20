@@ -675,6 +675,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零四轮：补档删除二次确认、错误汉化、待判断/待推送清理与搜索进度条
+
+- **详情删除二次确认态**：`openSceneDetail` 维护 `deleteArmed` / 自动复位定时器（4s）与 `showBfModal.onClose` 清理；详情弹窗「删除」首次点击只切到红色确认态（文案「确认删除」、`is-warn is-armed` 实底提示、title 再点一次确认），再次点击才走 `backfill_delete` 并关闭弹窗；不再弹 `confirmDialog`。`fillSceneDetail` 收到 `deleteUi`，渲染期间重绘保留确认态。
+- **错误原因汉化**：新增 `bfErrorText` / `bfErrorExact`（支持连接上下文与「搜索失败：…」中文前缀内层原因），映射 `Indexer URL is empty`→「索引器地址未填写」、`qBittorrent/Motrix URL is empty`→连接文案「地址未填写」/ 独立「…地址未填写」、Whisparr 未配置、qB API key / 登录 / add / export HTTP 错误、Motrix RPC / Web 认证、Whisparr 非 JSON、种子下载失败、连接被拒绝 / 超时 / 无法解析主机名 / 无路由 / 网络不可达；未知错误与英文界面保留原文。用于 `scene.error`、卡片/列表 release、下载失败行、连接状态、页面加载错误与 `toastError`。
+- **待推送 / 待判断去掉重试**：`subCard` 与 `subRow` 不再无条件追加 refresh「重试」，仅待搜索组保留首次「搜索」或已搜过「重试」；待推送 / 待判断只留主操作（推送 / 确认）与删除。
+- **待判断不显示最佳选择**：`fillSceneDetail` 仅当 `scene.status === "matched"` 且不在搜索/取清单进度中才取 `bestCandidate` 并高亮 best；`low_confidence` 待判断弹窗不渲染最佳选择块、不标 best 行。
+- **搜索 / 取清单进度条**：`api/backfill.ts` 新增 `fetchBackfillPrefetchStatus`（`backfill_prefetch_status`）与 `BackfillPrefetchJob` 类型；`backfill.ts` 新增 `searchPending`、`prefetchJobs`、`searchProgressOf`、`schedulePrefetchPoll` / `pollPrefetchOnce`（2s 轮询，完成触发 `refreshData`）、`syncPrefetchOnOpen`（进入页面接管仍在 running 的后台 job）与 `sceneSearchBox`。进度块复用 SF `.sb-pick--pf`：搜索请求中显示「搜索中…」不定进度条（`.is-searching` 滑块动画），返回 running prefetch job 后显示「取清单中… + done/total 份」按百分比进度条；CSS 补 `.sb-pick--pf` / `.sb-pick-n` / `.sb-pick-note` / `.sb-pf-bar` 及 reduced-motion 降级。
+- **重新搜索立即隐藏最佳**：`startBackfillSearch` 统一承接卡片 / 列表 / 弹窗搜索动作，点击即置 `searchPending`（按钮「搜索中…」禁用）；详情弹窗立即以进度块替换最佳选择并取消候选 best 高亮（即使 matched），取清单完成后恢复最佳选择。
+- 验证：`verify-backfill-ui.mjs` mock 增加 `backfill_search` / `backfill_prefetch_status` 可控进度、s3 错误文案；新增断言：待推送/待判断卡无重试、错误中文化（卡片 s3 与下载连接）、详情删除首次只 armed 不删 / 二次走 `backfill_delete`、待判断弹窗无最佳、待搜索弹窗搜索中→取清单→完成消失、重新搜索立即隐藏最佳并显示搜索中/取清单进度且完成后恢复。typecheck / format / 382 前端单测 / 102 Python 单测 / build / 部署 / 全量 verify 全通过；未改版本号、未 push。施工清单 `docs/dev/104-backfill-detail-polish.md`（收尾删除）。
+
 ### 第一百零三轮：补档弹窗封面完整显示、删除动作、主题成功绿、移除免比率与搜索词/首次搜索细节
 
 - **弹窗封面**：`.sb-modal-shot` 默认 `aspect-ratio: 4/3`（容器高上限 = 宽 × 3/4），`img` 改 `object-fit: contain` 完整显示不裁切；`modalShot()` 在图片 load 后按自然比例设置：宽图（w/h > 4/3）改为自然宽高比缩短高度，方图 / 竖图保持 4:3 居中留 `--bf-sink` 边；无图占位沿用 4:3。

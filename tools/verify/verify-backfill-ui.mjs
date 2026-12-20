@@ -90,11 +90,13 @@ const mockScript = `(() => {
   const realFetch = window.fetch.bind(window);
   window.__bfOps = [];
   window.__bfScans = 0;
+  window.__bfPrefetch = null;
+  window.__bfPrefetchPolls = 0;
   const shot = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23334455'/%3E%3C/svg%3E";
   const scenes = [
     { id: "s1", status: "matched", code: "ABC-001", title: "Scene One", studio: "Studio A", date: "2026-12-01", performers: ["Actor A", "Actor B"], tags: ["Tag A", "Tag B"], details: "Details for Scene One.", rating: 88, shot, candidates: [{ title: "ABC-001.1080p", verdict: "pass", score: 90, seeders: 12, size: 1000000000, resolution: "1080p", indexer: "Indexer A", prefetched: true, freeleech: true }, { title: "ABC-001.bad", verdict: "fail", score: 10, seeders: 1, size: 100, failed: ["size"] }] },
     { id: "s2", status: "matched", code: "ABC-002", title: "Scene Two", studio: "Studio B", date: "2026-12-02", candidates: [{ title: "ABC-002.1080p", verdict: "pass", score: 88, seeders: 8, size: 900000000 }] },
-    { id: "s3", status: "low_confidence", code: "ABC-003", title: "Scene Three", studio: "Studio C", date: "2026-12-03", candidates: [{ title: "ABC-003 maybe", verdict: "pending", score: 40, seeders: 2 }] },
+    { id: "s3", status: "low_confidence", code: "ABC-003", title: "Scene Three", studio: "Studio C", date: "2026-12-03", error: "搜索失败：Indexer URL is empty", candidates: [{ title: "ABC-003 maybe", verdict: "pending", score: 40, seeders: 2 }] },
     { id: "s4", status: "captured", code: "ABC-004", title: "Scene Four", studio: "Studio D", date: "2026-12-04", query: "Scene Four", queryKind: "title", attempts: 0 },
   ];
   const control = { enabled: true, autoSearch: true, autoPush: false, autoImport: true, maxTotalGB: 0, maxPerDay: 0, searchGap: 15, searchPerHour: 60 };
@@ -136,7 +138,34 @@ const mockScript = `(() => {
         window.__bfScans += 1;
         return reply({ ok: true, total: importRows.length, page: 1, scenes: importRows });
       }
-      if (mode === "backfill_push" || mode === "backfill_confirm" || mode === "backfill_search" || mode === "backfill_ignore" || mode === "backfill_delete" || mode === "backfill_torrent" || mode === "backfill_import") {
+      if (mode === "backfill_prefetch_status") {
+        const pf = window.__bfPrefetch;
+        if (!pf) return reply({ ok: true, jobs: {}, pending: false });
+        window.__bfPrefetchPolls += 1;
+        if (window.__bfPrefetchPolls === 1) {
+          return reply({ ok: true, jobs: { [pf.sid]: { ...pf, done: 1, status: "running" } }, pending: true });
+        }
+        window.__bfPrefetch = null;
+        return reply({ ok: true, jobs: { [pf.sid]: { ...pf, done: pf.total, status: "done" } }, pending: false });
+      }
+      if (mode === "backfill_search") {
+        window.__bfOps.push({ mode, a });
+        await new Promise((r) => setTimeout(r, 160));
+        window.__bfPrefetch = { sid: a.sceneId, total: 2, done: 0, status: "running" };
+        window.__bfPrefetchPolls = 0;
+        return reply({
+          ok: true,
+          sceneId: a.sceneId,
+          query: "",
+          candidates: [],
+          status: a.sceneId === "s1" ? "matched" : "captured",
+          bestScore: 0,
+          screen: {},
+          prefetch: { ...window.__bfPrefetch },
+          prefetchError: "",
+        });
+      }
+      if (mode === "backfill_push" || mode === "backfill_confirm" || mode === "backfill_ignore" || mode === "backfill_delete" || mode === "backfill_torrent" || mode === "backfill_import") {
         window.__bfOps.push({ mode, a });
         return reply({ ok: true, count: Array.isArray(a.ids) ? a.ids.length : 1, action: a.action || "", status: "ok", added: a.ids || [] });
       }
@@ -378,6 +407,24 @@ try {
       cardBadges.s4Foot.every((x) => x.title !== "重试"),
     JSON.stringify(cardBadges?.s4Foot),
   );
+  const pushJudgeCards = await ev(
+    `(()=>{const foot=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-tile-foot')?.querySelectorAll('button')||[])].map(b=>({text:b.textContent.trim(),title:b.title}));return {s2:foot('s2'),s3:foot('s3'),s3err:document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-err')?.textContent||''};})()`,
+  );
+  assert(
+    "push / judge cards have no retry button",
+    pushJudgeCards.s2.length === 2 &&
+      pushJudgeCards.s3.length === 2 &&
+      pushJudgeCards.s2.every((b) => b.title !== "重试" && !b.text.includes("重试")) &&
+      pushJudgeCards.s3.every((b) => b.title !== "重试" && !b.text.includes("重试")) &&
+      pushJudgeCards.s3.some((b) => b.title === "删除"),
+    JSON.stringify(pushJudgeCards),
+  );
+  assert(
+    "scene error translates known English reason to Chinese",
+    pushJudgeCards.s3err.includes("搜索失败：索引器地址未填写") &&
+      !pushJudgeCards.s3err.includes("Indexer URL is empty"),
+    JSON.stringify(pushJudgeCards.s3err),
+  );
 
   // 2b) tab / 子 tab 数字更紧凑
   const numSizes = await ev(
@@ -486,6 +533,52 @@ try {
     detailExpanded.visible === 2,
     JSON.stringify(detailExpanded),
   );
+  // 重新搜索：点击后立即隐藏最佳选择（即使 matched），显示搜索中进度条；返回 prefetch job 后显示取清单进度
+  const searchingUi = await ev(
+    `(()=>{window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-detail-dialog .sb-modal-actions .sb-btn')].find(b=>b.textContent.includes('重新搜索'))?.click();const d=document.querySelector('.ssd-bf-detail-dialog');const pf=d.querySelector('.sb-pick--pf');const btn=[...d.querySelectorAll('.sb-modal-actions .sb-btn')].find(b=>b.textContent.includes('搜索中'));return {pf:!!pf,tag:pf?.querySelector('.sb-pick-tag')?.textContent||'',searching:pf?.classList.contains('is-searching')||false,bar:!!pf?.querySelector('.sb-pf-bar'),best:!!d.querySelector('.sb-pick:not(.sb-pick--pf)'),bestCand:!!d.querySelector('.sb-cand.is-best'),searchingBtn:!!btn};})()`,
+  );
+  assert(
+    "re-search immediately hides best pick and shows searching progress bar",
+    searchingUi.pf &&
+      searchingUi.searching &&
+      searchingUi.bar &&
+      searchingUi.tag.includes("搜索中") &&
+      !searchingUi.best &&
+      !searchingUi.bestCand &&
+      searchingUi.searchingBtn,
+    JSON.stringify(searchingUi),
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelector('.ssd-bf-detail-dialog .sb-pick--pf .sb-pick-n')?.textContent === '1/2 份'`,
+      ),
+    8000,
+  );
+  const pfUi = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const pf=d.querySelector('.sb-pick--pf');const bar=pf?.querySelector('.sb-pf-bar i');return {tag:pf?.querySelector('.sb-pick-tag')?.textContent||'',n:pf?.querySelector('.sb-pick-n')?.textContent||'',barW:bar?Math.round(bar.getBoundingClientRect().width):0,trackW:pf?.querySelector('.sb-pf-bar')?Math.round(pf.querySelector('.sb-pf-bar').getBoundingClientRect().width):0,best:!!d.querySelector('.sb-pick-name')};})()`,
+  );
+  assert(
+    "search returns prefetch job and shows fetching-list progress (hidden best)",
+    pfUi.tag.includes("取清单中") &&
+      pfUi.n === "1/2 份" &&
+      pfUi.barW > 0 &&
+      pfUi.trackW > 0 &&
+      !pfUi.best,
+    JSON.stringify(pfUi),
+  );
+  const restored = await waitFor(
+    () =>
+      ev(
+        `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const pick=d.querySelector('.sb-pick-name');return !!(pick&&!d.querySelector('.sb-pick--pf'))&&pick.textContent;})()`,
+      ),
+    12000,
+  );
+  assert(
+    "best pick returns after prefetch completes",
+    typeof restored === "string" && restored.includes("ABC-001.1080p"),
+    JSON.stringify(restored),
+  );
   // 推送最佳候选
   await ev(
     `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-detail-dialog .sb-pick .sb-btn')].find(b=>b.textContent.includes('推送这条'))?.click()`,
@@ -497,9 +590,35 @@ try {
     pushOp && pushOp.sceneId === "s1" && pushOp.index === 0 && !pushOp.force,
     JSON.stringify(pushOp),
   );
-  await sleep(500);
-  await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
+  await sleep(400);
+  // 删除改成按钮二次确认态：第一次点击只进入确认态，不删；第二次才走 backfill_delete 并关闭弹窗
+  const armedUi = await ev(
+    `(()=>{window.__bfOps=[];const d=document.querySelector('.ssd-bf-detail-dialog');const btn=[...d.querySelectorAll('.sb-modal-actions .sb-btn')].find(b=>b.textContent.trim()==='删除');btn?.click();const after=[...d.querySelectorAll('.sb-modal-actions .sb-btn')].find(b=>b.textContent.includes('确认删除'));return {armed:!!after,cls:after?.className||'',delOps:window.__bfOps.filter(x=>x.mode==='backfill_delete').length,modal:!!document.querySelector('.ssd-bf-detail-dialog')};})()`,
+  );
+  assert(
+    "detail delete first click arms confirm state without deleting",
+    armedUi.armed &&
+      armedUi.cls.includes("is-armed") &&
+      armedUi.cls.includes("is-warn") &&
+      armedUi.delOps === 0 &&
+      armedUi.modal,
+    JSON.stringify(armedUi),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf-detail-dialog .sb-modal-actions .sb-btn')].find(b=>b.textContent.includes('确认删除'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_delete').length === 1`),
+    8000,
+  );
+  const detailDelOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_delete')?.a || null`);
+  assert(
+    "detail delete second click sends backfill_delete and closes modal",
+    detailDelOp && Array.isArray(detailDelOp.ids) && detailDelOp.ids.includes("s1"),
+    JSON.stringify(detailDelOp),
+  );
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
+  await sleep(300);
 
   // 多选模式下点卡片不打开弹窗
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
@@ -519,6 +638,69 @@ try {
   );
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(250);
+
+  // 2e) 待判断（low_confidence）详情弹窗不显示「最佳选择」，也不高亮 best 候选
+  await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-tile-body')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail')`),
+    6000,
+  );
+  await sleep(200);
+  const judgeModal = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');return {pick:!!d.querySelector('.sb-pick-name'),pf:!!d.querySelector('.sb-pick--pf'),bestCand:!!d.querySelector('.sb-cand.is-best'),cands:d.querySelectorAll('.sb-cand').length,title:d.querySelector('.sb-modal-title')?.textContent||''};})()`,
+  );
+  assert(
+    "low_confidence judge modal hides best pick and best highlight",
+    !judgeModal.pick &&
+      !judgeModal.pf &&
+      !judgeModal.bestCand &&
+      judgeModal.cands >= 1 &&
+      judgeModal.title.includes("Scene Three"),
+    JSON.stringify(judgeModal),
+  );
+  await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
+
+  // 2f) 待搜索弹窗：点重新搜索 → 搜索中进度条 → 取清单进度条，完成后消失
+  await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s4"] .sb-tile-body')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail')`),
+    6000,
+  );
+  await sleep(200);
+  const seekSearching = await ev(
+    `(()=>{window.__bfOps=[];const d=document.querySelector('.ssd-bf-detail-dialog');[...d.querySelectorAll('.sb-modal-actions .sb-btn')].find(b=>b.textContent.includes('重新搜索'))?.click();const pf=d.querySelector('.sb-pick--pf');return {pf:!!pf,tag:pf?.querySelector('.sb-pick-tag')?.textContent||'',searching:pf?.classList.contains('is-searching')||false,bar:!!pf?.querySelector('.sb-pf-bar')};})()`,
+  );
+  assert(
+    "seek detail search shows indeterminate searching progress bar immediately",
+    seekSearching.pf &&
+      seekSearching.searching &&
+      seekSearching.bar &&
+      seekSearching.tag.includes("搜索中"),
+    JSON.stringify(seekSearching),
+  );
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-pick--pf .sb-pick-n')`),
+    8000,
+  );
+  const seekPf = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const pf=d.querySelector('.sb-pick--pf');return {tag:pf?.querySelector('.sb-pick-tag')?.textContent||'',n:pf?.querySelector('.sb-pick-n')?.textContent||''};})()`,
+  );
+  assert(
+    "seek detail search switches to prefetch list progress",
+    seekPf.tag.includes("取清单中") && seekPf.n.includes("/2 份"),
+    JSON.stringify(seekPf),
+  );
+  const seekDone = await waitFor(
+    () =>
+      ev(
+        `!!document.querySelector('.ssd-bf-detail-dialog') && !document.querySelector('.ssd-bf-detail-dialog .sb-pick--pf')`,
+      ),
+    12000,
+  );
+  assert("seek detail progress bar disappears after prefetch completes", seekDone === true, "");
+  await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
 
   // 3) 订阅页多选：按钮简写 推送 / 搜索 / 删除
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
@@ -825,6 +1007,11 @@ try {
       dl.btns[1].text === "暂停" &&
       dl.btns[2].text === "移除",
     JSON.stringify(dl.btns),
+  );
+  assert(
+    "qBittorrent connection error reason is translated to Chinese",
+    dl.conn.includes("qBittorrent 连接失败：地址未填写") && !dl.conn.includes("URL is empty"),
+    JSON.stringify(dl.conn),
   );
 
   // 5b) 下载卡片点击 → 下载详情弹窗

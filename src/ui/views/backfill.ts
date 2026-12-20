@@ -11,6 +11,7 @@ import {
   deleteBackfill,
   fetchBackfillCapsule,
   fetchBackfillList,
+  fetchBackfillPrefetchStatus,
   fetchBackfillProgress,
   ignoreBackfill,
   pickBackfillImport,
@@ -20,6 +21,7 @@ import {
   scanBackfillImport,
   searchBackfill,
   torrentBackfill,
+  type BackfillPrefetchJob,
   type ImportScanScene,
 } from "../../api/backfill";
 import { tc } from "../../core/i18n";
@@ -147,8 +149,91 @@ let mounted = false;
 /** 当前打开的详情/下载/记录弹窗的局部重绘器（关闭时清空） */
 let activeModalRender: (() => void) | null = null;
 
+/** 正在请求搜索的场景（点击「搜索 / 重新搜索」到接口返回之间） */
+const searchPending: Record<string, boolean> = {};
+/** 后台取清单队列里仍在 running 的 job（详情弹窗的进度条来源） */
+const prefetchJobs: Record<string, BackfillPrefetchJob> = {};
+let prefetchTimer = 0;
+let prefetchPolling = false;
+
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 把后端透出的已知英文错误映射成中文；未知错误原样返回，英文界面同样保留原文 */
+function bfErrorExact(text: string, conn: boolean): string {
+  if (/^Indexer URL is empty$/i.test(text)) return tc("索引器地址未填写", text);
+  if (/^qBittorrent URL is empty$/i.test(text)) {
+    return conn ? tc("地址未填写", text) : tc("qBittorrent 地址未填写", text);
+  }
+  if (/^Motrix URL is empty$/i.test(text)) {
+    return conn ? tc("地址未填写", text) : tc("Motrix 地址未填写", text);
+  }
+  if (/^Whisparr URL \/ API key not set$/i.test(text)) {
+    return tc("Whisparr 地址或 API Key 未填写", text);
+  }
+  let m = /^API key rejected \(HTTP (\d+)\); keys need qB 5\.2\+$/i.exec(text);
+  if (m) return tc(`API Key 被拒绝（HTTP ${m[1]}），需要 qBittorrent 5.2 及以上`, text);
+  if (/^login returned no session cookie$/i.test(text)) {
+    return tc("登录成功但没有返回会话 Cookie", text);
+  }
+  m = /^login rejected:\s*(.*)$/i.exec(text);
+  if (m) return tc(`登录被拒绝${m[1] ? `：${m[1]}` : ""}`, text);
+  m = /^login failed \(HTTP (\d+)\)$/i.exec(text);
+  if (m) return tc(`登录失败（HTTP ${m[1]}）`, text);
+  if (/^add -> HTTP 409 and no matching torrent$/i.test(text)) {
+    return tc("添加种子失败（HTTP 409，且未找到匹配任务）", text);
+  }
+  m = /^add -> HTTP (\d+)\s*(.*)$/i.exec(text);
+  if (m) return tc(`添加种子失败（HTTP ${m[1]}${m[2] ? `：${m[2]}` : ""}）`, text);
+  m = /^add magnet -> HTTP (\d+)$/i.exec(text);
+  if (m) return tc(`添加磁力失败（HTTP ${m[1]}）`, text);
+  m = /^export -> HTTP (\d+)$/i.exec(text);
+  if (m) return tc(`导出种子失败（HTTP ${m[1]}）`, text);
+  m = /^(.+?) -> HTTP (\d+)\s*(.*)$/i.exec(text);
+  if (m) {
+    return tc(`请求 ${m[1]} 失败（HTTP ${m[2]}${m[3] ? `：${m[3]}` : ""}）`, text);
+  }
+  if (/^Motrix Web auth failed; check the login key$/i.test(text)) {
+    return tc("Motrix Web 认证失败，请检查登录密钥", text);
+  }
+  m = /^RPC HTTP (\d+)$/i.exec(text);
+  if (m) return tc(`Motrix RPC 失败（HTTP ${m[1]}）`, text);
+  if (/^Whisparr returned non-JSON \(wrong URL\?\)$/i.test(text)) {
+    return tc("Whisparr 返回的不是 JSON（地址可能填错）", text);
+  }
+  m = /^torrent fetch HTTP (\d+)$/i.exec(text);
+  if (m) return tc(`种子下载失败（HTTP ${m[1]}）`, text);
+  if (
+    /^Connection refused$/i.test(text) ||
+    /\bECONNREFUSED\b/.test(text) ||
+    /积极拒绝/.test(text)
+  ) {
+    return tc("连接被拒绝", text);
+  }
+  if (/timed out|timeout/i.test(text)) return tc("连接超时", text);
+  if (/Name or service not known|getaddrinfo failed|ENOTFOUND|nodename nor servname/i.test(text)) {
+    return tc("无法解析主机名", text);
+  }
+  if (/No route to host/i.test(text)) return tc("无法访问目标主机", text);
+  if (/Network is unreachable/i.test(text)) return tc("网络不可达", text);
+  return text;
+}
+
+function bfErrorText(raw: string | undefined, conn = false): string {
+  const text = (raw ?? "").trim();
+  if (text === "") return "";
+  const exact = bfErrorExact(text, conn);
+  if (exact !== text) return exact;
+  // 形如「搜索失败：Indexer URL is empty」：前缀已是中文，只翻译内层原因
+  const m = /^(.+?：)(.+)$/.exec(text);
+  if (m) {
+    const prefix = m[1] ?? "";
+    const rest = (m[2] ?? "").trim();
+    const inner = bfErrorExact(rest, conn);
+    if (inner !== rest) return prefix + inner;
+  }
+  return text;
 }
 
 function parseRuleResolutions(text: string | undefined): string[] {
@@ -216,7 +301,131 @@ function schedulePoll(): void {
 function onVisibility(): void {
   if (document.visibilityState === "visible" && mounted && viewHost?.isConnected) {
     void refreshData().then(schedulePoll);
+    if (hasRunningPrefetch()) schedulePrefetchPoll();
   }
+}
+
+function runningPrefetchOf(sceneId: string): BackfillPrefetchJob | null {
+  const job = prefetchJobs[sceneId];
+  return job && job.status === "running" ? job : null;
+}
+
+function hasRunningPrefetch(): boolean {
+  return Object.values(prefetchJobs).some((job) => job?.status === "running");
+}
+
+/** 场景当前的搜索进度：请求中 → 取清单中 → null（完成或未搜索） */
+function searchProgressOf(
+  sceneId: string,
+):
+  | { phase: "search"; done: number; total: number }
+  | { phase: "prefetch"; done: number; total: number }
+  | null {
+  if (searchPending[sceneId]) return { phase: "search", done: 0, total: 0 };
+  const job = runningPrefetchOf(sceneId);
+  if (job) {
+    return {
+      phase: "prefetch",
+      done: Math.max(0, Number(job.done ?? 0)),
+      total: Math.max(0, Number(job.total ?? 0)),
+    };
+  }
+  return null;
+}
+
+function schedulePrefetchPoll(): void {
+  if (prefetchTimer) return;
+  if (!hasRunningPrefetch()) return;
+  if (document.visibilityState === "hidden") {
+    prefetchTimer = window.setTimeout(() => {
+      prefetchTimer = 0;
+      schedulePrefetchPoll();
+    }, 5000);
+    return;
+  }
+  prefetchTimer = window.setTimeout(() => {
+    prefetchTimer = 0;
+    void pollPrefetchOnce();
+  }, 2000);
+}
+
+async function pollPrefetchOnce(): Promise<void> {
+  if (prefetchPolling) return;
+  if (!hasRunningPrefetch()) return;
+  prefetchPolling = true;
+  const before = Object.keys(prefetchJobs).filter((sid) => runningPrefetchOf(sid) !== null);
+  let finished = false;
+  try {
+    const res = await fetchBackfillPrefetchStatus();
+    const jobs = res.jobs && typeof res.jobs === "object" ? res.jobs : {};
+    for (const sid of before) {
+      const job = jobs[sid];
+      if (job && job.status === "running") {
+        prefetchJobs[sid] = { ...job, sid: job.sid ?? sid };
+      } else {
+        delete prefetchJobs[sid];
+        finished = true;
+      }
+    }
+    for (const [sid, job] of Object.entries(jobs)) {
+      if (job?.status === "running" && !searchPending[sid]) {
+        prefetchJobs[sid] = { ...job, sid: job.sid ?? sid };
+      }
+    }
+  } catch {
+    // 瞬时失败不打断轮询，下一轮继续
+  } finally {
+    prefetchPolling = false;
+  }
+  if (finished) {
+    await refreshData();
+  } else {
+    activeModalRender?.();
+  }
+  if (hasRunningPrefetch()) schedulePrefetchPoll();
+}
+
+/** 进入补档页时接管后台仍在跑的取清单任务，重新打开弹窗也能看到进度 */
+async function syncPrefetchOnOpen(): Promise<void> {
+  try {
+    const res = await fetchBackfillPrefetchStatus();
+    const jobs = res.jobs && typeof res.jobs === "object" ? res.jobs : {};
+    for (const [sid, job] of Object.entries(jobs)) {
+      if (job?.status === "running" && !searchPending[sid]) {
+        prefetchJobs[sid] = { ...job, sid: job.sid ?? sid };
+      }
+    }
+    if (hasRunningPrefetch()) {
+      schedulePrefetchPoll();
+      activeModalRender?.();
+    }
+  } catch {
+    // 忽略：下次搜索会重新建立进度
+  }
+}
+
+/** 点击搜索 / 重新搜索：立即进入进度态，接口返回后切换到取清单进度并轮询 */
+function startBackfillSearch(sceneId: string): void {
+  if (state.busy) return;
+  searchPending[sceneId] = true;
+  void runAction(
+    async () => {
+      try {
+        const res = await searchBackfill(sceneId);
+        const job = res.prefetch as BackfillPrefetchJob | undefined;
+        if (job && job.status === "running" && Number(job.total ?? 0) > 0) {
+          prefetchJobs[sceneId] = { ...job, sid: job.sid ?? sceneId };
+          schedulePrefetchPoll();
+        }
+      } finally {
+        delete searchPending[sceneId];
+      }
+    },
+    tc("已开始搜索", "Search started"),
+  ).then(() => {
+    paint();
+    activeModalRender?.();
+  });
 }
 
 /** 视图入口：外壳每次重绘都会调用；旧轮询自动收掉 */
@@ -238,6 +447,7 @@ export function renderBackfillView(options: BackfillViewOptions = {}): HTMLEleme
   if (firstMount) {
     // 离开补档页后由下一次轮询发现断连并置 mounted=false；回来时重新取数
     void refreshData().then(schedulePoll);
+    void syncPrefetchOnOpen();
   }
   window.removeEventListener("visibilitychange", onVisibility);
   window.addEventListener("visibilitychange", onVisibility);
@@ -275,7 +485,10 @@ function setTab(tab: BackfillSubTab): void {
 }
 
 function toastError(error: unknown): void {
-  showToast({ text: tc("操作失败：", "Failed: ") + errText(error), duration: 6000 });
+  showToast({
+    text: tc("操作失败：", "Failed: ") + bfErrorText(errText(error)),
+    duration: 6000,
+  });
 }
 
 async function runAction(fn: () => Promise<unknown>, okText?: string): Promise<boolean> {
@@ -1082,7 +1295,7 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
   }
   if (scene.error) {
     const err = el("div", "sb-meta sb-err");
-    err.textContent = scene.error;
+    err.textContent = bfErrorText(scene.error);
     body.push(err);
   }
 
@@ -1101,18 +1314,25 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
       }),
     );
   }
-  if (group === "seek" && neverSearched(scene)) {
-    foot.push(
-      iconTextBtn(BF_ICONS.search, tc("搜索", "Search"), "primary", () => {
-        void runAction(() => searchBackfill(scene.id), tc("已开始搜索", "Search started"));
-      }),
-    );
-  } else {
-    foot.push(
-      iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
-        void runAction(() => retryBackfill(scene.id));
-      }),
-    );
+  if (group === "seek") {
+    if (neverSearched(scene)) {
+      const pending = searchPending[scene.id] === true;
+      foot.push(
+        iconTextBtn(
+          BF_ICONS.search,
+          pending ? tc("搜索中…", "Searching…") : tc("搜索", "Search"),
+          "primary",
+          () => startBackfillSearch(scene.id),
+          pending,
+        ),
+      );
+    } else {
+      foot.push(
+        iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
+          void runAction(() => retryBackfill(scene.id));
+        }),
+      );
+    }
   }
   foot.push(
     iconBtn(
@@ -1176,23 +1396,25 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
       ),
     );
   }
-  if (group === "seek" && neverSearched(scene)) {
-    actions.push(
-      iconBtn(
-        BF_ICONS.search,
-        tc("搜索", "Search"),
-        () => {
-          void runAction(() => searchBackfill(scene.id), tc("已开始搜索", "Search started"));
-        },
-        "is-acc",
-      ),
-    );
-  } else {
-    actions.push(
-      iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
-        void runAction(() => retryBackfill(scene.id));
-      }),
-    );
+  if (group === "seek") {
+    if (neverSearched(scene)) {
+      const pending = searchPending[scene.id] === true;
+      actions.push(
+        iconBtn(
+          BF_ICONS.search,
+          pending ? tc("搜索中…", "Searching…") : tc("搜索", "Search"),
+          () => startBackfillSearch(scene.id),
+          "is-acc",
+          pending,
+        ),
+      );
+    } else {
+      actions.push(
+        iconBtn(BF_ICONS.refresh, tc("重试", "Retry"), () => {
+          void runAction(() => retryBackfill(scene.id));
+        }),
+      );
+    }
   }
   actions.push(
     iconBtn(
@@ -1215,7 +1437,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     code: scene.code ?? "",
     title: sceneDisplayTitle(scene),
     sub: sceneSub(scene),
-    release: best?.candidate.title ?? (scene.error || ""),
+    release: best?.candidate.title ?? (scene.error ? bfErrorText(scene.error) : ""),
     state: stateNode,
     badges,
     actions,
@@ -1543,6 +1765,7 @@ function showBfModal(opts: {
   className: string;
   body: HTMLElement;
   render: (box: HTMLElement) => void;
+  onClose?: () => void;
 }): void {
   if (activeModalDialog !== null) {
     activeModalDialog.close();
@@ -1560,6 +1783,7 @@ function showBfModal(opts: {
         activeModalDialog = null;
         activeModalClose = null;
       }
+      opts.onClose?.();
     },
   });
   activeModalDialog = dialog;
@@ -1791,7 +2015,59 @@ function modalGroup(
   return section;
 }
 
-function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: boolean): void {
+function sceneSearchBox(progress: {
+  phase: "search" | "prefetch";
+  done: number;
+  total: number;
+}): HTMLElement {
+  const prefetch = progress.phase === "prefetch";
+  const box = el("div", "sb-pick sb-pick--pf" + (prefetch ? "" : " is-searching"));
+  const headRow = el("div", "sb-pick-head");
+  const tag = el("span", "sb-pick-tag");
+  tag.textContent = prefetch ? tc("取清单中…", "Fetching lists…") : tc("搜索中…", "Searching…");
+  headRow.appendChild(tag);
+  if (prefetch) {
+    const n = el("span", "sb-pick-n");
+    n.textContent = tc(
+      `${progress.done}/${progress.total} 份`,
+      `${progress.done}/${progress.total}`,
+    );
+    headRow.appendChild(n);
+  }
+  const note = el("div", "sb-pick-note");
+  note.textContent = prefetch
+    ? tc(
+        "规则要判大小和文件数，得先拿到每个种子的清单。取完这里会给出最佳候选。",
+        "Rules check size and file count, so each torrent's list is fetched first. The best pick appears when done.",
+      )
+    : tc(
+        "正在向索引器请求资源，完成后会补取清单并重新筛选。",
+        "Querying the indexers; lists will be prefetched and screened afterwards.",
+      );
+  const bar = el("div", "sb-pf-bar");
+  bar.setAttribute("role", "progressbar");
+  const fill = el("i");
+  if (prefetch) {
+    const pct =
+      progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
+    fill.style.width = `${pct}%`;
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(progress.total));
+    bar.setAttribute("aria-valuenow", String(progress.done));
+  } else {
+    bar.setAttribute("aria-label", tc("搜索中", "Searching"));
+  }
+  bar.appendChild(fill);
+  box.append(headRow, note, bar);
+  return box;
+}
+
+function fillSceneDetail(
+  box: HTMLElement,
+  scene: BackfillScene,
+  rejFolded: boolean,
+  deleteUi: { armed: boolean; onDelete: () => void },
+): void {
   const cands = scene.candidates ?? [];
   const entries = cands.map((candidate, index) => ({ candidate, index }));
   const pass = entries.filter((e) => e.candidate.verdict === "pass");
@@ -1803,8 +2079,12 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       e.candidate.verdict !== "fail",
   );
   const bad = entries.filter((e) => e.candidate.verdict === "fail");
-  const bestInfo = bestCandidate(scene);
+  const progress = searchProgressOf(scene.id);
+  const searchActive = progress !== null;
+  // 只有待推送（matched）才有最佳选择；待判断（low_confidence）和搜索/取清单期间都不显示
+  const bestInfo = scene.status === "matched" && !searchActive ? bestCandidate(scene) : null;
   const best = bestInfo ? entries.find((e) => e.index === bestInfo.index) : undefined;
+  const bestIndex = best?.index ?? -1;
   const isWsp = state.pipeline === "whisparr";
 
   const actions: Node[] = [];
@@ -1824,15 +2104,16 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       ),
     );
   } else {
+    const searching = progress?.phase === "search";
     actions.push(
       iconTextBtn(
         BF_ICONS.search,
-        tc("重新搜索", "Search again"),
+        searching ? tc("搜索中…", "Searching…") : tc("重新搜索", "Search again"),
         "primary",
         () => {
-          void runAction(() => searchBackfill(scene.id), tc("已开始搜索", "Search started"));
+          startBackfillSearch(scene.id);
         },
-        state.busy,
+        state.busy || searching,
       ),
     );
   }
@@ -1856,26 +2137,18 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       ),
     );
   } else {
-    actions.push(
-      iconTextBtn(
-        BF_ICONS.trash,
-        tc("删除", "Delete"),
-        "warn",
-        () => {
-          void confirmDialog(
-            tc("删除这条订阅？", "Delete this subscription?"),
-            tc("删除后会进入「记录 · 已删除」。", "It will move to History · Deleted."),
-            tc("删除", "Delete"),
-          ).then((ok) => {
-            if (ok) {
-              activeModalClose?.();
-              void runAction(() => deleteBackfill([scene.id]), tc("已删除", "Deleted"));
-            }
-          });
-        },
-        state.busy,
-      ),
+    const delBtn = iconTextBtn(
+      BF_ICONS.trash,
+      deleteUi.armed ? tc("确认删除", "Confirm delete") : tc("删除", "Delete"),
+      deleteUi.armed ? "danger" : "warn",
+      deleteUi.onDelete,
+      state.busy,
     );
+    if (deleteUi.armed) {
+      delBtn.classList.add("is-armed");
+      delBtn.title = tc("再点一次将删除这条订阅", "Click again to delete this subscription");
+    }
+    actions.push(delBtn);
   }
 
   const head = el("div", "sb-modal-head");
@@ -1946,7 +2219,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   head.appendChild(info);
 
   const bodyWrap = el("div", "sb-modal-body");
-  if (cands.length === 0) {
+  if (cands.length === 0 && progress === null) {
     const empty = el("div", "sb-empty");
     empty.textContent = tc(
       "这个场景还没有搜到资源。点「重新搜索」或等后台自动跑。",
@@ -1973,7 +2246,9 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       rejectBox.append(headRow, name, rules, note);
       bodyWrap.appendChild(rejectBox);
     }
-    if (best) {
+    if (progress !== null) {
+      bodyWrap.appendChild(sceneSearchBox(progress));
+    } else if (best) {
       const pick = el("div", "sb-pick");
       const headRow = el("div", "sb-pick-head");
       const tag = el("span", "sb-pick-tag");
@@ -2007,24 +2282,17 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       bodyWrap.appendChild(pick);
     }
     const groups = [
-      modalGroup(tc("通过", "Passed"), "gr", BF_ICONS.check, pass, scene, bestInfo?.index ?? -1),
+      modalGroup(tc("通过", "Passed"), "gr", BF_ICONS.check, pass, scene, bestIndex),
       modalGroup(
         tc("缺清单（磁力）", "No list (magnet)"),
         "cy",
         BF_ICONS.magnet,
         wait,
         scene,
-        bestInfo?.index ?? -1,
+        bestIndex,
       ),
-      modalGroup(
-        tc("待确认", "Needs a call"),
-        "ye",
-        BF_ICONS.alert,
-        unk,
-        scene,
-        bestInfo?.index ?? -1,
-      ),
-      modalGroup(tc("已淘汰", "Rejected"), "tx3", BF_ICONS.x, bad, scene, bestInfo?.index ?? -1, {
+      modalGroup(tc("待确认", "Needs a call"), "ye", BF_ICONS.alert, unk, scene, bestIndex),
+      modalGroup(tc("已淘汰", "Rejected"), "tx3", BF_ICONS.x, bad, scene, bestIndex, {
         folded: rejFolded,
         onToggle: () => {
           modalFoldToggle?.();
@@ -2040,6 +2308,15 @@ let modalFoldToggle: (() => void) | null = null;
 
 function openSceneDetail(sceneId: string): void {
   let rejFolded = true;
+  let deleteArmed = false;
+  let deleteTimer = 0;
+  const disarmDelete = () => {
+    deleteArmed = false;
+    if (deleteTimer) {
+      window.clearTimeout(deleteTimer);
+      deleteTimer = 0;
+    }
+  };
   const body = el("div", "ssd-bf sb-modal sb-modal--detail");
   modalFoldToggle = () => {
     rejFolded = !rejFolded;
@@ -2049,6 +2326,7 @@ function openSceneDetail(sceneId: string): void {
     label: tc("场景详情", "Scene details"),
     className: "ssd-bf-dialog ssd-bf-detail-dialog",
     body,
+    onClose: disarmDelete,
     render: (box) => {
       const found = state.scenes.find((s) => s.id === sceneId);
       let scene: BackfillScene;
@@ -2068,7 +2346,25 @@ function openSceneDetail(sceneId: string): void {
         if (row.shot !== undefined) scene.shot = row.shot;
         if (row.status !== undefined) scene.status = row.status;
       }
-      fillSceneDetail(box, scene, rejFolded);
+      fillSceneDetail(box, scene, rejFolded, {
+        armed: deleteArmed,
+        onDelete: () => {
+          if (!deleteArmed) {
+            deleteArmed = true;
+            if (deleteTimer) window.clearTimeout(deleteTimer);
+            deleteTimer = window.setTimeout(() => {
+              deleteTimer = 0;
+              deleteArmed = false;
+              if (body.isConnected) activeModalRender?.();
+            }, 4000);
+            activeModalRender?.();
+            return;
+          }
+          disarmDelete();
+          activeModalClose?.();
+          void runAction(() => deleteBackfill([scene.id]), tc("已删除", "Deleted"));
+        },
+      });
     },
   });
 }
@@ -2487,9 +2783,10 @@ function downloadCard(
   badges.append(...dlBadgeList(row, bucket, { pct: false }));
   body.push(badges);
   if (row.error || row.importError) {
+    const failText = bfErrorText(row.importError || row.error);
     const fail = el("div", "sb-fail");
-    fail.textContent = row.importError || row.error || "";
-    fail.title = row.importError || row.error || "";
+    fail.textContent = failText;
+    fail.title = failText;
     body.push(fail);
   }
   const foot: Node[] = [];
@@ -2529,7 +2826,10 @@ function downloadRow(
     code: row.code ?? "",
     title: titleText,
     sub: "",
-    release: row.importError || row.error || row.release || row.name || "",
+    release:
+      row.importError || row.error
+        ? bfErrorText(row.importError || row.error)
+        : row.release || row.name || "",
     prog: bucket === "awaiting" ? null : pct,
     state: dlStatePill(row, bucket),
     badges: dlBadgeList(row, bucket, { row: true, resolution: true }),
@@ -2561,7 +2861,8 @@ function renderDownloads(barHost: HTMLElement): HTMLElement {
   const dlName = state.downloader || "qBittorrent";
   connText.textContent = state.connOk
     ? tc(`${dlName} 已连接`, `${dlName} connected`)
-    : tc(`${dlName} 连接失败：`, `${dlName} connection failed: `) + (state.connError || "—");
+    : tc(`${dlName} 连接失败：`, `${dlName} connection failed: `) +
+      (bfErrorText(state.connError, true) || "—");
   conn.appendChild(connText);
 
   const liveRows = state.progress.filter((row) => {
@@ -3023,7 +3324,7 @@ function paint(): void {
   if (state.error !== "") {
     host.appendChild(head);
     const err = el("div", "sb-empty sb-err");
-    err.textContent = tc("读取失败：", "Load failed: ") + state.error;
+    err.textContent = tc("读取失败：", "Load failed: ") + bfErrorText(state.error);
     const retryWrap = el("div", "ssd-bf-more");
     retryWrap.appendChild(
       btn(tc("重试", "Retry"), "", () => {

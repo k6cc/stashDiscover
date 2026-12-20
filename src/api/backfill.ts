@@ -125,8 +125,32 @@ export function confirmBackfill(
   return runPluginOp({ mode: "backfill_confirm", sceneId, index, fileIndex });
 }
 
+export interface BackfillPrefetchJob {
+  sid?: string;
+  total?: number;
+  done?: number;
+  failed?: number;
+  status?: string;
+}
+
+export interface BackfillPrefetchStatusResult {
+  ok?: boolean;
+  job?: BackfillPrefetchJob | null;
+  jobs?: Record<string, BackfillPrefetchJob>;
+  pending?: boolean;
+}
+
 export function searchBackfill(sceneId: string): Promise<Record<string, unknown>> {
   return runPluginOp({ mode: "backfill_search", sceneId });
+}
+
+/** 取清单（prefetch）队列状态：详情弹窗的「取清单中…」进度条轮询 */
+export function fetchBackfillPrefetchStatus(
+  sceneId?: string,
+): Promise<BackfillPrefetchStatusResult> {
+  const payload: PluginOpArgs = { mode: "backfill_prefetch_status" };
+  if (sceneId) payload.sceneId = sceneId;
+  return runPluginOp<BackfillPrefetchStatusResult>(payload);
 }
 
 export function ignoreBackfill(
