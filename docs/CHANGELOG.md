@@ -675,6 +675,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百一十轮：补档卡片三档排版与图标按钮、胶囊下载/已关联着色
+
+- **卡片三档排版**：`backfill.ts::iconTextBtn` 把按钮文案包进 `.sb-btn-t` span 并补 `title/aria-label`；`backfill.css` 在 `.sb-cards` 按 `data-csize=0/1/2` 定义标题 / 封面徽章 / 卡片徽章令牌（中档为现有默认：标题 13px、封面徽章 10.5px、卡片徽章 10.5px / 高 19px；小档 12 / 9.5 / 9.5px、高 17px；大档 15 / 12 / 12px、高 22px），并在 ≤1100 / ≤640 紧凑断点保留三档差距（中档沿用原紧凑基准，小/大档分别 9 / 10.5px 封面与徽章）；小档卡片底部动作按钮收为 26×26 纯图标，隐藏 `.sb-btn-t` 文字但保留 `title/aria-label` 与 SVG 图标。
+- **胶囊着色**：`shell.ts::paintBackfillCapsule` 为第 3 组切换 `.has-value`（`bfCap.rec > 0`）；第 3 组有值时图标与数字同用确定色 `var(--ssd-success, #1f9d63)`（当前主题实测 `rgb(25,157,102)`），归零恢复胶囊文字色。第 2 组「下载中」图标与数字同步着色：存在下载中任务用主题色 `var(--ssd-acc)`（蓝），仅暂停用 `#e0a516`（黄），无任务时两者均继承胶囊文字色；红/黄点叠加逻辑不变。
+- **验证与文档**：`verify-backfill-ui.mjs` 新增空下载模式，断言第 2 组 active/pause/empty 图标+数字颜色、第 3 组有值确定绿与归零去类、桌面与 390 窄屏三档标题/封面徽章/卡片徽章字号与高度递增、小档按钮 26×26 且文字隐藏 / 图标与无障碍标签保留；同步 `BEHAVIOR.md`、`BACKFILL-BADGE-SEMANTICS.md`、`tools/verify/README.md`。format:check / typecheck / build / 前端 381 单测 / Python 102 单测 / 部署 / verify 全 PASS；未改版本号、未 push。施工清单 `docs/dev/110-card-size-capsule-colors.md`（收尾删除）。
+
 ### 第一百零九轮：移动端弹窗单滚动条与满高、失败角标改 alert 图标、stalledDL 无进度黄点、补档三档卡片尺寸
 
 - **窄屏移动端弹窗**：修复原版 SceneBackfill 全局 `.sb-modal`（≤640 的 `overflow-y:auto`、边框/背景等）与集成弹窗同名冲突——`.ssd-bf.sb-modal` 基础重置 `width/border/background/box-shadow/max-height/overflow`；≤560px `.ssd-modal.ssd-bf-dialog` 的 `max-height` 改为 `calc(100dvh - 16px)`，上下不再多留 32px；详情 / 下载弹窗仅外层 `.ssd-modal-body` 单一滚动容器并隐藏原生滚动条（触摸仍滚），关闭钮仍完整盖封面。

@@ -25,8 +25,8 @@
 | 位置 | 名称 | 计数来源 | 颜色 / 标记 |
 |---|---|---|---|
 | 第 1 组（动态图标） | 待推送 / 待判断 / 待搜索 | `pendingCapsule({ push, judge, seek })`：优先级 `push > judge > seek`，全 0 默认「待推送 0」 | 图标与数字同色：**待推送** = 绿色勾 `#1f9d63`（`.is-gr`，同时表示「有结果待推送」，不再加右上角绿点）；**待判断** = 黄色三角 `#e0a516`（`.is-ye`）；**待搜索** = 中性放大镜 `var(--ssd-tx2)`（`.is-mut`） |
-| 第 2 组 | 下载中 | 实时 `progress.torrents` 按 `downloadBucketOf` 分桶，只统计 `downloading` + `paused`（不含待关联 `awaiting`、失败 `failed`/`missing`） | 数字：存在下载中任务（`active > 0`）用主题色 `var(--ssd-acc)`（`.is-active`）；只有暂停任务（`active === 0 && paused > 0`）用黄色 `#e0a516`（`.is-pause`）；无任务继承胶囊文字色。图标右上角：**失败/任务丢失**（failed/missing 或 `capsule.warn`）显示红点 `var(--ssd-danger)`（`.has-fail`），且胶囊边框同步变红（`.has-warn`）；否则存在**无进度任务**（qB `state === "stalledDL"`，对应原版 SB 统计栏心跳图标的「长时间没动静」语义；暂停任务与 0% 下载不算）显示黄点 `#e0a516`（`.has-noprogress`），边框不变；失败红点优先级更高 |
-| 第 3 组 | 已关联 | 同主 tab 第 4 项：上次看过记录后新增的 linked 条数（`SSD:backfillHistSeen` 之后） | 数字继承胶囊文字色；打开记录子 tab 后归零（胶囊与记录子 tab 同步） |
+| 第 2 组 | 下载中 | 实时 `progress.torrents` 按 `downloadBucketOf` 分桶，只统计 `downloading` + `paused`（不含待关联 `awaiting`、失败 `failed`/`missing`） | 图标与数字同色：存在下载中任务（`active > 0`）用主题色 `var(--ssd-acc)`（`.is-active`，当前主题为蓝色）；只有暂停任务（`active === 0 && paused > 0`）用黄色 `#e0a516`（`.is-pause`）；无任务时图标与数字均继承胶囊文字色。图标右上角：**失败/任务丢失**（failed/missing 或 `capsule.warn`）显示红点 `var(--ssd-danger)`（`.has-fail`），且胶囊边框同步变红（`.has-warn`）；否则存在**无进度任务**（qB `state === "stalledDL"`，对应原版 SB 统计栏心跳图标的「长时间没动静」语义；暂停任务与 0% 下载不算）显示黄点 `#e0a516`（`.has-noprogress`），边框不变；失败红点优先级更高 |
+| 第 3 组 | 已关联 | 同主 tab 第 4 项：上次看过记录后新增的 linked 条数（`SSD:backfillHistSeen` 之后） | 有值（`> 0`，`.has-value`）时图标与数字同用确定色 `var(--ssd-success)`（跟随主题成功绿，回退 `#1f9d63`）；归零后恢复继承胶囊文字色；打开记录子 tab 后归零（胶囊与记录子 tab 同步） |
 
 - 胶囊右侧旧 `cap-dot` 红点节点已删除：失败告警改由第 2 组图标红点 + 胶囊红边框表达，不再占右侧额外位置。
 - 第 2 组为何只算 downloading + paused：假数据里 `START-608`、`OFJE-505` 状态为 `pushed`，但实时进度分别是 `missing` 与 `importError`，现在落在失败分支，不再被误算成「下载中 2」。
@@ -53,6 +53,6 @@
 ## 5. 相关颜色与截断
 
 - 主 tab 角标底：绿 `#1f9d63`、蓝 `#3b82f6`、青 `#0ea5c6`（字 `#06131a`）、黄 `#e0a516`（字 `#1a1300`）。
-- 胶囊：待推送绿 `#1f9d63`、待判断/仅暂停/黄点 `#e0a516`、下载中活动数字 `var(--ssd-acc)`、失败红点与告警边 `var(--ssd-danger)`。
+- 胶囊：待推送绿 `#1f9d63`、待判断/仅暂停/黄点 `#e0a516`、下载中活动图标与数字 `var(--ssd-acc)`、已关联有值图标与数字确定色 `var(--ssd-success)`、无下载任务继承胶囊文字色、失败红点与告警边 `var(--ssd-danger)`。
 - 子 tab：计数强调色胶囊；失败覆盖红色 alert（三角 + 感叹号）图标 `#e8705f`；待关联蓝点 `#3b82f6`。
 - 所有数字 `>99` 截断：普通 `99+`，带 `+` 增量显示 `+99`。

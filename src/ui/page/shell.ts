@@ -815,6 +815,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     capDl.classList.toggle("is-pause", bfCap.dlActive === 0 && bfCap.dlPaused > 0);
     capDl.classList.toggle("has-fail", bfCap.dlFail);
     capDl.classList.toggle("has-noprogress", !bfCap.dlFail && bfCap.dlNoProgress);
+    capRec.classList.toggle("has-value", bfCap.rec > 0);
     paintCapGroup(capRec, ICONS.link, tc("已关联", "Linked"), bfCap.rec);
     capsule.classList.toggle("has-warn", bfCap.dlFail);
     paintBackfillBadge();

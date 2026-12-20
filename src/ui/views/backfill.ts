@@ -636,7 +636,11 @@ function iconTextBtn(
   disabled = false,
 ): HTMLButtonElement {
   const b = btn(label, variant, onClick);
-  b.replaceChildren(iconSpan(icon), document.createTextNode(label));
+  const text = el("span", "sb-btn-t");
+  text.textContent = label;
+  b.replaceChildren(iconSpan(icon), text);
+  b.title = label;
+  b.setAttribute("aria-label", label);
   b.disabled = state.busy || disabled;
   return b;
 }

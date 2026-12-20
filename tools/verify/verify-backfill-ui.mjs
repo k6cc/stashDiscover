@@ -111,6 +111,7 @@ const mockScript = `(() => {
   ];
   const progressRows = () => {
     const mode = window.__bfCapsuleMode || "all";
+    if (mode === "empty") return [];
     if (mode === "paused") return progress.filter((r) => r.sceneId === "s2");
     if (mode === "stalled") {
       return progress
@@ -210,7 +211,7 @@ try {
     15000,
   );
   const cap = await ev(
-    `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const grps=[...g.querySelectorAll('.ssd-dp-cap-grp')];const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-acc)';const acc=getComputedStyle(sp).color;sp.style.color='var(--ssd-danger)';const danger=getComputedStyle(sp).color;sp.remove();const ico=(b)=>{const i=b.querySelector('.ssd-dp-cap-ico');return {color:getComputedStyle(i).color,dot:getComputedStyle(i,'::after').content,dotBg:getComputedStyle(i,'::after').backgroundColor};};const num=(b)=>{const n=b.querySelector('.ssd-dp-cap-n');return {t:n?.textContent||'',color:getComputedStyle(n).color};};return {hidden:g.hidden,cls:g.className,border:getComputedStyle(g).borderTopColor,acc,danger,legacyDot:!!g.querySelector('.ssd-dp-cap-dot'),groups:grps.map(b=>({tag:b.tagName,cls:b.className,txt:b.textContent.trim(),n:num(b),tip:b.dataset.tip||'',svg:b.querySelectorAll('svg').length,html:b.querySelector('svg')?.innerHTML||'',ico:ico(b)}))};})()`,
+    `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const grps=[...g.querySelectorAll('.ssd-dp-cap-grp')];const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-acc)';const acc=getComputedStyle(sp).color;sp.style.color='var(--ssd-danger)';const danger=getComputedStyle(sp).color;sp.style.color='var(--ssd-success)';const success=getComputedStyle(sp).color;sp.remove();const ico=(b)=>{const i=b.querySelector('.ssd-dp-cap-ico');return {color:getComputedStyle(i).color,dot:getComputedStyle(i,'::after').content,dotBg:getComputedStyle(i,'::after').backgroundColor};};const num=(b)=>{const n=b.querySelector('.ssd-dp-cap-n');return {t:n?.textContent||'',color:getComputedStyle(n).color};};return {hidden:g.hidden,cls:g.className,border:getComputedStyle(g).borderTopColor,acc,danger,success,legacyDot:!!g.querySelector('.ssd-dp-cap-dot'),groups:grps.map(b=>({tag:b.tagName,cls:b.className,txt:b.textContent.trim(),n:num(b),tip:b.dataset.tip||'',svg:b.querySelectorAll('svg').length,html:b.querySelector('svg')?.innerHTML||'',ico:ico(b)}))};})()`,
   );
   assert(
     "capsule shows 3 icon-only groups: dynamic pending icon/number tone, downloads active count + fail red dot/border, history count",
@@ -231,11 +232,15 @@ try {
       cap.groups[1].tip === "下载中" &&
       cap.groups[1].cls.includes("is-active") &&
       cap.groups[1].cls.includes("has-fail") &&
+      cap.groups[1].ico.color === cap.acc &&
       cap.groups[1].n.color === cap.acc &&
       cap.groups[1].ico.dotBg === cap.danger &&
       cap.cls.includes("has-warn") &&
       cap.groups[2].n.t === "2" &&
       cap.groups[2].tip === "已关联" &&
+      cap.groups[2].cls.includes("has-value") &&
+      cap.groups[2].ico.color === cap.success &&
+      cap.groups[2].n.color === cap.success &&
       new Set(cap.groups.map((x) => x.html)).size === 3,
     JSON.stringify({ ...cap, groups: cap.groups.map((x) => ({ ...x, html: "" })) }),
   );
@@ -256,17 +261,18 @@ try {
   const capPaused = await waitFor(
     () =>
       ev(
-        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('is-pause'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',nColor:getComputedStyle(b.querySelector('.ssd-dp-cap-n')).color,dotContent:getComputedStyle(ico,'::after').content,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
+        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('is-pause'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');const n=b.querySelector('.ssd-dp-cap-n');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:n?.textContent||'',nColor:getComputedStyle(n).color,icoColor:getComputedStyle(ico).color,dotContent:getComputedStyle(ico,'::after').content,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
       ),
     8000,
   );
   assert(
-    "paused-only capsule downloads: yellow count, no no-progress dot, no warning border",
+    "paused-only capsule downloads: yellow count and icon, no no-progress dot, no warning border",
     capPaused &&
       capPaused.n === "1" &&
       !capPaused.bcls.includes("has-noprogress") &&
       !capPaused.bcls.includes("has-fail") &&
       capPaused.nColor === "rgb(224, 165, 22)" &&
+      capPaused.icoColor === "rgb(224, 165, 22)" &&
       capPaused.dotContent === "none" &&
       !capPaused.cls.includes("has-warn") &&
       capPaused.border !== cap.border,
@@ -279,23 +285,46 @@ try {
   const capStalled = await waitFor(
     () =>
       ev(
-        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('has-noprogress'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',nColor:getComputedStyle(b.querySelector('.ssd-dp-cap-n')).color,dotContent:getComputedStyle(ico,'::after').content,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
+        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('has-noprogress'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');const n=b.querySelector('.ssd-dp-cap-n');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:n?.textContent||'',nColor:getComputedStyle(n).color,icoColor:getComputedStyle(ico).color,dotContent:getComputedStyle(ico,'::after').content,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
       ),
     8000,
   );
   assert(
-    "stalledDL capsule downloads: theme count, yellow no-progress dot, no warning border",
+    "stalledDL capsule downloads: theme count and icon, yellow no-progress dot, no warning border",
     capStalled &&
       capStalled.n === "1" &&
       capStalled.bcls.includes("is-active") &&
       capStalled.bcls.includes("has-noprogress") &&
       !capStalled.bcls.includes("has-fail") &&
       capStalled.nColor === cap.acc &&
+      capStalled.icoColor === cap.acc &&
       capStalled.dotContent !== "none" &&
       capStalled.dotBg === "rgb(224, 165, 22)" &&
       !capStalled.cls.includes("has-warn") &&
       capStalled.border !== cap.border,
     JSON.stringify({ capStalled, acc: cap.acc, warnBorder: cap.border }),
+  );
+  // 无下载任务：第 2 组图标和数字都继承胶囊文字色
+  await ev(
+    `(()=>{window.__bfCapsuleMode='empty';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
+  );
+  const capEmpty = await waitFor(
+    () =>
+      ev(
+        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];const n=b?.querySelector('.ssd-dp-cap-n');if(!b||b.classList.contains('is-active')||b.classList.contains('is-pause')||n?.textContent!=='0')return null;const ico=b.querySelector('.ssd-dp-cap-ico');return {btnColor:getComputedStyle(b).color,nColor:getComputedStyle(n).color,icoColor:getComputedStyle(ico).color,bcls:b.className};})()`,
+      ),
+    8000,
+  );
+  assert(
+    "empty capsule downloads inherit capsule text color for icon and number",
+    capEmpty &&
+      capEmpty.icoColor === capEmpty.btnColor &&
+      capEmpty.nColor === capEmpty.btnColor &&
+      !capEmpty.bcls.includes("is-active") &&
+      !capEmpty.bcls.includes("is-pause") &&
+      !capEmpty.bcls.includes("has-fail") &&
+      !capEmpty.bcls.includes("has-noprogress"),
+    JSON.stringify({ capEmpty, capsuleColor: cap.groups[1].ico.color }),
   );
   await ev(
     `(()=>{window.__bfCapsuleMode='all';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
@@ -343,11 +372,14 @@ try {
     8000,
   );
   const capClickRec = await ev(
-    `({on:document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent.trim()||'',rec:document.querySelectorAll('.ssd-dp-cap-n')[2]?.textContent||'',recBadge:!!document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on .ssd-dp-subtab-n')})`,
+    `({on:document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent.trim()||'',rec:document.querySelectorAll('.ssd-dp-cap-n')[2]?.textContent||'',recBadge:!!document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on .ssd-dp-subtab-n'),recHasValue:document.querySelectorAll('.ssd-dp-cap-grp')[2]?.classList.contains('has-value')||false})`,
   );
   assert(
     "capsule linked group opens history and clears linked increment (capsule + subtab)",
-    capClickRec.on.includes("记录") && capClickRec.rec === "0" && !capClickRec.recBadge,
+    capClickRec.on.includes("记录") &&
+      capClickRec.rec === "0" &&
+      !capClickRec.recBadge &&
+      !capClickRec.recHasValue,
     JSON.stringify(capClickRec),
   );
 
@@ -560,6 +592,35 @@ try {
     pushJudgeCards.s3err.includes("搜索失败：索引器地址未填写") &&
       !pushJudgeCards.s3err.includes("Indexer URL is empty"),
     JSON.stringify(pushJudgeCards.s3err),
+  );
+  const cardSizes = await ev(
+    `(()=>{const tile=document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"]')||[...document.querySelectorAll('.ssd-bf .sb-cards .sb-tile')].find(t=>t.querySelector('.sb-shot .sb-pill')&&t.querySelector('.sb-tile-foot .sb-btn .sb-btn-t'));const g=tile?.closest('.sb-cards');if(!g)return null;const orig=g.dataset.csize;const fs=(n)=>n?parseFloat(getComputedStyle(n).fontSize):0;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const title=tile.querySelector('.sb-tile-title');const cover=tile.querySelector('.sb-shot .sb-pill');const badge=tile.querySelector('.sb-score .sb-badge');const btn=tile.querySelector('.sb-tile-foot .sb-btn');const lab=btn?.querySelector('.sb-btn-t');sizes[v]={w:Math.round(tile.getBoundingClientRect().width||0),titleFs:fs(title),coverFs:fs(cover),badgeFs:fs(badge),badgeH:Math.round(badge?.getBoundingClientRect().height||0),btnW:Math.round(btn?.getBoundingClientRect().width||0),btnH:Math.round(btn?.getBoundingClientRect().height||0),labelDisplay:lab?getComputedStyle(lab).display:'',labelText:lab?.textContent||'',btnTitle:btn?.title||'',btnAria:btn?.getAttribute('aria-label')||'',btnIco:!!btn?.querySelector('.sb-ico svg')};}g.dataset.csize=orig;return {orig,sizes};})()`,
+  );
+  assert(
+    "desktop card three sizes scale title/cover badge/card badge; small foot button hides label and shows icon only",
+    cardSizes &&
+      cardSizes.orig === "1" &&
+      cardSizes.sizes["0"].titleFs === 12 &&
+      cardSizes.sizes["1"].titleFs === 13 &&
+      cardSizes.sizes["2"].titleFs === 15 &&
+      cardSizes.sizes["0"].coverFs === 9.5 &&
+      cardSizes.sizes["1"].coverFs === 10.5 &&
+      cardSizes.sizes["2"].coverFs === 12 &&
+      cardSizes.sizes["0"].badgeFs === 9.5 &&
+      cardSizes.sizes["1"].badgeFs === 10.5 &&
+      cardSizes.sizes["2"].badgeFs === 12 &&
+      cardSizes.sizes["0"].badgeH < cardSizes.sizes["1"].badgeH &&
+      cardSizes.sizes["1"].badgeH < cardSizes.sizes["2"].badgeH &&
+      cardSizes.sizes["0"].btnW === 26 &&
+      cardSizes.sizes["0"].btnH === 26 &&
+      cardSizes.sizes["0"].labelDisplay === "none" &&
+      cardSizes.sizes["0"].labelText === "搜索" &&
+      cardSizes.sizes["0"].btnTitle === "搜索" &&
+      cardSizes.sizes["0"].btnAria === "搜索" &&
+      cardSizes.sizes["0"].btnIco &&
+      cardSizes.sizes["1"].labelDisplay !== "none" &&
+      cardSizes.sizes["2"].labelDisplay !== "none",
+    JSON.stringify(cardSizes),
   );
 
   // 2b) tab / 子 tab 数字更紧凑
@@ -1526,17 +1587,34 @@ try {
     JSON.stringify(barNarrow),
   );
   const gridMobile = await ev(
-    `(()=>{const g=document.querySelector('.ssd-bf .sb-cards');if(!g)return null;const orig=g.dataset.csize;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const t=g.querySelector('.sb-tile')?.getBoundingClientRect();sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0)};}g.dataset.csize=orig;return {orig,sizes};})()`,
+    `(()=>{const g=[...document.querySelectorAll('.ssd-bf .sb-cards')].find(x=>x.querySelector('.sb-tile'));if(!g)return null;const orig=g.dataset.csize;const fs=(n)=>n?parseFloat(getComputedStyle(n).fontSize):0;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const tile=g.querySelector('.sb-tile');const t=tile?.getBoundingClientRect();const title=tile?.querySelector('.sb-tile-title');const badge=tile?.querySelector('.sb-score .sb-badge');const btn=tile?.querySelector('.sb-tile-foot .sb-btn');const lab=btn?.querySelector('.sb-btn-t');sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0),titleFs:fs(title),badgeFs:fs(badge),badgeH:Math.round(badge?.getBoundingClientRect().height||0),btnW:Math.round(btn?.getBoundingClientRect().width||0),btnH:Math.round(btn?.getBoundingClientRect().height||0),labelDisplay:lab?getComputedStyle(lab).display:'',labelText:lab?.textContent||'',btnTitle:btn?.title||'',btnAria:btn?.getAttribute('aria-label')||'',btnIco:!!btn?.querySelector('.sb-ico svg')};}g.dataset.csize=orig;return {orig,sizes};})()`,
   );
   assert(
-    "narrow backfill grid adapts to all three card sizes with 3/2/1 columns",
+    "narrow backfill grid adapts to all three card sizes with 3/2/1 columns and scaled typography; small hides foot button labels",
     gridMobile &&
       gridMobile.orig === "1" &&
       gridMobile.sizes["0"].cols === 3 &&
       gridMobile.sizes["1"].cols === 2 &&
       gridMobile.sizes["2"].cols === 1 &&
       gridMobile.sizes["0"].w < gridMobile.sizes["1"].w &&
-      gridMobile.sizes["1"].w < gridMobile.sizes["2"].w,
+      gridMobile.sizes["1"].w < gridMobile.sizes["2"].w &&
+      gridMobile.sizes["0"].titleFs === 12 &&
+      gridMobile.sizes["1"].titleFs === 13 &&
+      gridMobile.sizes["2"].titleFs === 15 &&
+      gridMobile.sizes["0"].badgeFs === 9 &&
+      gridMobile.sizes["1"].badgeFs === 9.5 &&
+      gridMobile.sizes["2"].badgeFs === 10.5 &&
+      gridMobile.sizes["0"].badgeH < gridMobile.sizes["1"].badgeH &&
+      gridMobile.sizes["1"].badgeH < gridMobile.sizes["2"].badgeH &&
+      gridMobile.sizes["0"].btnW === 26 &&
+      gridMobile.sizes["0"].btnH === 26 &&
+      gridMobile.sizes["0"].labelDisplay === "none" &&
+      gridMobile.sizes["0"].labelText !== "" &&
+      gridMobile.sizes["0"].btnTitle === gridMobile.sizes["0"].labelText &&
+      gridMobile.sizes["0"].btnAria === gridMobile.sizes["0"].labelText &&
+      gridMobile.sizes["0"].btnIco &&
+      gridMobile.sizes["1"].labelDisplay !== "none" &&
+      gridMobile.sizes["2"].labelDisplay !== "none",
     JSON.stringify(gridMobile),
   );
   await send("Emulation.setDeviceMetricsOverride", {
@@ -1547,13 +1625,28 @@ try {
   });
   await sleep(300);
   const gridDesktop = await ev(
-    `(()=>{const g=document.querySelector('.ssd-bf .sb-cards');if(!g)return null;const orig=g.dataset.csize;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const t=g.querySelector('.sb-tile')?.getBoundingClientRect();sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0)};}g.dataset.csize=orig;return {orig,sizes};})()`,
+    `(()=>{const g=[...document.querySelectorAll('.ssd-bf .sb-cards')].find(x=>x.querySelector('.sb-tile'));if(!g)return null;const orig=g.dataset.csize;const fs=(n)=>n?parseFloat(getComputedStyle(n).fontSize):0;const sizes={};for(const v of ['0','1','2']){g.dataset.csize=v;const tile=g.querySelector('.sb-tile');const t=tile?.getBoundingClientRect();const title=tile?.querySelector('.sb-tile-title');const badge=tile?.querySelector('.sb-score .sb-badge');const btn=tile?.querySelector('.sb-tile-foot .sb-btn');const lab=btn?.querySelector('.sb-btn-t');sizes[v]={cols:getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length,w:Math.round(t?.width||0),titleFs:fs(title),badgeFs:fs(badge),badgeH:Math.round(badge?.getBoundingClientRect().height||0),btnW:Math.round(btn?.getBoundingClientRect().width||0),labelDisplay:lab?getComputedStyle(lab).display:'',btnTitle:btn?.title||'',btnAria:btn?.getAttribute('aria-label')||'',btnIco:!!btn?.querySelector('.sb-ico svg')};}g.dataset.csize=orig;return {orig,sizes};})()`,
   );
   assert(
-    "desktop backfill grid adapts to all three card sizes with increasing card width",
+    "desktop backfill grid adapts to all three card sizes with scaled typography; small foot button is icon-only",
     gridDesktop &&
       gridDesktop.sizes["0"].w < gridDesktop.sizes["1"].w &&
-      gridDesktop.sizes["1"].w < gridDesktop.sizes["2"].w,
+      gridDesktop.sizes["1"].w < gridDesktop.sizes["2"].w &&
+      gridDesktop.sizes["0"].titleFs === 12 &&
+      gridDesktop.sizes["1"].titleFs === 13 &&
+      gridDesktop.sizes["2"].titleFs === 15 &&
+      gridDesktop.sizes["0"].badgeFs === 9.5 &&
+      gridDesktop.sizes["1"].badgeFs === 10.5 &&
+      gridDesktop.sizes["2"].badgeFs === 12 &&
+      gridDesktop.sizes["0"].badgeH < gridDesktop.sizes["1"].badgeH &&
+      gridDesktop.sizes["1"].badgeH < gridDesktop.sizes["2"].badgeH &&
+      gridDesktop.sizes["0"].btnW === 26 &&
+      gridDesktop.sizes["0"].labelDisplay === "none" &&
+      gridDesktop.sizes["0"].btnTitle !== "" &&
+      gridDesktop.sizes["0"].btnAria === gridDesktop.sizes["0"].btnTitle &&
+      gridDesktop.sizes["0"].btnIco &&
+      gridDesktop.sizes["1"].labelDisplay !== "none" &&
+      gridDesktop.sizes["2"].labelDisplay !== "none",
     JSON.stringify(gridDesktop),
   );
   await send("Emulation.setDeviceMetricsOverride", {

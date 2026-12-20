@@ -225,6 +225,61 @@
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
 
+/* 卡片三档排版令牌：中档（data-csize=1）为默认基准，小/大档等比缩放 */
+.ssd-bf .sb-cards {
+  --bf-tile-title-fs: 13px;
+  --bf-tile-cover-fs: 10.5px;
+  --bf-tile-cover-py: 3px;
+  --bf-tile-cover-px: 7px;
+  --bf-tile-cover-ico: 11px;
+  --bf-tile-code-fs: 10.5px;
+  --bf-tile-code-py: 2px;
+  --bf-tile-code-px: 5px;
+  --bf-tile-score-fs: 10.5px;
+  --bf-tile-score-py: 3px;
+  --bf-tile-score-px: 7px;
+  --bf-tile-score-ico: 14px;
+  --bf-tile-badge-px: 6px;
+  --bf-tile-badge-h: 19px;
+  --bf-tile-badge-ico: 11px;
+}
+
+.ssd-bf .sb-cards[data-csize="0"] {
+  --bf-tile-title-fs: 12px;
+  --bf-tile-cover-fs: 9.5px;
+  --bf-tile-cover-py: 2px;
+  --bf-tile-cover-px: 5px;
+  --bf-tile-cover-ico: 10px;
+  --bf-tile-code-fs: 9.5px;
+  --bf-tile-code-py: 1px;
+  --bf-tile-code-px: 4px;
+  --bf-tile-score-fs: 9.5px;
+  --bf-tile-score-py: 2px;
+  --bf-tile-score-px: 5px;
+  --bf-tile-score-ico: 12px;
+  --bf-tile-badge-px: 4px;
+  --bf-tile-badge-h: 17px;
+  --bf-tile-badge-ico: 10px;
+}
+
+.ssd-bf .sb-cards[data-csize="2"] {
+  --bf-tile-title-fs: 15px;
+  --bf-tile-cover-fs: 12px;
+  --bf-tile-cover-py: 4px;
+  --bf-tile-cover-px: 8px;
+  --bf-tile-cover-ico: 12px;
+  --bf-tile-code-fs: 12px;
+  --bf-tile-code-py: 3px;
+  --bf-tile-code-px: 6px;
+  --bf-tile-score-fs: 12px;
+  --bf-tile-score-py: 4px;
+  --bf-tile-score-px: 9px;
+  --bf-tile-score-ico: 16px;
+  --bf-tile-badge-px: 8px;
+  --bf-tile-badge-h: 22px;
+  --bf-tile-badge-ico: 12px;
+}
+
 @media (min-width: 641px) and (max-width: 900px) {
   .ssd-bf .sb-cards[data-csize="0"],
   .ssd-bf .sb-cards[data-csize="1"] {
@@ -460,6 +515,80 @@
 .ssd-bf .sb-score .sb-badge {
   font-size: 10.5px;
   padding: 0 6px;
+}
+
+/* 三档卡片：标题 / 封面徽章 / 卡片徽章读取上方令牌（特异性高于各断点紧凑规则） */
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-tile-title {
+  font-size: var(--bf-tile-title-fs);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-shot .sb-pill {
+  font-size: var(--bf-tile-cover-fs);
+  padding: var(--bf-tile-cover-py) var(--bf-tile-cover-px);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-shot .sb-pill .sb-ico {
+  width: var(--bf-tile-cover-ico);
+  height: var(--bf-tile-cover-ico);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-shot-code,
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-shot-date {
+  font-size: var(--bf-tile-code-fs);
+  padding: var(--bf-tile-code-py) var(--bf-tile-code-px);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-score .sb-pill {
+  font-size: var(--bf-tile-score-fs);
+  padding: var(--bf-tile-score-py) var(--bf-tile-score-px);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-score .sb-pill .sb-ico {
+  width: var(--bf-tile-score-ico);
+  height: var(--bf-tile-score-ico);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-score .sb-badge {
+  font-size: var(--bf-tile-score-fs);
+  padding: 0 var(--bf-tile-badge-px);
+  min-height: var(--bf-tile-badge-h);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-score .sb-badge .sb-badge-t {
+  line-height: calc(var(--bf-tile-badge-h) - 2px);
+}
+
+.ssd-bf .sb-cards[data-csize] .sb-tile .sb-score .sb-badge .sb-ico {
+  width: var(--bf-tile-badge-ico);
+  height: var(--bf-tile-badge-ico);
+}
+
+/* 小档卡片动作按钮：只留图标（文字 span 视觉隐藏，title/aria-label 保留） */
+.ssd-bf .sb-cards[data-csize="0"] .sb-tile-body {
+  padding: 8px 8px 4px;
+}
+
+.ssd-bf .sb-cards[data-csize="0"] .sb-tile-foot {
+  gap: 4px;
+  padding: 7px 8px 8px;
+}
+
+.ssd-bf .sb-cards[data-csize="0"] .sb-tile-foot .sb-btn {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+
+.ssd-bf .sb-cards[data-csize="0"] .sb-tile-foot .sb-btn .sb-btn-t {
+  display: none;
+}
+
+.ssd-bf .sb-cards[data-csize="0"] .sb-tile-foot .sb-icb {
+  width: 26px;
+  padding: 0;
 }
 
 .ssd-bf .sb-best {
@@ -1787,6 +1916,58 @@
   .ssd-bf .sb-shot-date {
     font-size: 10px;
   }
+
+  /* 中屏紧凑基准下仍保留小/中/大三档差距 */
+  .ssd-bf .sb-cards {
+    --bf-tile-cover-fs: 10px;
+    --bf-tile-cover-py: 3px;
+    --bf-tile-cover-px: 6px;
+    --bf-tile-cover-ico: 10px;
+    --bf-tile-code-fs: 10px;
+    --bf-tile-code-py: 2px;
+    --bf-tile-code-px: 5px;
+    --bf-tile-score-fs: 10px;
+    --bf-tile-score-py: 3px;
+    --bf-tile-score-px: 7px;
+    --bf-tile-score-ico: 10px;
+    --bf-tile-badge-px: 6px;
+    --bf-tile-badge-h: 18px;
+    --bf-tile-badge-ico: 10px;
+  }
+
+  .ssd-bf .sb-cards[data-csize="0"] {
+    --bf-tile-cover-fs: 9px;
+    --bf-tile-cover-py: 2px;
+    --bf-tile-cover-px: 5px;
+    --bf-tile-cover-ico: 9px;
+    --bf-tile-code-fs: 9px;
+    --bf-tile-code-py: 1px;
+    --bf-tile-code-px: 4px;
+    --bf-tile-score-fs: 9px;
+    --bf-tile-score-py: 2px;
+    --bf-tile-score-px: 5px;
+    --bf-tile-score-ico: 9px;
+    --bf-tile-badge-px: 4px;
+    --bf-tile-badge-h: 17px;
+    --bf-tile-badge-ico: 9px;
+  }
+
+  .ssd-bf .sb-cards[data-csize="2"] {
+    --bf-tile-cover-fs: 11.5px;
+    --bf-tile-cover-py: 4px;
+    --bf-tile-cover-px: 8px;
+    --bf-tile-cover-ico: 12px;
+    --bf-tile-code-fs: 11.5px;
+    --bf-tile-code-py: 3px;
+    --bf-tile-code-px: 6px;
+    --bf-tile-score-fs: 11.5px;
+    --bf-tile-score-py: 4px;
+    --bf-tile-score-px: 9px;
+    --bf-tile-score-ico: 12px;
+    --bf-tile-badge-px: 8px;
+    --bf-tile-badge-h: 21px;
+    --bf-tile-badge-ico: 12px;
+  }
 }
 
 @media (min-width: 641px) and (max-width: 759px) {
@@ -1959,6 +2140,58 @@
     min-height: 38px;
     align-self: stretch;
     justify-content: flex-start;
+  }
+
+  /* 窄屏三档基准：中档沿用原紧凑尺寸，小/大档继续拉开差距 */
+  .ssd-bf .sb-cards {
+    --bf-tile-cover-fs: 9.5px;
+    --bf-tile-cover-py: 2px;
+    --bf-tile-cover-px: 5px;
+    --bf-tile-cover-ico: 9px;
+    --bf-tile-code-fs: 9.5px;
+    --bf-tile-code-py: 2px;
+    --bf-tile-code-px: 5px;
+    --bf-tile-score-fs: 9.5px;
+    --bf-tile-score-py: 3px;
+    --bf-tile-score-px: 7px;
+    --bf-tile-score-ico: 9px;
+    --bf-tile-badge-px: 6px;
+    --bf-tile-badge-h: 17px;
+    --bf-tile-badge-ico: 9px;
+  }
+
+  .ssd-bf .sb-cards[data-csize="0"] {
+    --bf-tile-cover-fs: 9px;
+    --bf-tile-cover-py: 1px;
+    --bf-tile-cover-px: 4px;
+    --bf-tile-cover-ico: 9px;
+    --bf-tile-code-fs: 9px;
+    --bf-tile-code-py: 1px;
+    --bf-tile-code-px: 4px;
+    --bf-tile-score-fs: 9px;
+    --bf-tile-score-py: 2px;
+    --bf-tile-score-px: 5px;
+    --bf-tile-score-ico: 9px;
+    --bf-tile-badge-px: 4px;
+    --bf-tile-badge-h: 16px;
+    --bf-tile-badge-ico: 9px;
+  }
+
+  .ssd-bf .sb-cards[data-csize="2"] {
+    --bf-tile-cover-fs: 10.5px;
+    --bf-tile-cover-py: 3px;
+    --bf-tile-cover-px: 6px;
+    --bf-tile-cover-ico: 11px;
+    --bf-tile-code-fs: 10.5px;
+    --bf-tile-code-py: 2px;
+    --bf-tile-code-px: 6px;
+    --bf-tile-score-fs: 10.5px;
+    --bf-tile-score-py: 3px;
+    --bf-tile-score-px: 7px;
+    --bf-tile-score-ico: 11px;
+    --bf-tile-badge-px: 8px;
+    --bf-tile-badge-h: 20px;
+    --bf-tile-badge-ico: 11px;
   }
 }
 
@@ -2850,13 +3083,22 @@
   color: var(--ssd-tx2, currentColor);
 }
 
-/* 第 2 组数字：有下载中任务用主题色；只有暂停任务用黄色 */
+/* 第 2 组：有下载中任务时图标 + 数字用主题色（蓝）；只有暂停任务时图标 + 数字用黄色；
+   无任务时均继承胶囊文字色 */
+.ssd-dp-cap-grp.is-active .ssd-dp-cap-ico,
 .ssd-dp-cap-grp.is-active .ssd-dp-cap-n {
   color: var(--ssd-acc);
 }
 
+.ssd-dp-cap-grp.is-pause .ssd-dp-cap-ico,
 .ssd-dp-cap-grp.is-pause .ssd-dp-cap-n {
   color: #e0a516;
+}
+
+/* 第 3 组：有已关联增量时图标 + 数字用确定色（主题成功绿） */
+.ssd-dp-cap-grp.has-value .ssd-dp-cap-ico,
+.ssd-dp-cap-grp.has-value .ssd-dp-cap-n {
+  color: var(--ssd-success, #1f9d63);
 }
 
 /* 第 2 组图标右上角状态点：失败/任务丢失=红点（胶囊边框同步变红，优先级最高）；
