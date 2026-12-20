@@ -98,9 +98,10 @@ const mockScript = `(() => {
     { id: "s2", status: "matched", code: "ABC-002", title: "Scene Two", studio: "Studio B", date: "2026-12-02", candidates: [{ title: "ABC-002.1080p", verdict: "pass", score: 88, seeders: 8, size: 900000000 }] },
     { id: "s3", status: "low_confidence", code: "ABC-003", title: "Scene Three", studio: "Studio C", date: "2026-12-03", error: "搜索失败：Indexer URL is empty", candidates: [{ title: "ABC-003 maybe", verdict: "pending", score: 40, seeders: 2 }] },
     { id: "s4", status: "captured", code: "ABC-004", title: "Scene Four", studio: "Studio D", date: "2026-12-04", query: "Scene Four", queryKind: "title", attempts: 0 },
+    { id: "s5", status: "captured", code: "ABC-005", title: "Scene Five", studio: "Studio E", date: "2026-12-05", query: "Scene Five", queryKind: "title", attempts: 2 },
   ];
   const control = { enabled: true, autoSearch: true, autoPush: false, autoImport: true, maxTotalGB: 0, maxPerDay: 0, searchGap: 15, searchPerHour: 60 };
-  const counts = { push: 2, judge: 1, seek: 1, downloading: 1, awaitLink: 1, subs: 4 };
+  const counts = { push: 2, judge: 1, seek: 2, downloading: 1, awaitLink: 1, subs: 5 };
   const progress = [
     { sceneId: "s1", code: "ABC-001", name: "ABC-001.1080p", state: "downloading", progress: 0.42, dlspeed: 5242880, size: 1000000000, ready: false, status: "pushed", release: "ABC-001.1080p" },
     { sceneId: "s2", code: "ABC-002", name: "ABC-002.1080p", state: "pausedDL", progress: 0.3, size: 900000000, ready: false, status: "pushed", release: "ABC-002.1080p" },
@@ -278,7 +279,7 @@ try {
 
   // 2) 订阅页自动化状态：纯图标（药丸 + 圆点）、悬停显示文字、悬停不变色、未开启中性灰
   const auto = await ev(
-    `(()=>{const els=[...document.querySelectorAll('.sb-auto-flags .sb-auto-flag')];return els.map(x=>({tag:x.tagName,txt:x.textContent.trim(),tip:x.dataset.tip||'',aria:x.getAttribute('aria-label')||'',svg:!!x.querySelector('svg'),dot:!!x.querySelector('.sb-auto-dot'),radius:getComputedStyle(x).borderRadius,on:x.classList.contains('is-on'),color:getComputedStyle(x).color,bg:getComputedStyle(x).backgroundColor,dotBg:x.querySelector('.sb-auto-dot')?getComputedStyle(x.querySelector('.sb-auto-dot')).backgroundColor:''}));})()`,
+    `(()=>{const els=[...document.querySelectorAll('.sb-auto-flags .sb-auto-flag')];return els.map(x=>({tag:x.tagName,txt:x.textContent.trim(),tip:x.dataset.tip||'',aria:x.getAttribute('aria-label')||'',svg:!!x.querySelector('svg'),svgHtml:x.querySelector('svg')?.innerHTML||'',dot:!!x.querySelector('.sb-auto-dot'),radius:getComputedStyle(x).borderRadius,on:x.classList.contains('is-on'),color:getComputedStyle(x).color,bg:getComputedStyle(x).backgroundColor,dotBg:x.querySelector('.sb-auto-dot')?getComputedStyle(x.querySelector('.sb-auto-dot')).backgroundColor:''}));})()`,
   );
   assert(
     "auto flags are text-free pill icons with dot and tips",
@@ -298,7 +299,8 @@ try {
       auto[2].tip === "自动入库" &&
       auto[0].on &&
       !auto[1].on &&
-      auto[2].on,
+      auto[2].on &&
+      auto[2].svgHtml.includes("M6.6 9.4"),
     JSON.stringify(auto),
   );
   assert(
@@ -352,12 +354,13 @@ try {
   );
 
   const bfIcons = await ev(
-    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>({name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||''}));const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));return {gh,all};})()`,
+    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>({name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||''}));const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));return {tabHtml:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.innerHTML||'',gh,all};})()`,
   );
   const ghByName = Object.fromEntries(bfIcons.gh.map((x) => [x.name, x.html]));
   assert(
-    "backfill group/card icons use SF 16-grid 1.6 stroke; seek group is a magnifier",
-    bfIcons.all.length > 0 &&
+    "backfill group/card icons use SF 16-grid 1.6 stroke; seek group is a magnifier; tab uses magnet",
+    bfIcons.tabHtml.includes("M6.3 4.5v6.6") &&
+      bfIcons.all.length > 0 &&
       bfIcons.all.every(
         (x) => x.vb === "0 0 16 16" && x.sw === "1.6" && x.cap === "round" && x.join === "round",
       ) &&
@@ -408,15 +411,28 @@ try {
     JSON.stringify(cardBadges?.s4Foot),
   );
   const pushJudgeCards = await ev(
-    `(()=>{const foot=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-tile-foot')?.querySelectorAll('button')||[])].map(b=>({text:b.textContent.trim(),title:b.title}));return {s2:foot('s2'),s3:foot('s3'),s3err:document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-err')?.textContent||''};})()`,
+    `(()=>{const foot=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-tile-foot')?.querySelectorAll('button')||[])].map(b=>({text:b.textContent.trim(),title:b.title}));const badges=k=>[...(document.querySelector('.sb-tile[data-bf-key="bf:sub:'+k+'"] .sb-score')?.querySelectorAll('.sb-badge')||[])].map(b=>b.textContent.trim());const s5=document.querySelector('.sb-tile[data-bf-key="bf:sub:s5"]');return {s2:foot('s2'),s3:foot('s3'),s3err:document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-err')?.textContent||'',s3Badges:badges('s3'),s3Best:!!document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-best'),s4Badges:badges('s4'),s5Badges:badges('s5'),s5Foot:foot('s5')};})()`,
   );
   assert(
-    "push / judge cards have no retry button",
+    "push / judge cards have no retry; judge card offers 搜索 instead of 确认",
     pushJudgeCards.s2.length === 2 &&
       pushJudgeCards.s3.length === 2 &&
       pushJudgeCards.s2.every((b) => b.title !== "重试" && !b.text.includes("重试")) &&
       pushJudgeCards.s3.every((b) => b.title !== "重试" && !b.text.includes("重试")) &&
-      pushJudgeCards.s3.some((b) => b.title === "删除"),
+      pushJudgeCards.s3.some((b) => b.title === "删除") &&
+      pushJudgeCards.s3.some((b) => b.title === "搜索" || b.text.includes("搜索")) &&
+      !pushJudgeCards.s3.some((b) => b.title === "确认" || b.text.includes("确认")),
+    JSON.stringify(pushJudgeCards),
+  );
+  assert(
+    "judge card hides zero pass badge, starts with candidate count, no best block; capture badge dedupe",
+    pushJudgeCards.s3Badges.length > 0 &&
+      pushJudgeCards.s3Badges[0] === "1" &&
+      !pushJudgeCards.s3Badges.some((t) => t.includes("通过筛选")) &&
+      !pushJudgeCards.s3Best &&
+      pushJudgeCards.s4Badges.includes("待自动搜索") &&
+      pushJudgeCards.s5Badges.includes("第2次") &&
+      !pushJudgeCards.s5Badges.some((t) => t.includes("待手动搜索") || t.includes("待自动搜索")),
     JSON.stringify(pushJudgeCards),
   );
   assert(
@@ -623,7 +639,7 @@ try {
   // 多选模式下点卡片不打开弹窗
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await waitFor(
-    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 4`),
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 5`),
     6000,
   );
   await ev(
@@ -647,15 +663,17 @@ try {
   );
   await sleep(200);
   const judgeModal = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');return {pick:!!d.querySelector('.sb-pick-name'),pf:!!d.querySelector('.sb-pick--pf'),bestCand:!!d.querySelector('.sb-cand.is-best'),cands:d.querySelectorAll('.sb-cand').length,title:d.querySelector('.sb-modal-title')?.textContent||''};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const first=d.querySelector('.sb-modal-body > .sb-group');return {pick:!!d.querySelector('.sb-pick-name'),pf:!!d.querySelector('.sb-pick--pf'),bestCand:!!d.querySelector('.sb-cand.is-best'),cands:d.querySelectorAll('.sb-cand').length,title:d.querySelector('.sb-modal-title')?.textContent||'',firstG:first?.querySelector('.sb-gh-name')?.textContent||'',firstPad:first?parseFloat(getComputedStyle(first).paddingTop):0};})()`,
   );
   assert(
-    "low_confidence judge modal hides best pick and best highlight",
+    "low_confidence judge modal hides best pick and best highlight; first group clears the modal header divider",
     !judgeModal.pick &&
       !judgeModal.pf &&
       !judgeModal.bestCand &&
       judgeModal.cands >= 1 &&
-      judgeModal.title.includes("Scene Three"),
+      judgeModal.title.includes("Scene Three") &&
+      judgeModal.firstG.includes("缺清单") &&
+      judgeModal.firstPad >= 10,
     JSON.stringify(judgeModal),
   );
   await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
@@ -705,7 +723,7 @@ try {
   // 3) 订阅页多选：按钮简写 推送 / 搜索 / 删除
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await waitFor(
-    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 4`),
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 5`),
     6000,
   );
   await ev(
@@ -1013,6 +1031,52 @@ try {
     dl.conn.includes("qBittorrent 连接失败：地址未填写") && !dl.conn.includes("URL is empty"),
     JSON.stringify(dl.conn),
   );
+
+  // 5a) 待关联：组图标/状态胶囊用 link 图标；卡片和弹窗都有手动「关联」按钮
+  const dlAwait = await ev(
+    `(()=>{const g=[...document.querySelectorAll('.ssd-bf .sb-group')].find(x=>x.querySelector('.sb-gh-name')?.textContent.includes('待关联'));const card=[...(g?.querySelectorAll('.sb-tile')||[])].find(t=>t.textContent.includes('ABC-003'));const pill=card?.querySelector('.sb-pill svg')?.innerHTML||'';const btns=[...(card?.querySelectorAll('.sb-tile-foot button')||[])].map(b=>({text:b.textContent.trim(),title:b.title,ico:!!b.querySelector('.sb-ico svg')}));return {ghHtml:g?.querySelector('.sb-gh .sb-ico svg')?.innerHTML||'',pill,btns};})()`,
+  );
+  assert(
+    "awaiting group/status use link icon and card has manual link button",
+    dlAwait.ghHtml.includes("M6.6 9.4") &&
+      dlAwait.pill.includes("M6.6 9.4") &&
+      dlAwait.btns.some((b) => b.text === "关联" && b.ico),
+    JSON.stringify(dlAwait),
+  );
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf .sb-tile')].find(t=>t.textContent.includes('ABC-003'))?.querySelector('.sb-tile-body')?.click()`,
+  );
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl .sb-dl-state')`),
+    6000,
+  );
+  await sleep(150);
+  const dlAwaitModal = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-download-dialog');const btns=[...d.querySelectorAll('.sb-dl-foot .sb-btn')].map(b=>b.textContent.trim());return {code:d.querySelector('.sb-modal-code')?.textContent||'',btns};})()`,
+  );
+  assert(
+    "awaiting download modal offers manual link button",
+    dlAwaitModal.code.includes("ABC-003") &&
+      dlAwaitModal.btns.includes("关联") &&
+      dlAwaitModal.btns.includes("打开场景"),
+    JSON.stringify(dlAwaitModal),
+  );
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-download-dialog .sb-dl-foot .sb-btn')].find(b=>b.textContent.trim()==='关联')?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_import').length === 1`),
+    8000,
+  );
+  const dlAwaitOp = await ev(`window.__bfOps.find(x=>x.mode==='backfill_import')?.a||null`);
+  assert(
+    "manual link sends backfill_import with sceneId only",
+    dlAwaitOp && dlAwaitOp.sceneId === "s3" && !Array.isArray(dlAwaitOp.ids),
+    JSON.stringify(dlAwaitOp),
+  );
+  await sleep(350);
+  await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
 
   // 5b) 下载卡片点击 → 下载详情弹窗
   await ev(

@@ -149,6 +149,12 @@
   padding-top: 12px;
 }
 
+/* 弹窗正文第一个分组（如待判断没有最佳选择时直接以「缺清单（磁力）」开头）不要贴住头部间隔条 */
+.ssd-bf .sb-modal-body > .sb-group:first-child,
+.ssd-bf .sb-modal-body > .sb-pick + .sb-group {
+  padding-top: 12px;
+}
+
 .ssd-bf .sb-gh {
   display: flex;
   align-items: center;

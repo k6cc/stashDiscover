@@ -117,12 +117,9 @@ export function pushBackfill(
   return runPluginOp({ mode: "backfill_push", sceneId, index, fileIndex });
 }
 
-export function confirmBackfill(
-  sceneId: string,
-  index = 0,
-  fileIndex = "",
-): Promise<Record<string, unknown>> {
-  return runPluginOp({ mode: "backfill_confirm", sceneId, index, fileIndex });
+/** 下载页待关联对象：手动关联单个场景入库（后端 _import_one） */
+export function importBackfillScene(sceneId: string): Promise<Record<string, unknown>> {
+  return runPluginOp({ mode: "backfill_import", sceneId });
 }
 
 export interface BackfillPrefetchJob {

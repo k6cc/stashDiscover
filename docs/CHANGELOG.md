@@ -675,6 +675,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零五轮：补档待判断动作/徽章、待关联手动关联与间距图标细节
+
+- **详情弹窗首组间距**：`.ssd-bf .sb-modal-body > .sb-group:first-child` 与 `.sb-pick + .sb-group` 补 12px 顶部内边距，修复待判断（`low_confidence`）无最佳选择时首个「缺清单（磁力）」分组贴住弹窗头部间隔条的问题。
+- **待搜索徽章去重**：`pendingBadges` 中「待自动搜索 / 待手动搜索」仅在 `attempts === 0` 时显示；已搜过（`attempts > 0`）只显示「第 N 次」，不再同时出现待搜索徽章。
+- **待判断动作对齐原版**：原版 SF 待判断卡片（`pendingCard`）没有「确认」按钮（只有立即搜索 / 搁置）；集成版 `subCard` / `subRow` 将「确认」改为「搜索」（复用 `startBackfillSearch` 与搜索中状态），删除仅等同 push 的 `confirmBackfill` API 封装（`backfill_confirm` 不再被前端调用）。
+- **待判断徽章口径**：待判断卡片与列表行改走 `pendingBadges`（首位「搜到 N 个候选」，`通过筛选` 为 0 时隐藏）；`verdictBadges` 同样仅在 `pass > 0` 时给出通过筛选徽章；待判断 / 待搜索不再取 `bestCandidate`，卡片不渲染绿色「最佳候选」块，封面回归状态 pill。
+- **图标对齐**：`BF_ICONS` 新增 16 网格 `link` 图标；`SMETA.downloaded`、下载页 `awaiting` 分组头、`dlStatePill` awaiting、订阅页工具栏「自动入库」统一改用 `link`；一级 tab「补档」`ICONS.backfill` 改为原版 SF 磁力（magnet，24 网格）。
+- **待关联手动关联**：`api/backfill.ts` 新增 `importBackfillScene(sceneId)`（`backfill_import` + `sceneId`，对应后端 `do_import` → `_import_one`）；待关联卡片（主按钮「关联」）、列表行（图标按钮）、下载详情弹窗（脚部主按钮）均补手动关联入口，存在 `importError` 时显示「重试关联」+ refresh 图标，已关联行不显示。
+- **验证**：`verify-backfill-ui.mjs` 新增 s5（captured / attempts=2）与断言：待判断弹窗首选分组顶部 12px 间距、待搜索 attempts>0 只显示第 2 次且无待手动/自动徽章、待判断卡无确认且为搜索、待判断徽章首枚候选数且无 0 通过筛选 / 无最佳块、tab 补档与自动入库/待关联组/状态 link 图标、待关联卡与弹窗「关联」按钮点击发送 `backfill_import {sceneId:"s3"}`。typecheck / format / 382 前端单测 / 102 Python 单测 / build / 部署 / 全量 verify 全通过；未改版本号、未 push。施工清单 `docs/dev/105-backfill-judge-links.md`（收尾删除）。
+
 ### 第一百零四轮：补档删除二次确认、错误汉化、待判断/待推送清理与搜索进度条
 
 - **详情删除二次确认态**：`openSceneDetail` 维护 `deleteArmed` / 自动复位定时器（4s）与 `showBfModal.onClose` 清理；详情弹窗「删除」首次点击只切到红色确认态（文案「确认删除」、`is-warn is-armed` 实底提示、title 再点一次确认），再次点击才走 `backfill_delete` 并关闭弹窗；不再弹 `confirmDialog`。`fillSceneDetail` 收到 `deleteUi`，渲染期间重绘保留确认态。
