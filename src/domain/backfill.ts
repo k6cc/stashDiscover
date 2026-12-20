@@ -219,6 +219,45 @@ export function verdictCounts(scene: BackfillScene): {
   return out;
 }
 
+export interface SubsCandidateFilterOptions {
+  indexers: string[];
+  resolutions: string[];
+}
+
+/** 订阅页「待推送」组最佳候选里真实出现过的索引器 / 分辨率（原版 pending 筛选同口径） */
+export function subsCandidateFilterOptions(
+  scenes: readonly BackfillScene[],
+): SubsCandidateFilterOptions {
+  const indexers = new Set<string>();
+  const resolutions = new Set<string>();
+  for (const scene of groupSubscriptions(scenes).push) {
+    const candidate = bestCandidate(scene)?.candidate;
+    if (candidate?.indexer) indexers.add(candidate.indexer);
+    if (candidate?.resolution) resolutions.add(candidate.resolution);
+  }
+  return {
+    indexers: [...indexers].sort(),
+    resolutions: [...resolutions].sort(),
+  };
+}
+
+/** 订阅页工具栏视图筛选：只作用于待推送组，按最佳候选的索引器 / 分辨率过滤 */
+export function filterPushScenes(
+  scenes: readonly BackfillScene[],
+  indexer: string,
+  resolution: string,
+): BackfillScene[] {
+  if (indexer === "" && resolution === "") return scenes.slice();
+  return scenes.filter((scene) => {
+    const candidate = bestCandidate(scene)?.candidate;
+    if (!candidate) return false;
+    return (
+      (indexer === "" || (candidate.indexer ?? "") === indexer) &&
+      (resolution === "" || (candidate.resolution ?? "") === resolution)
+    );
+  });
+}
+
 /** 最佳候选：与 SB 同口径（pass + pending，按分数、做种倒序） */
 export function bestCandidate(
   scene: BackfillScene,

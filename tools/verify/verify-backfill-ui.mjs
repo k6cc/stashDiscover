@@ -143,6 +143,14 @@ const mockScript = `(() => {
       if (mode === "backfill_list") return reply({ ok: true, scenes, subs: {}, control });
       if (mode === "backfill_progress") return reply(progressResult());
       if (mode === "backfill_history") return reply(history);
+      if (mode === "backfill_history_delete") {
+        window.__bfOps.push({ mode, a });
+        const it = a?.item || {};
+        const idx = history.items.findIndex((x) => x.kind === it.kind && x.at === it.at && (x.sceneId || "") === (it.sceneId || "") && (x.code || "") === (it.code || ""));
+        if (idx >= 0) history.items.splice(idx, 1);
+        history.total = history.items.length;
+        return reply({ ok: true, removed: idx >= 0 ? 1 : 0 });
+      }
       if (mode === "backfill_control") return reply({ control, daemon: { alive: false, ago: -1, lastAction: "" }, gate: { used: 0, limit: 0, open: true }, search: { hour: 0 } });
       if (mode === "backfill_worker") return reply({ ok: true, daemon: { alive: false, ago: -1, lastAction: "" }, note: "" });
       if (mode === "backfill_settings") return reply({ ok: true, settings: { whisper: "", whisparrProfile: "", pushTags: "", pushCategory: "SceneBackfill", pushTagsOn: false }, fields: [] });
@@ -731,6 +739,29 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       titleHover !== titleBefore.color,
     JSON.stringify({ bodyClickOpened, titleBefore, titleHover }),
   );
+  await ev(
+    `document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"]')?.scrollIntoView({block:'center'})`,
+  );
+  await sleep(220);
+  await hover('.sb-tile[data-bf-key="bf:sub:s3"] .sb-tile-body');
+  const coverHover = await ev(
+    `(()=>{const t=document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"]');const pill=t?.querySelector('.sb-shot .sb-pill');const code=t?.querySelector('.sb-shot-code');const op=(e)=>e?getComputedStyle(e).opacity:'';return {pill:op(pill),code:op(code),hover:matchMedia('(hover: hover)').matches};})()`,
+  );
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+  await sleep(260);
+  await ev(`window.scrollTo(0,0)`);
+  const coverIdle = await ev(
+    `(()=>{const t=document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"]');return {pill:getComputedStyle(t.querySelector('.sb-shot .sb-pill')).opacity,code:getComputedStyle(t.querySelector('.sb-shot-code')).opacity};})()`,
+  );
+  assert(
+    "hovering a card fades cover badges/code while leaving them visible at rest",
+    coverHover.hover &&
+      coverHover.pill === "0" &&
+      coverHover.code === "0" &&
+      coverIdle.pill === "1" &&
+      coverIdle.code === "1",
+    JSON.stringify({ coverHover, coverIdle }),
+  );
   await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-title')?.click()`);
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail .sb-pick')`),
@@ -1026,11 +1057,155 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
 
+  // 2g) 订阅页工具栏：索引器 / 分辨率下拉筛选只作用于待推送组
+  const bfFiltersInit = await ev(
+    `(()=>{const sels=[...document.querySelectorAll('.ssd-dp-toolbar .ssd-dp-bffilter')];return {count:sels.length,hidden:sels.map(s=>s.hidden),opts:sels.map(s=>[...s.options].map(o=>o.textContent)),vals:sels.map(s=>s.value),titles:sels.map(s=>s.title)};})()`,
+  );
+  assert(
+    "subscription toolbar shows indexer and resolution filters with options from matched best candidates",
+    bfFiltersInit.count === 2 &&
+      bfFiltersInit.hidden.every((h) => !h) &&
+      bfFiltersInit.opts[0].join(",") === "全部索引器,Indexer A" &&
+      bfFiltersInit.opts[1].join(",") === "全部分辨率,1080p" &&
+      bfFiltersInit.vals.every((v) => v === ""),
+    JSON.stringify(bfFiltersInit),
+  );
+  await ev(
+    `(()=>{const s=document.querySelector('.ssd-dp-bffilter--idx');s.value='Indexer A';s.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 4`), 6000);
+  const bfIdxFiltered = await ev(
+    `(()=>{const groups=[...document.querySelectorAll('.ssd-bf .sb-group')].map(g=>({name:g.querySelector('.sb-gh-name')?.textContent||'',n:g.querySelectorAll('.sb-tile').length}));return {groups,vals:[...document.querySelectorAll('.ssd-dp-bffilter')].map(s=>s.value),s1:!!document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"]'),s2:!!document.querySelector('.sb-tile[data-bf-key="bf:sub:s2"]')};})()`,
+  );
+  assert(
+    "indexer filter narrows only the push group and keeps other groups intact",
+    bfIdxFiltered.s1 &&
+      !bfIdxFiltered.s2 &&
+      bfIdxFiltered.groups.find((g) => g.name.includes("待推送"))?.n === 1 &&
+      bfIdxFiltered.groups.find((g) => g.name.includes("待判断"))?.n === 1 &&
+      bfIdxFiltered.groups.find((g) => g.name.includes("待搜索"))?.n === 2 &&
+      bfIdxFiltered.vals[0] === "Indexer A",
+    JSON.stringify(bfIdxFiltered),
+  );
+  await ev(
+    `(()=>{const s=document.querySelector('.ssd-dp-bffilter--res');s.value='1080p';s.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+  );
+  await sleep(220);
+  const bfBothFilters = await ev(
+    `({tiles:document.querySelectorAll('.ssd-bf .sb-tile').length,s1:!!document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"]'),s2:!!document.querySelector('.sb-tile[data-bf-key="bf:sub:s2"]'),vals:[...document.querySelectorAll('.ssd-dp-bffilter')].map(s=>s.value)})`,
+  );
+  assert(
+    "resolution filter combines with indexer on push candidates",
+    bfBothFilters.tiles === 4 &&
+      bfBothFilters.s1 &&
+      !bfBothFilters.s2 &&
+      bfBothFilters.vals.join("|") === "Indexer A|1080p",
+    JSON.stringify(bfBothFilters),
+  );
+  await ev(
+    `(()=>{const a=document.querySelector('.ssd-dp-bffilter--idx');a.value='';a.dispatchEvent(new Event('change',{bubbles:true}));const b=document.querySelector('.ssd-dp-bffilter--res');b.value='';b.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 5`), 6000);
+
+  // 2h) iPad mini 宽度（768）多选工具栏：保留视图切换，左侧搜索+多选条在剩余区域居中且不重叠
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 768,
+    height: 1024,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(380);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 5`),
+    6000,
+  );
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s1"] .sb-selcheck')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact').length === 2`),
+    6000,
+  );
+  await sleep(180);
+  const ipadSel = await ev(
+    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const vt=document.querySelector('.ssd-dp-viewtoggle');const acts=[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')];const del=acts.find(b=>b.textContent.trim()==='删除');const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb),vr=r(vt),dr=r(del);const leftCenter=(tr.left+10+tr.right-90)/2;const groupCenter=(sr.left+br.right)/2;return {viewDisp:getComputedStyle(vt).display,viewW:Math.round(vr.width),delRight:Math.round(dr.right),viewLeft:Math.round(vr.left),gap:Math.round(vr.left-dr.right),overlap:dr.right>vr.left-2,insideLeft:br.right<=vr.left-8,groupCenterDelta:Math.round(Math.abs(groupCenter-leftCenter)),overflow:document.documentElement.scrollWidth-innerWidth,padRight:getComputedStyle(tb).paddingRight};})()`,
+  );
+  assert(
+    "iPad mini selection toolbar keeps view toggle, avoids overlap, and centers controls in the left region",
+    ipadSel.viewDisp !== "none" &&
+      ipadSel.viewW > 0 &&
+      !ipadSel.overlap &&
+      ipadSel.gap >= 6 &&
+      ipadSel.insideLeft &&
+      ipadSel.groupCenterDelta <= 4 &&
+      ipadSel.overflow <= 0 &&
+      ipadSel.padRight === "90px",
+    JSON.stringify(ipadSel),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title*="退出多选"]')?.click()`);
+  await waitFor(() => ev(`document.querySelector('.ssd-dp-selbar')?.hidden === true`), 6000);
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(350);
+
   // 3) 订阅页多选：按钮简写 推送 / 搜索 / 删除
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await waitFor(
     () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 5`),
     6000,
+  );
+  const selEmpty = await ev(
+    `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')];const all=document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title="全选本组"]');return {acts:acts.map(b=>({t:b.textContent.trim(),d:b.disabled})),allTitle:all?.title||'',allDisabled:!!all?.disabled,selCount:document.querySelector('.ssd-dp-selcount')?.textContent||''};})()`,
+  );
+  assert(
+    "subscription selection keeps Delete visible but disabled with no selection; select-all targets first group",
+    selEmpty.acts.length === 1 &&
+      selEmpty.acts[0].t === "删除" &&
+      selEmpty.acts[0].d === true &&
+      selEmpty.allTitle === "全选本组" &&
+      !selEmpty.allDisabled &&
+      selEmpty.selCount.includes("已选") &&
+      selEmpty.selCount.includes("0"),
+    JSON.stringify(selEmpty),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title="全选本组"]')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 2`),
+    6000,
+  );
+  const selFirstGroup = await ev(
+    `(()=>({keys:[...document.querySelectorAll('.ssd-bf .sb-tile.is-selected')].map(t=>t.dataset.bfKey),title:document.querySelector('.ssd-dp-selbar .ssd-dp-selicon')?.title||'',allTitle:[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].map(b=>b.title),acts:[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>({t:b.textContent.trim(),d:b.disabled}))}))()`,
+  );
+  assert(
+    "select-all selects only the first non-empty group (push), then offers deselect",
+    selFirstGroup.keys.length === 2 &&
+      selFirstGroup.keys.includes("bf:sub:s1") &&
+      selFirstGroup.keys.includes("bf:sub:s2") &&
+      selFirstGroup.allTitle.includes("取消全选") &&
+      selFirstGroup.acts.some((b) => b.t === "推送" && !b.d) &&
+      selFirstGroup.acts.some((b) => b.t === "删除" && !b.d),
+    JSON.stringify(selFirstGroup),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title="取消全选"]')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 0`),
+    6000,
+  );
+  const selCleared = await ev(
+    `(()=>{const all=document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title="全选本组"]');return {allTitle:all?.title||'',del:[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>({t:b.textContent.trim(),d:b.disabled}))};})()`,
+  );
+  assert(
+    "second select-all click clears selection and restores disabled Delete",
+    selCleared.allTitle === "全选本组" &&
+      selCleared.del.length === 1 &&
+      selCleared.del[0].t === "删除" &&
+      selCleared.del[0].d === true,
+    JSON.stringify(selCleared),
   );
   await ev(
     `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s1"] .sb-selcheck').click()`,
@@ -1373,11 +1548,38 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     `(()=>{const d=document.querySelector('.ssd-bf-download-dialog');const btns=[...d.querySelectorAll('.sb-dl-foot .sb-btn')].map(b=>b.textContent.trim());return {code:d.querySelector('.sb-modal-code')?.textContent||'',btns};})()`,
   );
   assert(
-    "awaiting download modal offers manual link button",
+    "awaiting download modal offers manual link and delete buttons",
     dlAwaitModal.code.includes("ABC-003") &&
       dlAwaitModal.btns.includes("关联") &&
+      dlAwaitModal.btns.includes("删除") &&
       dlAwaitModal.btns.includes("打开场景"),
     JSON.stringify(dlAwaitModal),
+  );
+  // 等待关联下载弹窗：点「删除」弹出确认框，取消不删除，弹窗保留
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-download-dialog .sb-dl-foot .sb-btn')].find(b=>b.textContent.trim()==='删除')?.click()`,
+  );
+  const dlAwaitDelConfirm = await waitFor(
+    () =>
+      ev(
+        `(()=>{const c=document.querySelector('.ssd-bf-confirm');return c&&c.textContent.includes('删除并移除种子')?c.textContent:'';})()`,
+      ),
+    3000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf-confirm .sb-btn')].find(b=>b.textContent.trim()==='取消')?.click()`,
+  );
+  await sleep(160);
+  const dlAwaitAfterCancel = await ev(
+    `({ops:window.__bfOps.filter(x=>x.mode==='backfill_delete').length,modal:!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl')})`,
+  );
+  assert(
+    "awaiting download modal delete asks confirmation and cancel keeps modal",
+    typeof dlAwaitDelConfirm === "string" &&
+      dlAwaitDelConfirm.includes("删除并移除种子") &&
+      dlAwaitAfterCancel.ops === 0 &&
+      dlAwaitAfterCancel.modal,
+    JSON.stringify({ dlAwaitDelConfirm, dlAwaitAfterCancel }),
   );
   await ev(
     `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-download-dialog .sb-dl-foot .sb-btn')].find(b=>b.textContent.trim()==='关联')?.click()`,
@@ -1540,41 +1742,45 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(200);
   const histModal = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-download-dialog .sb-modal--history');const link=d.querySelector('.sb-dl-foot a');return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',href:link?link.getAttribute('href'):'',badge:d.querySelector('.sb-dl-nums')?.textContent||''};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-download-dialog .sb-modal--history');const link=d.querySelector('.sb-dl-foot a');return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',href:link?link.getAttribute('href'):'',badge:d.querySelector('.sb-dl-nums')?.textContent||'',btns:[...d.querySelectorAll('.sb-dl-foot .sb-btn')].map(b=>b.textContent.trim())};})()`,
   );
   assert(
-    "clicking history card opens SB history modal with scene link",
+    "clicking history card opens SB history modal with scene link and delete-record button",
     histModal.code.includes("ABC-003") &&
       histModal.title.includes("Scene Three") &&
       histModal.href === "/scenes/s3" &&
-      histModal.badge !== "",
+      histModal.badge !== "" &&
+      histModal.btns.includes("删除记录"),
     JSON.stringify(histModal),
   );
   await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
 
-  // 记录列表：有/无动作按钮的行走同一动作列宽，状态与徽章列不因空动作列右移
+  // 记录列表：每行都有删除记录动作（有/无其他动作），共用同一动作列宽，状态与徽章列不因动作数不同右移
   await ev(
     `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
   );
   await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-row--hist').length >= 2`), 6000);
   await sleep(250);
   const histList = await ev(
-    `(()=>{const rows=[...document.querySelectorAll('.ssd-bf .sb-row--hist')];return rows.map(r=>{const o=r.querySelector('.sb-row-others')?.getBoundingClientRect();const s=r.querySelector('.sb-row-state')?.getBoundingClientRect();const a=r.querySelector('.sb-row-act');const first=a?.firstElementChild;const t=r.querySelector('.sb-row-title');return {title:t?.textContent||'',acts:a?.children.length||0,othersLeft:o?Math.round(o.left):0,stateLeft:s?Math.round(s.left):0,stateColor:r.querySelector('.sb-row-state .sb-pill.is-h-gr')?getComputedStyle(r.querySelector('.sb-row-state .sb-pill.is-h-gr')).color:'',actTag:first?.tagName||'',actTitle:first?.getAttribute('title')||'',actIcon:first?.classList.contains('sb-icb')&&!!first.querySelector('.sb-ico svg')||false,titleTrigger:t?.classList.contains('is-open-trigger')||false,mainTrigger:r.querySelector('.sb-row-main')?.classList.contains('is-open-trigger')||false};});})()`,
+    `(()=>{const rows=[...document.querySelectorAll('.ssd-bf .sb-row--hist')];return rows.map(r=>{const o=r.querySelector('.sb-row-others')?.getBoundingClientRect();const s=r.querySelector('.sb-row-state')?.getBoundingClientRect();const a=r.querySelector('.sb-row-act');const first=a?.firstElementChild;const actEls=[...(a?.children||[])];const t=r.querySelector('.sb-row-title');return {title:t?.textContent||'',acts:a?.children.length||0,othersLeft:o?Math.round(o.left):0,stateLeft:s?Math.round(s.left):0,stateColor:r.querySelector('.sb-row-state .sb-pill.is-h-gr')?getComputedStyle(r.querySelector('.sb-row-state .sb-pill.is-h-gr')).color:'',actTag:first?.tagName||'',actTitle:first?.getAttribute('title')||'',actIcon:first?.classList.contains('sb-icb')&&!!first.querySelector('.sb-ico svg')||false,del:actEls.some(b=>b.getAttribute('title')==='删除记录'&&b.classList.contains('sb-icb')&&!!b.querySelector('.sb-ico svg')),titleTrigger:t?.classList.contains('is-open-trigger')||false,mainTrigger:r.querySelector('.sb-row-main')?.classList.contains('is-open-trigger')||false};});})()`,
   );
   assert(
-    "history list rows with and without action buttons keep badge/state columns aligned; actions are icon-only; green matches grid",
+    "history list rows expose delete-record action and keep badge/state columns aligned; actions are icon-only; green matches grid",
     histList.length >= 2 &&
-      histList.some((r) => r.acts === 0) &&
-      histList.some((r) => r.acts > 0) &&
+      histList.every((r) => r.del) &&
+      histList.some((r) => r.acts === 1) &&
+      histList.some((r) => r.acts >= 2) &&
       Math.max(...histList.map((r) => r.othersLeft)) -
         Math.min(...histList.map((r) => r.othersLeft)) <=
         1 &&
       Math.max(...histList.map((r) => r.stateLeft)) -
         Math.min(...histList.map((r) => r.stateLeft)) <=
         1 &&
-      histList.some((r) => r.actTag === "A" && r.actTitle === "打开场景" && r.actIcon) &&
-      histList.every((r) => r.acts === 0 || (r.actIcon && r.actTitle !== "")) &&
+      histList.some(
+        (r) => r.acts >= 2 && r.actTag === "A" && r.actTitle === "打开场景" && r.actIcon,
+      ) &&
+      histList.every((r) => r.actIcon && r.actTitle !== "") &&
       histList.every((r) => r.stateColor === "" || r.stateColor === histGridGreen.cover) &&
       histList.every((r) => r.titleTrigger && !r.mainTrigger),
     JSON.stringify(histList),
@@ -1727,7 +1933,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify(narrow),
   );
 
-  // 窄屏补档详情 / 下载 / 记录弹窗：统一 8px 近边留白 + 高度随内容/居中；详情关闭钮盖封面
+  // 窄屏补档详情 / 下载 / 记录弹窗：统一 8px 近边留白 + 高度随内容/居中；详情关闭钮贴窗口右上角
   await send("Emulation.setDeviceMetricsOverride", {
     width: 375,
     height: 667,
@@ -1755,6 +1961,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       closeBorderW:getComputedStyle(close).borderTopWidth,
       closeBorderColor:getComputedStyle(close).borderTopColor,
       overCover:cr.left>=cvr.left-1&&cr.right<=cvr.right+1&&cr.top>=cvr.top-1&&cr.bottom<=cvr.bottom+1,
+      nearWindowCorner:Math.abs(cr.top-(r.top+6))<=1&&Math.abs(cr.right-(r.right-6))<=1,
       closeRect:{l:Math.round(cr.left),t:Math.round(cr.top),r:Math.round(cr.right),b:Math.round(cr.bottom)},
       coverRect:{l:Math.round(cvr.left),t:Math.round(cvr.top),r:Math.round(cvr.right),b:Math.round(cvr.bottom)},
       bodyW:Math.round(br.width), bodyClientW:body.clientWidth, bodyScrollH:body.scrollHeight, bodyClientH:body.clientHeight,
@@ -1766,7 +1973,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     };
   })()`);
   assert(
-    "narrow detail modal uses full height with 8px edges, single outer scrollbar, and semi-transparent bordered 26px close over cover",
+    "narrow detail modal uses full height with 8px edges, single outer scrollbar, and semi-transparent bordered 26px close at window top-right",
     detailNarrow.left === 8 &&
       detailNarrow.right === 8 &&
       detailNarrow.top === 8 &&
@@ -1778,7 +1985,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       detailNarrow.closeBg === "rgba(0, 0, 0, 0.26)" &&
       detailNarrow.closeBorderW === "1px" &&
       detailNarrow.closeBorderColor !== "rgba(0, 0, 0, 0)" &&
-      detailNarrow.overCover &&
+      detailNarrow.nearWindowCorner &&
+      !detailNarrow.overCover &&
       detailNarrow.headPadRight === "14px" &&
       detailNarrow.bodyOverflowY === "auto" &&
       detailNarrow.bodyScrollbar === "none" &&
@@ -1878,7 +2086,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       histListNarrow.rows.every(
         (r) =>
           r.actsW > 0 &&
-          r.actsW <= 28 &&
+          r.actsW <= (r.actsCount === 1 ? 28 : 62) &&
           Math.abs(r.actsRight - r.contentRight) <= 1 &&
           r.mainRight < r.actsLeft &&
           r.actsLeft - r.mainRight >= 8 &&
@@ -1916,6 +2124,56 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       connNarrow.dot.h > 0 &&
       connNarrow.dotBg !== "rgba(0, 0, 0, 0)",
     JSON.stringify(connNarrow),
+  );
+
+  // 记录删除：卡片有删除记录按钮；弹窗删除走确认 → backfill_history_delete → 列表刷新减少 1 条
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('记录'))?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length >= 2`), 8000);
+  await sleep(250);
+  const histCardDel = await ev(
+    `(()=>{const t=document.querySelector('.ssd-bf .sb-tile');const b=[...t.querySelectorAll('.sb-tile-foot button')].find(x=>x.title==='删除记录');return {has:!!b,ico:!!b?.querySelector('.sb-ico svg'),cls:b?.className||''};})()`,
+  );
+  assert(
+    "history grid card exposes icon delete-record button",
+    histCardDel.has && histCardDel.ico && histCardDel.cls.includes("hv-warn"),
+    JSON.stringify(histCardDel),
+  );
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-title')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--history')`),
+    6000,
+  );
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-download-dialog .sb-dl-foot .sb-btn')].find(b=>b.textContent.trim()==='删除记录')?.click()`,
+  );
+  const histConfirm = await waitFor(
+    () =>
+      ev(
+        `(()=>{const c=document.querySelector('.ssd-bf-confirm');return c&&c.textContent.includes('只从「记录」里移除')?c.textContent:'';})()`,
+      ),
+    3000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf-confirm .sb-btn')].find(b=>b.textContent.trim()==='删除')?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_history_delete').length === 1`),
+    8000,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 1`), 8000);
+  const histDeleted = await ev(
+    `({op:window.__bfOps.find(x=>x.mode==='backfill_history_delete')?.a?.item||null,modal:!!document.querySelector('.ssd-bf-download-dialog'),tiles:document.querySelectorAll('.ssd-bf .sb-tile').length})`,
+  );
+  assert(
+    "history modal delete confirms and removes only that record",
+    typeof histConfirm === "string" &&
+      histConfirm.includes("删除这条记录") &&
+      histDeleted.op?.code === "ABC-003" &&
+      !histDeleted.modal &&
+      histDeleted.tiles === 1,
+    JSON.stringify({ histConfirm, histDeleted }),
   );
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));

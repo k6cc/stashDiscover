@@ -53,6 +53,11 @@ export interface ToolbarState {
   showSource?: boolean;
   /** 搜索框占位文案（补档页可覆盖） */
   searchPlaceholder?: string;
+  /** 补档订阅页「索引器 / 分辨率」视图筛选（空数组 = 不显示） */
+  bfIndexer?: string;
+  bfResolution?: string;
+  bfIndexerOptions?: string[];
+  bfResolutionOptions?: string[];
 }
 
 export interface ToolbarEvents {
@@ -64,6 +69,8 @@ export interface ToolbarEvents {
   onSource(host: string): void;
   onTags(rules: TagRules): void;
   onSelect(on: boolean): void;
+  onBfIndexer?(value: string): void;
+  onBfResolution?(value: string): void;
 }
 
 export interface ToolbarHandle {
@@ -148,6 +155,18 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   // ── 控件组 ──────────────────────────────────────────────────────────────
   const tools = el("div", "ssd-dp-tools");
 
+  const bfIndexer = document.createElement("select");
+  bfIndexer.className = "ssd-dp-bffilter ssd-dp-bffilter--idx";
+  bfIndexer.hidden = true;
+  bfIndexer.addEventListener("change", () => events.onBfIndexer?.(bfIndexer.value));
+  tools.appendChild(bfIndexer);
+
+  const bfResolution = document.createElement("select");
+  bfResolution.className = "ssd-dp-bffilter ssd-dp-bffilter--res";
+  bfResolution.hidden = true;
+  bfResolution.addEventListener("change", () => events.onBfResolution?.(bfResolution.value));
+  tools.appendChild(bfResolution);
+
   const sort = document.createElement("select");
   sort.title = tc("排序方式", "Sort by");
   sort.setAttribute("aria-label", tc("排序方式", "Sort by"));
@@ -217,6 +236,54 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
 
   let state: ToolbarState | null = null;
   let sourceSelect: HTMLSelectElement | null = null;
+  let bfIdxSig = "";
+  let bfResSig = "";
+
+  function syncBfSelect(
+    select: HTMLSelectElement,
+    options: readonly string[],
+    current: string,
+    allLabel: string,
+    sig: string,
+  ): string {
+    select.hidden = options.length === 0;
+    const nextSig = options.join("\u0001");
+    if (nextSig !== sig) {
+      select.replaceChildren();
+      const all = document.createElement("option");
+      all.value = "";
+      all.textContent = allLabel;
+      select.appendChild(all);
+      for (const value of options) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        select.appendChild(option);
+      }
+    }
+    select.title = allLabel;
+    select.setAttribute("aria-label", allLabel);
+    select.disabled = state?.selecting === true || options.length === 0;
+    select.value = options.includes(current) || current === "" ? current : "";
+    return nextSig;
+  }
+
+  function syncBfFilters(next: ToolbarState): void {
+    bfIdxSig = syncBfSelect(
+      bfIndexer,
+      next.bfIndexerOptions ?? [],
+      next.bfIndexer ?? "",
+      tc("全部索引器", "All indexers"),
+      bfIdxSig,
+    );
+    bfResSig = syncBfSelect(
+      bfResolution,
+      next.bfResolutionOptions ?? [],
+      next.bfResolution ?? "",
+      tc("全部分辨率", "All resolutions"),
+      bfResSig,
+    );
+  }
 
   function setOpen(open: boolean): void {
     bar.classList.toggle("is-open", open);
@@ -330,6 +397,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       sourceSelect.title = tc("数据源", "Source");
       sourceSelect.setAttribute("aria-label", tc("数据源", "Source"));
     }
+    if (state !== null) syncBfFilters(state);
     tagFilter.relabel();
   }
 
@@ -400,6 +468,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       tagFilter.el.hidden = !next.showTags;
       tagFilter.update({ rules: next.tags, options: next.tagOptions });
       if (sourceSelect !== null) sourceSelect.disabled = next.selecting;
+      syncBfFilters(next);
       // 进多选收起「更多」：否则窄屏一进来先看到半排置灰控件
       if (next.selecting) setOpen(false);
       syncSourceSelect();

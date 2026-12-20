@@ -302,6 +302,23 @@
   border-color: color-mix(in srgb, var(--bf-or) 45%, transparent);
 }
 
+/* 悬停卡片时淡出封面自绘徽章与角标，露出完整封面；仅真 hover 设备生效 */
+.ssd-bf .sb-shot .sb-pill,
+.ssd-bf .sb-shot .sb-shot-code,
+.ssd-bf .sb-shot .sb-shot-date,
+.ssd-bf .sb-shot .sb-shot-pct {
+  transition: opacity 0.12s ease;
+}
+
+@media (hover: hover) {
+  .ssd-bf .sb-tile:hover .sb-shot .sb-pill,
+  .ssd-bf .sb-tile:hover .sb-shot .sb-shot-code,
+  .ssd-bf .sb-tile:hover .sb-shot .sb-shot-date,
+  .ssd-bf .sb-tile:hover .sb-shot .sb-shot-pct {
+    opacity: 0;
+  }
+}
+
 .ssd-bf .sb-shot {
   position: relative;
   flex: 0 0 auto;
@@ -2958,6 +2975,14 @@
 
   .ssd-bf .sb-cards[data-csize="2"] {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 窄屏移动端详情弹窗：关闭钮挪到窗口/弹窗外框右上角，不再压封面角 */
+@media (max-width: 560px) {
+  .ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog > .ssd-modal-close {
+    top: 6px;
+    right: 6px;
   }
 }
 

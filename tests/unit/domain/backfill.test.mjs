@@ -5,6 +5,7 @@ import {
   downloadBucketOf,
   pendingCapsule,
   pickBackfillBadge,
+  filterPushScenes,
   filterHistory,
   filterProgressByQuery,
   filterScenesByQuery,
@@ -16,6 +17,7 @@ import {
   historyDateBucket,
   isAlreadySubscribed,
   subGroupOf,
+  subsCandidateFilterOptions,
   verdictCounts,
 } from "../../../src/domain/backfill";
 
@@ -43,6 +45,60 @@ describe("补档 · 订阅分组", () => {
     expect(out.push.map((s) => s.id)).toEqual(["1", "src:tpdb:x"]);
     expect(out.judge.map((s) => s.id)).toEqual(["2"]);
     expect(out.seek.map((s) => s.id)).toEqual(["3", "4"]);
+  });
+
+  it("筛选选项只取待推送组最佳候选的索引器与分辨率并排序", () => {
+    const scenes = [
+      {
+        id: "1",
+        status: "matched",
+        candidates: [
+          { title: "a", verdict: "pass", score: 90, indexer: "B", resolution: "2160p" },
+          { title: "b", verdict: "pass", score: 20, indexer: "A", resolution: "720p" },
+        ],
+      },
+      {
+        id: "2",
+        status: "matched",
+        candidates: [{ title: "c", verdict: "pass", score: 50, indexer: "A", resolution: "1080p" }],
+      },
+      {
+        id: "3",
+        status: "low_confidence",
+        candidates: [
+          { title: "d", verdict: "pending", score: 10, indexer: "C", resolution: "480p" },
+        ],
+      },
+    ];
+    expect(subsCandidateFilterOptions(scenes)).toEqual({
+      indexers: ["A", "B"],
+      resolutions: ["1080p", "2160p"],
+    });
+  });
+
+  it("filterPushScenes 只按最佳候选的索引器/分辨率过滤", () => {
+    const scenes = [
+      {
+        id: "1",
+        status: "matched",
+        candidates: [
+          { title: "a", verdict: "pass", score: 90, indexer: "B", resolution: "2160p" },
+          { title: "b", verdict: "pass", score: 20, indexer: "A", resolution: "720p" },
+        ],
+      },
+      {
+        id: "2",
+        status: "matched",
+        candidates: [
+          { title: "c", verdict: "pending", score: 50, indexer: "A", resolution: "1080p" },
+        ],
+      },
+      { id: "3", status: "matched", candidates: [{ title: "d", verdict: "fail", indexer: "A" }] },
+    ];
+    expect(filterPushScenes(scenes, "", "").map((s) => s.id)).toEqual(["1", "2", "3"]);
+    expect(filterPushScenes(scenes, "B", "").map((s) => s.id)).toEqual(["1"]);
+    expect(filterPushScenes(scenes, "A", "720p").map((s) => s.id)).toEqual([]);
+    expect(filterPushScenes(scenes, "", "1080p").map((s) => s.id)).toEqual(["2"]);
   });
 });
 

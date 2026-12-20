@@ -359,6 +359,23 @@ class BackfillStateTests(unittest.TestCase):
         self.assertEqual([r["at"] for r in out["items"]], [200, 100])
         self.assertEqual(out["total"], 2)
 
+    def test_history_delete_removes_only_matching_entry(self):
+        from backend.backfill import history, ops
+
+        one = {"kind": "linked", "at": 100, "sceneId": "s1", "code": "ABC-001"}
+        two = {"kind": "deleted", "at": 200, "sceneId": "s2", "code": "ABC-002"}
+        history.append_history(self.ctx, one)
+        history.append_history(self.ctx, two)
+        self.ctx.args["item"] = dict(one)
+        out = ops.do_history_delete(self.ctx)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["removed"], 1)
+        left = history.load_history(self.ctx)
+        self.assertEqual(left, [two])
+        self.ctx.args["item"] = dict(one)
+        with self.assertRaisesRegex(RuntimeError, "not found"):
+            ops.do_history_delete(self.ctx)
+
     def test_subscribe_a_type_scene_id(self):
         from backend.backfill import engine, ops
 

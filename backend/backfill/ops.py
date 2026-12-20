@@ -383,6 +383,18 @@ def do_history(ctx):
     return {"items": items, "total": len(items)}
 
 
+def do_history_delete(ctx):
+    raw = (ctx.args or {}).get("item", "")
+    if isinstance(raw, str):
+        raw = json.loads(raw) if raw.strip() else {}
+    if not isinstance(raw, dict) or not raw:
+        raise RuntimeError("history_delete: item is required")
+    removed = history.remove_history(ctx, raw)
+    if removed is None:
+        raise RuntimeError("history_delete: record not found")
+    return {"ok": True, "removed": 1}
+
+
 def do_confirm(ctx):
     # 「确认候选」= 按 push 语义推指定候选（索引缺省 0）
     return engine.do_push(ctx)
@@ -423,6 +435,7 @@ HANDLERS = {
     "retry": do_retry,
     "resubscribe": do_resubscribe,
     "history": do_history,
+    "history_delete": do_history_delete,
     "confirm": do_confirm,
 }
 

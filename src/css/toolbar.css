@@ -121,6 +121,14 @@
   border-color: var(--ssd-acc);
 }
 
+.ssd-dp-toolbar .ssd-dp-bffilter {
+  max-width: 132px;
+}
+
+.ssd-dp-toolbar .ssd-dp-bffilter[hidden] {
+  display: none;
+}
+
 .ssd-dp-viewtoggle {
   display: inline-flex;
   overflow: hidden;
@@ -346,14 +354,30 @@
   display: inline-flex;
 }
 
-/* 视图切换抽离文档流靠右挂：留在 flex 里会把操作组整体推偏 */
+/* 视图切换抽离文档流靠右挂：留在 flex 里会把操作组整体推偏。
+   右侧预留视图切换宽度，搜索 + 多选条在左侧剩余区域居中，避免 iPad mini 重叠。 */
 @media (min-width: 561px) {
+  .ssd-dp-toolbar.is-selecting {
+    padding-right: 90px;
+  }
+
   .ssd-dp-toolbar.is-selecting .ssd-dp-tools {
     position: absolute;
     right: 10px;
     top: 50%;
     transform: translateY(-50%);
     flex: 0 0 auto;
+  }
+}
+
+/* 空间仍不够时只隐藏视图模式两个按钮，其余元素恢复整行居中 */
+@media (min-width: 561px) and (max-width: 640px) {
+  .ssd-dp-toolbar.is-selecting {
+    padding-right: 10px;
+  }
+
+  .ssd-dp-toolbar.is-selecting:not(.is-open) .ssd-dp-tools {
+    display: none;
   }
 }
 

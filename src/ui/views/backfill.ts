@@ -8,6 +8,7 @@
  */
 import {
   deleteBackfill,
+  deleteBackfillHistory,
   fetchBackfillCapsule,
   fetchBackfillList,
   fetchBackfillPrefetchStatus,
@@ -30,6 +31,7 @@ import {
   downloadBucketOf,
   filterHistory,
   filterProgressByQuery,
+  filterPushScenes,
   filterScenesByQuery,
   formatSize,
   formatSpeed,
@@ -39,6 +41,7 @@ import {
   historyKeyOf,
   isAlreadySubscribed,
   sceneDisplayTitle,
+  subsCandidateFilterOptions,
   verdictCounts,
   type BackfillCandidate,
   type BackfillControl,
@@ -107,6 +110,8 @@ interface BfState {
   mode: ViewMode;
   csize: CardSize;
   query: string;
+  subsIndexer: string;
+  subsResolution: string;
   folded: Record<string, boolean>;
 }
 
@@ -130,6 +135,8 @@ const state: BfState = {
   mode: DEFAULT_MODE,
   csize: DEFAULT_CARD_SIZE,
   query: "",
+  subsIndexer: "",
+  subsResolution: "",
   folded: {},
 };
 
@@ -447,6 +454,35 @@ export function renderBackfillView(options: BackfillViewOptions = {}): HTMLEleme
   window.removeEventListener("visibilitychange", onVisibility);
   window.addEventListener("visibilitychange", onVisibility);
   return viewHost;
+}
+
+export interface BackfillToolbarFilters {
+  indexer: string;
+  resolution: string;
+  indexers: string[];
+  resolutions: string[];
+}
+
+/** 订阅页工具栏的索引器 / 分辨率筛选状态与候选项 */
+export function backfillToolbarFilters(): BackfillToolbarFilters {
+  if (state.tab !== "subs") {
+    return {
+      indexer: state.subsIndexer,
+      resolution: state.subsResolution,
+      indexers: [],
+      resolutions: [],
+    };
+  }
+  return {
+    indexer: state.subsIndexer,
+    resolution: state.subsResolution,
+    ...subsCandidateFilterOptions(state.scenes),
+  };
+}
+
+export function setBackfillSubFilter(kind: "indexer" | "resolution", value: string): void {
+  if (kind === "indexer") state.subsIndexer = value;
+  else state.subsResolution = value;
 }
 
 export function backfillCanSelect(): boolean {
@@ -1476,8 +1512,14 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
 
 function renderSubs(barHost: HTMLElement): HTMLElement {
   const wrap = el("div", "ssd-bf-panel");
+  const opts = subsCandidateFilterOptions(state.scenes);
+  if (state.subsIndexer && !opts.indexers.includes(state.subsIndexer)) state.subsIndexer = "";
+  if (state.subsResolution && !opts.resolutions.includes(state.subsResolution)) {
+    state.subsResolution = "";
+  }
   const filtered = filterScenesByQuery(state.scenes, state.query);
   const groups = groupSubscriptions(filtered);
+  groups.push = filterPushScenes(groups.push, state.subsIndexer, state.subsResolution);
   const total = groups.push.length + groups.judge.length + groups.seek.length;
   const auto = el("div", "sb-auto-flags");
   const isWsp = state.pipeline === "whisparr";
@@ -1510,7 +1552,7 @@ function renderSubs(barHost: HTMLElement): HTMLElement {
   if (total === 0) {
     const empty = el("div", "sb-empty");
     empty.textContent =
-      state.query.trim() !== ""
+      state.query.trim() !== "" || state.subsIndexer !== "" || state.subsResolution !== ""
         ? tc("没有匹配的条目", "No matching items")
         : tc("还没有订阅", "No subscriptions yet");
     wrap.appendChild(empty);
@@ -2487,6 +2529,15 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
         state.busy,
       ),
     );
+    foot.append(
+      iconTextBtn(
+        BF_ICONS.trash,
+        tc("删除", "Delete"),
+        "warn",
+        downloadDelete(row, () => activeModalClose?.()),
+        state.busy,
+      ),
+    );
   }
   if (live && bucket === "failed") {
     foot.append(
@@ -2615,6 +2666,15 @@ function fillHistoryDetail(box: HTMLElement, entry: BackfillHistoryEntry): void 
     again.title = dup ? tc("已在订阅中", "Already subscribed") : "";
     foot.appendChild(again);
   }
+  foot.appendChild(
+    iconTextBtn(
+      BF_ICONS.trash,
+      tc("删除记录", "Delete record"),
+      "warn",
+      historyDelete(entry, () => activeModalClose?.()),
+      state.busy,
+    ),
+  );
 
   box.replaceChildren(head, bodyWrap, foot);
 }
@@ -2780,7 +2840,7 @@ function dlBadgeList(
   return out;
 }
 
-function downloadDelete(row: BackfillProgressRow): () => void {
+function downloadDelete(row: BackfillProgressRow, onDone?: () => void): () => void {
   return () => {
     void confirmDialog(
       tc("删除并移除种子？", "Delete and remove torrent?"),
@@ -2790,7 +2850,9 @@ function downloadDelete(row: BackfillProgressRow): () => void {
       ),
       tc("删除", "Delete"),
     ).then((ok) => {
-      if (ok) void runAction(() => deleteBackfill([row.sceneId]), tc("已删除", "Deleted"));
+      if (!ok) return;
+      onDone?.();
+      void runAction(() => deleteBackfill([row.sceneId]), tc("已删除", "Deleted"));
     });
   };
 }
@@ -3087,6 +3149,23 @@ function historyBadges(entry: BackfillHistoryEntry): HTMLElement[] {
   return out;
 }
 
+function historyDelete(entry: BackfillHistoryEntry, onDone?: () => void): () => void {
+  return () => {
+    void confirmDialog(
+      tc("删除这条记录？", "Delete this record?"),
+      tc(
+        "只从「记录」里移除，不会删除场景、订阅或磁盘文件。",
+        "Removed from History only; scenes, subscriptions, and disk files are kept.",
+      ),
+      tc("删除", "Delete"),
+    ).then((ok) => {
+      if (!ok) return;
+      onDone?.();
+      void runAction(() => deleteBackfillHistory(entry), tc("记录已删除", "Record deleted"));
+    });
+  };
+}
+
 function historyActions(entry: BackfillHistoryEntry): Node[] {
   const actions: Node[] = [];
   if (entry.kind === "linked" && entry.sceneId) {
@@ -3111,6 +3190,9 @@ function historyActions(entry: BackfillHistoryEntry): Node[] {
     );
     actions.push(again);
   }
+  actions.push(
+    iconBtn(BF_ICONS.trash, tc("删除记录", "Delete record"), historyDelete(entry), "hv-warn"),
+  );
   return actions;
 }
 
@@ -3263,7 +3345,6 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
   const actions: BackfillSelectionAction[] = [];
   if (state.tab === "subs") {
     const ids = selectionKeysOf(keys, "bf:sub:");
-    if (ids.length === 0) return actions;
     const byId = new Map(state.scenes.map((scene) => [scene.id, scene]));
     const scenes = ids.map((id) => byId.get(id)).filter((s): s is BackfillScene => s !== undefined);
     const allMatched = scenes.length > 0 && scenes.every((scene) => scene.status === "matched");
@@ -3307,12 +3388,14 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
       label: tc("删除", "Delete"),
       icon: BF_ICONS.trash,
       variant: "danger",
-      disabled: state.busy,
-      run: () =>
-        runAction(
+      disabled: state.busy || ids.length === 0,
+      run: () => {
+        if (ids.length === 0) return Promise.resolve(false);
+        return runAction(
           () => deleteBackfill(ids),
           tc(`已删除 ${ids.length} 条`, `Deleted ${ids.length} item(s)`),
-        ),
+        );
+      },
     });
     return actions;
   }

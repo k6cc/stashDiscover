@@ -49,6 +49,35 @@ def save_history(ctx, items):
             time.sleep(0.05 * (attempt + 1))
 
 
+_IDENTITY_FIELDS = ("kind", "at", "host", "remoteId", "sceneId", "code")
+
+
+def _same_entry(left, right):
+    for field in _IDENTITY_FIELDS:
+        if field == "at":
+            try:
+                if int(left.get("at") or 0) != int(right.get("at") or 0):
+                    return False
+            except (TypeError, ValueError):
+                if str(left.get("at") or "") != str(right.get("at") or ""):
+                    return False
+            continue
+        if str(left.get(field) or "") != str(right.get(field) or ""):
+            return False
+    return True
+
+
+def remove_history(ctx, entry):
+    """Remove the first history entry matching the given identity fields."""
+    items = load_history(ctx)
+    for index, row in enumerate(items):
+        if _same_entry(row, entry):
+            removed = items.pop(index)
+            save_history(ctx, items)
+            return removed
+    return None
+
+
 def append_history(ctx, entry):
     """Append one terminal entry; keeps at most HISTORY_LIMIT rows."""
     items = load_history(ctx)

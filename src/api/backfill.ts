@@ -102,6 +102,12 @@ export function retryBackfill(id: string): Promise<{ ok?: boolean; status?: stri
   return runPluginOp({ mode: "backfill_retry", id });
 }
 
+export function deleteBackfillHistory(
+  entry: BackfillHistoryEntry,
+): Promise<{ ok?: boolean; removed?: number }> {
+  return runPluginOp({ mode: "backfill_history_delete", item: entry });
+}
+
 export function resubscribeBackfill(entry: BackfillHistoryEntry): Promise<SubscribeResult> {
   return runPluginOp<SubscribeResult>({ mode: "backfill_resubscribe", item: entry });
 }

@@ -675,6 +675,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百一十二轮：悬停隐藏封面徽章、窄屏关闭钮贴窗口角、记录删除、订阅筛选与全选首组、iPad mini 多选工具栏
+
+- **悬停封面**：`backfill.css` 在 `@media (hover: hover)` 下 `.ssd-bf .sb-tile:hover .sb-shot` 内 `.sb-pill` / `.sb-shot-code` / `.sb-shot-date` / `.sb-shot-pct` 淡出透明（0.12s），移开恢复，露出完整封面；仅真 hover 设备生效，避免触屏粘滞。
+- **窄屏详情关闭钮**：`≤560px` 详情弹窗（`.ssd-bf-detail-dialog`）关闭钮改为贴弹窗 / 窗口右上角 `top/right:6px`（原 `14px` 压封面角），样式与 26px / 半透明底 / 细边保持不变。
+- **记录删除**：后端 `history.remove_history` 按 `kind/at/host/remoteId/sceneId/code` 精确匹配只删一条 `history.json` 记录，新增 `history_delete` op 与前端 `deleteBackfillHistory` API；记录卡片 / 列表行用图标按钮、记录详情弹窗用「删除记录」文字按钮，均先确认再刷新，不动场景 / 订阅 / 文件。待关联下载弹窗补「删除」按钮（复用 `downloadDelete` 确认后走 `backfill_delete` 并关弹窗）。
+- **订阅页工具栏筛选**：工具栏新增「索引器 / 分辨率」下拉（`ToolbarState/Events` 扩展，`domain/backfill.ts` 新增 `subsCandidateFilterOptions` / `filterPushScenes`）：选项来自全部待推送场景最佳候选去重排序；只过滤待推送组，与搜索词独立，不持久化；切到下载 / 记录子 tab 自动隐藏；多选时禁用。
+- **多选控件**：订阅页选中条无选中时仍保留置灰「删除」；补档页「全选本组」只取第一个未折叠且非空组（`shell.ts::backfillGroupSelectKeys`），再次点击清空全部选择，无目标组时置灰；计数仍按整页。
+- **iPad mini 多选工具栏**：`min-width:561px` 下 `.is-selecting` 工具栏右侧预留 `90px` 并在左侧区域居中搜索框 + 多选条，`561–640px` 空间不足时才隐藏视图切换；768 宽实测删除按钮与视图切换间距 23px、左侧内容居中偏差 0。
+- 验证：biome format / format:check / typecheck / build 通过；前端 46 文件 383 单测（新增筛选选项 / 组合过滤 2 项）、Python 103 单测（新增 history 精确删除 1 项）全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS（新增悬停淡出、窄屏关闭钮窗口右上角、订阅筛选选项与组合过滤、iPad mini 不重叠居中、无选中删除置灰、全选首组 / 取消、记录卡片 / 列表 / 弹窗删除记录、待关联弹窗删除确认，更新记录行与待关联弹窗旧断言）。施工清单 `docs/dev/112-backfill-polish.md`。
+
 ### 第一百一十一轮：卡片内容限行截断、小档减左右留白与窄屏封面徽章贴边
 
 - **卡片限行截断**：`backfill.css` 标题保持 2 行 clamp 并补 `text-overflow: ellipsis` / `overflow-wrap: anywhere`；演员行 `.sb-tile-body .sb-meta` 显式单行 nowrap + ellipsis；卡片徽章区 `.sb-tile .sb-score` 的 `max-height` 改为按三档徽章高度计算 `calc(var(--bf-tile-badge-h) * 2 + 6px)`（删除窄屏固定 40px 覆盖）并 `align-content: flex-start`，超出两行裁切；最佳结果标题 `.sb-best .sb-cand-title` 单行 ellipsis，最佳徽章行 `.sb-best .sb-row-badges` 改 `nowrap` + `overflow: hidden`。

@@ -157,8 +157,10 @@ import type {
 import {
   backfillCanSelect,
   backfillSelectionActions,
+  backfillToolbarFilters,
   openBackfillSubtab,
   renderBackfillView,
+  setBackfillSubFilter,
 } from "../views/backfill";
 import { renderFollowView } from "../views/follow";
 import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
@@ -607,6 +609,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       render();
     },
     onSelect: (on) => picker.setOn(on),
+    onBfIndexer: (value) => {
+      setBackfillSubFilter("indexer", value);
+      renderContent();
+      renderHeaderAndToolbar();
+    },
+    onBfResolution: (value) => {
+      setBackfillSubFilter("resolution", value);
+      renderContent();
+      renderHeaderAndToolbar();
+    },
   });
 
   const selbar = el("div", "ssd-dp-selbar");
@@ -634,10 +646,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     if (state.view === "backfill") {
-      const keys = [...pageSelectKeys()];
+      const keys = backfillGroupSelectKeys();
       if (keys.length === 0) return;
-      if (keys.every((key) => picker.has(key))) picker.unselectAll(keys);
-      else picker.selectAll(keys);
+      if (keys.every((key) => picker.has(key))) {
+        picker.clear();
+        return;
+      }
+      picker.clear();
+      picker.selectAll(keys);
       return;
     }
     // 原版同款：从眼前渲染出的卡 / 行回读本页条目，已全选则整页取消
@@ -3256,6 +3272,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const raw = currentItemsRaw();
     const searched = raw.filter((item) => matchesQuery(item, state.search));
     const isBf = state.view === "backfill";
+    const bfFilters = isBf ? backfillToolbarFilters() : null;
     toolbar.update({
       search: isBf ? bfSearch : state.search,
       sort: state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
@@ -3277,6 +3294,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       showSource: !isBf,
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
+      bfIndexer: bfFilters?.indexer ?? "",
+      bfResolution: bfFilters?.resolution ?? "",
+      bfIndexerOptions: bfFilters?.indexers ?? [],
+      bfResolutionOptions: bfFilters?.resolutions ?? [],
       ...(isBf
         ? {
             searchPlaceholder: tc(
@@ -4166,6 +4187,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return keys;
   }
 
+  /** 补档页全选范围：只取第一个未折叠且非空的组（原版 SB 口径） */
+  function backfillGroupSelectKeys(): string[] {
+    const groups = document.querySelectorAll<HTMLElement>(".ssd-dp-page .ssd-bf .sb-group");
+    for (const group of groups) {
+      const list = group.querySelector<HTMLElement>(":scope > .sb-cards, :scope > .sb-rows");
+      if (list === null) continue;
+      const keys = [...list.querySelectorAll<HTMLElement>("[data-bf-key]")]
+        .map((node) => node.dataset.bfKey ?? "")
+        .filter((key) => key !== "");
+      if (keys.length > 0) return keys;
+    }
+    return [];
+  }
+
   /** 原版同款计数：已选 N · 本页 M 项 / 其中 X 项不在列表里 / 场景 X · 演员 Y */
   function renderSelCount(): void {
     // 入库进行中：计数位改成进度，别再往外报「已选 N」（原版同款）
@@ -4179,12 +4214,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const pageKeys = pageSelectKeys();
     let onList = 0;
     for (const key of picker.keys()) if (pageKeys.has(key)) onList += 1;
-    // 全选按钮兼状态显示：本页都选上后提示语变「取消全选」（原版同款）
-    const allOn = pageKeys.size > 0 && [...pageKeys].every((key) => picker.has(key));
-    selAll.title = allOn
-      ? tc("取消全选", "Deselect this page")
-      : tc("全选本页", "Select this page");
-    selAll.setAttribute("aria-label", selAll.title);
+    // 全选按钮兼状态显示：本页都选上后提示语变「取消全选」（原版同款）；
+    // 补档页只全选第一个未折叠且非空的组。
+    const isBfView = state.view === "backfill";
+    const groupKeys = isBfView ? backfillGroupSelectKeys() : null;
+    const selectableKeys = groupKeys === null ? pageKeys : new Set(groupKeys);
+    const allOn = selectableKeys.size > 0 && [...selectableKeys].every((key) => picker.has(key));
+    selAll.disabled = isBfView && selectableKeys.size === 0;
+    const selectAllLabel = allOn
+      ? tc("取消全选", "Deselect all")
+      : isBfView
+        ? tc("全选本组", "Select this group")
+        : tc("全选本页", "Select this page");
+    selAll.title = selectAllLabel;
+    selAll.setAttribute("aria-label", selectAllLabel);
     const offList = Math.max(0, count - onList);
     const sceneN = selectedScenes.size;
     const perfN = selectedPerfs.size;
