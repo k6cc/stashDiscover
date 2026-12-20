@@ -28,8 +28,9 @@ export const ICONS = {
   trending: svg(
     '<path d="M12 3s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-5 .5 1.5 1.5 2 2.5 2C11 7 11 5 12 3z"/>',
   ),
-  /** 补档：原版 SF 导航同款 FontAwesome 磁铁（FA6 solid/magnet，fill 版） */
-  backfill: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 448 512" fill="currentColor" stroke="none" aria-hidden="true"><path d="${MAGNET_PATH}"/></svg>`,
+  /** 补档：原版 SF 导航同款 FontAwesome 磁铁（FA6 solid/magnet，fill 版）。
+      视口四周留白与 24 网格描边图标的光学尺寸对齐（tab 栏统一 16/15/14px 盒）。 */
+  backfill: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="-32 -48 512 608" fill="currentColor" stroke="none" aria-hidden="true"><path d="${MAGNET_PATH}"/></svg>`,
   performers: svg(
     '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.8 1.2 2 2 3.5 2s2.7-.8 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/>',
   ),
@@ -91,9 +92,9 @@ export const ICONS = {
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true"><path d="M47.6 300.4L228.3 469.1c7.5 7 17.4 10.9 27.7 10.9s20.2-3.9 27.7-10.9L464.4 300.4c30.4-28.3 47.6-68 47.6-109.5v-5.8c0-69.9-50.5-129.5-119.4-141C347 36.5 300.6 51.4 268 84L256 96 244 84c-32.6-32.6-79-47.5-124.6-39.9C50.5 55.6 0 115.2 0 185.1v5.8c0 41.5 17.2 81.2 47.6 109.5z"/></svg>',
   heartOff:
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.5-9-9c-1.5-3.5 1-7 4.5-7 2 0 3.5 1 4.5 2.5C13 5 14.5 4 16.5 4 20 4 22.5 7.5 21 11c-2 4.5-9 9-9 9z"/><path d="M3 3l18 18"/></svg>',
-  /** 导航项用的卫星天线（FA6 solid/satellite-dish，fill 版）；内联尺寸，否则会撑成整块。
+  /** 导航项用的卫星天线（FA6 solid/satellite-dish，fill 版）；视口留白与 tab 栏描边图标对齐。
       路径单独导出：导航项要直接用 `<svg>`（不能套 span，Sticky 会把 span 后的节点当角标）。 */
-  satellite: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true" style="width:1em;height:1em;display:inline-block;vertical-align:-0.125em"><path d="${SATELLITE_PATH}"/></svg>`,
+  satellite: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="-32 -32 576 576" fill="currentColor" aria-hidden="true"><path d="${SATELLITE_PATH}"/></svg>`,
   /** 补档配置齿轮 */
   gear: svg(
     '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',

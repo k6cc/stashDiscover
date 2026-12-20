@@ -129,7 +129,7 @@ const mockScript = `(() => {
       if (mode === "backfill_capsule") return reply({ ok: true, status: statusObj, history });
       if (mode === "backfill_status") return reply(statusObj);
       if (mode === "backfill_list") return reply({ ok: true, scenes, subs: {}, control });
-      if (mode === "backfill_progress") return reply({ ok: true, torrents: progress, conn: { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
+      if (mode === "backfill_progress") return reply({ ok: true, torrents: progress, conn: window.__bfConnOk ? { ok: true, error: "", qbVersion: "v5" } : { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
       if (mode === "backfill_history") return reply(history);
       if (mode === "backfill_control") return reply({ control, daemon: { alive: false, ago: -1, lastAction: "" }, gate: { used: 0, limit: 0, open: true }, search: { hour: 0 } });
       if (mode === "backfill_worker") return reply({ ok: true, daemon: { alive: false, ago: -1, lastAction: "" }, note: "" });
@@ -199,21 +199,23 @@ try {
     15000,
   );
   const cap = await ev(
-    `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const grps=[...g.querySelectorAll('.ssd-dp-cap-grp')];return {hidden:g.hidden,groups:grps.map(b=>({tag:b.tagName,txt:b.textContent.trim(),n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',tip:b.dataset.tip||'',svg:b.querySelectorAll('svg').length,html:b.querySelector('svg')?.innerHTML||''}))};})()`,
+    `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const grps=[...g.querySelectorAll('.ssd-dp-cap-grp')];return {hidden:g.hidden,groups:grps.map(b=>({tag:b.tagName,txt:b.textContent.trim(),n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',tip:b.dataset.tip||'',svg:b.querySelectorAll('svg').length,html:b.querySelector('svg')?.innerHTML||''})),hasPush:grps[0].classList.contains('has-push'),pushDot:getComputedStyle(grps[0].querySelector('.ssd-dp-cap-ico'),'::after').backgroundColor};})()`,
   );
   assert(
-    "capsule shows 3 icon-only groups with counts and tips",
+    "capsule shows 3 icon-only groups with counts and tips; pending group has green dot",
     !cap.hidden &&
       cap.groups.length === 3 &&
       cap.groups.every((x) => x.tag === "BUTTON" && x.txt === x.n && x.svg === 1 && x.tip !== "") &&
       cap.groups[0].n === "2" &&
       cap.groups[0].tip === "待推送" &&
       cap.groups[1].n === "1" &&
-      cap.groups[1].tip === "下载中" &&
+      cap.groups[1].tip === "已推送" &&
       cap.groups[2].n === "2" &&
       cap.groups[2].tip === "已关联" &&
+      cap.hasPush &&
+      cap.pushDot === "rgb(31, 157, 99)" &&
       new Set(cap.groups.map((x) => x.html)).size === 3,
-    JSON.stringify(cap.groups.map((x) => ({ ...x, html: "" }))),
+    JSON.stringify({ ...cap, groups: cap.groups.map((x) => ({ ...x, html: "" })) }),
   );
   await hover(".ssd-dp-cap-grp:nth-of-type(1)");
   const capTip = await ev(
@@ -355,14 +357,16 @@ try {
   );
 
   const bfIcons = await ev(
-    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>{const c=h.querySelector('.sb-gh-caret');const r=c?c.getBoundingClientRect():null;return {name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||'',caret:!!c,caretW:r?Math.round(r.width):0,caretH:r?Math.round(r.height):0,caretSvg:!!c?.querySelector('svg')};});const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].filter(s=>!s.closest('.sb-gh-caret')).map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));return {tabHtml:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.innerHTML||'',tabVb:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('viewBox')||'',tabFill:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('fill')||'',gh,all};})()`,
+    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>{const c=h.querySelector('.sb-gh-caret');const r=c?c.getBoundingClientRect():null;return {name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||'',caret:!!c,caretW:r?Math.round(r.width):0,caretH:r?Math.round(r.height):0,caretSvg:!!c?.querySelector('svg')};});const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].filter(s=>!s.closest('.sb-gh-caret')).map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));const tabSvgs=[...document.querySelectorAll('.ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab > svg')];return {tabHtml:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.innerHTML||'',tabVb:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('viewBox')||'',tabFill:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('fill')||'',tabSizes:tabSvgs.map(s=>{const r=s.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),inline:s.getAttribute('style')||''};}),gh,all};})()`,
   );
   const ghByName = Object.fromEntries(bfIcons.gh.map((x) => [x.name, x.html]));
   assert(
     "backfill group/card icons use SF 16-grid 1.6 stroke; seek group is a magnifier; tab uses FA solid magnet; every group head has a visible caret",
-    bfIcons.tabVb === "0 0 448 512" &&
+    bfIcons.tabVb === "-32 -48 512 608" &&
       bfIcons.tabFill === "currentColor" &&
       bfIcons.tabHtml.includes("M96 240v112") &&
+      bfIcons.tabSizes.length >= 6 &&
+      bfIcons.tabSizes.every((s) => s.w === 16 && s.h === 16 && s.inline === "") &&
       bfIcons.gh.length >= 3 &&
       bfIcons.gh.every((g) => g.caret && g.caretW > 0 && g.caretH > 0 && g.caretSvg) &&
       bfIcons.all.length > 0 &&
@@ -470,7 +474,7 @@ try {
 
   // 2c) 补档工具行：宽屏与子 tab 同行，左工具贴子 tab 右侧、右按钮靠右，与内容间距 14px
   const barWide = await ev(
-    `(()=>{const bar=document.querySelector('.ssd-bf .sb-listbar--wide');const head=bar.parentElement;const tabs=head.querySelector('.ssd-dp-tabs');const meta=bar.querySelector('.sb-listbar-meta');const btns=bar.querySelector('.sb-listbar-btns');const cs=e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,bw:s.borderTopWidth,pad:s.padding,mb:s.marginBottom}};const br=bar.getBoundingClientRect(),tr=tabs.getBoundingClientRect(),hr=head.getBoundingClientRect(),mr=meta.getBoundingClientRect(),bt=btns.getBoundingClientRect(),next=head.nextElementSibling;return {headClass:head.className,sameRow:Math.abs((br.top+br.height/2)-(tr.top+tr.height/2))<=2,leftGap:Math.round(br.left-tr.right),rightFlush:Math.abs(br.right-hr.right)<=1,metaLeftFlush:Math.abs(mr.left-br.left)<=1,btnsRightFlush:Math.abs(bt.right-br.right)<=1,btnsAfterMeta:bt.left>mr.right,bar:cs(bar),meta:cs(meta),btns:cs(btns),headMb:getComputedStyle(head).marginBottom,panelGap:Math.round(next.getBoundingClientRect().top-hr.bottom),metaBorder:meta.borderTopWidth,btnsBorder:btns.borderTopWidth};})()`,
+    `(()=>{const bar=document.querySelector('.ssd-bf .sb-listbar--wide');const head=bar.parentElement;const tabs=head.querySelector('.ssd-dp-tabs');const meta=bar.querySelector('.sb-listbar-meta');const btns=bar.querySelector('.sb-listbar-btns');const cs=e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,bw:s.borderTopWidth,pad:s.padding,mb:s.marginBottom}};const br=bar.getBoundingClientRect(),tr=tabs.getBoundingClientRect(),hr=head.getBoundingClientRect(),mr=meta.getBoundingClientRect(),bt=btns.getBoundingClientRect(),next=head.nextElementSibling;const gear=btns.querySelector('.sb-icb')?.getBoundingClientRect(),imp=btns.querySelector('.sb-btn-md')?.getBoundingClientRect();return {headClass:head.className,sameRow:Math.abs((br.top+br.height/2)-(tr.top+tr.height/2))<=2,leftGap:Math.round(br.left-tr.right),rightFlush:Math.abs(br.right-hr.right)<=1,metaLeftFlush:Math.abs(mr.left-br.left)<=1,btnsRightFlush:Math.abs(bt.right-br.right)<=1,btnsAfterMeta:bt.left>mr.right,gearTop:Math.round(gear?.top||0),impTop:Math.round(imp?.top||0),gearH:Math.round(gear?.height||0),impH:Math.round(imp?.height||0),bar:cs(bar),meta:cs(meta),btns:cs(btns),headMb:getComputedStyle(head).marginBottom,panelGap:Math.round(next.getBoundingClientRect().top-hr.bottom),metaBorder:meta.borderTopWidth,btnsBorder:btns.borderTopWidth};})()`,
   );
   assert(
     "wide toolbar sits inline right of subtabs with left tools adjacent, right buttons flush right, 14px to content",
@@ -487,14 +491,51 @@ try {
       barWide.bar.bw === "0px" &&
       barWide.meta.bw === "1px" &&
       barWide.btns.bw === "1px" &&
+      Math.abs(barWide.gearTop - barWide.impTop) <= 1 &&
+      Math.abs(barWide.gearH - barWide.impH) <= 1 &&
       barWide.headMb === "14px" &&
       barWide.panelGap === 14,
     JSON.stringify(barWide),
   );
 
-  // 2d) 订阅卡片点击 → 原版 SceneBackfill 详情弹窗
+  // 2d) 只有封面 / 标题可打开弹窗；点内容区不打开；标题悬停变色（网格/列表都复刻）
+  const titleBefore = await ev(
+    `(()=>{const t=document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-title');return {color:getComputedStyle(t).color,trigger:t.classList.contains('is-open-trigger'),role:t.getAttribute('role')||'',bodyTrigger:document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-body')?.classList.contains('is-open-trigger')||false};})()`,
+  );
   await ev(
     `window.__bfOps=[]; document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-body')?.click()`,
+  );
+  await sleep(250);
+  const bodyClickOpened = await ev(`!!document.querySelector('.ssd-bf-detail-dialog')`);
+  await hover('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-title');
+  const titleHover = await ev(
+    `getComputedStyle(document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-title')).color`,
+  );
+  assert(
+    "only title/cover open details; body click does nothing; title hover changes color",
+    !bodyClickOpened &&
+      titleBefore.trigger &&
+      titleBefore.role === "button" &&
+      !titleBefore.bodyTrigger &&
+      titleHover !== titleBefore.color,
+    JSON.stringify({ bodyClickOpened, titleBefore, titleHover }),
+  );
+  await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-title')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail .sb-pick')`),
+    6000,
+  );
+  const titleClickOpened = await ev(`!!document.querySelector('.ssd-bf-detail-dialog')`);
+  assert(
+    "clicking subscription title opens details",
+    titleClickOpened === true,
+    String(titleClickOpened),
+  );
+  await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
+  await sleep(200);
+  await ev(
+    `window.__bfOps=[]; document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"] .sb-shot')?.click()`,
   );
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail .sb-pick')`),
@@ -664,7 +705,7 @@ try {
     6000,
   );
   await ev(
-    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-body')?.click()`,
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s1"] .sb-tile-title')?.click()`,
   );
   await sleep(350);
   const guarded = await ev(`!!document.querySelector('.ssd-bf-detail-dialog')`);
@@ -677,7 +718,7 @@ try {
   await sleep(250);
 
   // 2e) 待判断（low_confidence）详情弹窗不显示「最佳选择」，也不高亮 best 候选
-  await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-tile-body')?.click()`);
+  await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s3"] .sb-tile-title')?.click()`);
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail')`),
     6000,
@@ -702,7 +743,7 @@ try {
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
 
   // 2f) 待搜索弹窗：点重新搜索 → 搜索中进度条 → 取清单进度条，完成后消失
-  await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s4"] .sb-tile-body')?.click()`);
+  await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s4"] .sb-tile-title')?.click()`);
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal--detail')`),
     6000,
@@ -1078,7 +1119,7 @@ try {
     JSON.stringify(dlBadLink),
   );
   await ev(
-    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf .sb-tile')].find(t=>t.textContent.includes('ABC-003'))?.querySelector('.sb-tile-body')?.click()`,
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf .sb-tile')].find(t=>t.textContent.includes('ABC-003'))?.querySelector('.sb-tile-title')?.click()`,
   );
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl .sb-dl-state')`),
@@ -1114,7 +1155,7 @@ try {
 
   // 5b) 下载卡片点击 → 下载详情弹窗
   await ev(
-    `window.__bfOps=[]; document.querySelector('.sb-tile[data-bf-key="bf:dl:s1"] .sb-tile-body')?.click()`,
+    `window.__bfOps=[]; document.querySelector('.sb-tile[data-bf-key="bf:dl:s1"] .sb-tile-title')?.click()`,
   );
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl .sb-dl-pct')`),
@@ -1158,7 +1199,7 @@ try {
 
   // 5b-2) 下载弹窗任务丢失：两枚徽章同行对齐且都有图标
   await ev(
-    `[...document.querySelectorAll('.ssd-bf .sb-tile')].find(t=>t.textContent.includes('ABC-004'))?.querySelector('.sb-tile-body')?.click()`,
+    `[...document.querySelectorAll('.ssd-bf .sb-tile')].find(t=>t.textContent.includes('ABC-004'))?.querySelector('.sb-tile-title')?.click()`,
   );
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl .sb-dl-state')`),
@@ -1222,6 +1263,17 @@ try {
   );
   await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length >= 2`), 8000);
   await sleep(300);
+  const histGridGreen = await ev(
+    `(()=>{const t=document.querySelector('.ssd-bf .sb-tile');const p=t?.querySelector('.sb-shot .sb-pill.is-h-gr');const gr=t?getComputedStyle(t).getPropertyValue('--bf-gr').trim():'';const probe=document.createElement('span');probe.style.color=gr;document.body.appendChild(probe);const tokenRgb=getComputedStyle(probe).color;probe.remove();return {cover: p?getComputedStyle(p).color:'',tokenRgb,cls:p?.className||''};})()`,
+  );
+  assert(
+    "history grid linked pill uses same green token as list (not grass green)",
+    histGridGreen.cover !== "" &&
+      histGridGreen.cover === histGridGreen.tokenRgb &&
+      histGridGreen.cover !== "rgb(169, 186, 90)" &&
+      histGridGreen.cls.includes("is-h-gr"),
+    JSON.stringify(histGridGreen),
+  );
   const histInline = await ev(
     `(()=>{const head=document.querySelector('.ssd-bf-headrow');const tabs=head.querySelector('.ssd-dp-tabs');const bar=head.querySelector('.sb-listbar');const br=bar.getBoundingClientRect(),tr=tabs.getBoundingClientRect(),hr=head.getBoundingClientRect();const meta=bar.querySelector('.sb-listbar-meta');const seg=meta?.querySelector('.sb-seg');const ms=meta?getComputedStyle(meta):null;const ss=seg?getComputedStyle(seg):null;const next=head.nextElementSibling;return {sameRow:Math.abs((br.top+br.height/2)-(tr.top+tr.height/2))<=2,leftGap:Math.round(br.left-tr.right),rightFlush:Math.abs(br.right-hr.right)<=1,metaBw:ms?ms.borderTopWidth:'',metaPad:ms?ms.padding:'',segBw:ss?ss.borderTopWidth:'',segLeftGap:Math.round(seg.getBoundingClientRect().left-br.left),panelGap:Math.round(next.getBoundingClientRect().top-hr.bottom)};})()`,
   );
@@ -1238,7 +1290,7 @@ try {
       histInline.panelGap === 14,
     JSON.stringify(histInline),
   );
-  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-title')?.click()`);
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--history')`),
     6000,
@@ -1265,10 +1317,10 @@ try {
   await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-row--hist').length >= 2`), 6000);
   await sleep(250);
   const histList = await ev(
-    `(()=>{const rows=[...document.querySelectorAll('.ssd-bf .sb-row--hist')];return rows.map(r=>{const o=r.querySelector('.sb-row-others')?.getBoundingClientRect();const s=r.querySelector('.sb-row-state')?.getBoundingClientRect();return {title:r.querySelector('.sb-row-title')?.textContent||'',acts:r.querySelector('.sb-row-act')?.children.length||0,othersLeft:o?Math.round(o.left):0,stateLeft:s?Math.round(s.left):0};});})()`,
+    `(()=>{const rows=[...document.querySelectorAll('.ssd-bf .sb-row--hist')];return rows.map(r=>{const o=r.querySelector('.sb-row-others')?.getBoundingClientRect();const s=r.querySelector('.sb-row-state')?.getBoundingClientRect();const a=r.querySelector('.sb-row-act');const first=a?.firstElementChild;const t=r.querySelector('.sb-row-title');return {title:t?.textContent||'',acts:a?.children.length||0,othersLeft:o?Math.round(o.left):0,stateLeft:s?Math.round(s.left):0,stateColor:r.querySelector('.sb-row-state .sb-pill.is-h-gr')?getComputedStyle(r.querySelector('.sb-row-state .sb-pill.is-h-gr')).color:'',actTag:first?.tagName||'',actTitle:first?.getAttribute('title')||'',actIcon:first?.classList.contains('sb-icb')&&!!first.querySelector('.sb-ico svg')||false,titleTrigger:t?.classList.contains('is-open-trigger')||false,mainTrigger:r.querySelector('.sb-row-main')?.classList.contains('is-open-trigger')||false};});})()`,
   );
   assert(
-    "history list rows with and without action buttons keep badge/state columns aligned",
+    "history list rows with and without action buttons keep badge/state columns aligned; actions are icon-only; green matches grid",
     histList.length >= 2 &&
       histList.some((r) => r.acts === 0) &&
       histList.some((r) => r.acts > 0) &&
@@ -1277,9 +1329,32 @@ try {
         1 &&
       Math.max(...histList.map((r) => r.stateLeft)) -
         Math.min(...histList.map((r) => r.stateLeft)) <=
-        1,
+        1 &&
+      histList.some((r) => r.actTag === "A" && r.actTitle === "打开场景" && r.actIcon) &&
+      histList.every((r) => r.acts === 0 || (r.actIcon && r.actTitle !== "")) &&
+      histList.every((r) => r.stateColor === "" || r.stateColor === histGridGreen.cover) &&
+      histList.every((r) => r.titleTrigger && !r.mainTrigger),
     JSON.stringify(histList),
   );
+  await ev(`document.querySelector('.ssd-bf .sb-row--hist .sb-row-main')?.click()`);
+  await sleep(250);
+  const histRowBodyOpened = await ev(`!!document.querySelector('.ssd-bf-download-dialog')`);
+  await ev(`document.querySelector('.ssd-bf .sb-row--hist .sb-row-title')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--history')`),
+    6000,
+  );
+  const histRowTitleOpened = await ev(
+    `!!document.querySelector('.ssd-bf-download-dialog .sb-modal--history')`,
+  );
+  assert(
+    "history list row opens only from title, not from body area",
+    !histRowBodyOpened && histRowTitleOpened,
+    JSON.stringify({ histRowBodyOpened, histRowTitleOpened }),
+  );
+  await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+  await sleep(200);
   await ev(
     `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
   );
@@ -1323,7 +1398,7 @@ try {
   );
 
   // 窄屏补档详情 / 下载 / 记录弹窗：统一 8px 近边留白 + 高度随内容/居中；详情关闭钮盖封面
-  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-title')?.click()`);
   await waitFor(() => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal')`), 6000);
   await sleep(250);
   const detailNarrow = await ev(`(()=>{
@@ -1399,7 +1474,7 @@ try {
   );
   await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length >= 2`), 8000);
   await sleep(250);
-  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-title')?.click()`);
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl')`),
     6000,
@@ -1419,7 +1494,7 @@ try {
   );
   await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length >= 2`), 8000);
   await sleep(250);
-  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-title')?.click()`);
   await waitFor(
     () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--history')`),
     6000,
@@ -1433,6 +1508,63 @@ try {
   );
   await ev(`document.querySelector('.ssd-bf-download-dialog > .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+
+  // 窄屏记录列表：动作列仅 27px 图标，内容区用满右侧，不再空出约 1/3
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-row--hist').length >= 2`), 6000);
+  await sleep(250);
+  const histListNarrow = await ev(
+    `(()=>{const rows=[...document.querySelectorAll('.ssd-bf .sb-row--hist')];const vw=innerWidth;return {vw,overflow:document.documentElement.scrollWidth-innerWidth,rows:rows.map(r=>{const cs=getComputedStyle(r);const rr=r.getBoundingClientRect();const main=r.querySelector('.sb-row-main')?.getBoundingClientRect();const acts=r.querySelector('.sb-row-act')?.getBoundingClientRect();const actEls=[...(r.querySelector('.sb-row-act')?.children||[])];const contentRight=rr.right-parseFloat(cs.paddingRight);return {title:r.querySelector('.sb-row-title')?.textContent||'',rowW:Math.round(rr.width),contentRight:Math.round(contentRight),mainRight:Math.round(main?.right||0),mainW:Math.round(main?.width||0),actsW:Math.round(acts?.width||0),actsRight:Math.round(acts?.right||0),actsLeft:Math.round(acts?.left||0),actsCount:actEls.length,allIcons:actEls.every(x=>x.classList.contains('sb-icb')&&!!x.querySelector('svg')&&x.textContent.trim()===''),inRow:actEls.every(x=>x.getBoundingClientRect().right<=rr.right+1)};})};})()`,
+  );
+  assert(
+    "narrow history list uses icon actions and fills width without the empty right third",
+    histListNarrow.overflow <= 0 &&
+      histListNarrow.rows.length >= 2 &&
+      histListNarrow.rows.some((r) => r.actsCount > 0) &&
+      histListNarrow.rows.every(
+        (r) =>
+          r.actsW > 0 &&
+          r.actsW <= 28 &&
+          Math.abs(r.actsRight - r.contentRight) <= 1 &&
+          r.mainRight < r.actsLeft &&
+          r.actsLeft - r.mainRight >= 8 &&
+          r.actsLeft - r.mainRight <= 14 &&
+          r.mainW >= 150 &&
+          r.allIcons &&
+          r.inRow,
+      ),
+    JSON.stringify(histListNarrow),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-row--hist').length === 0`), 6000);
+
+  // 窄屏下载页连接文案只留「已连接」（圆形状态点保留）
+  await ev(`window.__bfConnOk=true; window.dispatchEvent(new Event("visibilitychange"))`);
+  await sleep(300);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('下载'))?.click()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.sb-listbar .sb-conn.is-ok')`), 6000);
+  await sleep(250);
+  const connNarrow = await ev(
+    `(()=>{const c=document.querySelector('.sb-listbar .sb-conn');const full=c?.querySelector('.sb-conn-full');const short=c?.querySelector('.sb-conn-short');const dot=c?.querySelector('.sb-dot');const r=e=>{const b=e?.getBoundingClientRect();return b?{w:Math.round(b.width),h:Math.round(b.height),d:getComputedStyle(e).display}:null;};return {cls:c?.className||'',inner:c?.innerText.trim()||'',full:r(full),short:r(short),dot:r(dot),dotBg:dot?getComputedStyle(dot).backgroundColor:''};})()`,
+  );
+  assert(
+    "narrow downloads connection text simplifies to 已连接 and keeps status dot",
+    connNarrow.cls.includes("is-ok") &&
+      connNarrow.inner === "已连接" &&
+      connNarrow.full?.d === "none" &&
+      connNarrow.short?.d !== "none" &&
+      connNarrow.dot !== null &&
+      connNarrow.dot.w > 0 &&
+      connNarrow.dot.h > 0 &&
+      connNarrow.dotBg !== "rgba(0, 0, 0, 0)",
+    JSON.stringify(connNarrow),
+  );
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
   console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));

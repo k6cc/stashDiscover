@@ -675,6 +675,17 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零七轮：补档角标语义表、封面/标题热区、窄屏记录图标操作与 tab 图标统一
+
+- **主 tab 栏图标统一**：移除 `ICONS.satellite` 的内联 `width/height:1em`，统一由 `.ssd-dp-tab svg` 控制 16/15/14px 盒；磁铁 `viewBox="-32 -48 512 608"`、卫星 `viewBox="-32 -32 576 576"` 增加光学留白，避免实心图标比 24 网格描边图标显大。
+- **窄屏连接文案**：下载页 `qBittorrent 已连接` 在 ≤640px 只显示「已连接」（`.sb-conn-full` / `.sb-conn-short` 切换），保留圆形状态点；连接失败仍显示完整错误。
+- **封面徽章统一**：记录网格封面 `.sb-shot .sb-pill.is-h-gr` 由草绿 `#a9ba5a` 改为 `var(--bf-gr)`，与列表状态徽章同色。
+- **点击热区收窄**：`tile()` / `rowOf()` 不再整卡/整行绑定打开弹窗，只有封面 `.sb-shot` / `.sb-row-shot` 与标题 `.sb-tile-title` / `.sb-row-title` 是可点击触发器（`.is-open-trigger`，支持键盘 Enter/Space，多选态禁用），标题悬停变 `--bf-or`；点正文/徽章/操作区不打开。
+- **记录列表操作图标化**：`historyActions` 的「打开场景 / 重新订阅」改为纯图标按钮（外链 `a.sb-icb` / refresh `button.sb-icb`，保留 `title/aria-label`）；`.sb-row--hist` 动作列固定桌面/中屏 30px、≤640px 27px，有/无动作行仍对齐，窄屏内容区不再空出 1/3。`linkBtn` 由 `iconLinkBtn` 取代。
+- **导入齿轮对齐**：`.sb-listbar-btns` 垂直居中，齿轮 `.sb-icb` 与 28px 的「+ 导入」同高（28×28）。
+- **角标语义**：新增 `docs/BACKFILL-BADGE-SEMANTICS.md`（主 tab 角标优先级/颜色、胶囊三组、子 tab 计数、待推送归属与点色）；胶囊第二组正名「已推送」（`counts.downloading` 实际统计 `status === "pushed"` 的场景数，不是实时下载任务；假数据的 2 即 START-608、OFJE-505，下载页按实时分桶落在失败组）；胶囊第一组「待推送」且 `push > 0` 时图标右上角加绿色小点 `#1f9d63`（`.has-push`），红点仍只表示入库失败告警。
+- **验证**：`verify-backfill-ui.mjs` 更新胶囊 tip/绿点、全部 tab SVG 16×16 且无内联尺寸、齿轮与导入同高、正文点击不弹窗 + 标题 hover 变色 + 标题/封面可开弹窗、记录网格与列表绿色一致、列表标题可开正文不弹、窄屏记录列表动作列 ≤28px 且主内容占满、窄屏连接文案「已连接」+ 状态点。typecheck / biome / 单测 / Python / build / 部署 / verify 结果见提交；未改版本号、未 push。施工清单 `docs/dev/107-backfill-badge-interaction-polish.md`（收尾删除）。
+
 ### 第一百零六轮：补档磁铁/上传/关联失败图标、记录列表对齐与组头折叠箭头
 
 - **主 tab 磁铁图标**：`ICONS.backfill` 改为原版 SF 导航同款 FontAwesome 实心磁铁（FA6 solid/magnet，448×512 path、`fill="currentColor"`），与描边图标区分开。

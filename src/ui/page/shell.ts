@@ -795,7 +795,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const pendingIcon =
       pending.zh === "待判断" ? ICONS.eye : pending.zh === "待搜索" ? ICONS.search : ICONS.upload;
     paintCapGroup(capSub, pendingIcon, tc(pending.zh, pending.en), pending.n);
-    paintCapGroup(capDl, ICONS.download, tc("下载中", "Downloading"), bfCap.dl);
+    capSub.classList.toggle("has-push", pending.zh === "待推送" && pending.n > 0);
+    paintCapGroup(capDl, ICONS.download, tc("已推送", "Pushed"), bfCap.dl);
     paintCapGroup(capRec, ICONS.link, tc("已关联", "Linked"), bfCap.rec);
     capDot.hidden = !bfCap.warn;
     capsule.classList.toggle("has-warn", bfCap.warn);

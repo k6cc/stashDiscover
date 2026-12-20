@@ -685,12 +685,14 @@ function openBackfillConfigDialog(): void {
   });
 }
 
-function linkBtn(label: string, href: string): HTMLAnchorElement {
-  const link = el("a", "sb-btn sb-btn-md sb-btn-ghost");
+function iconLinkBtn(icon: string, title: string, href: string): HTMLAnchorElement {
+  const link = el("a", "sb-icb");
   link.href = href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.textContent = label;
+  link.title = title;
+  link.setAttribute("aria-label", title);
+  link.appendChild(iconSpan(icon));
   return link;
 }
 
@@ -889,6 +891,25 @@ function attachPick(node: HTMLElement, pick: PickOpts, placement: "tile" | "row"
   });
 }
 
+function bindOpenTrigger(node: HTMLElement, label: string, onOpen: () => void): void {
+  node.classList.add("is-open-trigger");
+  node.tabIndex = 0;
+  node.setAttribute("role", "button");
+  node.setAttribute("aria-label", label);
+  node.addEventListener("click", (event) => {
+    if (viewOpts.selecting === true) return;
+    if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
+    onOpen();
+  });
+  node.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (viewOpts.selecting === true) return;
+    if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
+    event.preventDefault();
+    onOpen();
+  });
+}
+
 function tile(
   cover: HTMLElement,
   body: Node[],
@@ -909,11 +930,10 @@ function tile(
   }
   if (onOpen) {
     node.classList.add("is-openable");
-    node.addEventListener("click", (event) => {
-      if (viewOpts.selecting === true) return;
-      if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
-      onOpen();
-    });
+    const openLabel = tc("查看详情", "Open details");
+    bindOpenTrigger(cover, openLabel, onOpen);
+    const title = bodyWrap.querySelector<HTMLElement>(".sb-tile-title");
+    if (title) bindOpenTrigger(title, openLabel, onOpen);
   }
   if (pick !== undefined) attachPick(node, pick, "tile");
   return node;
@@ -991,13 +1011,11 @@ function rowOf(spec: RowSpec): HTMLElement {
   row.appendChild(acts);
   if (spec.onOpen) {
     row.classList.add("is-openable");
-    shot.title = tc("查看详情", "Open details");
-    title.title = spec.title || tc("查看详情", "Open details");
-    row.addEventListener("click", (event) => {
-      if (viewOpts.selecting === true) return;
-      if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
-      spec.onOpen?.();
-    });
+    const openLabel = tc("查看详情", "Open details");
+    shot.title = openLabel;
+    title.title = spec.title || openLabel;
+    bindOpenTrigger(shot, openLabel, spec.onOpen);
+    bindOpenTrigger(title, openLabel, spec.onOpen);
   }
   if (spec.pick !== undefined) attachPick(row, spec.pick, "row");
   return row;
@@ -2911,10 +2929,17 @@ function renderDownloads(barHost: HTMLElement): HTMLElement {
   conn.appendChild(el("span", "sb-dot"));
   const connText = el("span", "sb-conn-text");
   const dlName = state.downloader || "qBittorrent";
-  connText.textContent = state.connOk
-    ? tc(`${dlName} 已连接`, `${dlName} connected`)
-    : tc(`${dlName} 连接失败：`, `${dlName} connection failed: `) +
+  if (state.connOk) {
+    const full = el("span", "sb-conn-full");
+    full.textContent = tc(`${dlName} 已连接`, `${dlName} connected`);
+    const short = el("span", "sb-conn-short");
+    short.textContent = tc("已连接", "Connected");
+    connText.append(full, short);
+  } else {
+    connText.textContent =
+      tc(`${dlName} 连接失败：`, `${dlName} connection failed: `) +
       (bfErrorText(state.connError, true) || "—");
+  }
   conn.appendChild(connText);
 
   const liveRows = state.progress.filter((row) => {
@@ -3067,16 +3092,24 @@ function historyActions(entry: BackfillHistoryEntry): Node[] {
   const actions: Node[] = [];
   if (entry.kind === "linked" && entry.sceneId) {
     actions.push(
-      linkBtn(tc("打开场景", "Open scene"), "/scenes/" + encodeURIComponent(entry.sceneId)),
+      iconLinkBtn(
+        BF_ICONS.external,
+        tc("打开场景", "Open scene"),
+        "/scenes/" + encodeURIComponent(entry.sceneId),
+      ),
     );
   } else if (entry.kind === "deleted") {
     const dup = isAlreadySubscribed(entry, state.scenes);
-    const again = btn(tc("重新订阅", "Resubscribe"), "primary", () => {
-      if (dup) return;
-      void runAction(() => resubscribeBackfill(entry), tc("已重新订阅", "Resubscribed"));
-    });
-    again.disabled = state.busy || dup;
-    again.title = dup ? tc("已在订阅中", "Already subscribed") : "";
+    const again = iconBtn(
+      BF_ICONS.refresh,
+      dup ? tc("已在订阅中", "Already subscribed") : tc("重新订阅", "Resubscribe"),
+      () => {
+        if (dup) return;
+        void runAction(() => resubscribeBackfill(entry), tc("已重新订阅", "Resubscribed"));
+      },
+      "",
+      dup,
+    );
     actions.push(again);
   }
   return actions;
