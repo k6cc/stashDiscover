@@ -121,9 +121,10 @@ const mockScript = `(() => {
     return progress;
   };
   const progressResult = () => ({ ok: true, torrents: progressRows(), conn: window.__bfConnOk ? { ok: true, error: "", qbVersion: "v5" } : { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
-  const history = { ok: true, total: 2, items: [
+  const history = { ok: true, total: 3, items: [
     { kind: "linked", at: now - 1000, sceneId: "s3", code: "ABC-003", title: "Scene Three", studio: "Studio C" },
     { kind: "linked", at: now - 5000, sceneId: "", code: "ABC-004", title: "Scene Four", studio: "Studio D" },
+    { kind: "deleted", at: now - 3000, sceneId: "old9", code: "OLD-009", title: "Old Nine", studio: "Studio O", deletedFrom: "任务丢失" },
   ] };
   const importRows = [
     { id: "is3", code: "IMP-003", title: "Import Three", date: "2026-12-12", studio: "Studio K", performers: [], shot: "", subscribed: true },
@@ -143,6 +144,10 @@ const mockScript = `(() => {
       if (mode === "backfill_list") return reply({ ok: true, scenes, subs: {}, control });
       if (mode === "backfill_progress") return reply(progressResult());
       if (mode === "backfill_history") return reply(history);
+      if (mode === "backfill_resubscribe") {
+        window.__bfOps.push({ mode, a });
+        return reply({ ok: true, added: [a?.item?.sceneId || a?.item?.remoteId || ""], skipped: [] });
+      }
       if (mode === "backfill_history_delete") {
         window.__bfOps.push({ mode, a });
         const it = a?.item || {};
@@ -260,6 +265,33 @@ try {
     "capsule icon tooltip shows on hover",
     capTip.opacity === "1" && capTip.vis === "visible" && capTip.content.includes("待推送"),
     JSON.stringify(capTip),
+  );
+
+  // 标签筛选面板：点外部 / Esc 自动收起
+  const tagOpen = await ev(
+    `(()=>{const b=document.querySelector('.ssd-dp-tagbtn');if(!b||b.closest('[hidden]'))return null;b.click();return {open:!document.querySelector('.ssd-tagf-panel')?.hidden,aria:b.getAttribute('aria-expanded')};})()`,
+  );
+  await ev(
+    `document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:4,clientY:4}))`,
+  );
+  await sleep(100);
+  const tagClosed = await ev(
+    `(()=>{const b=document.querySelector('.ssd-dp-tagbtn');const p=document.querySelector('.ssd-tagf-panel');return {hidden:p?.hidden,aria:b?.getAttribute('aria-expanded')};})()`,
+  );
+  await ev(`document.querySelector('.ssd-dp-tagbtn')?.click()`);
+  await sleep(80);
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await sleep(80);
+  const tagEsc = await ev(`document.querySelector('.ssd-tagf-panel')?.hidden === true`);
+  assert(
+    "tag filter panel closes on outside pointerdown and Escape",
+    tagOpen &&
+      tagOpen.open &&
+      tagOpen.aria === "true" &&
+      tagClosed.hidden &&
+      tagClosed.aria === "false" &&
+      tagEsc,
+    JSON.stringify({ tagOpen, tagClosed, tagEsc }),
   );
 
   // 暂停-only：下载中数字转黄色，但暂停不算「无进度」，不显示黄点/不告警
@@ -1265,6 +1297,48 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(400);
 
+  // 跨 tab 多选收敛：选中后切主 tab，多选立即关闭并清空；回到补档页不保留旧选择
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 5`),
+    6000,
+  );
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s3"] .sb-selcheck')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 1`),
+    6000,
+  );
+  await ev(
+    `document.querySelector('.ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab[data-view="follow"]')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelector('.ssd-dp-tab[data-view="follow"]')?.classList.contains('on')`),
+    8000,
+  );
+  await sleep(250);
+  const crossViewFollow = await ev(
+    `({selbarHidden:document.querySelector('.ssd-dp-selbar')?.hidden===true,checks:document.querySelectorAll('.sb-selcheck').length})`,
+  );
+  await ev(
+    `document.querySelector('.ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab[data-view="backfill"]')?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 5`), 8000);
+  await sleep(250);
+  const crossViewBack = await ev(
+    `({selbarHidden:document.querySelector('.ssd-dp-selbar')?.hidden===true,checks:document.querySelectorAll('.ssd-bf .sb-selcheck').length,selected:document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length})`,
+  );
+  assert(
+    "switching main tabs closes multi-select and clears selection",
+    crossViewFollow.selbarHidden &&
+      crossViewFollow.checks === 0 &&
+      crossViewBack.selbarHidden &&
+      crossViewBack.checks === 0 &&
+      crossViewBack.selected === 0,
+    JSON.stringify({ crossViewFollow, crossViewBack }),
+  );
+
   // 4) 导入弹窗：带封面卡片 + 全选/勾选/导入；窄屏两列
   await ev(
     `[...document.querySelectorAll('.sb-listbar .sb-btn')].find(b=>b.textContent.includes('导入'))?.click()`,
@@ -1562,7 +1636,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   const dlAwaitDelConfirm = await waitFor(
     () =>
       ev(
-        `(()=>{const c=document.querySelector('.ssd-bf-confirm');return c&&c.textContent.includes('删除并移除种子')?c.textContent:'';})()`,
+        `(()=>{const c=document.querySelector('.ssd-bf-confirm');return c&&c.textContent.includes('只删除插件任务')?c.textContent:'';})()`,
       ),
     3000,
   );
@@ -1576,7 +1650,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   assert(
     "awaiting download modal delete asks confirmation and cancel keeps modal",
     typeof dlAwaitDelConfirm === "string" &&
-      dlAwaitDelConfirm.includes("删除并移除种子") &&
+      dlAwaitDelConfirm.includes("删除这个任务") &&
+      dlAwaitDelConfirm.includes("不会删除磁盘文件") &&
       dlAwaitAfterCancel.ops === 0 &&
       dlAwaitAfterCancel.modal,
     JSON.stringify({ dlAwaitDelConfirm, dlAwaitAfterCancel }),
@@ -1617,9 +1692,36 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       dlModal.bar &&
       dlModal.name.includes("ABC-001.1080p") &&
       dlModal.btns.includes("暂停") &&
-      dlModal.btns.includes("移除任务") &&
+      dlModal.btns.includes("删除") &&
+      !dlModal.btns.includes("移除任务") &&
       dlModal.btns.includes("打开场景"),
     JSON.stringify(dlModal),
+  );
+  // 下载中详情「删除」：提示会连同磁盘文件一起删，取消后不删除且弹窗保留
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-download-dialog .sb-dl-foot .sb-btn')].find(b=>b.textContent.trim()==='删除')?.click()`,
+  );
+  const dlLiveDelConfirm = await waitFor(
+    () =>
+      ev(
+        `(()=>{const c=document.querySelector('.ssd-bf-confirm');return c&&c.textContent.includes('删除任务并删除文件')?c.textContent:'';})()`,
+      ),
+    3000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf-confirm .sb-btn')].find(b=>b.textContent.trim()==='取消')?.click()`,
+  );
+  await sleep(160);
+  const dlLiveAfterCancel = await ev(
+    `({ops:window.__bfOps.filter(x=>x.mode==='backfill_delete').length,modal:!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl')})`,
+  );
+  assert(
+    "downloading download modal delete warns files are deleted and cancel keeps modal",
+    typeof dlLiveDelConfirm === "string" &&
+      dlLiveDelConfirm.includes("同时删除磁盘文件") &&
+      dlLiveAfterCancel.ops === 0 &&
+      dlLiveAfterCancel.modal,
+    JSON.stringify({ dlLiveDelConfirm, dlLiveAfterCancel }),
   );
   await ev(
     `window.__bfOps=[]; [...document.querySelectorAll('.ssd-bf-download-dialog .sb-dl-foot .sb-btn')].find(b=>b.textContent.trim()==='暂停')?.click()`,
@@ -1683,21 +1785,113 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(400);
 
-  // 下载多选：启动 / 暂停 / 移除
+  // 下载多选：始终显示删除（空选置灰）；全选首位组；同组给组动作，跨组只留删除
+  const dlSelState = `(()=>({acts:[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>({t:b.textContent.trim(),d:b.disabled})),allTitle:[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].map(b=>b.title),sel:[...document.querySelectorAll('.ssd-bf .sb-tile.is-selected')].map(t=>t.dataset.bfKey)}))()`;
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
-  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-selcheck').length === 2`), 6000);
-  await ev(`[...document.querySelectorAll('.ssd-bf .sb-selcheck')].forEach(x=>x.click())`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-selcheck').length === 5`), 6000);
+  const dlSelEmpty = await ev(dlSelState);
+  assert(
+    "downloads selection keeps Delete visible but disabled with no selection and all-select targets first group",
+    dlSelEmpty.acts.length === 1 &&
+      dlSelEmpty.acts[0].t === "删除" &&
+      dlSelEmpty.acts[0].d === true &&
+      dlSelEmpty.allTitle.includes("全选本组"),
+    JSON.stringify(dlSelEmpty),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].find(b=>b.title==='全选本组')?.click()`,
+  );
   await waitFor(
-    () => ev(`document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact').length === 3`),
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 1`),
     6000,
   );
-  const dlActs = await ev(
-    `[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>b.textContent.trim())`,
+  const dlSelFirst = await ev(dlSelState);
+  assert(
+    "downloads all-select picks only the first non-collapsed group (downloading) and offers Pause + Delete",
+    dlSelFirst.sel.length === 1 &&
+      dlSelFirst.sel[0] === "bf:dl:s1" &&
+      dlSelFirst.allTitle.some((x) => x.includes("取消全选")) &&
+      dlSelFirst.acts.some((b) => b.t === "暂停" && !b.d) &&
+      dlSelFirst.acts.some((b) => b.t === "删除" && !b.d),
+    JSON.stringify(dlSelFirst),
+  );
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:dl:s2"] .sb-selcheck')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact').length === 1`),
+    6000,
+  );
+  const dlSelMixed = await ev(dlSelState);
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].find(b=>b.textContent.trim()==='删除')?.click()`,
+  );
+  const dlSelMixedConfirm = await waitFor(
+    () =>
+      ev(
+        `(()=>{const c=document.querySelector('.ssd-bf-confirm');return c&&c.textContent.includes('同时删除磁盘文件')?c.textContent:'';})()`,
+      ),
+    3000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf-confirm .sb-btn')].find(b=>b.textContent.trim()==='取消')?.click()`,
+  );
+  await sleep(150);
+  const dlSelMixedCancel = await ev(
+    `({ops:window.__bfOps.filter(x=>x.mode==='backfill_delete').length,sel:document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length})`,
   );
   assert(
-    "downloads selection actions: 启动 / 暂停 / 移除",
-    dlActs.includes("启动") && dlActs.includes("暂停") && dlActs.includes("移除"),
-    JSON.stringify(dlActs),
+    "mixed downloads groups only expose Delete; confirm warns files and cancel keeps selection",
+    dlSelMixed.acts.length === 1 &&
+      dlSelMixed.acts[0].t === "删除" &&
+      !dlSelMixed.acts[0].d &&
+      typeof dlSelMixedConfirm === "string" &&
+      dlSelMixedCancel.ops === 0 &&
+      dlSelMixedCancel.sel === 2,
+    JSON.stringify({ dlSelMixed, dlSelMixedConfirm, dlSelMixedCancel }),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf .sb-tile.is-selected .sb-selcheck')].forEach(x=>x.click())`,
+  );
+  await sleep(180);
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:dl:s3"] .sb-selcheck')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 1`),
+    6000,
+  );
+  const dlSelAwait = await ev(dlSelState);
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:dl:s3"] .sb-selcheck')?.click()`,
+  );
+  await sleep(120);
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:dl:s5"] .sb-selcheck')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 1`),
+    6000,
+  );
+  const dlSelLinkFail = await ev(dlSelState);
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:dl:s5"] .sb-selcheck')?.click()`,
+  );
+  await sleep(120);
+  await ev(
+    `document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:dl:s4"] .sb-selcheck')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 1`),
+    6000,
+  );
+  const dlSelFailed = await ev(dlSelState);
+  assert(
+    "same-group downloads selection exposes that group's action plus Delete",
+    dlSelAwait.acts.map((b) => b.t).join("/") === "关联/删除" &&
+      dlSelLinkFail.acts.map((b) => b.t).join("/") === "重试关联/删除" &&
+      dlSelFailed.acts.map((b) => b.t).join("/") === "重试/删除",
+    JSON.stringify({ dlSelAwait, dlSelLinkFail, dlSelFailed }),
   );
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(250);
@@ -1755,6 +1949,139 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await ev(`document.querySelector('.ssd-bf-download-dialog .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+
+  // 记录子 tab 多选：全部=所有结果仅删除（只选已删除时多出重新订阅）；已关联仅删除；已删除=删除/重新订阅
+  const histSelState = `(()=>({acts:[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].map(b=>({t:b.textContent.trim(),d:b.disabled})),allTitle:[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].map(b=>b.title),sel:document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length,checks:document.querySelectorAll('.ssd-bf .sb-selcheck').length}))()`;
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 3`),
+    6000,
+  );
+  const histSelEmpty = await ev(histSelState);
+  assert(
+    "history selection keeps Delete visible but disabled with no selection and all-select is page scope",
+    histSelEmpty.acts.length === 1 &&
+      histSelEmpty.acts[0].t === "删除" &&
+      histSelEmpty.acts[0].d === true &&
+      histSelEmpty.allTitle.includes("全选本页"),
+    JSON.stringify(histSelEmpty),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].find(b=>b.title==='全选本页')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 3`),
+    6000,
+  );
+  const histSelAllMixed = await ev(histSelState);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].find(b=>b.title==='取消全选')?.click()`,
+  );
+  await sleep(160);
+  await ev(`document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title*="退出多选"]')?.click()`);
+  await waitFor(() => ev(`document.querySelector('.ssd-dp-selbar')?.hidden === true`), 5000);
+
+  await ev(`document.querySelector('.ssd-bf .sb-seg [data-kind="linked"]')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 2`), 6000);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 2`),
+    6000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].find(b=>b.title==='全选本页')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 2`),
+    6000,
+  );
+  const histSelLinked = await ev(histSelState);
+  await ev(`document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title*="退出多选"]')?.click()`);
+  await waitFor(() => ev(`document.querySelector('.ssd-dp-selbar')?.hidden === true`), 5000);
+
+  await ev(`document.querySelector('.ssd-bf .sb-seg [data-kind="deleted"]')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 1`), 6000);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 1`),
+    6000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].find(b=>b.title==='全选本页')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 1`),
+    6000,
+  );
+  const histSelDeleted = await ev(histSelState);
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].find(b=>b.textContent.trim()==='重新订阅')?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_resubscribe').length === 1`),
+    8000,
+  );
+  await waitFor(() => ev(`document.querySelector('.ssd-dp-selbar')?.hidden === true`), 6000);
+  const histResubOp = await ev(
+    `window.__bfOps.find(x=>x.mode==='backfill_resubscribe')?.a?.item?.code || ''`,
+  );
+
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile .sb-selcheck').length === 1`),
+    6000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar .ssd-dp-selicon')].find(b=>b.title==='全选本页')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-bf .sb-tile.is-selected').length === 1`),
+    6000,
+  );
+  await ev(
+    `window.__bfOps=[]; [...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')].find(b=>b.textContent.trim()==='删除')?.click()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-bf-confirm')`), 3000);
+  const histSelDelConfirm = await ev(
+    `document.querySelector('.ssd-bf-confirm')?.textContent || ''`,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-bf-confirm .sb-btn')].find(b=>b.textContent.trim()==='删除')?.click()`,
+  );
+  await waitFor(
+    () => ev(`window.__bfOps.filter(x=>x.mode==='backfill_history_delete').length === 1`),
+    8000,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 0`), 8000);
+  const histSelDelOp = await ev(
+    `window.__bfOps.find(x=>x.mode==='backfill_history_delete')?.a?.item?.code || ''`,
+  );
+  await ev(`document.querySelector('.ssd-bf .sb-seg [data-kind="all"]')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 2`), 6000);
+  assert(
+    "history multi-select actions follow subtab/selected kinds: all mixed -> Delete only, linked -> Delete only, deleted -> Resubscribe + Delete",
+    histSelAllMixed.acts.length === 1 &&
+      histSelAllMixed.acts[0].t === "删除" &&
+      !histSelAllMixed.acts[0].d &&
+      histSelAllMixed.allTitle.some((x) => x.includes("取消全选")) &&
+      histSelLinked.acts.length === 1 &&
+      histSelLinked.acts[0].t === "删除" &&
+      !histSelLinked.acts[0].d &&
+      histSelDeleted.acts.map((b) => b.t).join("/") === "重新订阅/删除" &&
+      histSelDeleted.acts.every((b) => !b.d) &&
+      typeof histSelDelConfirm === "string" &&
+      histSelDelConfirm.includes("删除这条记录") &&
+      histResubOp === "OLD-009" &&
+      histSelDelOp === "OLD-009",
+    JSON.stringify({
+      histSelAllMixed,
+      histSelLinked,
+      histSelDeleted,
+      histResubOp,
+      histSelDelOp,
+      histSelDelConfirm,
+    }),
+  );
 
   // 记录列表：每行都有删除记录动作（有/无其他动作），共用同一动作列宽，状态与徽章列不因动作数不同右移
   await ev(
@@ -1961,6 +2288,9 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       closeBorderW:getComputedStyle(close).borderTopWidth,
       closeBorderColor:getComputedStyle(close).borderTopColor,
       overCover:cr.left>=cvr.left-1&&cr.right<=cvr.right+1&&cr.top>=cvr.top-1&&cr.bottom<=cvr.bottom+1,
+      overlapCover:!(cr.right<=cvr.left||cr.left>=cvr.right||cr.bottom<=cvr.top||cr.top>=cvr.bottom),
+      coverBelowClose:cvr.top>=cr.bottom,
+      headPadTop:getComputedStyle(head).paddingTop,
       nearWindowCorner:Math.abs(cr.top-(r.top+6))<=1&&Math.abs(cr.right-(r.right-6))<=1,
       closeRect:{l:Math.round(cr.left),t:Math.round(cr.top),r:Math.round(cr.right),b:Math.round(cr.bottom)},
       coverRect:{l:Math.round(cvr.left),t:Math.round(cvr.top),r:Math.round(cvr.right),b:Math.round(cvr.bottom)},
@@ -1986,7 +2316,9 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       detailNarrow.closeBorderW === "1px" &&
       detailNarrow.closeBorderColor !== "rgba(0, 0, 0, 0)" &&
       detailNarrow.nearWindowCorner &&
-      !detailNarrow.overCover &&
+      !detailNarrow.overlapCover &&
+      detailNarrow.coverBelowClose &&
+      detailNarrow.headPadTop === "40px" &&
       detailNarrow.headPadRight === "14px" &&
       detailNarrow.bodyOverflowY === "auto" &&
       detailNarrow.bodyScrollbar === "none" &&

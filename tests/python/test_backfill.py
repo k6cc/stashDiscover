@@ -312,6 +312,73 @@ class BackfillStateTests(unittest.TestCase):
         self.assertTrue(second["duplicate"])
         self.assertEqual(second["message"], "已在订阅中")
 
+    def test_delete_downloads_link_downloader_by_bucket(self):
+        from backend.backfill import engine, history, ops
+
+        class FakeDL:
+            def __init__(self, infos):
+                self.infos = infos
+                self.deleted = []
+
+            def login(self):
+                return None
+
+            def info(self, hashes=None):
+                want = set(hashes or [])
+                return [t for t in self.infos if t["hash"] in want]
+
+            def delete(self, h, delete_files=False):
+                self.deleted.append((h, delete_files))
+
+        fake = FakeDL(
+            [
+                {"hash": "h_live", "state": "downloading"},
+                {"hash": "h_paused", "state": "pausedDL"},
+                {"hash": "h_await", "state": "uploading"},
+                {"hash": "h_fail", "state": "uploading"},
+                {"hash": "h_other", "state": "downloading"},
+            ]
+        )
+        st = engine.load_state(self.ctx)
+        st["scenes"] = {
+            "a": {"id": "a", "status": "pushed", "chosen": {"hash": "h_live"}},
+            "b": {"id": "b", "status": "pushed", "chosen": {"hash": "h_paused"}},
+            "c": {"id": "c", "status": "downloaded", "chosen": {"hash": "h_await"}},
+            "d": {
+                "id": "d",
+                "status": "downloaded",
+                "importError": "link failed",
+                "chosen": {"hash": "h_fail"},
+            },
+            "e": {"id": "e", "status": "pushed", "chosen": {"hash": "h_missing"}},
+            "other": {"id": "other", "status": "pushed", "chosen": {"hash": "h_other"}},
+        }
+        engine.save_state(self.ctx, st)
+        self.ctx.args["ids"] = ["a", "b", "c", "d", "e"]
+        with (
+            mock.patch.object(self.ctx, "gql", return_value={"configuration": {"plugins": {}}}),
+            mock.patch.object(engine, "make_downloader", return_value=fake),
+        ):
+            out = ops.do_delete(self.ctx)
+        self.assertEqual(out["removed"], ["a", "b", "c", "d", "e"])
+        self.assertCountEqual(
+            fake.deleted,
+            [("h_live", True), ("h_paused", True), ("h_await", False), ("h_fail", False)],
+        )
+        # 未选中的其他插件任务不受影响
+        left = engine.load_state(self.ctx)["scenes"]
+        self.assertIn("other", left)
+        self.assertEqual(fake.infos[4]["hash"], "h_other")
+        items = {x.get("sceneId"): x for x in history.load_history(self.ctx)}
+        self.assertEqual(items["a"]["deletedFrom"], "下载中")
+        self.assertEqual(items["b"]["deletedFrom"], "已暂停")
+        self.assertEqual(items["c"]["deletedFrom"], "待关联")
+        self.assertEqual(items["d"]["deletedFrom"], "关联失败")
+        self.assertEqual(items["e"]["deletedFrom"], "任务丢失")
+        self.assertTrue(items["a"]["torrentRemoved"])
+        self.assertTrue(items["c"]["torrentRemoved"])
+        self.assertFalse(items["e"]["torrentRemoved"])
+
     def test_capsule_takes_first_nonzero_group(self):
         from backend.backfill import engine, ops
 

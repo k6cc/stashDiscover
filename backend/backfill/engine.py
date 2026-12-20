@@ -1750,11 +1750,14 @@ class Whisparr:
             raise WhisparrError("Whisparr did not return the added movie")
         return d
 
-    def remove(self, movie_id):
+    def remove(self, movie_id, delete_files=False):
         self._call(
             "DELETE",
             "movie/%d" % int(movie_id),
-            {"deleteFiles": "false", "addImportListExclusion": "false"},
+            {
+                "deleteFiles": "true" if delete_files else "false",
+                "addImportListExclusion": "false",
+            },
         )
 
 

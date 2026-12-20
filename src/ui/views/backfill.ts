@@ -39,6 +39,7 @@ import {
   groupSubscriptions,
   historyCounts,
   historyKeyOf,
+  historySelectId,
   isAlreadySubscribed,
   sceneDisplayTitle,
   subsCandidateFilterOptions,
@@ -486,7 +487,20 @@ export function setBackfillSubFilter(kind: "indexer" | "resolution", value: stri
 }
 
 export function backfillCanSelect(): boolean {
-  return state.tab !== "history";
+  return true;
+}
+
+/** 补档全选范围：订阅 / 下载取第一个未折叠非空组（由外壳读 DOM），记录取当前筛选全部结果 */
+export function backfillSelectAllScope(): "group" | "page" {
+  return state.tab === "history" ? "page" : "group";
+}
+
+/** 记录子 tab 的全选键（当前「全部/已关联/已删除」+ 搜索过滤后的全部结果）；其他子 tab 返回 null */
+export function backfillSelectAllKeys(): string[] | null {
+  if (state.tab !== "history") return null;
+  return filterHistory(state.history, state.historyKind, state.query).map(
+    (entry) => "bf:hist:" + historySelectId(entry),
+  );
 }
 
 /** 外部（补档胶囊）直接切子 tab；已挂载时同步重绘 */
@@ -2529,15 +2543,6 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
         state.busy,
       ),
     );
-    foot.append(
-      iconTextBtn(
-        BF_ICONS.trash,
-        tc("删除", "Delete"),
-        "warn",
-        downloadDelete(row, () => activeModalClose?.()),
-        state.busy,
-      ),
-    );
   }
   if (live && bucket === "failed") {
     foot.append(
@@ -2552,29 +2557,13 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
       ),
     );
   }
-  if (live && bucket !== "awaiting") {
+  if (live) {
     foot.append(
       iconTextBtn(
         BF_ICONS.trash,
-        tc("移除任务", "Remove"),
+        tc("删除", "Delete"),
         "warn",
-        () => {
-          void confirmDialog(
-            tc("移除这个任务？", "Remove this task?"),
-            tc(
-              "会从下载器移除种子并把场景放回候选；磁盘文件不会删除。",
-              "The torrent is removed from the downloader and the scene returns to picking; files on disk are kept.",
-            ),
-            tc("移除", "Remove"),
-          ).then((ok) => {
-            if (!ok) return;
-            activeModalClose?.();
-            void runAction(
-              () => torrentBackfill("remove", [row.sceneId]),
-              tc("已移除任务", "Task removed"),
-            );
-          });
-        },
+        downloadDelete(row, () => activeModalClose?.()),
         state.busy,
       ),
     );
@@ -2842,14 +2831,33 @@ function dlBadgeList(
 
 function downloadDelete(row: BackfillProgressRow, onDone?: () => void): () => void {
   return () => {
-    void confirmDialog(
-      tc("删除并移除种子？", "Delete and remove torrent?"),
-      tc(
-        "确认后会同时从下载器移除这个种子，并写入「记录 · 已删除」。",
-        "The torrent is removed from the downloader and the row moves to History · Deleted.",
-      ),
-      tc("删除", "Delete"),
-    ).then((ok) => {
+    const bucket = downloadBucketOf(row);
+    const live = bucket === "downloading" || bucket === "paused";
+    const missing = row.state === "missing";
+    const linkFailed = Boolean(row.importError || row.importFails);
+    const title = live
+      ? tc("删除任务并删除文件？", "Delete task and files?")
+      : tc("删除这个任务？", "Delete this task?");
+    const body = live
+      ? tc(
+          "会删除插件任务和下载器任务，并同时删除磁盘文件，然后移入「记录 · 已删除」。",
+          "The plugin task and downloader task are removed together with the files on disk, then moved to History · Deleted.",
+        )
+      : missing
+        ? tc(
+            "下载器里已经没有这个任务：只删除插件任务，不会删除磁盘文件，然后移入「记录 · 已删除」。",
+            "The task is already gone from the downloader: only the plugin record is removed, files on disk are kept, and it moves to History · Deleted.",
+          )
+        : linkFailed
+          ? tc(
+              "只会删除插件任务和下载器任务，不会删除磁盘文件，然后移入「记录 · 已删除」。",
+              "Only the plugin task and downloader task are removed; files on disk are kept. It moves to History · Deleted.",
+            )
+          : tc(
+              "只删除插件任务（及仍在的下载器任务），不会删除磁盘文件，然后移入「记录 · 已删除」。",
+              "Only the plugin task (and the downloader task if still present) is removed; files on disk are kept. It moves to History · Deleted.",
+            );
+    void confirmDialog(title, body, tc("删除", "Delete")).then((ok) => {
       if (!ok) return;
       onDone?.();
       void runAction(() => deleteBackfill([row.sceneId]), tc("已删除", "Deleted"));
@@ -2916,8 +2924,7 @@ function downloadCard(
     );
   }
   foot.push(iconBtn(BF_ICONS.trash, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
-  const selectable = bucket === "downloading" || bucket === "paused";
-  return tile(cover, body, foot, selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined, () =>
+  return tile(cover, body, foot, pickOpts(`bf:dl:${row.sceneId}`), () =>
     openDownloadDetail(row.sceneId),
   );
 }
@@ -2951,7 +2958,6 @@ function downloadRow(
     );
   }
   actions.push(iconBtn(BF_ICONS.trash, tc("删除", "Delete"), downloadDelete(row), "hv-warn"));
-  const selectable = bucket === "downloading" || bucket === "paused";
   return rowOf({
     shot: mediaUrl(row.shot || scene?.shot || scene?.image),
     code: row.code ?? "",
@@ -2965,7 +2971,7 @@ function downloadRow(
     state: dlStatePill(row, bucket),
     badges: dlBadgeList(row, bucket, { row: true, resolution: true }),
     actions,
-    pick: selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined,
+    pick: pickOpts(`bf:dl:${row.sceneId}`),
     onOpen: () => openDownloadDetail(row.sceneId),
   });
 }
@@ -3208,6 +3214,10 @@ function historyCover(entry: BackfillHistoryEntry): HTMLElement {
   });
 }
 
+function historyPick(entry: BackfillHistoryEntry) {
+  return pickOpts(`bf:hist:${historySelectId(entry)}`);
+}
+
 function historyCard(entry: BackfillHistoryEntry): HTMLElement {
   const body: Node[] = [];
   const title = el("div", "sb-tile-title ");
@@ -3226,7 +3236,7 @@ function historyCard(entry: BackfillHistoryEntry): HTMLElement {
     score.append(...badges);
     body.push(score);
   }
-  return tile(historyCover(entry), body, historyActions(entry), undefined, () =>
+  return tile(historyCover(entry), body, historyActions(entry), historyPick(entry), () =>
     openHistoryDetail(entry),
   );
 }
@@ -3243,6 +3253,7 @@ function historyRowBase(entry: BackfillHistoryEntry): HTMLElement {
     state: pill(meta.hue, meta.icon, tc(meta.zh, meta.en)),
     badges: historyBadges(entry),
     actions: historyActions(entry),
+    pick: historyPick(entry),
     onOpen: () => openHistoryDetail(entry),
   });
 }
@@ -3270,6 +3281,7 @@ function renderHistory(barHost: HTMLElement): HTMLElement {
     const strong = b.querySelector("b");
     if (strong) strong.textContent = String(n);
     b.addEventListener("click", () => {
+      if (viewOpts.selecting === true) viewOpts.onExitSelect?.();
       state.historyKind = kind;
       state.historyShown = HISTORY_PAGE;
       paint();
@@ -3399,55 +3411,167 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
     });
     return actions;
   }
-  if (state.tab === "downloads") {
-    const ids = selectionKeysOf(keys, "bf:dl:");
-    if (ids.length === 0) return actions;
-    const isWsp = state.pipeline === "whisparr";
-    if (!isWsp) {
+  if (state.tab === "history") {
+    const ids = selectionKeysOf(keys, "bf:hist:");
+    const wanted = new Set(ids);
+    const entries = state.history.filter((entry) => wanted.has(historySelectId(entry)));
+    const allDeleted = entries.length > 0 && entries.every((entry) => entry.kind === "deleted");
+    if (allDeleted) {
+      const actionable = entries.filter((entry) => !isAlreadySubscribed(entry, state.scenes));
       actions.push({
-        key: "resume",
-        label: tc("启动", "Start"),
-        icon: BF_ICONS.play,
+        key: "resubscribe",
+        label: tc("重新订阅", "Resubscribe"),
+        icon: BF_ICONS.refresh,
         variant: "primary",
-        disabled: state.busy,
-        run: () =>
-          runAction(
-            () => torrentBackfill("resume", ids),
-            tc(`已继续 ${ids.length} 个任务`, `Resumed ${ids.length} task(s)`),
-          ),
-      });
-      actions.push({
-        key: "pause",
-        label: tc("暂停", "Pause"),
-        icon: BF_ICONS.pause,
-        variant: "ghost",
-        disabled: state.busy,
-        run: () =>
-          runAction(
-            () => torrentBackfill("pause", ids),
-            tc(`已暂停 ${ids.length} 个任务`, `Paused ${ids.length} task(s)`),
-          ),
+        disabled: state.busy || actionable.length === 0,
+        run: () => {
+          if (actionable.length === 0) return Promise.resolve(false);
+          return runAction(
+            async () => {
+              for (const entry of actionable) await resubscribeBackfill(entry);
+            },
+            tc(`已重新订阅 ${actionable.length} 条`, `Resubscribed ${actionable.length} item(s)`),
+          );
+        },
       });
     }
     actions.push({
-      key: "remove",
-      label: tc("移除", "Remove"),
+      key: "delete",
+      label: tc("删除", "Delete"),
       icon: BF_ICONS.trash,
       variant: "danger",
-      disabled: state.busy,
+      disabled: state.busy || entries.length === 0,
       run: async () => {
+        if (entries.length === 0) return false;
         const ok = await confirmDialog(
-          tc(`移除选中的 ${ids.length} 个任务？`, `Remove ${ids.length} selected task(s)?`),
+          entries.length === 1
+            ? tc("删除这条记录？", "Delete this record?")
+            : tc(
+                `删除选中的 ${entries.length} 条记录？`,
+                `Delete ${entries.length} selected records?`,
+              ),
           tc(
-            "会从下载器移除种子并把对应场景放回候选；磁盘文件不会删除。",
-            "Torrents are removed from the downloader and their scenes return to picking; files on disk are kept.",
+            "只从「记录」里移除，不会删除场景、订阅或磁盘文件。",
+            "Removed from History only; scenes, subscriptions, and disk files are kept.",
           ),
-          tc("移除", "Remove"),
+          tc("删除", "Delete"),
         );
         if (!ok) return false;
         return runAction(
-          () => torrentBackfill("remove", ids),
-          tc(`已移除 ${ids.length} 个任务`, `Removed ${ids.length} task(s)`),
+          async () => {
+            for (const entry of entries) await deleteBackfillHistory(entry);
+          },
+          tc(`已删除 ${entries.length} 条记录`, `Deleted ${entries.length} record(s)`),
+        );
+      },
+    });
+    return actions;
+  }
+  if (state.tab === "downloads") {
+    const ids = selectionKeysOf(keys, "bf:dl:");
+    const wanted = new Set(ids);
+    const rows = state.progress.filter((row) => wanted.has(row.sceneId));
+    const validIds = rows.map((row) => row.sceneId);
+    const buckets = new Set(rows.map((row) => downloadBucketOf(row)));
+    if (rows.length > 0 && buckets.size === 1) {
+      const bucket = [...buckets][0];
+      const isWsp = state.pipeline === "whisparr";
+      if (bucket === "downloading" && !isWsp) {
+        actions.push({
+          key: "pause",
+          label: tc("暂停", "Pause"),
+          icon: BF_ICONS.pause,
+          variant: "ghost",
+          disabled: state.busy,
+          run: () =>
+            runAction(
+              () => torrentBackfill("pause", validIds),
+              tc(`已暂停 ${validIds.length} 个任务`, `Paused ${validIds.length} task(s)`),
+            ),
+        });
+      } else if (bucket === "paused" && !isWsp) {
+        actions.push({
+          key: "resume",
+          label: tc("启动", "Start"),
+          icon: BF_ICONS.play,
+          variant: "primary",
+          disabled: state.busy,
+          run: () =>
+            runAction(
+              () => torrentBackfill("resume", validIds),
+              tc(`已继续 ${validIds.length} 个任务`, `Resumed ${validIds.length} task(s)`),
+            ),
+        });
+      } else if (bucket === "awaiting") {
+        const retryLink = rows.every((row) => Boolean(row.importError || row.importFails));
+        actions.push({
+          key: "link",
+          label: retryLink ? tc("重试关联", "Retry link") : tc("关联", "Link"),
+          icon: retryLink ? BF_ICONS.refresh : BF_ICONS.link,
+          variant: "primary",
+          disabled: state.busy,
+          run: () =>
+            runAction(
+              async () => {
+                for (const id of validIds) await importBackfillScene(id);
+              },
+              tc(`已关联 ${validIds.length} 个任务`, `Linked ${validIds.length} task(s)`),
+            ),
+        });
+      } else if (bucket === "failed") {
+        actions.push({
+          key: "retry",
+          label: tc("重试", "Retry"),
+          icon: BF_ICONS.refresh,
+          variant: "primary",
+          disabled: state.busy,
+          run: () =>
+            runAction(
+              async () => {
+                for (const id of validIds) await retryBackfill(id);
+              },
+              tc(`已重试 ${validIds.length} 个任务`, `Retried ${validIds.length} task(s)`),
+            ),
+        });
+      }
+    }
+    actions.push({
+      key: "delete",
+      label: tc("删除", "Delete"),
+      icon: BF_ICONS.trash,
+      variant: "danger",
+      disabled: state.busy || rows.length === 0,
+      run: async () => {
+        if (rows.length === 0) return false;
+        const liveCount = rows.filter((row) => {
+          const bucket = downloadBucketOf(row);
+          return bucket === "downloading" || bucket === "paused";
+        }).length;
+        const otherCount = rows.length - liveCount;
+        const detail =
+          liveCount > 0 && otherCount === 0
+            ? tc(
+                "会删除插件任务和下载器任务，并同时删除磁盘文件，然后移入「记录 · 已删除」。",
+                "Plugin tasks and downloader tasks are removed together with the files on disk, then moved to History · Deleted.",
+              )
+            : liveCount === 0
+              ? tc(
+                  "只会删除插件任务和下载器任务，不会删除磁盘文件，然后移入「记录 · 已删除」。",
+                  "Only plugin tasks and downloader tasks are removed; files on disk are kept. They move to History · Deleted.",
+                )
+              : tc(
+                  "下载中 / 已暂停的任务会同时删除磁盘文件；待关联 / 失败 / 丢失任务不删文件。所选任务都会移入「记录 · 已删除」。",
+                  "Downloading / paused tasks also delete files on disk; awaiting / failed / lost tasks keep files. Everything selected moves to History · Deleted.",
+                );
+        const ok = await confirmDialog(
+          tc(`删除选中的 ${rows.length} 个任务？`, `Delete ${rows.length} selected task(s)?`),
+          detail,
+          tc("删除", "Delete"),
+        );
+        if (!ok) return false;
+        return runAction(
+          () => deleteBackfill(validIds),
+          tc(`已删除 ${validIds.length} 个任务`, `Deleted ${validIds.length} task(s)`),
         );
       },
     });

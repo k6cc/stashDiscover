@@ -15,6 +15,7 @@ import {
   groupSubscriptions,
   historyCounts,
   historyDateBucket,
+  historySelectId,
   isAlreadySubscribed,
   subGroupOf,
   subsCandidateFilterOptions,
@@ -278,5 +279,15 @@ describe("补档 · 胶囊与导航角标", () => {
     expect(backfillBadgeText({ n: 100, tone: "gr" })).toBe("99+");
     expect(backfillBadgeText({ n: 7, tone: "bl", plus: true })).toBe("+7");
     expect(backfillBadgeText({ n: 100, tone: "bl", plus: true })).toBe("+99");
+  });
+
+  it("historySelectId 按记录身份字段生成稳定键，字段含分隔符也不串键", () => {
+    const a = { kind: "deleted", at: 100, sceneId: "s1", code: "ABC-001" };
+    expect(historySelectId(a)).toBe(historySelectId({ ...a }));
+    expect(historySelectId(a)).not.toBe(historySelectId({ ...a, at: 101 }));
+    expect(historySelectId(a)).not.toBe(historySelectId({ ...a, kind: "linked" }));
+    expect(historySelectId({ kind: "deleted", at: 1, host: "a|b", remoteId: "c" })).not.toBe(
+      historySelectId({ kind: "deleted", at: 1, host: "a", remoteId: "b|c" }),
+    );
   });
 });

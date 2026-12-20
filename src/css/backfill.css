@@ -2978,24 +2978,26 @@
   }
 }
 
-/* 窄屏移动端详情弹窗：关闭钮挪到窗口/弹窗外框右上角，不再压封面角 */
-@media (max-width: 560px) {
-  .ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog > .ssd-modal-close {
-    top: 6px;
-    right: 6px;
-  }
-}
-
 @media (max-width: 640px) {
   .ssd-bf .sb-modal-head {
     flex-direction: column;
     align-items: stretch;
   }
 
-  /* 单列布局下关闭按钮直接盖在封面右上角 */
+  /* 单列布局下普通补档弹窗关闭按钮盖在封面右上角 */
   .ssd-modal.ssd-bf-dialog > .ssd-modal-close {
     top: 14px;
     right: 14px;
+  }
+
+  /* 详情弹窗：关闭钮贴窗口 / 弹窗外框右上角，头部顶部留出同样高度，封面从关闭钮下方开始，二者不重叠 */
+  .ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog > .ssd-modal-close {
+    top: 6px;
+    right: 6px;
+  }
+
+  .ssd-modal.ssd-bf-detail-dialog .sb-modal-head {
+    padding-top: 40px;
   }
 
   .ssd-bf .sb-modal-shot {

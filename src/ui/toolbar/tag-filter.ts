@@ -87,10 +87,34 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       : "";
   }
 
+  let docBound = false;
+  function onDocPointer(event: Event): void {
+    if (panel.hidden) return;
+    const target = event.target;
+    if (target instanceof Node && wrap.contains(target)) return;
+    setOpen(false);
+  }
+  function onDocKey(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || panel.hidden) return;
+    setOpen(false);
+  }
+  function bindDoc(bind: boolean): void {
+    if (bind === docBound) return;
+    docBound = bind;
+    if (bind) {
+      document.addEventListener("pointerdown", onDocPointer, true);
+      document.addEventListener("keydown", onDocKey, true);
+    } else {
+      document.removeEventListener("pointerdown", onDocPointer, true);
+      document.removeEventListener("keydown", onDocKey, true);
+    }
+  }
+
   function setOpen(open: boolean): void {
     panel.hidden = !open;
     button.setAttribute("aria-expanded", open ? "true" : "false");
     button.classList.toggle("on", open);
+    bindDoc(open);
     if (open) {
       placePanel();
       paintRows();
@@ -222,6 +246,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     close: () => setOpen(false),
     relabel,
     destroy() {
+      bindDoc(false);
       wrap.remove();
     },
   };

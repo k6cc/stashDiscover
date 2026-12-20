@@ -979,6 +979,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 导航项尺寸：与 9998 逐项一致（67.2×34.4）。
 - 首屏转圈：重载后连续 8 次采样 `.spinning = 0`。
 
+### 第一百一十三轮：补档多选按 tab 收敛、标签弹窗外点关闭、下载 / 记录多选、删除联动下载器、窄屏关闭钮
+
+- **多选不跨 tab**：主 tab 切换、补档子 tab 切换、记录分段切换或动作成功后统一退出多选并清空选中；补档多选仍保留「翻页累积」。
+- **标签筛选弹窗外点关闭**：`tag-filter.ts` 面板打开时在 document 捕获阶段监听 `pointerdown` 与 `keydown`，点击面板外或按 Esc 关闭并解绑。
+- **下载子 tab 多选**：下载中 / 已暂停 / 待关联 / 关联失败 / 任务丢失全部可勾选；始终显示「删除」（无选中置灰）；同组前置组动作（暂停 / 启动 / 关联或重试关联 / 重试），跨组仅保留删除；删除按选中桶生成确认文案并走 `backfill_delete`。全选仍只选第一个未折叠且非空组。
+- **记录子 tab 多选**：新增 `historySelectId(entry)` 稳定键，记录卡片 / 列表行可勾选；全选范围为当前分段 + 搜索过滤后的整页结果（标题「全选本页」）；混合或全已关联仅「删除」，仅所选全部为 `deleted` 时追加「重新订阅」；批量删除走 `backfill_history_delete`（只删记录），批量重新订阅走 `backfill_resubscribe`。
+- **删除与下载器联动**：`backend/backfill/ops.py` 新增 `_delete_download_tasks`，按选中记录精确匹配 `chosen.hash` / Whisparr `movieId`，不按 tag / category 批量删、不碰其他任务：待关联 / 关联失败只删插件任务与仍在的下载器任务、不删文件；下载中 / 已暂停同时删除下载器任务与磁盘文件；任务丢失只删插件任务、不删文件；`Whisparr.remove` 支持 `deleteFiles`；历史 `deletedFrom` 记实际桶。前端下载详情移除旧的「移除任务」，统一为「删除」确认弹窗，文案按桶区分；删除后任务进记录·已删除，可重新订阅或在导入弹窗重新加入。
+- **窄屏详情关闭钮**：≤640px 详情弹窗关闭钮贴弹窗 / 窗口右上角 6px，头部 `padding-top:40px` 让封面从关闭钮下方开始，矩形不相交。
+- 验证：biome format / format:check / typecheck、前端 46 文件 384 单测、Python 104 单测、build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS、无运行时异常；更新 `BEHAVIOR.md` 与 `tools/verify/README.md`。施工清单 `docs/dev/113-backfill-round.md` 已删除。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

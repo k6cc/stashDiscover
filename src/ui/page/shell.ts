@@ -156,6 +156,8 @@ import type {
 } from "../views/context";
 import {
   backfillCanSelect,
+  backfillSelectAllKeys,
+  backfillSelectAllScope,
   backfillSelectionActions,
   backfillToolbarFilters,
   openBackfillSubtab,
@@ -646,7 +648,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     if (state.view === "backfill") {
-      const keys = backfillGroupSelectKeys();
+      const keys = backfillSelectAllKeys() ?? backfillGroupSelectKeys();
       if (keys.length === 0) return;
       if (keys.every((key) => picker.has(key))) {
         picker.clear();
@@ -4217,14 +4219,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     // 全选按钮兼状态显示：本页都选上后提示语变「取消全选」（原版同款）；
     // 补档页只全选第一个未折叠且非空的组。
     const isBfView = state.view === "backfill";
-    const groupKeys = isBfView ? backfillGroupSelectKeys() : null;
+    const bfPageScope = isBfView && backfillSelectAllScope() === "page";
+    const groupKeys = isBfView ? (backfillSelectAllKeys() ?? backfillGroupSelectKeys()) : null;
     const selectableKeys = groupKeys === null ? pageKeys : new Set(groupKeys);
     const allOn = selectableKeys.size > 0 && [...selectableKeys].every((key) => picker.has(key));
     selAll.disabled = isBfView && selectableKeys.size === 0;
     const selectAllLabel = allOn
       ? tc("取消全选", "Deselect all")
       : isBfView
-        ? tc("全选本组", "Select this group")
+        ? bfPageScope
+          ? tc("全选本页", "Select this page")
+          : tc("全选本组", "Select this group")
         : tc("全选本页", "Select this page");
     selAll.title = selectAllLabel;
     selAll.setAttribute("aria-label", selectAllLabel);
@@ -4707,9 +4712,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (state.view === view) return;
     state.view = view;
     state.drill = null;
-    if ((view === "settings" || view === "ignored" || view === "backfill") && picker.isOn()) {
-      picker.setOn(false);
-    }
+    // 多选不跨 tab：切到任何视图都退出多选，新 tab 只显示自己的动作按钮
+    if (picker.isOn()) picker.setOn(false);
     if (!(view in state.sortByView)) state.sortByView[view] = defaultSort(view, prefs.sort);
     if (!(view in state.pageByView)) state.pageByView[view] = 1;
     if (view !== "settings" && state.latest === null && !state.booting) {

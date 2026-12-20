@@ -434,6 +434,20 @@ export function historyKeyOf(entry: { host?: string; remoteId?: string }): strin
   return host !== "" && remote !== "" ? `src:${host}:${remote}` : "";
 }
 
+/** 记录条目的多选键：与后端 history.remove_history 的判定字段保持一致 */
+export function historySelectId(entry: BackfillHistoryEntry): string {
+  return [
+    entry.kind ?? "",
+    String(entry.at ?? ""),
+    entry.host ?? "",
+    entry.remoteId ?? "",
+    entry.sceneId ?? "",
+    entry.code ?? "",
+  ]
+    .map((part) => encodeURIComponent(part))
+    .join("|");
+}
+
 /** 重新订阅防重：host+remoteId 键或 sceneId 已在订阅/下载中 */
 export function isAlreadySubscribed(
   entry: BackfillHistoryEntry,

@@ -269,19 +269,99 @@ def _deleted_from(rec):
     return "待搜索"
 
 
-def _remove_torrent(ctx, rec):
-    chosen = rec.get("chosen") or {}
-    h = (chosen.get("hash") or "").lower()
-    if not h:
-        return False
-    try:
-        dl = engine.make_downloader(ctx.config())
-        dl.login()
-        dl.delete(h, delete_files=False)
-        return True
-    except Exception as e:  # noqa: BLE001 - record still goes to history
-        engine.log_warn("delete torrent failed: %s" % engine._safe_text(str(e))[:160])
-        return False
+_PAUSED_TORRENT_STATES = ("pauseddl", "pausedup", "stoppeddl", "stoppedup")
+
+
+def _torrent_paused(info):
+    state = str((info or {}).get("state") or "").lower()
+    return state in _PAUSED_TORRENT_STATES or "paused" in state or state.startswith("stopped")
+
+
+def _delete_download_tasks(ctx, rows):
+    """按记录只删它自己的下载器任务；返回 {sid: (torrent_removed, bucket_label)}。
+
+    精确按 chosen.hash（Whisparr 按 chosen.movieId）删，不按标签 / 分类批量清理，
+    不会碰到其他插件任务。先看下载器里是否还有这个任务：
+    - 待关联 / 关联失败 / 任务丢失：不删磁盘文件；
+    - 下载中 / 已暂停且任务仍在：连同磁盘文件一起删。
+    """
+    out = {}
+    if not rows:
+        return out
+    cfg = ctx.config()
+    if engine.pipeline_kind(cfg) == "whisparr":
+        wsp = None
+        for sid, rec in rows:
+            status = str(rec.get("status") or "")
+            awaiting = status == "downloaded"
+            import_failed = bool(rec.get("importError") or rec.get("importFails"))
+            label = "关联失败" if import_failed else ("待关联" if awaiting else "下载中")
+            mid = int((rec.get("chosen") or {}).get("movieId") or 0)
+            if not mid:
+                out[sid] = (False, label)
+                continue
+            if wsp is None:
+                try:
+                    wsp = engine.Whisparr(cfg)
+                    wsp.login()
+                except Exception as e:  # noqa: BLE001
+                    engine.log_warn("delete whisparr task failed: %s" % engine._safe_text(str(e))[:160])
+                    wsp = False
+            if not wsp:
+                out[sid] = (False, label)
+                continue
+            delete_files = not awaiting and not import_failed
+            try:
+                wsp.remove(mid, delete_files=delete_files)
+                out[sid] = (True, label)
+            except Exception as e:  # noqa: BLE001 - record still goes to history
+                engine.log_warn("delete whisparr task failed: %s" % engine._safe_text(str(e))[:160])
+                out[sid] = (False, label)
+        return out
+
+    hashes = {}
+    for sid, rec in rows:
+        h = str((rec.get("chosen") or {}).get("hash") or "").lower()
+        if h:
+            hashes[sid] = h
+    dl = None
+    infos = {}
+    if hashes:
+        try:
+            dl = engine.make_downloader(cfg)
+            dl.login()
+            infos = {
+                str(t.get("hash") or "").lower(): t
+                for t in (dl.info(list(set(hashes.values()))) or [])
+            }
+        except Exception as e:  # noqa: BLE001 - record still goes to history
+            engine.log_warn("delete torrent failed: %s" % engine._safe_text(str(e))[:160])
+            dl = None
+
+    for sid, rec in rows:
+        status = str(rec.get("status") or "")
+        awaiting = status == "downloaded"
+        import_failed = bool(rec.get("importError") or rec.get("importFails"))
+        base = "关联失败" if import_failed else ("待关联" if awaiting else "下载中")
+        h = hashes.get(sid, "")
+        if dl is None or not h:
+            out[sid] = (False, base)
+            continue
+        hit = infos.get(h)
+        if hit is None:
+            # 下载器里已经没有这个任务：插件记录进记录，磁盘文件不动
+            out[sid] = (False, base if (awaiting or import_failed) else "任务丢失")
+            continue
+        delete_files = not awaiting and not import_failed
+        bucket = base if (awaiting or import_failed) else ("已暂停" if _torrent_paused(hit) else "下载中")
+        try:
+            dl.delete(h, delete_files=delete_files)
+            engine._drop_tag(dl, sid)
+            out[sid] = (True, bucket)
+        except Exception as e:  # noqa: BLE001
+            engine.log_warn("delete torrent failed: %s" % engine._safe_text(str(e))[:160])
+            out[sid] = (False, bucket)
+    return out
 
 
 def do_delete(ctx):
@@ -290,13 +370,22 @@ def do_delete(ctx):
         raise RuntimeError("delete: ids is required")
     st = engine.load_state(ctx)
     removed, missing = [], []
+    targets = []
     for sid in ids:
         rec = (st.get("scenes") or {}).get(sid)
         if not rec:
             missing.append(sid)
             continue
-        dead_from = _deleted_from(rec)
-        torrent_removed = _remove_torrent(ctx, rec) if rec.get("chosen") else False
+        targets.append((sid, rec))
+    dl_rows = [
+        (sid, rec)
+        for sid, rec in targets
+        if str(rec.get("status") or "") in ("downloaded", "pushed", "importing")
+    ]
+    dl_results = _delete_download_tasks(ctx, dl_rows)
+    for sid, rec in targets:
+        torrent_removed, bucket = dl_results.get(sid, (False, ""))
+        dead_from = bucket or _deleted_from(rec)
         snap = (st.get("subs") or {}).get(sid) or rec
         extra = {"deletedFrom": dead_from, "torrentRemoved": torrent_removed}
         if not subs.is_src(sid):
