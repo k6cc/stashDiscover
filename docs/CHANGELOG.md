@@ -675,6 +675,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百轮：极窄屏弹窗统一近边自适应、详情关闭钮盖封面
+
+- **极窄屏弹窗高度自适应**：`src/css/dialog.css` ≤560px 不再把 `.ssd-modal` 拉成 `height:100%; border-radius:0`，改为遮罩 `padding:8px`、弹窗 `height:auto; max-height:calc(100dvh - 16px); border-radius:14px`；内容不足时随内容收缩并在遮罩内垂直居中，超长时内部滚动。`.ssd-modal-sm` 保持原 16px 侧边观感（宽度 `calc(100% - 16px)`、`max-height:calc(100dvh - 32px)`），设置页「总览与列表上限 / 总览模块」等普通弹窗同步受益。
+- **补档弹窗宽度统一**：`src/css/backfill.css` ≤560px 用 `.ssd-bf-dialog` 与导入 / 详情 / 下载（含历史记录复用）高优先级规则统一 `width:100%; max-width:none`，不再出现“左右留白、上下铺满”；导入弹窗列表区在约束高度内滚动。
+- **详情关闭钮重做**：去掉头部右侧 44 / 40px 预留 padding（桌面 18px、≤680px 14px）；关闭钮缩为 26×26、透明底白色叉 + 轻投影（hover 深色半透明底），桌面位于弹窗右上角，≤680px 单列布局下直接盖在封面右上角；详情 / 下载 body 设 `scrollbar-gutter:auto`，消除右侧滚动条空槽，使关闭钮贴齐封面且底部不再露出弹窗底色。
+- 验证：typecheck / lint / format:check / 单测 / build 全绿；9999 部署后 `verify-backfill-ui.mjs` 新增窄屏断言（导入 / 详情 / 下载 / 记录的 8px 近边留白、居中、14px 圆角、无底部多余底色，详情关闭钮 26px 透明底且盖在封面、头部右 padding 14px）；390×844 实测设置页两个弹窗分别高 518 / 627px 且上下居中、左右 10px；1280 / 390 截图正常、无控制台异常。施工清单 `docs/dev/modal-narrow-layout-1220.md`。未改版本号、未 push。
+
 ### 第九十九轮：导入弹窗页头收紧、宽屏内容区增大
 
 - **页头高度收紧**：`.ssd-bf-import-head` 上下 padding 17/15 → 12/11，徽章块 40 → 34px（图标 19 → 17px），标题行高 1.35 → 1.3、下边距 3 → 1px，状态行高 1.5 → 1.35；桌面页头高约 75 → 62px。移动端 padding 15/12 → 11/10、徽章 34 → 32px。

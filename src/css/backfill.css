@@ -1827,9 +1827,44 @@
   max-width: 700px;
 }
 
+@media (max-width: 560px) {
+  /* 极窄屏与全局弹窗一致：统一 8px 留边，宽度吃满遮罩内容区 */
+  .ssd-bf-dialog,
+  .ssd-modal.ssd-bf-dialog.ssd-bf-import-dialog,
+  .ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog,
+  .ssd-modal.ssd-bf-dialog.ssd-bf-download-dialog {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+/* 详情弹窗关闭按钮：小号透明底，悬浮在内容之上，不占内容区布局 */
+.ssd-bf-detail-dialog > .ssd-modal-close {
+  top: 10px;
+  right: 12px;
+  width: 26px;
+  height: 26px;
+  color: #fff;
+  background: transparent;
+  border-radius: 7px;
+}
+
+.ssd-bf-detail-dialog > .ssd-modal-close:hover {
+  color: #fff;
+  background: rgb(0 0 0 / 45%);
+}
+
+.ssd-bf-detail-dialog > .ssd-modal-close svg {
+  width: 12px;
+  height: 12px;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 80%));
+}
+
 .ssd-bf-detail-dialog > .ssd-modal-body,
 .ssd-bf-download-dialog > .ssd-modal-body {
   padding: 0;
+  /* 不预留滚动条空槽：关闭钮与头部封面直接贴齐内容右缘 */
+  scrollbar-gutter: auto;
 }
 
 .ssd-bf .sb-modal {
@@ -1845,7 +1880,7 @@
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
   gap: 16px;
-  padding: 18px 44px 14px 18px;
+  padding: 18px 18px 14px;
   border-bottom: 1px solid var(--bf-line-soft);
 }
 
@@ -2236,7 +2271,13 @@
   .ssd-bf .sb-modal-head {
     grid-template-columns: 1fr;
     gap: 10px;
-    padding: 14px 40px 12px 14px;
+    padding: 14px 14px 12px;
+  }
+
+  /* 单列布局下关闭按钮直接盖在封面右上角 */
+  .ssd-bf-detail-dialog > .ssd-modal-close {
+    top: 14px;
+    right: 14px;
   }
 
   .ssd-bf .sb-modal-shot {

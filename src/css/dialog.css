@@ -352,15 +352,18 @@
 }
 
 @media (max-width: 560px) {
+  /* 极窄屏对齐原版 SceneBackfill：四周留 8px，不贴边也不强制铺满；
+     高度随内容收缩，内容不足时在遮罩内垂直居中，超出时内部滚动 */
   .ssd-modal-overlay {
-    padding: 0;
+    padding: 8px;
   }
 
   .ssd-modal {
+    width: 100%;
     max-width: none;
-    max-height: 100dvh;
-    height: 100%;
-    border-radius: 0;
+    height: auto;
+    max-height: calc(100dvh - 16px);
+    border-radius: 14px;
   }
 
   .ssd-modal-section {
@@ -371,11 +374,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* 小弹窗在窄屏仍是居中卡片（原版 390 下 358.8 宽、14px 内边距） */
+  /* 小弹窗在窄屏仍是居中卡片（原版 390 下 358.8 宽、14px 内边距），外框仍留 8px */
   .ssd-modal-sm {
-    width: calc(100% - 32px);
+    width: calc(100% - 16px);
     height: auto;
-    max-height: calc(100dvh - 40px);
+    max-height: calc(100dvh - 32px);
     border-radius: 14px;
   }
 

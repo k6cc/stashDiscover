@@ -663,11 +663,21 @@ try {
     8000,
   );
   const impNarrow = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const r=d.getBoundingClientRect();return {cols:getComputedStyle(grid).gridTemplateColumns.split(' ').length,width:Math.round(r.width),vw:innerWidth};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const grid=d.querySelector('.ssd-bf-import-list');const r=d.getBoundingClientRect();return {cols:getComputedStyle(grid).gridTemplateColumns.split(' ').length,width:Math.round(r.width),vw:innerWidth,left:Math.round(r.left),right:Math.round(innerWidth-r.right),top:Math.round(r.top),bottom:Math.round(innerHeight-r.bottom),centered:Math.abs(r.top-(innerHeight-r.bottom))<=1,radius:getComputedStyle(d).borderRadius};})()`,
   );
   assert(
     "import card grid is 2 columns on narrow screen",
     impNarrow.cols === 2 && impNarrow.width <= impNarrow.vw,
+    JSON.stringify(impNarrow),
+  );
+  assert(
+    "narrow import dialog keeps 8px inset and auto height centered",
+    impNarrow.left === 8 &&
+      impNarrow.right === 8 &&
+      impNarrow.top >= 8 &&
+      impNarrow.bottom >= 8 &&
+      impNarrow.centered &&
+      impNarrow.radius === "14px",
     JSON.stringify(impNarrow),
   );
   await ev(`document.querySelector('.ssd-bf-import-dialog .ssd-modal-close')?.click()`);
@@ -871,6 +881,114 @@ try {
     narrow.capDisplay === "none" && narrow.tabDisplay !== "none",
     JSON.stringify(narrow),
   );
+
+  // 窄屏补档详情 / 下载 / 记录弹窗：统一 8px 近边留白 + 高度随内容/居中；详情关闭钮盖封面
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-bf-detail-dialog .sb-modal')`), 6000);
+  await sleep(250);
+  const detailNarrow = await ev(`(()=>{
+    const d=document.querySelector('.ssd-bf-detail-dialog');
+    const body=d.querySelector(':scope > .ssd-modal-body');
+    const inner=d.querySelector('.sb-modal');
+    const close=d.querySelector(':scope > .ssd-modal-close');
+    const cover=d.querySelector('.sb-modal-shot');
+    const head=d.querySelector('.sb-modal-head');
+    const r=d.getBoundingClientRect(), br=body.getBoundingClientRect(), ir=inner.getBoundingClientRect(), cr=close.getBoundingClientRect(), cvr=cover.getBoundingClientRect();
+    const overflowing=body.scrollHeight>body.clientHeight+1;
+    return {
+      left:Math.round(r.left), right:Math.round(innerWidth-r.right), top:Math.round(r.top), bottom:Math.round(innerHeight-r.bottom),
+      centered:Math.abs(r.top-(innerHeight-r.bottom))<=1, radius:getComputedStyle(d).borderRadius,
+      closeW:Math.round(cr.width), closeH:Math.round(cr.height), closeBg:getComputedStyle(close).backgroundColor,
+      overCover:cr.left>=cvr.left-1&&cr.right<=cvr.right+1&&cr.top>=cvr.top-1&&cr.bottom<=cvr.bottom+1,
+      closeRect:{l:Math.round(cr.left),t:Math.round(cr.top),r:Math.round(cr.right),b:Math.round(cr.bottom)},
+      coverRect:{l:Math.round(cvr.left),t:Math.round(cvr.top),r:Math.round(cvr.right),b:Math.round(cvr.bottom)},
+      bodyW:Math.round(br.width), bodyClientW:body.clientWidth, bodyScrollH:body.scrollHeight, bodyClientH:body.clientHeight,
+      innerH:Math.round(ir.height), gutter:getComputedStyle(body).scrollbarGutter,
+      headPadRight:getComputedStyle(head).paddingRight,
+      innerFills:overflowing||Math.abs(ir.bottom-br.bottom)<=1, overflowing
+    };
+  })()`);
+  assert(
+    "narrow detail modal sits 8px from edges with transparent 26px close over cover",
+    detailNarrow.left === 8 &&
+      detailNarrow.right === 8 &&
+      detailNarrow.top >= 8 &&
+      detailNarrow.bottom >= 8 &&
+      detailNarrow.centered &&
+      detailNarrow.radius === "14px" &&
+      detailNarrow.closeW === 26 &&
+      detailNarrow.closeH === 26 &&
+      detailNarrow.closeBg === "rgba(0, 0, 0, 0)" &&
+      detailNarrow.overCover &&
+      detailNarrow.headPadRight === "14px" &&
+      detailNarrow.innerFills,
+    JSON.stringify(detailNarrow),
+  );
+  await ev(`document.querySelector('.ssd-bf-detail-dialog > .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
+
+  const modalEdgeProbe = (sel) => `(()=>{
+    const d=document.querySelector(${JSON.stringify(sel)});
+    if(!d) return null;
+    const body=d.querySelector(':scope > .ssd-modal-body');
+    const inner=d.querySelector('.sb-modal');
+    const r=d.getBoundingClientRect(), br=body.getBoundingClientRect(), ir=inner.getBoundingClientRect();
+    const overflowing=body.scrollHeight>body.clientHeight+1;
+    return {
+      left:Math.round(r.left), right:Math.round(innerWidth-r.right), top:Math.round(r.top), bottom:Math.round(innerHeight-r.bottom),
+      centered:Math.abs(r.top-(innerHeight-r.bottom))<=1, radius:getComputedStyle(d).borderRadius,
+      innerFills:overflowing||Math.abs(ir.bottom-br.bottom)<=1, overflowing
+    };
+  })()`;
+  const edgeOk = (m) =>
+    m &&
+    m.left === 8 &&
+    m.right === 8 &&
+    m.top >= 8 &&
+    m.bottom >= 8 &&
+    m.centered &&
+    m.radius === "14px" &&
+    m.innerFills;
+
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('下载'))?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length >= 2`), 8000);
+  await sleep(250);
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--dl')`),
+    6000,
+  );
+  await sleep(200);
+  const dlNarrow = await ev(modalEdgeProbe(".ssd-bf-download-dialog"));
+  assert(
+    "narrow download modal sits 8px from edges with auto height and no bottom sheet",
+    edgeOk(dlNarrow),
+    JSON.stringify(dlNarrow),
+  );
+  await ev(`document.querySelector('.ssd-bf-download-dialog > .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
+
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('记录'))?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length >= 2`), 8000);
+  await sleep(250);
+  await ev(`document.querySelector('.ssd-bf .sb-tile .sb-tile-body')?.click()`);
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-bf-download-dialog .sb-modal--history')`),
+    6000,
+  );
+  await sleep(200);
+  const histNarrow = await ev(modalEdgeProbe(".ssd-bf-download-dialog"));
+  assert(
+    "narrow history modal sits 8px from edges with auto height and no bottom sheet",
+    edgeOk(histNarrow),
+    JSON.stringify(histNarrow),
+  );
+  await ev(`document.querySelector('.ssd-bf-download-dialog > .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-bf-download-dialog')`), 5000);
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
   console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));
