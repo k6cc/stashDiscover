@@ -1046,23 +1046,10 @@ async function openImportDialog(): Promise<void> {
   const heading = el("div", "ssd-bf-import-heading");
   const title = el("div", "ssd-bf-dialog-title");
   title.textContent = tc("导入库内无文件场景", "Import metadata-only scenes");
-  const hint = el("div", "ssd-bf-dialog-hint");
-  hint.textContent = tc("只列出当前库里没有文件的场景。", "Only scenes without files are listed.");
-  heading.append(title, hint);
-  head.append(badge, heading);
-
-  const scanbar = el("div", "ssd-bf-import-scanbar");
-  const scanTitle = el("div", "ssd-bf-import-scanbar-title");
-  scanTitle.append(
-    el("span", "ssd-bf-import-scanbar-dot"),
-    document.createTextNode(tc("扫描结果", "Scan results")),
-  );
-  const scanMeta = el("div", "ssd-bf-import-scanbar-meta");
   const status = el("div", "ssd-bf-import-status");
   status.textContent = tc("正在读取…", "Loading…");
-  const reload = iconTextBtn(ICONS.refresh, tc("刷新", "Refresh"), "", () => void load(true));
-  scanMeta.append(status, reload);
-  scanbar.append(scanTitle, scanMeta);
+  heading.append(title, status);
+  head.append(badge, heading);
 
   const listWrap = el("div", "ssd-bf-import-listwrap");
   const list = el("div", "ssd-bf-import-list");
@@ -1087,13 +1074,15 @@ async function openImportDialog(): Promise<void> {
     });
   });
   submit.disabled = true;
+  submit.classList.add("ssd-bf-import-submit");
   const allWrap = el("label", "ssd-bf-imp-all");
   const allBox = document.createElement("input");
   allBox.type = "checkbox";
   allBox.disabled = true;
   allWrap.append(allBox, document.createTextNode(tc("全选", "Select all")));
-  toolbar.append(allWrap, submit);
-  body.append(head, scanbar, listWrap, toolbar);
+  const reload = iconTextBtn(ICONS.refresh, tc("刷新", "Refresh"), "", () => void load(true));
+  toolbar.append(allWrap, reload, submit);
+  body.append(head, listWrap, toolbar);
 
   const dialog = openDialog({
     label: tc("导入", "Import"),

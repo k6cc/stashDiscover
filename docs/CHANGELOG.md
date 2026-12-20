@@ -675,6 +675,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第九十八轮：导入弹窗去扫描条、刷新移至全选右侧、数量替换副标题
+
+- **删除扫描条**：移除 `.ssd-bf-import-scanbar` 及全部 scanbar CSS / 移动端规则；列表区补 `14px` 顶部内边距（窄屏 `12px`），卡片不贴头部边框。
+- **数量替换副标题**：头部标题下不再渲染说明文案，动态状态 `.ssd-bf-import-status` 移到原副标题位置（「正在读取… / 共 N 条，可选 M 条 / 读取失败…」）。
+- **刷新移位**：刷新按钮移到 `.ssd-bf-import-bar` 左侧、紧跟「全选」右侧（DOM 顺序 `全选 → 刷新 → 导入选中`）；全选去掉 `margin-right: auto`，由提交按钮 `margin-left: auto` 靠右；三者统一 32px 高保持水平对齐。
+- **番号徽章更贴边**：`left / bottom` 由 5px 收到 3px，`max-width` 同步改为 `calc(100% - 6px)`。
+- 验证：typecheck / lint / format:check / 382 前端单测 / build 全绿；9999 部署后 `verify-backfill-ui.mjs` 39 PASS（新增副标题移除、状态在头部、无扫描条、刷新紧跟全选且底栏三控件同高对齐、番号徽章 ≤3px；刷新缓存用例改为点击底栏刷新）；1280 / 390 截图正常、无控制台异常。施工清单 `docs/dev/import-dialog-compact-1220.md`。未改版本号、未 push。
+
 ### 第九十七轮：导入弹窗右缘截断、已订阅排序、封面元素与底栏对齐
 
 - **右侧滚动条槽位截断**：全局 `.ssd-modal-body` 有 `scrollbar-gutter: stable`，导入弹窗虽然 `overflow: hidden` 仍预留滚动条槽；给 `.ssd-bf-import-dialog > .ssd-modal-body` 明确 `scrollbar-gutter: auto`，底栏 / 头部右缘与弹窗齐平（`barRightGap === 0`）。
