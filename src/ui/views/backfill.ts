@@ -150,6 +150,8 @@ function readTab(): BackfillSubTab {
 
 let pollTimer = 0;
 let pollSig = "";
+/** 上次真正 paint 时的数据指纹：轮询无变化时不再整棵重画，避免页面周期性强制刷新 */
+let renderSig = "";
 let pollSame = 0;
 let viewHost: HTMLElement | null = null;
 let mounted = false;
@@ -252,7 +254,7 @@ function parseRuleResolutions(text: string | undefined): string[] {
     .filter((s) => s !== "");
 }
 
-async function refreshData(): Promise<void> {
+async function refreshData(forceModal = false): Promise<void> {
   try {
     const [list, capsule] = await Promise.all([fetchBackfillList(), fetchBackfillCapsule()]);
     const { status, history, progress } = capsule;
@@ -281,6 +283,28 @@ async function refreshData(): Promise<void> {
   ]);
   pollSame = sig === pollSig ? pollSame + 1 : 0;
   pollSig = sig;
+  const nextRenderSig = JSON.stringify([
+    state.scenes,
+    state.subs,
+    state.control,
+    state.ruleRes,
+    state.progress,
+    state.connError,
+    state.connOk,
+    state.downloader,
+    state.pipeline,
+    state.history,
+    state.error,
+  ]);
+  if (nextRenderSig === renderSig) {
+    // 本地动作 / 取清单结束时数据可能没变，但 busy 置灰、进度条等局部状态需重绘
+    if (forceModal) {
+      paint();
+      activeModalRender?.();
+    }
+    return;
+  }
+  renderSig = nextRenderSig;
   paint();
   activeModalRender?.();
 }
@@ -381,7 +405,7 @@ async function pollPrefetchOnce(): Promise<void> {
     prefetchPolling = false;
   }
   if (finished) {
-    await refreshData();
+    await refreshData(true);
   } else {
     activeModalRender?.();
   }
@@ -550,7 +574,7 @@ async function runAction(fn: () => Promise<unknown>, okText?: string): Promise<b
     toastError(error);
   } finally {
     state.busy = false;
-    await refreshData();
+    await refreshData(true);
     window.dispatchEvent(new Event("ssd:backfill-changed"));
   }
   return ok;

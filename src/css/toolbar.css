@@ -381,6 +381,33 @@
   }
 }
 
+/* 多选态横向退让（JS syncSelectFit 判定）：先隐藏右侧视图切换，仍不够再整行换行 */
+.ssd-dp-toolbar.is-selecting.is-select-tight {
+  padding-right: 10px;
+}
+
+.ssd-dp-toolbar.is-selecting.is-select-tight:not(.is-open) .ssd-dp-tools {
+  display: none;
+}
+
+/* 只剩搜索 + 多选条一行时：多选条保自然宽，让搜索框先缩，避免多选条内部换行 */
+.ssd-dp-toolbar.is-selecting.is-select-tight:not(.is-open) .ssd-dp-selbar:not([hidden]) {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.ssd-dp-toolbar.is-selecting.is-select-wrap {
+  flex-wrap: wrap;
+}
+
+.ssd-dp-toolbar.is-selecting.is-select-wrap .ssd-dp-selbar:not([hidden]) {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  order: 9;
+  justify-content: center;
+  gap: 6px;
+}
+
 .ssd-dp-selcount {
   display: inline-flex;
   align-items: baseline;

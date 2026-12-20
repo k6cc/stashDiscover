@@ -373,12 +373,8 @@ function createNavItem(pluginApi: PluginApi, react: ReactLike): (() => unknown) 
           role: "img",
           viewBox: "0 0 512 512",
           fill: "currentColor",
-          style: {
-            width: "1em",
-            height: "1em",
-            display: "inline-block",
-            verticalAlign: "-0.125em",
-          },
+          // 尺寸交给 Stash / 主题的 .svg-inline--fa / .fa-icon / .nav-menu-icon 规则：
+          // 原版 FontAwesomeIcon 没有内联 width/height，写死 1em 会让卫星图标比其他导航图标小一圈（移动端更小）。
           "aria-hidden": "true",
           dangerouslySetInnerHTML: { __html: `<path d="${SATELLITE_PATH}"/>` },
         }),

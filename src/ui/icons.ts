@@ -58,8 +58,14 @@ export const ICONS = {
     '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   ),
   list: svg('<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'),
-  filter: svg('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'),
-  tags: svg('<path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.4"/>'),
+  /** 更多工具：两横 + 两圈（原版折叠入口） */
+  sliders: svg(
+    '<path d="M3 8h10M17 8h4M3 16h4M11 16h10"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>',
+  ),
+  /** 标签筛选：原版是两枚叠在一起的价签（FA solid/tags，路径同 Stash 原生工具栏） */
+  tags: '<svg data-prefix="fas" data-icon="tags" class="svg-inline--fa fa-tags fa-icon" role="img" viewBox="0 0 576 512" aria-hidden="true"><path fill="currentColor" d="M401.2 39.1L549.4 189.4c27.7 28.1 27.7 73.1 0 101.2L393 448.9c-9.3 9.4-24.5 9.5-33.9 .2s-9.5-24.5-.2-33.9L515.3 256.8c9.2-9.3 9.2-24.4 0-33.7L367 72.9c-9.3-9.4-9.2-24.6 .2-33.9s24.6-9.2 33.9 .2zM32.1 229.5L32.1 96c0-35.3 28.7-64 64-64l133.5 0c17 0 33.3 6.7 45.3 18.7l144 144c25 25 25 65.5 0 90.5L285.4 418.7c-25 25-65.5 25-90.5 0l-144-144c-12-12-18.7-28.3-18.7-45.3zm144-85.5a32 32 0 1 0 -64 0 32 32 0 1 0 64 0z"/></svg>',
+  /** 多选入口：原版是一个圆角方框，不是编辑笔 */
+  box: svg('<rect x="3" y="3" width="18" height="18" rx="3.5"/>'),
   close: svg('<path d="M18 6L6 18M6 6l12 12"/>'),
   /** 卡片徽章用的实心图标：与旧实现同一套 FontAwesome 路径，尺寸随字号 */
   tagFilled:
@@ -71,10 +77,6 @@ export const ICONS = {
   star: svg(
     '<path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2l-6.1 3.4 1.4-6.8L2.2 9.1l6.9-.8z"/>',
     "currentColor",
-  ),
-  /** 编辑（纸 + 笔）：工具条「多选」按钮，原版同款 */
-  edit: svg(
-    '<path d="M12.5 3H5.5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6.5"/><path d="M17.6 3.6l2.8 2.8L11.6 15l-3.7.9.9-3.7z"/>',
   ),
   /** 排序方向：向下 = 降序，CSS 旋转 180° 表示升序（与旧实现同一颗 caret） */
   caretDown:

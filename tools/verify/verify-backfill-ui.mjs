@@ -198,6 +198,16 @@ const mockScript = `(() => {
       }
       return reply({ ok: true });
     }
+    if (String(url).includes("/graphql")) {
+      // 回归断言按中文文案写；Stash 界面语言切到 en-US 时在测试页内归一成 zh-CN，保持验证确定性
+      const res = await realFetch(url, init);
+      const text = await res.text();
+      return new Response(text.replace(/"language":"en-US"/g, '"language":"zh-CN"'), {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+      });
+    }
     return realFetch(url, init);
   };
 })();`;
@@ -265,6 +275,38 @@ try {
     "capsule icon tooltip shows on hover",
     capTip.opacity === "1" && capTip.vis === "visible" && capTip.content.includes("待推送"),
     JSON.stringify(capTip),
+  );
+
+  // 导航栏卫星图标规格与其它 .nav-menu-icon 一致（不再被内联 1em 锁小）
+  const navIcon = await ev(
+    `(()=>{const ours=document.querySelector('.ssd-nav-item > svg');if(!ours)return null;const o=ours.getBoundingClientRect();const others=[...document.querySelectorAll('.top-nav .svg-inline--fa.nav-menu-icon')].filter(s=>s!==ours&&s.getBoundingClientRect().width>0).map(s=>{const r=s.getBoundingClientRect();return {w:+r.width.toFixed(2),h:+r.height.toFixed(2)};});return {w:+o.width.toFixed(2),h:+o.height.toFixed(2),style:ours.getAttribute('style')||'',others};})()`,
+  );
+  assert(
+    "navigation satellite icon matches sibling nav-menu-icon size without forced inline 1em width",
+    navIcon &&
+      navIcon.others.length > 0 &&
+      navIcon.w > 0 &&
+      Math.abs(navIcon.w - navIcon.others[0].w) <= 0.5 &&
+      Math.abs(navIcon.h - navIcon.others[0].h) <= 0.5 &&
+      !/width|height/.test(navIcon.style),
+    JSON.stringify(navIcon),
+  );
+
+  // 工具栏图标：多选 = 方框；标签筛选 = 两枚价签（FA tags）；更多 = 两横 + 两圈
+  const toolIcons = await ev(
+    `(()=>({sel:document.querySelector('.ssd-dp-selbtn')?.innerHTML||'',tags:document.querySelector('.ssd-dp-tagbtn')?.innerHTML||'',more:document.querySelector('.ssd-dp-more')?.innerHTML||''}))()`,
+  );
+  assert(
+    "toolbar icons: multi-select is a box, tag filter is double-tag FA tags, more is two lines + two circles",
+    toolIcons.sel.includes('<rect x="3" y="3" width="18" height="18" rx="3.5"') &&
+      !toolIcons.sel.includes("M17.6 3.6") &&
+      toolIcons.tags.includes('viewBox="0 0 576 512"') &&
+      toolIcons.tags.includes("M401.2 39.1") &&
+      toolIcons.tags.includes("M32.1 229.5") &&
+      toolIcons.more.includes('cx="15" cy="8" r="2"') &&
+      toolIcons.more.includes('cx="9" cy="16" r="2"') &&
+      (toolIcons.more.match(/<path /g) || []).length === 1,
+    JSON.stringify(toolIcons),
   );
 
   // 标签筛选面板：点外部 / Esc 自动收起
@@ -528,6 +570,20 @@ try {
       green.badge !== "rgb(169, 186, 90)" &&
       green.badge !== "rgb(102, 128, 11)",
     JSON.stringify(green),
+  );
+
+  // 无变化的定时刷新 / visibility 刷新不应整棵重建补档 DOM（之前每 15s/60s 强制刷一次）
+  await ev(
+    `(()=>{const t=document.querySelector('.ssd-bf .sb-tile');window.__pollTile=t;window.dispatchEvent(new Event('visibilitychange'));})()`,
+  );
+  await sleep(500);
+  const pollKeep = await ev(
+    `(()=>({kept:!!window.__pollTile&&window.__pollTile.isConnected,tiles:document.querySelectorAll('.ssd-bf .sb-tile').length}))()`,
+  );
+  assert(
+    "unchanged backfill polling refresh keeps the existing DOM mounted (no forced page refresh)",
+    pollKeep.kept === true && pollKeep.tiles >= 5,
+    JSON.stringify(pollKeep),
   );
 
   const bfIcons = await ev(
@@ -1045,8 +1101,37 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       judgeModal.modalCarets.every((c) => c.w > 0 && c.h > 0 && c.svg),
     JSON.stringify(judgeModal),
   );
-  await ev(`document.querySelector('.ssd-bf-detail-dialog .ssd-modal-close')?.click()`);
+  // 弹窗遮罩点击：必须在 click 阶段关闭，不能 pointerdown 提前移除遮罩导致 click 穿透下层
+  await ev(
+    `(()=>{const b=document.createElement('button');b.id='ssd-overlay-probe';b.textContent='probe';b.style.cssText='position:fixed;left:0;top:0;width:60px;height:60px;z-index:99998;opacity:0';window.__overlayProbeClicks=0;window.__overlayClickTarget='';b.addEventListener('click',()=>{window.__overlayProbeClicks++;});document.body.appendChild(b);document.addEventListener('click',e=>{const t=e.target;window.__overlayClickTarget=(t&&t.className&&String(t.className))||'';},true);})()`,
+  );
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 20, y: 20 });
+  await send("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: 20,
+    y: 20,
+    button: "left",
+    clickCount: 1,
+  });
+  await send("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: 20,
+    y: 20,
+    button: "left",
+    clickCount: 1,
+  });
   await waitFor(() => ev(`!document.querySelector('.ssd-bf-detail-dialog')`), 5000);
+  await sleep(160);
+  const overlayDismiss = await ev(
+    `(()=>{const out={target:String(window.__overlayClickTarget||''),probeClicks:window.__overlayProbeClicks||0,modal:!!document.querySelector('.ssd-bf-detail-dialog')};document.getElementById('ssd-overlay-probe')?.remove();return out;})()`,
+  );
+  assert(
+    "clicking modal backdrop closes it on click without click-through to content underneath",
+    overlayDismiss.modal === false &&
+      overlayDismiss.probeClicks === 0 &&
+      overlayDismiss.target.includes("ssd-modal-overlay"),
+    JSON.stringify(overlayDismiss),
+  );
 
   // 2f) 待搜索弹窗：点重新搜索 → 搜索中进度条 → 取清单进度条，完成后消失
   await ev(`document.querySelector('.sb-tile[data-bf-key="bf:sub:s4"] .sb-tile-title')?.click()`);
@@ -1175,6 +1260,60 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       ipadSel.padRight === "90px",
     JSON.stringify(ipadSel),
   );
+  // 2h-2) 略窄时先隐藏右侧视图切换，搜索与多选条保持单行不内部换行
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 680,
+    height: 1024,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(420);
+  const tightSel = await ev(
+    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const vt=document.querySelector('.ssd-dp-viewtoggle');const acts=[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')];const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb);const tops=acts.map(b=>Math.round(r(b).top));return {cls:tb.className,display:getComputedStyle(tb).display,padRight:getComputedStyle(tb).paddingRight,viewDisp:getComputedStyle(vt).display,viewW:Math.round(r(vt).width),tbH:Math.round(tr.height),selH:Math.round(br.height),searchW:Math.round(sr.width),sameRow:Math.abs(sr.top+sr.height/2-(br.top+br.height/2))<=8,actOneRow:new Set(tops).size===1,overflow:document.documentElement.scrollWidth-innerWidth};})()`,
+  );
+  assert(
+    "narrow selection toolbar hides view toggle first, keeps search and selection bar on one row",
+    tightSel.cls.includes("is-select-tight") &&
+      !tightSel.cls.includes("is-select-wrap") &&
+      tightSel.viewW === 0 &&
+      tightSel.padRight === "10px" &&
+      tightSel.tbH <= 58 &&
+      tightSel.selH <= 44 &&
+      tightSel.searchW >= 118 &&
+      tightSel.sameRow &&
+      tightSel.actOneRow &&
+      tightSel.overflow <= 0,
+    JSON.stringify(tightSel),
+  );
+  // 2h-3) 若连隐藏视图后仍放不下，多选条换到下一行（用克隆动作撑宽模拟更多动作按钮）
+  const wrapSel = await ev(
+    `(()=>{const acts=document.querySelector('.ssd-dp-selacts');const first=acts?.querySelector('.ssd-dp-selact');if(acts&&first){for(let i=0;i<3;i++){acts.appendChild(first.cloneNode(true));}}window.dispatchEvent(new Event('resize'));return true;})()`,
+  );
+  await sleep(450);
+  const wrapped = await ev(
+    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const vt=document.querySelector('.ssd-dp-viewtoggle');const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb);return {cls:tb.className,viewDisp:getComputedStyle(vt).display,viewW:Math.round(r(vt).width),onNextRow:br.top>=sr.bottom-1,tbH:Math.round(tr.height),selW:Math.round(br.width),overflow:document.documentElement.scrollWidth-innerWidth};})()`,
+  );
+  assert(
+    "selection toolbar wraps the selection bar to a second row only when still too narrow",
+    wrapSel &&
+      wrapped.cls.includes("is-select-tight") &&
+      wrapped.cls.includes("is-select-wrap") &&
+      wrapped.viewW === 0 &&
+      wrapped.onNextRow &&
+      wrapped.overflow <= 0,
+    JSON.stringify(wrapped),
+  );
+  await ev(
+    `(()=>{document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact').forEach((b,i)=>{if(i>0)b.remove();});window.dispatchEvent(new Event('resize'));})()`,
+  );
+  await sleep(420);
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 768,
+    height: 1024,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(300);
   await ev(`document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title*="退出多选"]')?.click()`);
   await waitFor(() => ev(`document.querySelector('.ssd-dp-selbar')?.hidden === true`), 6000);
   await send("Emulation.setDeviceMetricsOverride", {
@@ -1457,7 +1596,19 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       impOp.ids.includes("is2"),
     JSON.stringify(impOp),
   );
-  await waitFor(() => ev(`!document.querySelector('.ssd-bf-import-dialog')`), 5000);
+  const impClosed = await waitFor(
+    () => ev(`!document.querySelector('.ssd-bf-import-dialog')`),
+    5000,
+  );
+  assert(
+    "import dialog closes after submit",
+    impClosed,
+    JSON.stringify(
+      await ev(
+        `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');return {has:!!d,ov:document.querySelectorAll('.ssd-modal-overlay').length};})()`,
+      ),
+    ),
+  );
 
   // 重开导入弹窗：单次网页内复用扫描缓存不重扫；导入成功的两条在缓存中已置灰
   await ev(
@@ -1468,7 +1619,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     8000,
   );
   const impCached = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const cards=[...d.querySelectorAll('.ssd-bf-imp-card')];return {scans:window.__bfScans,cards:cards.length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,disBoxes:[...d.querySelectorAll('.ssd-bf-imp-check input')].filter(i=>i.disabled).length,allDisabled:!!d.querySelector('.ssd-bf-imp-all input')?.disabled,status:d.querySelector('.ssd-bf-import-status')?.textContent||''};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-import-dialog');const cards=[...(d?.querySelectorAll('.ssd-bf-imp-card')||[])];return {scans:window.__bfScans,cards:cards.length,disabled:cards.filter(c=>c.classList.contains('is-disabled')).length,disBoxes:[...(d?.querySelectorAll('.ssd-bf-imp-check input')||[])].filter(i=>i.disabled).length,allDisabled:!!d?.querySelector('.ssd-bf-imp-all input')?.disabled,status:d?.querySelector('.ssd-bf-import-status')?.textContent||''};})()`,
   );
   assert(
     "reopening import dialog reuses cached scan and marks imported rows subscribed",
@@ -2289,6 +2440,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       closeBorderColor:getComputedStyle(close).borderTopColor,
       overCover:cr.left>=cvr.left-1&&cr.right<=cvr.right+1&&cr.top>=cvr.top-1&&cr.bottom<=cvr.bottom+1,
       overlapCover:!(cr.right<=cvr.left||cr.left>=cvr.right||cr.bottom<=cvr.top||cr.top>=cvr.bottom),
+      overlapW:Math.max(0,Math.min(cr.right,cvr.right)-Math.max(cr.left,cvr.left)),
+      overlapH:Math.max(0,Math.min(cr.bottom,cvr.bottom)-Math.max(cr.top,cvr.top)),
       coverBelowClose:cvr.top>=cr.bottom,
       headPadTop:getComputedStyle(head).paddingTop,
       nearWindowCorner:Math.abs(cr.top-(r.top+6))<=1&&Math.abs(cr.right-(r.right-6))<=1,
@@ -2316,9 +2469,13 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       detailNarrow.closeBorderW === "1px" &&
       detailNarrow.closeBorderColor !== "rgba(0, 0, 0, 0)" &&
       detailNarrow.nearWindowCorner &&
-      !detailNarrow.overlapCover &&
-      detailNarrow.coverBelowClose &&
-      detailNarrow.headPadTop === "40px" &&
+      detailNarrow.overlapCover &&
+      detailNarrow.overlapW >= 14 &&
+      detailNarrow.overlapW <= 22 &&
+      detailNarrow.overlapH >= 14 &&
+      detailNarrow.overlapH <= 22 &&
+      !detailNarrow.coverBelowClose &&
+      detailNarrow.headPadTop === "14px" &&
       detailNarrow.headPadRight === "14px" &&
       detailNarrow.bodyOverflowY === "auto" &&
       detailNarrow.bodyScrollbar === "none" &&

@@ -2990,14 +2990,10 @@
     right: 14px;
   }
 
-  /* 详情弹窗：关闭钮贴窗口 / 弹窗外框右上角，头部顶部留出同样高度，封面从关闭钮下方开始，二者不重叠 */
+  /* 详情弹窗：关闭钮贴弹窗 / 窗口右上角，落在封面与弹窗外框之间并轻压封面右上角（不改封面布局） */
   .ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog > .ssd-modal-close {
     top: 6px;
     right: 6px;
-  }
-
-  .ssd-modal.ssd-bf-detail-dialog .sb-modal-head {
-    padding-top: 40px;
   }
 
   .ssd-bf .sb-modal-shot {

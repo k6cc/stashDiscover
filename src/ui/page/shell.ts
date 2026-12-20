@@ -4210,6 +4210,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const prog = el("b", "ssd-dp-selprog");
       prog.textContent = importProg;
       selCount.replaceChildren(prog);
+      toolbar.refit();
       return;
     }
     const count = picker.size();
@@ -4249,6 +4250,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ? "· " + tc("其中 " + offList + " 项不在列表里", offList + " not in this list")
           : "· " + tc("本页 " + pageKeys.size + " 项", pageKeys.size + " on page");
     selCount.replaceChildren(...(isZh() ? [label, strong, mix] : [strong, label, mix]));
+    toolbar.refit();
   }
 
   function renderChrome(): void {

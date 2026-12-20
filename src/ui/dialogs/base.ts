@@ -92,8 +92,19 @@ export function openDialog(options: DialogOptions): DialogHandle {
     }
   }
 
+  // 遮罩关闭必须落在 click：若 pointerdown 就移除弹窗，随后的 click 会穿透到下层卡片。
+  // 同时记录按下起点，避免从弹窗内部拖选到遮罩时误关。
+  let downOnOverlay = false;
   overlay.addEventListener("pointerdown", (event) => {
-    if (event.target === overlay) close();
+    downOnOverlay = event.target === overlay;
+  });
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay && downOnOverlay) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+    downOnOverlay = false;
   });
   closeButton.addEventListener("click", close);
   document.addEventListener("keydown", onKeyDown, true);

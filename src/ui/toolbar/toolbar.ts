@@ -78,6 +78,8 @@ export interface ToolbarHandle {
   /** 把多选条挂进工具栏（原版同位置：标签按钮之后、控件组之前） */
   mountSelbar(node: HTMLElement): void;
   update(state: ToolbarState): void;
+  /** 多选计数 / 动作变化后重新判定横向退让 */
+  refit(): void;
   relabel(): void;
   destroy(): void;
 }
@@ -228,7 +230,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
 
   bar.appendChild(tools);
 
-  const more = el("button", "ssd-dp-more", ICONS.filter);
+  const more = el("button", "ssd-dp-more", ICONS.sliders);
   more.type = "button";
   more.setAttribute("aria-expanded", "false");
   more.addEventListener("click", () => setOpen(!bar.classList.contains("is-open")));
@@ -288,6 +290,68 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   function setOpen(open: boolean): void {
     bar.classList.toggle("is-open", open);
     more.setAttribute("aria-expanded", open ? "true" : "false");
+    syncSelectFit();
+  }
+
+  let selbarNode: HTMLElement | null = null;
+
+  /** 多选条按不换行时的自然宽度：临时绝对定位量一次 */
+  function selbarNaturalWidth(): number {
+    if (selbarNode === null || selbarNode.hidden) return 0;
+    const style = selbarNode.style;
+    const old = [
+      style.position,
+      style.width,
+      style.flexWrap,
+      style.visibility,
+      style.pointerEvents,
+    ];
+    style.position = "absolute";
+    style.width = "max-content";
+    style.flexWrap = "nowrap";
+    style.visibility = "hidden";
+    style.pointerEvents = "none";
+    const width = selbarNode.getBoundingClientRect().width;
+    style.position = old[0] ?? "";
+    style.width = old[1] ?? "";
+    style.flexWrap = old[2] ?? "";
+    style.visibility = old[3] ?? "";
+    style.pointerEvents = old[4] ?? "";
+    return width;
+  }
+
+  /**
+   * 多选态横向空间不足时的两级退让：先隐藏右侧视图切换（.is-select-tight），
+   * 仍不够再把多选条整体挪到第二行（.is-select-wrap）。
+   * ≤560 的移动布局由 CSS 的「更多」布局接管，不在这里重复判。
+   */
+  function syncSelectFit(): void {
+    let tight = false;
+    let wrap = false;
+    if (
+      state?.selecting === true &&
+      !bar.classList.contains("is-open") &&
+      window.innerWidth > 560 &&
+      bar.isConnected &&
+      bar.clientWidth > 0
+    ) {
+      const client = bar.clientWidth;
+      const computed = getComputedStyle(bar);
+      let gap = Number.parseFloat(computed.columnGap);
+      if (Number.isNaN(gap)) gap = 0;
+      const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
+      const selWidth = selbarNaturalWidth();
+      // 基础左右 padding 20；带视图时额外为右侧绝对定位的视图切换预留 80（90 vs 10）。
+      // 带视图按搜索框原宽 240 算：否则 search 与 selbar 同时 flex-shrink，多选条会先内部换行。
+      const withoutView = 20 + 120 + gap + tagWidth + selWidth;
+      const withView = 20 + 80 + 240 + gap + tagWidth + selWidth;
+      if (withView > client + 0.5) {
+        tight = true;
+        if (withoutView > client + 0.5) wrap = true;
+      }
+    }
+    bar.classList.toggle("is-select-tight", tight);
+    bar.classList.toggle("is-select-wrap", wrap);
   }
 
   /** 控件组的自然宽度：临时绝对定位量一次，读写同一个 task 内完成，不会闪 */
@@ -390,7 +454,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     csize.setAttribute("aria-label", tc("场景卡大小", "Scene card size"));
     more.title = tc("更多筛选", "More filters");
     more.setAttribute("aria-label", tc("更多筛选", "More filters"));
-    selectButton.innerHTML = ICONS.edit;
+    selectButton.innerHTML = ICONS.box;
     selectButton.title = tc("多选", "Select");
     selectButton.setAttribute("aria-label", tc("多选", "Select"));
     if (sourceSelect !== null) {
@@ -419,7 +483,10 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   let resizeTimer = 0;
   const onResize = (): void => {
     window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(syncCollapse, 150);
+    resizeTimer = window.setTimeout(() => {
+      syncCollapse();
+      syncSelectFit();
+    }, 150);
   };
   window.addEventListener("resize", onResize);
 
@@ -428,6 +495,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   return {
     el: bar,
     mountSelbar(node) {
+      selbarNode = node;
       bar.insertBefore(node, tools);
     },
     update(next) {
@@ -473,6 +541,11 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       if (next.selecting) setOpen(false);
       syncSourceSelect();
       syncCollapse();
+      syncSelectFit();
+    },
+    refit() {
+      syncCollapse();
+      syncSelectFit();
     },
     relabel() {
       relabel();

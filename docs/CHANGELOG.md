@@ -989,6 +989,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **窄屏详情关闭钮**：≤640px 详情弹窗关闭钮贴弹窗 / 窗口右上角 6px，头部 `padding-top:40px` 让封面从关闭钮下方开始，矩形不相交。
 - 验证：biome format / format:check / typecheck、前端 46 文件 384 单测、Python 104 单测、build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS、无运行时异常；更新 `BEHAVIOR.md` 与 `tools/verify/README.md`。施工清单 `docs/dev/113-backfill-round.md` 已删除。未改版本号、未 push。
 
+### 第一百一十四轮：补档消除轮询强制刷新、遮罩点击不穿透、工具栏 / 卫星图标对齐、多选工具栏响应式、窄屏关闭钮恢复原版
+
+- **消除补档页周期性强制刷新**：`refreshData()` 记录影响 UI 的数据指纹，15s / 60s 轮询数据未变化时不再 `paint()` 重画整页；本地动作与取清单完成（`refreshData(true)`）在数据未变时仍重绘页面与当前弹窗，保证 busy 置灰恢复与进度条状态及时更新。
+- **弹窗外点关闭不穿透**：`openDialog` 遮罩改为 `pointerdown` 记录按下起点、`click` 阶段确认目标仍是遮罩后 `preventDefault + stopPropagation` 再关闭，避免窄屏点击外部关闭时穿透点击下层内容；从弹窗内拖到遮罩不误关。
+- **工具栏图标对齐原版**：多选入口改为圆角方框（`box`），标签筛选改为 FA solid 双价签（`tags`，viewBox `0 0 576 512`），移动端「更多工具」折叠按钮改为两横 + 两圈（`sliders`）；移除未使用的旧 `filter` / `edit` 导出。
+- **导航卫星图标尺寸**：`entry/index.ts` 导航卫星 `<svg>` 去掉写死的 `width/height:1em` 内联样式，由 Stash / 主题的 `.fa-icon` 规则决定尺寸，与其它导航图标一致（实测 17.5×14），移动端不再缩得更小。
+- **多选工具栏响应式退让**：`toolbar.ts` 新增 `syncSelectFit()`（resize、多选态更新、计数变化后调用）与 `.is-select-tight` / `.is-select-wrap`：横向空间不足时先隐藏右侧网格 / 列表视图切换并取消 90px 预留、搜索与多选条保持单行（多选条保自然宽让搜索先缩）；隐藏视图后仍放不下时再把多选条整行换到第二行。≤560px 原「更多」移动布局保留。
+- **窄屏详情关闭钮恢复原版**：删除 ≤640px 详情头部 `padding-top:40px`，恢复 14px 头部 padding 与封面原布局；关闭钮固定弹窗右上角 6px，位于封面与弹窗外框之间并轻压封面右上角约 18×18。
+- 验证：前端 46 文件 384 单测、typecheck、format:check、build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS（新增：卫星图标与其它导航图标同尺寸、三枚工具栏图标、无变化轮询不重建 DOM、遮罩点击不穿透下层、窄屏详情关闭钮压封面 14–22px 且头部 padding 14px、窄屏多选先隐藏视图单行 / 更窄时换行），无运行时异常；更新 `BEHAVIOR.md` 与 `tools/verify/README.md`。施工清单 `docs/dev/114-backfill-toolbar-modal.md` 已删除。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
