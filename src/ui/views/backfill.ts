@@ -95,6 +95,8 @@ interface BfState {
   connOk: boolean;
   downloader: string;
   pipeline: string;
+  /** 规则文本里 `resolution in [...]` 的分辨率集合，用于卡片分辨率徽章命中判断 */
+  ruleRes: string[];
   history: BackfillHistoryEntry[];
   historyKind: "all" | "linked" | "deleted";
   historyShown: number;
@@ -117,6 +119,7 @@ const state: BfState = {
   connOk: true,
   downloader: "qBittorrent",
   pipeline: "self",
+  ruleRes: [],
   history: [],
   historyKind: "all",
   historyShown: HISTORY_PAGE,
@@ -148,6 +151,15 @@ function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function parseRuleResolutions(text: string | undefined): string[] {
+  const m = /^\s*resolution\s+in\s+\[([^\]]*)\]/im.exec(text ?? "");
+  if (!m) return [];
+  return (m[1] ?? "")
+    .split(/[,\s]+/)
+    .map((s) => s.trim().replace(/^["']|["']$/g, ""))
+    .filter((s) => s !== "");
+}
+
 async function refreshData(): Promise<void> {
   try {
     const [list, capsule, progress] = await Promise.all([
@@ -159,6 +171,7 @@ async function refreshData(): Promise<void> {
     state.scenes = list.scenes ?? [];
     state.subs = list.subs ?? {};
     state.control = list.control ?? {};
+    state.ruleRes = parseRuleResolutions(list.rules?.text);
     state.progress = progress.torrents ?? [];
     state.connError =
       progress.conn && progress.conn.ok === false ? (progress.conn.error ?? "") : "";
@@ -312,7 +325,79 @@ function badge(hue: string, text: string, title = ""): HTMLElement {
   return node;
 }
 
-type BtnVariant = "" | "primary" | "danger";
+/** 带图标的徽章：图标与文字必须是两个子节点，语义/样式对齐原版 SF badgeIco */
+function badgeIco(hue: string, icon: string, text: string, title = ""): HTMLElement {
+  const node = el("span", `sb-badge${hue === "" ? " is-mute" : ` is-h-${hue}`}`);
+  if (title !== "") node.title = title;
+  if (icon !== "") node.appendChild(iconSpan(icon));
+  const span = el("span", "sb-badge-t");
+  span.textContent = text;
+  node.appendChild(span);
+  return node;
+}
+
+function countBadge(hue: string, icon: string, count: number, title: string): HTMLElement {
+  return badgeIco(hue, icon, String(count), title);
+}
+
+/** 锁：无边框无文字，只在桌面端用 title 说明（防止自动推送） */
+function lockMark(): HTMLElement {
+  const node = el("span", "sb-lock");
+  node.title = tc("锁：不会被自动推送", "Hold: auto push off");
+  node.appendChild(iconSpan(BF_ICONS.lock));
+  return node;
+}
+
+function rejectBadge(scene: BackfillScene): HTMLElement {
+  const hit = (scene.reject?.rules ?? []).join(" / ");
+  return badgeIco(
+    "re",
+    BF_ICONS.ban,
+    tc("已否决", "VETOED"),
+    hit !== "" ? tc(`推送后复核不通过：${hit}`, `failed post-push check: ${hit}`) : "",
+  );
+}
+
+function fullTime(ms: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function dayShort(ms: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const now = new Date();
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}/${md}`;
+}
+
+/** 日期徽章：日历 + M-D，title 给完整时间（对齐 SF dateBadge） */
+function dateBadge(ms: number | undefined, zhLabel: string, enLabel: string): HTMLElement | null {
+  const v = Number(ms) || 0;
+  if (!v) return null;
+  return badgeIco(
+    "",
+    BF_ICONS.calendar,
+    dayShort(v),
+    tc(`${zhLabel}${fullTime(v)}`, `${enLabel} ${fullTime(v)}`),
+  );
+}
+
+function clockText(ts: number): string {
+  const v = Number(ts) || 0;
+  if (!v) return "";
+  const d = new Date(v * 1000);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return hm;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+
+type BtnVariant = "" | "primary" | "danger" | "risk" | "warn" | "acc";
 
 function btn(label: string, variant: BtnVariant, onClick: () => void): HTMLButtonElement {
   const cls =
@@ -320,7 +405,13 @@ function btn(label: string, variant: BtnVariant, onClick: () => void): HTMLButto
       ? "sb-btn sb-btn-md"
       : variant === "danger"
         ? "sb-btn sb-btn-md sb-btn-ghost is-warn"
-        : "sb-btn sb-btn-md sb-btn-ghost";
+        : variant === "risk"
+          ? "sb-btn sb-btn-md sb-btn-ghost is-risk"
+          : variant === "warn"
+            ? "sb-btn sb-btn-md sb-btn-ghost hv-warn"
+            : variant === "acc"
+              ? "sb-btn sb-btn-md sb-btn-ghost hv-acc"
+              : "sb-btn sb-btn-md sb-btn-ghost";
   const b = el("button", cls);
   b.type = "button";
   b.textContent = label;
@@ -748,21 +839,71 @@ function allFree(scene: BackfillScene): boolean {
   return list.length > 0 && list.every((c) => c.freeleech === true);
 }
 
+function isVrTitle(title: string): boolean {
+  return /(^|[^a-z0-9])(8kvr|4kvr|vr180|vr360|kmpvr|sivr|vr)([^a-z0-9]|$)/i.test(title);
+}
+
+function resBadgeNode(res: string, hit: boolean): HTMLElement {
+  const node = el("span", `sb-badge sb-badge--res ${hit ? "is-h-gr" : "is-h-tx2"}`);
+  node.title = tc("分辨率", "Resolution");
+  if (hit) node.appendChild(iconSpan(BF_ICONS.check));
+  const text = el("span", "sb-badge-t");
+  text.textContent = res;
+  node.appendChild(text);
+  return node;
+}
+
+/** 分辨率徽章：默认中性粗体；命中用户规则里的 resolution in [...] 才转绿 + check */
+function resBadge(candidate: BackfillCandidate): HTMLElement {
+  const res = candidate.resolution ?? "";
+  const picked = state.ruleRes.map((x) => x.toLowerCase());
+  const hit =
+    (res !== "" && picked.includes(res.toLowerCase())) ||
+    (picked.includes("vr") && isVrTitle(candidate.title ?? ""));
+  return resBadgeNode(res, hit);
+}
+
+function topupBadge(scene: BackfillScene): HTMLElement | null {
+  const topup = scene.topup;
+  if (!topup) return null;
+  const why = topup.why || topup.reason || "";
+  return badgeIco(
+    "ye",
+    BF_ICONS.alert,
+    tc("无清单", "No list"),
+    tc(`补两轮仍无清单${why ? `：${why}` : ""}`, `no list after retries${why ? `: ${why}` : ""}`),
+  );
+}
+
+function sceneExtraMarks(scene: BackfillScene): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const topup = topupBadge(scene);
+  if (topup) out.push(topup);
+  if (scene.reject) out.push(rejectBadge(scene));
+  if (scene.hold) out.push(lockMark());
+  return out;
+}
+
 function releaseBadges(
   candidate: BackfillCandidate,
   hideFree: boolean,
   showIndexer = false,
 ): HTMLElement[] {
   const out: HTMLElement[] = [];
-  if (candidate.resolution) {
-    out.push(badge("tx2", candidate.resolution, tc("分辨率", "Resolution")));
-  }
+  if (candidate.resolution) out.push(resBadge(candidate));
   if (candidate.size) out.push(badge("", formatSize(candidate.size), tc("文件大小", "Size")));
   if (candidate.seeders !== undefined) {
-    out.push(badge("", tc("做种 ", "Seeds ") + candidate.seeders, tc("做种数", "seeders")));
+    out.push(
+      badgeIco(
+        "",
+        BF_ICONS.seed,
+        String(candidate.seeders),
+        tc(`做种 ${candidate.seeders} 个`, `${candidate.seeders} seeders`),
+      ),
+    );
   }
   if (showIndexer && candidate.indexer) {
-    out.push(badge("", candidate.indexer, tc("来源站", "indexer")));
+    out.push(badgeIco("", BF_ICONS.folder, candidate.indexer, tc("来源站", "indexer")));
   }
   if (candidate.freeleech === true && !hideFree) {
     out.push(
@@ -787,15 +928,135 @@ function releaseBadges(
 function verdictBadges(scene: BackfillScene): HTMLElement[] {
   if ((scene.candidates ?? []).length === 0) return [];
   const counts = verdictCounts(scene);
-  const out: HTMLElement[] = [];
-  if (counts.pass > 0) out.push(badge("gr", tc("通过 ", "Pass ") + counts.pass));
-  if (counts.pending > 0) out.push(badge("bl", tc("待定 ", "Wait ") + counts.pending));
-  if (counts.unknown > 0) out.push(badge("", tc("未知 ", "Unknown ") + counts.unknown));
-  if (counts.fail > 0) out.push(badge("re", tc("淘汰 ", "Fail ") + counts.fail));
+  const out: HTMLElement[] = [
+    countBadge(
+      "gr",
+      BF_ICONS.check,
+      counts.pass,
+      tc(`通过筛选 ${counts.pass} 个`, `${counts.pass} passed`),
+    ),
+  ];
+  if (counts.pending > 0) {
+    out.push(
+      countBadge(
+        "cy",
+        BF_ICONS.magnet,
+        counts.pending,
+        tc(`${counts.pending} 个缺清单`, `${counts.pending} pending`),
+      ),
+    );
+  }
+  if (counts.unknown > 0) {
+    out.push(
+      countBadge(
+        "ye",
+        BF_ICONS.alert,
+        counts.unknown,
+        tc(`${counts.unknown} 个待确认`, `${counts.unknown} unknown`),
+      ),
+    );
+  }
+  if (counts.fail > 0) {
+    out.push(
+      countBadge(
+        "",
+        BF_ICONS.x,
+        counts.fail,
+        tc(`规则淘汰 ${counts.fail} 个`, `${counts.fail} rejected by rules`),
+      ),
+    );
+  }
+  out.push(...sceneExtraMarks(scene));
   return out;
 }
 
-function coverPillOf(scene: BackfillScene, fallback: string): HTMLElement | null {
+/** 待搜索卡片 / 列表行：候选数、筛选计数、待自动/手动搜索、第几次、下次搜索、锁/否决 */
+function pendingBadges(scene: BackfillScene): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const cands = (scene.candidates ?? []).length;
+  const scr = scene.screen ?? {};
+  const pass = Number(scr.pass) || 0;
+  const wait = Number(scr.pending) || 0;
+  const unknown = Number(scr.unknown) || 0;
+  const fail = Number(scr.fail) || 0;
+  if (cands > 0) {
+    out.push(
+      countBadge(
+        "",
+        BF_ICONS.search,
+        cands,
+        tc(`搜到 ${cands} 个候选`, `${cands} candidates found`),
+      ),
+    );
+  }
+  if (pass > 0) {
+    out.push(countBadge("gr", BF_ICONS.check, pass, tc(`通过筛选 ${pass} 个`, `${pass} passed`)));
+  }
+  if (wait > 0) {
+    out.push(countBadge("cy", BF_ICONS.magnet, wait, tc(`${wait} 个缺清单`, `${wait} pending`)));
+  }
+  if (unknown > 0) {
+    out.push(
+      countBadge("ye", BF_ICONS.alert, unknown, tc(`${unknown} 个待确认`, `${unknown} unknown`)),
+    );
+  }
+  if (fail > 0) {
+    out.push(
+      countBadge("", BF_ICONS.x, fail, tc(`规则淘汰 ${fail} 个`, `${fail} rejected by rules`)),
+    );
+  }
+  const autoOn = state.control.autoSearch === true;
+  const isWsp = state.pipeline === "whisparr";
+  if (scene.status === "captured" && !isWsp) {
+    out.push(
+      badgeIco(
+        "",
+        BF_ICONS.search,
+        autoOn ? tc("待自动搜索", "Auto search") : tc("待手动搜索", "Search by hand"),
+        autoOn
+          ? tc("等待自动搜索", "Waiting for automatic search")
+          : tc("自动搜索已关闭，需要手动搜索", "Auto search is off; search by hand"),
+      ),
+    );
+  } else if (scene.status === "captured" && isWsp) {
+    out.push(
+      badgeIco(
+        "",
+        BF_ICONS.download,
+        tc("待加片", "To add"),
+        tc("等待 Whisparr 自动加片", "Waiting for Whisparr to add it"),
+      ),
+    );
+  }
+  const attempts = Number(scene.attempts) || 0;
+  if (attempts > 0) {
+    out.push(
+      badgeIco(
+        "",
+        BF_ICONS.refresh,
+        tc(`第${attempts}次`, `Try ${attempts}`),
+        tc(`已搜索 ${attempts} 次`, `searched ${attempts} times`),
+      ),
+    );
+  }
+  const next = Number(scene.nextSearchAt) || 0;
+  if (autoOn && next > 0 && next * 1000 > Date.now()) {
+    const when = clockText(next);
+    out.push(
+      badgeIco(
+        "",
+        BF_ICONS.clock,
+        tc(`下次 ${when}`, `next ${when}`),
+        tc("下次自动搜索时间", "Next automatic search"),
+      ),
+    );
+  }
+  out.push(...sceneExtraMarks(scene));
+  return out;
+}
+
+/** 结果卡（推送/待确认）封面只放 freeleech / tag；状态由分组标题表达，不再重复状态 pill */
+function coverPillOf(scene: BackfillScene): HTMLElement | null {
   const best = bestCandidate(scene)?.candidate;
   if (best?.freeleech === true && !allFree(scene)) {
     return pill(
@@ -809,24 +1070,17 @@ function coverPillOf(scene: BackfillScene, fallback: string): HTMLElement | null
     );
   }
   if (best?.tag) return pill("or", "", best.tag);
-  return statusPill(scene.status, fallback);
+  return null;
 }
 
 // ── 订阅子 tab ──────────────────────────────────────────────────────────────
 
 function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
   const best = bestCandidate(scene);
-  const meta = metaOf(
-    scene.status,
-    group === "judge" ? "low_confidence" : group === "push" ? "matched" : "captured",
-  );
   const cover = coverOf({
     shot: mediaUrl(scene.shot || scene.image),
     placeholder: scene.code ?? "—",
-    pillNode: coverPillOf(
-      scene,
-      meta === SMETA.matched ? "matched" : group === "judge" ? "low_confidence" : "captured",
-    ),
+    pillNode: group === "seek" ? statusPill(scene.status, "captured") : coverPillOf(scene),
     term: searchBadge(scene),
     termTitle: scene.query ?? "",
     date: scene.date ?? "",
@@ -836,7 +1090,7 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
   title.textContent = sceneDisplayTitle(scene);
   title.title = sceneDisplayTitle(scene);
   body.push(title, sceneLine(scene, true));
-  const counts = verdictBadges(scene);
+  const counts = group === "seek" ? pendingBadges(scene) : verdictBadges(scene);
   if (counts.length > 0) {
     const score = el("div", "sb-score");
     score.append(...counts);
@@ -908,10 +1162,22 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     scene.status,
     group === "judge" ? "low_confidence" : group === "push" ? "matched" : "captured",
   );
-  const badges = [
-    ...verdictBadges(scene),
-    ...(best ? releaseBadges(best.candidate, allFree(scene)) : []),
-  ];
+  const badges =
+    group === "seek"
+      ? pendingBadges(scene)
+      : best
+        ? releaseBadges(best.candidate, allFree(scene))
+        : [];
+  const statusNode = pill(statusMeta.hue, statusMeta.icon, tc(statusMeta.zh, statusMeta.en));
+  let stateNode: Node = statusNode;
+  if (group !== "seek") {
+    const v = verdictBadges(scene);
+    if (v.length > 0) {
+      const score = el("div", "sb-score sb-score--row");
+      score.append(...v);
+      stateNode = score;
+    }
+  }
   const bestIndex = best?.index ?? 0;
   const actions: Node[] = [];
   if (group === "push") {
@@ -962,7 +1228,7 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     title: sceneDisplayTitle(scene),
     sub: sceneSub(scene),
     release: best?.candidate.title ?? (scene.error || ""),
-    state: pill(statusMeta.hue, statusMeta.icon, tc(statusMeta.zh, statusMeta.en)),
+    state: stateNode,
     badges,
     actions,
     pick: pickOpts(`bf:sub:${scene.id}`),
@@ -1363,16 +1629,6 @@ function modalChipRow(
   return row;
 }
 
-function modalCountBadge(hue: string, icon: string, count: number, title: string): HTMLElement {
-  const node = el("span", `sb-badge${hue === "" ? " is-mute" : ` is-h-${hue}`}`);
-  node.title = title;
-  node.appendChild(iconSpan(icon));
-  const text = el("span", "sb-badge-t");
-  text.textContent = String(count);
-  node.appendChild(text);
-  return node;
-}
-
 function modalShot(shot: string, code: string): HTMLElement {
   const wrap = el("div", "sb-modal-shot");
   if (shot !== "") {
@@ -1597,7 +1853,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       iconTextBtn(
         BF_ICONS.plus,
         tc("恢复", "Restore"),
-        "",
+        "acc",
         () => {
           void runAction(() => ignoreBackfill([scene.id], true), tc("已恢复", "Restored"));
         },
@@ -1608,7 +1864,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
     const park = iconTextBtn(
       BF_ICONS.ban,
       tc("搁置", "Park"),
-      "danger",
+      "warn",
       () => {
         activeModalClose?.();
         void runAction(() => ignoreBackfill([scene.id]), tc("已搁置", "Parked"));
@@ -1639,17 +1895,15 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   );
   if (cands.length > 0) {
     score.appendChild(
-      modalCountBadge(
+      countBadge(
         "",
         BF_ICONS.search,
         cands.length,
         tc(`搜到 ${cands.length} 个候选`, `${cands.length} candidates`),
       ),
     );
-  }
-  if (pass.length > 0) {
     score.appendChild(
-      modalCountBadge(
+      countBadge(
         "gr",
         BF_ICONS.check,
         pass.length,
@@ -1659,7 +1913,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
   }
   if (wait.length > 0) {
     score.appendChild(
-      modalCountBadge(
+      countBadge(
         "cy",
         BF_ICONS.magnet,
         wait.length,
@@ -1667,7 +1921,8 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       ),
     );
   }
-  if (scene.reject) score.appendChild(pill("re", "", tc("已否决", "VETOED")));
+  if (scene.reject) score.appendChild(rejectBadge(scene));
+  if (scene.hold) score.appendChild(lockMark());
   if (scene.rating) {
     const rating = el("span", "sb-meta");
     rating.textContent = "★ " + (scene.rating / 20).toFixed(1);
@@ -1724,7 +1979,7 @@ function fillSceneDetail(box: HTMLElement, scene: BackfillScene, rejFolded: bool
       name.textContent = best.candidate.title ?? "";
       name.title = best.candidate.title ?? "";
       const badges = el("div", "sb-row-badges");
-      badges.append(...releaseBadges(best.candidate, false, true));
+      badges.append(...releaseBadges(best.candidate, hideFree, true));
       const reasons = reasonRow(scene, best.candidate);
       const foot = el("div", "sb-pick-foot");
       const push = iconTextBtn(
@@ -1886,7 +2141,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   fill.style.width = `${done}%`;
   bar.appendChild(fill);
   const nums = el("div", "sb-dl-nums");
-  nums.append(...dlBadgeList(row, bucket, false));
+  nums.append(...dlBadgeList(row, bucket, { pct: false, both: true }));
   const name = el("div", "sb-dl-name");
   name.textContent = row.name || "—";
   name.title = row.name || "";
@@ -1899,7 +2154,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
       iconTextBtn(
         paused ? BF_ICONS.play : BF_ICONS.pause,
         paused ? tc("继续", "Resume") : tc("暂停", "Pause"),
-        paused ? "primary" : "",
+        paused ? "primary" : "risk",
         () => {
           void runAction(
             () => torrentBackfill(paused ? "resume" : "pause", [row.sceneId]),
@@ -1928,7 +2183,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
       iconTextBtn(
         BF_ICONS.trash,
         tc("移除任务", "Remove"),
-        "danger",
+        "warn",
         () => {
           void confirmDialog(
             tc("移除这个任务？", "Remove this task?"),
@@ -2101,13 +2356,6 @@ function epochMs(value: number | undefined): number {
   return n > 0 && n < 1e12 ? n * 1000 : n;
 }
 
-function fmtDay(ms: number | undefined): string {
-  if (!ms) return "";
-  const d = new Date(ms);
-  const pad = (n: number): string => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 function fmtAt(ms: number): string {
   if (!ms) return "—";
   const d = new Date(ms);
@@ -2127,7 +2375,7 @@ function dlStatePill(row: BackfillProgressRow, bucket: string): HTMLElement {
     return pill("re", BF_ICONS.alert, tc("失败", "Failed"));
   }
   if (bucket === "awaiting") return pill("bl", BF_ICONS.download, tc("待关联", "To link"));
-  if (bucket === "paused") return pill("or", BF_ICONS.pause, tc("已暂停", "Paused"));
+  if (bucket === "paused") return pill("ye", BF_ICONS.pause, tc("已暂停", "Paused"));
   switch (row.state) {
     case "queuedDL":
       return pill("cy", BF_ICONS.clock, tc("排队中", "Queued"));
@@ -2146,33 +2394,62 @@ function dlStatePill(row: BackfillProgressRow, bucket: string): HTMLElement {
   }
 }
 
-function dlBadgeList(row: BackfillProgressRow, bucket: string, includePct = true): HTMLElement[] {
+interface DlBadgeOpts {
+  /** 是否显示百分比徽章（卡片封面已有百分比，不重复） */
+  pct?: boolean;
+  /** 文件大小显示「已下载 / 总大小」（下载弹窗） */
+  both?: boolean;
+  /** 列表行/卡片是否带分辨率徽章 */
+  resolution?: boolean;
+  /** 列表行顺序：百分比、分辨率前置 */
+  row?: boolean;
+}
+
+/** 下载徽章与原版 SF dlBadges 同源：大小 / 速度 / 剩余 / 日期 + 百分比 / 做种 */
+function dlBadgeList(
+  row: BackfillProgressRow,
+  bucket: string,
+  opts: DlBadgeOpts = {},
+): HTMLElement[] {
   const out: HTMLElement[] = [];
   const ready = bucket === "awaiting";
-  if (!ready && includePct) {
-    out.push(
-      badge("bl", `${pctOf(row)}%`, tc(`已下载 ${pctOf(row)}%`, `${pctOf(row)}% downloaded`)),
-    );
+  const showPct = opts.pct !== false;
+  if (opts.row) {
+    if (!ready && showPct) {
+      out.push(
+        badge("cy", `${pctOf(row)}%`, tc(`已下载 ${pctOf(row)}%`, `${pctOf(row)}% downloaded`)),
+      );
+    }
+    if (row.resolution) out.push(resBadgeNode(row.resolution, false));
   }
-  if (row.resolution) out.push(badge("tx2", row.resolution, tc("分辨率", "Resolution")));
-  if (row.size) out.push(badge("", formatSize(row.size), tc("文件大小", "Size")));
+  if (row.size) {
+    const sizeText =
+      opts.both && !ready && Number(row.downloaded) > 0
+        ? `${formatSize(Number(row.downloaded))} / ${formatSize(row.size)}`
+        : formatSize(row.size);
+    out.push(badge("", sizeText, tc("文件大小", "Size")));
+  }
   if (!ready && (Number(row.dlspeed) || 0) > 0) {
-    out.push(badge("", formatSpeed(row.dlspeed), tc("下载速度", "Speed")));
+    out.push(badgeIco("", BF_ICONS.download, formatSpeed(row.dlspeed), tc("下载速度", "Speed")));
   }
   if (!ready && (Number(row.eta) || 0) > 0) {
-    out.push(badge("", fmtEta(row.eta), tc("预计剩余", "Time left")));
-  }
-  if (row.seeders !== undefined) {
-    out.push(badge("", tc("做种 ", "Seeds ") + row.seeders, tc("做种数", "seeders")));
+    out.push(badgeIco("", BF_ICONS.hourglass, fmtEta(row.eta), tc("预计剩余", "Time left")));
   }
   const at = epochMs(ready ? row.readyAt || row.pushedAt : row.pushedAt);
-  const day = fmtDay(at);
-  if (day !== "") {
+  const db = dateBadge(at, ready ? "进入待关联：" : "进入下载：", ready ? "Ready: " : "Added: ");
+  if (db) out.push(db);
+  if (!opts.row && !ready && showPct) {
     out.push(
-      badge(
+      badge("cy", `${pctOf(row)}%`, tc(`已下载 ${pctOf(row)}%`, `${pctOf(row)}% downloaded`)),
+    );
+  }
+  if (row.seeders !== undefined) {
+    out.push(
+      badgeIco(
         "",
-        day,
-        (ready ? tc("进入待关联：", "Ready: ") : tc("进入下载：", "Added: ")) + fmtAt(at),
+        BF_ICONS.seed,
+        String(row.seeders),
+        tc(`做种 ${row.seeders} 个`, `${row.seeders} seeders`),
       ),
     );
   }
@@ -2222,7 +2499,7 @@ function downloadCard(
     body.push(name);
   }
   const badges = el("div", "sb-score");
-  badges.append(...dlBadgeList(row, bucket));
+  badges.append(...dlBadgeList(row, bucket, { pct: false }));
   body.push(badges);
   if (row.error || row.importError) {
     const fail = el("div", "sb-fail");
@@ -2270,7 +2547,7 @@ function downloadRow(
     release: row.importError || row.error || row.release || row.name || "",
     prog: bucket === "awaiting" ? null : pct,
     state: dlStatePill(row, bucket),
-    badges: dlBadgeList(row, bucket),
+    badges: dlBadgeList(row, bucket, { row: true, resolution: true }),
     actions,
     pick: selectable ? pickOpts(`bf:dl:${row.sceneId}`) : undefined,
     onOpen: () => openDownloadDetail(row.sceneId),
@@ -2437,10 +2714,11 @@ function historySub(entry: BackfillHistoryEntry): string {
 
 function historyBadges(entry: BackfillHistoryEntry): HTMLElement[] {
   const out: HTMLElement[] = [];
-  if (entry.resolution) out.push(badge("tx2", entry.resolution, tc("分辨率", "Resolution")));
+  if (entry.resolution) out.push(resBadgeNode(entry.resolution, false));
   if (entry.size) out.push(badge("", formatSize(entry.size), tc("文件大小", "Size")));
-  const day = fmtDay(entry.at);
-  if (day !== "") out.push(badge("", day, fmtAt(entry.at)));
+  const at = epochMs(entry.at);
+  const db = dateBadge(at, "记录时间：", "Recorded: ");
+  if (db) out.push(db);
   if (entry.deletedFrom) {
     out.push(badge("tx3", tc("删除前：", "From: ") + entry.deletedFrom));
   }

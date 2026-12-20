@@ -324,6 +324,23 @@ try {
     JSON.stringify(bfIcons),
   );
 
+  // 2a-2) 卡片徽章：结果卡用 SF 的带图标计数徽章，封面仅显示免比率/标签，不再叠状态 pill
+  const cardBadges = await ev(
+    `(()=>{const t=document.querySelector('.sb-tile[data-bf-key="bf:sub:s1"]');if(!t)return null;const score=[...t.querySelectorAll('.sb-score .sb-badge')].map(b=>({t:b.textContent.trim(),ico:!!b.querySelector('.sb-ico svg'),hue:b.className}));const best=[...t.querySelectorAll('.sb-best .sb-badge')].map(b=>({t:b.textContent.trim(),ico:!!b.querySelector('.sb-ico svg'),cls:b.className}));const pills=[...t.querySelectorAll('.sb-shot .sb-pill')].map(p=>p.textContent.trim());return {score,best,pills};})()`,
+  );
+  assert(
+    "subscription cards use SF icon count badges; cover shows only freeleech/tag pills",
+    cardBadges &&
+      cardBadges.score.length > 0 &&
+      cardBadges.score.every((x) => x.ico && /^\d+$/.test(x.t)) &&
+      cardBadges.best.some((x) => x.ico) &&
+      cardBadges.best.some((x) => x.cls.includes("sb-badge--res")) &&
+      cardBadges.pills.every(
+        (p) => !["待推送", "待判断", "待搜索", "已关联", "找不到", "无结果", "已删除"].includes(p),
+      ),
+    JSON.stringify(cardBadges),
+  );
+
   // 2b) tab / 子 tab 数字更紧凑
   const numSizes = await ev(
     `(()=>{const a=getComputedStyle(document.querySelector('.ssd-dp-tab .ssd-dp-tab-n'));const b=getComputedStyle(document.querySelector('.ssd-dp-subtabs .ssd-dp-subtab-n'));return {tab:{ml:a.marginLeft,h:a.height,fs:a.fontSize,pad:a.padding},sub:{ml:b.marginLeft,h:b.height,fs:b.fontSize,pad:b.padding}};})()`,
@@ -373,7 +390,7 @@ try {
   );
   await sleep(200);
   const detail = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',cast:[...d.querySelectorAll('.sb-modal-info .sb-tags')].map(x=>x.textContent).join('|'),detail:d.querySelector('.sb-modal-details')?.textContent||'',rating:d.querySelector('.sb-score .sb-meta')?.textContent||'',pick:d.querySelector('.sb-pick .sb-pick-name')?.textContent||'',visible:d.querySelectorAll('.sb-cand').length,groups:[...d.querySelectorAll('.sb-gh')].map(x=>x.textContent.trim())};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const box=d.querySelector('.sb-modal');const close=d.querySelector('.ssd-modal-close');const pick=d.querySelector('.sb-pick');const cand=d.querySelector('.sb-cand');const head=d.querySelector('.sb-modal-head');const cs=box?getComputedStyle(box):null;const ss=close?getComputedStyle(close):null;const ps=pick?getComputedStyle(pick):null;const cds=cand?getComputedStyle(cand):null;const hs=head?getComputedStyle(head):null;return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',cast:[...d.querySelectorAll('.sb-modal-info .sb-tags')].map(x=>x.textContent).join('|'),detail:d.querySelector('.sb-modal-details')?.textContent||'',rating:d.querySelector('.sb-score .sb-meta')?.textContent||'',pick:d.querySelector('.sb-pick .sb-pick-name')?.textContent||'',visible:d.querySelectorAll('.sb-cand').length,groups:[...d.querySelectorAll('.sb-gh')].map(x=>x.textContent.trim()),boxDisplay:cs?.display||'',boxFont:cs?.fontSize||'',closeW:Math.round(close?.getBoundingClientRect().width||0),closeBg:ss?.backgroundColor||'',closeBorder:ss?.borderTopColor||'',headPad:hs?.padding||'',pickRadius:ps?.borderRadius||'',pickBg:ps?.backgroundColor||'',candBorder:cds?.borderTopWidth||'',icons:d.querySelectorAll('.sb-ico svg').length,badges:d.querySelectorAll('.sb-pill .sb-ico svg').length};})()`,
   );
   assert(
     "clicking subscription card opens SB detail modal with metadata and best pick",
@@ -387,6 +404,21 @@ try {
       detail.visible === 1 &&
       detail.groups.some((g) => g.includes("通过") && g.includes("1")) &&
       detail.groups.some((g) => g.includes("已淘汰") && g.includes("1")),
+    JSON.stringify(detail),
+  );
+  assert(
+    "detail modal matches SF layout and tokens (box flex, close 26px sink, pick radius 11, row candidates)",
+    detail.boxDisplay === "flex" &&
+      detail.boxFont === "12px" &&
+      detail.closeW === 26 &&
+      detail.closeBg === "rgba(0, 0, 0, 0.26)" &&
+      detail.closeBorder === "rgba(255, 255, 255, 0.13)" &&
+      detail.headPad === "14px" &&
+      detail.pickRadius === "11px" &&
+      detail.pickBg.includes("0.09") &&
+      detail.candBorder === "0px" &&
+      detail.icons > 0 &&
+      detail.badges > 0,
     JSON.stringify(detail),
   );
   // 抛掉分组默认折叠，点击展开
@@ -938,7 +970,7 @@ try {
       detailNarrow.radius === "14px" &&
       detailNarrow.closeW === 26 &&
       detailNarrow.closeH === 26 &&
-      detailNarrow.closeBg === "rgba(0, 0, 0, 0.48)" &&
+      detailNarrow.closeBg === "rgba(0, 0, 0, 0.26)" &&
       detailNarrow.closeBorderW === "1px" &&
       detailNarrow.closeBorderColor !== "rgba(0, 0, 0, 0)" &&
       detailNarrow.overCover &&

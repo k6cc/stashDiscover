@@ -126,6 +126,15 @@ def do_list(ctx):
     for sid, rec in (st.get("scenes") or {}).items():
         row = dict(rec)
         row["id"] = str(rec.get("id") or sid)
+        status = row.get("status") or "captured"
+        # 与原版 capture_scenes 同口径的派生视图字段：卡片徽章（锁定 / 待搜索 / 已否决 / 无清单）要用
+        row["hold"] = bool(rec.get("holdAt"))
+        row["reject"] = rec.get("rejected") or None
+        row["parkedAt"] = int(rec.get("parkedAt") or rec.get("holdAt") or 0)
+        row["nextSearchAt"] = (
+            engine.next_search_at(row) if status in ("no_result", "captured") else 0
+        )
+        row["topup"] = engine._topup_view(rec)
         recs.append(row)
     recs.sort(
         key=lambda r: (int(r.get("searchedAt") or 0), int(r.get("subscribedAt") or 0)), reverse=True

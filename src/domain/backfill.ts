@@ -48,6 +48,11 @@ export interface BackfillScene {
   tags?: string[];
   reject?: { title?: string; rules?: string[] } | null;
   hold?: boolean;
+  parkedAt?: number;
+  attempts?: number;
+  nextSearchAt?: number;
+  screen?: { pass?: number; pending?: number; unknown?: number; fail?: number } | null;
+  topup?: { reason?: string; why?: string; tries?: number } | null;
   candidates?: BackfillCandidate[];
   chosen?: {
     hash?: string;
@@ -142,6 +147,7 @@ export interface BackfillListResult {
   scenes?: BackfillScene[];
   subs?: Record<string, unknown>;
   control?: BackfillControl;
+  rules?: { text?: string } | null;
 }
 
 export interface BackfillProgressResult {

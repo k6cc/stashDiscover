@@ -44,6 +44,11 @@ export const BF_ICONS = {
   gear: svg(
     '<circle cx="8" cy="8" r="4.9"/><circle cx="8" cy="8" r="1.9"/><path d="M8 1.4v1.7M8 12.9v1.7M1.4 8h1.7M12.9 8h1.7M3.3 3.3l1.2 1.2M11.5 11.5l1.2 1.2M12.7 3.3l-1.2 1.2M4.5 11.5l-1.2 1.2"/>',
   ),
+  seed: svg('<circle cx="8" cy="8" r="5.4"/><path d="M8 11.2V5.4M5.5 7.9 8 5.4l2.5 2.5"/>'),
+  folder: svg('<path d="M2.6 4.2h4l1.2 1.6h5.6v6.4H2.6z"/>'),
+  hourglass: svg(
+    '<path d="M4.3 2.6h7.4M4.3 13.4h7.4M5 2.6c0 3 3 3.5 3 5.4s-3 2.4-3 5.4M11 2.6c0 3-3 3.5-3 5.4s3 2.4 3 5.4"/>',
+  ),
   /** SF 没有的两枚补档补充图标，保持同一 16 网格 / 1.6 线宽 */
   upload: svg('<path d="M8 10.4V3.2M4.9 6.3 8 3.2l3.1 3.1M2.8 13h10.4"/>'),
   film: svg(
