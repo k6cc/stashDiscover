@@ -13,7 +13,7 @@ export const MODAL_X_ICON =
   '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3.2 3.2l7.6 7.6M10.8 3.2l-7.6 7.6"/></svg>';
 
 /** 磁铁（FA6 solid/magnet）：导航项与补档 tab 共用，贴近原版 SF 导航的 faMagnet */
-export const MAGNET_PATH =
+const MAGNET_PATH =
   "M96 240v112c0 123.7 100.3 224 224 224s224-100.3 224-224V240H416v112c0 53-43 96-96 96s-96-43-96-96V240zm0-48h128v-64c0-17.7-14.3-32-32-32h-64c-17.7 0-32 14.3-32 32zm320 0h128v-64c0-17.7-14.3-32-32-32h-64c-17.7 0-32 14.3-32 32z";
 /** 卫星天线（FA6 solid/satellite-dish）的路径：导航项与页头共用 */
 export const SATELLITE_PATH =
@@ -30,7 +30,7 @@ export const ICONS = {
   ),
   /** 补档：原版 SF 导航同款 FontAwesome 磁铁（FA6 solid/magnet，fill 版）。
       视口四周留白与 24 网格描边图标的光学尺寸对齐（tab 栏统一 16/15/14px 盒）。 */
-  backfill: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="-32 -48 512 608" fill="currentColor" stroke="none" aria-hidden="true"><path d="${MAGNET_PATH}"/></svg>`,
+  backfill: `<svg class="svg-inline--fa fa-icon" role="img" viewBox="64 32 512 608" fill="currentColor" stroke="none" aria-hidden="true"><path d="${MAGNET_PATH}"/></svg>`,
   performers: svg(
     '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.8 1.2 2 2 3.5 2s2.7-.8 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/>',
   ),

@@ -2062,6 +2062,57 @@
   scrollbar-gutter: auto;
 }
 
+/* 桌面端按原版 SF 结构滚动：头部/封面固定，只滚内容区（.sb-modal-body），
+   不再让外层 .ssd-modal-body 出现贯穿整高的原生滚动条；窄屏仍整页滚动。 */
+@media (min-width: 641px) {
+  .ssd-bf-detail-dialog > .ssd-modal-body,
+  .ssd-bf-download-dialog > .ssd-modal-body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .ssd-bf-detail-dialog .sb-modal,
+  .ssd-bf-download-dialog .sb-modal {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ssd-bf-detail-dialog .sb-modal-head,
+  .ssd-bf-download-dialog .sb-modal-head {
+    flex: 0 0 auto;
+  }
+
+  .ssd-bf-detail-dialog .sb-modal-body,
+  .ssd-bf-download-dialog .sb-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--bf-line) transparent;
+  }
+
+  .ssd-bf-detail-dialog .sb-modal-body::-webkit-scrollbar,
+  .ssd-bf-download-dialog .sb-modal-body::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .ssd-bf-detail-dialog .sb-modal-body::-webkit-scrollbar-track,
+  .ssd-bf-download-dialog .sb-modal-body::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .ssd-bf-detail-dialog .sb-modal-body::-webkit-scrollbar-thumb,
+  .ssd-bf-download-dialog .sb-modal-body::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--bf-line);
+  }
+}
+
 .ssd-bf.sb-modal,
 .ssd-bf .sb-modal {
   display: flex;
@@ -2682,8 +2733,7 @@
 }
 
 .ssd-dp-capgroup[hidden],
-.ssd-dp-cap-grp[hidden],
-.ssd-dp-cap-dot[hidden] {
+.ssd-dp-cap-grp[hidden] {
   display: none;
 }
 
@@ -2729,8 +2779,34 @@
   flex: none;
 }
 
-/* 待推送有结果：图标右上角绿色小点（与主 tab .is-gr 同色；红色只留给入库失败告警） */
-.ssd-dp-cap-grp.has-push .ssd-dp-cap-ico::after {
+/* 第 1 组：数字与图标同色（待推送绿钩 / 待判断黄三角 / 待搜索中性放大镜） */
+.ssd-dp-cap-grp.is-gr .ssd-dp-cap-ico,
+.ssd-dp-cap-grp.is-gr .ssd-dp-cap-n {
+  color: #1f9d63;
+}
+
+.ssd-dp-cap-grp.is-ye .ssd-dp-cap-ico,
+.ssd-dp-cap-grp.is-ye .ssd-dp-cap-n {
+  color: #e0a516;
+}
+
+.ssd-dp-cap-grp.is-mut .ssd-dp-cap-ico,
+.ssd-dp-cap-grp.is-mut .ssd-dp-cap-n {
+  color: var(--ssd-tx2, currentColor);
+}
+
+/* 第 2 组数字：有下载中任务用主题色；只有暂停任务用黄色 */
+.ssd-dp-cap-grp.is-active .ssd-dp-cap-n {
+  color: var(--ssd-acc);
+}
+
+.ssd-dp-cap-grp.is-pause .ssd-dp-cap-n {
+  color: #e0a516;
+}
+
+/* 第 2 组图标右上角状态点：失败/任务丢失=红点（胶囊边框同步变红，优先级最高）；无进度/暂停=黄点 */
+.ssd-dp-cap-grp.has-fail .ssd-dp-cap-ico::after,
+.ssd-dp-cap-grp.has-noprogress .ssd-dp-cap-ico::after {
   content: "";
   position: absolute;
   top: -2px;
@@ -2738,8 +2814,12 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #1f9d63;
+  background: #e0a516;
   box-shadow: 0 0 0 1px var(--ssd-bar);
+}
+
+.ssd-dp-cap-grp.has-fail .ssd-dp-cap-ico::after {
+  background: var(--ssd-danger);
 }
 
 .ssd-dp-cap-ico svg {
@@ -2762,15 +2842,6 @@
 .ssd-dp-capgroup .ssd-dp-cap-grp:last-of-type[data-tip]:hover::after,
 .ssd-dp-capgroup .ssd-dp-cap-grp:last-of-type[data-tip]:focus-visible::after {
   transform: translateY(0);
-}
-
-.ssd-dp-cap-dot {
-  width: 6px;
-  height: 6px;
-  margin: 0 3px 0 1px;
-  border-radius: 50%;
-  background: var(--ssd-danger);
-  flex: none;
 }
 
 /* 窄屏档（≤760px）：tab 栏 4 列网格；补档 tab 正常占格，胶囊不给 */

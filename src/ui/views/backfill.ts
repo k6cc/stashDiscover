@@ -11,7 +11,6 @@ import {
   fetchBackfillCapsule,
   fetchBackfillList,
   fetchBackfillPrefetchStatus,
-  fetchBackfillProgress,
   ignoreBackfill,
   importBackfillScene,
   pickBackfillImport,
@@ -247,12 +246,8 @@ function parseRuleResolutions(text: string | undefined): string[] {
 
 async function refreshData(): Promise<void> {
   try {
-    const [list, capsule, progress] = await Promise.all([
-      fetchBackfillList(),
-      fetchBackfillCapsule(),
-      fetchBackfillProgress(),
-    ]);
-    const { status, history } = capsule;
+    const [list, capsule] = await Promise.all([fetchBackfillList(), fetchBackfillCapsule()]);
+    const { status, history, progress } = capsule;
     state.scenes = list.scenes ?? [];
     state.subs = list.subs ?? {};
     state.control = list.control ?? {};
@@ -3376,14 +3371,15 @@ export function backfillSelectionActions(keys: readonly string[]): BackfillSelec
 // ── 总渲染 ──────────────────────────────────────────────────────────────────
 
 function paint(): void {
+  let seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
   if (state.tab === "history" && state.history.length > 0) {
     let maxAt = 0;
     for (const row of state.history) {
       if (row.kind === "linked") maxAt = Math.max(maxAt, Number(row.at) || 0);
     }
-    const seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
     if (maxAt > seen) {
       writeRaw("SSD:backfillHistSeen", String(maxAt));
+      seen = maxAt;
       window.dispatchEvent(new Event("ssd:backfill-changed"));
     }
   }
@@ -3394,12 +3390,23 @@ function paint(): void {
   const head = el("div", "ssd-dp-headrow ssd-bf-headrow");
   const subGroups = groupSubscriptions(state.scenes);
   const subTotal = subGroups.push.length + subGroups.judge.length + subGroups.seek.length;
+  // 下载子 tab：该页下除「待关联」外全部结果（下载中/暂停/失败丢失）；待关联只打蓝点不计数
   let dlTotal = 0;
+  let hasAwaiting = false;
+  let hasDlFail = false;
   for (const row of state.progress) {
     const bucket = downloadBucketOf(row);
-    if (bucket === "downloading" || bucket === "paused") dlTotal += 1;
+    if (bucket === "awaiting") {
+      hasAwaiting = true;
+      continue;
+    }
+    dlTotal += 1;
+    if (bucket === "failed" || bucket === "missing") hasDlFail = true;
   }
-  const linkedTotal = historyCounts(state.history).linked;
+  // 记录子 tab 与胶囊第 3 组同口径：只统计本次看记录后新增的已关联增量
+  const linkedInc = state.history.filter(
+    (row) => row.kind === "linked" && (Number(row.at) || 0) > seen,
+  ).length;
   head.appendChild(
     subtabs<BackfillSubTab>(
       [
@@ -3409,7 +3416,8 @@ function paint(): void {
       ],
       state.tab,
       setTab,
-      { subs: subTotal, downloads: dlTotal, history: linkedTotal },
+      { subs: subTotal, downloads: dlTotal, history: linkedInc },
+      { downloads: { warn: hasDlFail, dot: hasAwaiting } },
     ),
   );
   if (state.error !== "") {

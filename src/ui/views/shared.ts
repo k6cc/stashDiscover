@@ -425,23 +425,36 @@ export function sectionHead(
   return head;
 }
 
+export interface SubtabExtra {
+  /** 数字徽章被红色三角覆盖（失败/任务丢失告警） */
+  warn?: boolean;
+  /** 标签文字右上角蓝点（存在未计入数字的待关联结果） */
+  dot?: boolean;
+}
+
 export function subtabs<T extends string>(
   tabs: readonly { id: T; label: string }[],
   active: T,
   onPick: (id: T) => void,
   counts?: Partial<Record<T, number>>,
+  extras?: Partial<Record<T, SubtabExtra>>,
 ): HTMLElement {
   const row = el("div", "ssd-dp-tabs ssd-dp-subtabs");
   for (const tab of tabs) {
     const button = el("button", "ssd-dp-tab" + (tab.id === active ? " on" : ""));
     button.type = "button";
-    button.textContent = tab.label;
+    const extra = extras?.[tab.id];
+    const label = el("span", "ssd-dp-subtab-label" + (extra?.dot === true ? " has-dot" : ""));
+    label.textContent = tab.label;
+    button.appendChild(label);
     const n = counts?.[tab.id] ?? 0;
     if (n > 0) {
-      const badge = el("span", "ssd-dp-subtab-n");
+      const badge = el("span", "ssd-dp-subtab-n" + (extra?.warn === true ? " is-warn" : ""));
       badge.textContent = n > 99 ? "99+" : String(n);
       button.appendChild(badge);
     }
+    const aria = n > 0 ? `${tab.label} ${n}` : tab.label;
+    button.setAttribute("aria-label", extra?.warn === true ? `${aria}（有失败/任务丢失）` : aria);
     button.setAttribute("aria-pressed", tab.id === active ? "true" : "false");
     button.addEventListener("click", () => onPick(tab.id));
     row.appendChild(button);

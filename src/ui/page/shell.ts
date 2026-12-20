@@ -10,8 +10,14 @@ import { initPlugin } from "../../api/maintenance";
 import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
+import { BF_ICONS } from "../backfill-icons";
 import { fetchBackfillCapsule, fetchBackfillList, subscribeBackfill } from "../../api/backfill";
-import { backfillBadgeText, pendingCapsule, pickBackfillBadge } from "../../domain/backfill";
+import {
+  backfillBadgeText,
+  downloadBucketOf,
+  pendingCapsule,
+  pickBackfillBadge,
+} from "../../domain/backfill";
 import { readSettings } from "../../api/settings";
 import {
   BACKFILL_ENABLED_EVENT,
@@ -685,12 +691,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const capSub = el("button", "ssd-dp-cap-grp");
   const capDl = el("button", "ssd-dp-cap-grp");
   const capRec = el("button", "ssd-dp-cap-grp");
-  const capDot = el("span", "ssd-dp-cap-dot");
   for (const b of [capSub, capDl, capRec]) {
     b.type = "button";
   }
-  capsule.append(capSub, capDl, capRec, capDot);
-  capDot.hidden = true;
+  capsule.append(capSub, capDl, capRec);
   capsule.hidden = true;
   const openCapsuleTab = (tab: "subs" | "downloads" | "history"): void => {
     openBackfillSubtab(tab);
@@ -712,15 +716,18 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const bfTabButton = tabButtons.get("backfill");
   if (bfTabButton !== undefined) bfTabButton.hidden = !backfillEnabled;
 
-  // ── 补档胶囊（原 SB 统计栏口径：待推送/待搜索 · 下载中 · 已关联）───────────
+  // ── 补档胶囊（原 SB 统计栏口径：待处理 · 下载中 · 已关联）──────────────────
   const bfCap = {
     push: 0,
     judge: 0,
     seek: 0,
     dl: 0,
+    dlActive: 0,
+    dlPaused: 0,
+    dlNoProgress: false,
+    dlFail: false,
     awaitLink: 0,
     rec: 0,
-    warn: false,
     pipeline: "",
   };
   let bfCapTimer = 0;
@@ -792,14 +799,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     const pending = pendingCapsule({ push: bfCap.push, judge: bfCap.judge, seek: bfCap.seek });
-    const pendingIcon =
-      pending.zh === "待判断" ? ICONS.eye : pending.zh === "待搜索" ? ICONS.search : ICONS.upload;
-    paintCapGroup(capSub, pendingIcon, tc(pending.zh, pending.en), pending.n);
-    capSub.classList.toggle("has-push", pending.zh === "待推送" && pending.n > 0);
-    paintCapGroup(capDl, ICONS.download, tc("已推送", "Pushed"), bfCap.dl);
+    capSub.classList.remove("is-gr", "is-ye", "is-mut");
+    if (pending.zh === "待判断") {
+      capSub.classList.add("is-ye");
+      paintCapGroup(capSub, BF_ICONS.alert, tc("待判断", "To review"), pending.n);
+    } else if (pending.zh === "待搜索") {
+      capSub.classList.add("is-mut");
+      paintCapGroup(capSub, BF_ICONS.search, tc("待搜索", "To search"), pending.n);
+    } else {
+      capSub.classList.add("is-gr");
+      paintCapGroup(capSub, BF_ICONS.check, tc("待推送", "To push"), pending.n);
+    }
+    paintCapGroup(capDl, ICONS.download, tc("下载中", "Downloading"), bfCap.dl);
+    capDl.classList.toggle("is-active", bfCap.dlActive > 0);
+    capDl.classList.toggle("is-pause", bfCap.dlActive === 0 && bfCap.dlPaused > 0);
+    capDl.classList.toggle("has-fail", bfCap.dlFail);
+    capDl.classList.toggle("has-noprogress", !bfCap.dlFail && bfCap.dlNoProgress);
     paintCapGroup(capRec, ICONS.link, tc("已关联", "Linked"), bfCap.rec);
-    capDot.hidden = !bfCap.warn;
-    capsule.classList.toggle("has-warn", bfCap.warn);
+    capsule.classList.toggle("has-warn", bfCap.dlFail);
     paintBackfillBadge();
     fitBackfillCapsule();
   }
@@ -830,7 +847,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (!discoverPageEnabled()) return;
     bfCapLastAt = Date.now();
     try {
-      const { status, history } = await fetchBackfillCapsule();
+      const { status, history, progress } = await fetchBackfillCapsule();
       const enabled = status.control?.enabled !== false;
       if (backfillEnabled !== enabled) {
         cacheBackfillEnabled(enabled);
@@ -847,10 +864,30 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       bfCap.push = counts.push || 0;
       bfCap.judge = counts.judge || 0;
       bfCap.seek = counts.seek || 0;
-      bfCap.dl = counts.downloading || 0;
       bfCap.awaitLink = counts.awaitLink || 0;
-      bfCap.warn = Boolean(status.capsule?.warn);
       bfCap.pipeline = status.pipeline ?? "";
+      let active = 0;
+      let paused = 0;
+      let failed = 0;
+      let noProgress = false;
+      for (const row of progress.torrents ?? []) {
+        const bucket = downloadBucketOf(row);
+        if (bucket === "downloading") {
+          active += 1;
+          if ((Number(row.progress) || 0) <= 0) noProgress = true;
+        } else if (bucket === "paused") {
+          paused += 1;
+          noProgress = true;
+        } else if (bucket === "failed" || bucket === "missing") {
+          failed += 1;
+        }
+      }
+      const warn = failed > 0 || Boolean(status.capsule?.warn);
+      bfCap.dlActive = active;
+      bfCap.dlPaused = paused;
+      bfCap.dl = active + paused;
+      bfCap.dlNoProgress = noProgress;
+      bfCap.dlFail = warn;
       const seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
       bfCap.rec = (history.items ?? []).filter(
         (row) => row.kind === "linked" && (Number(row.at) || 0) > seen,

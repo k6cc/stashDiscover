@@ -368,8 +368,13 @@ def do_resubscribe(ctx):
 
 
 def do_capsule(ctx):
-    """胶囊轮询：status + history 合并成一次调用，少启一次 Python。"""
-    return {"status": do_status(ctx), "history": do_history(ctx)}
+    """胶囊轮询：status + history + progress 合并成一次调用，少启 Python。
+
+    胶囊「下载中」按实时下载器进度分桶（下载中/暂停/失败/待关联），
+    所以把 progress 一并带上；先跑 _wrap_progress 让 status 读到最新状态。
+    """
+    progress = _wrap_progress(ctx)
+    return {"status": do_status(ctx), "history": do_history(ctx), "progress": progress}
 
 
 def do_history(ctx):

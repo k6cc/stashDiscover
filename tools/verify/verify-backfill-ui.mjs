@@ -109,6 +109,12 @@ const mockScript = `(() => {
     { sceneId: "s4", code: "ABC-004", name: "ABC-004.1080p", state: "missing", progress: 0.1, size: 700000000, ready: false, status: "pushed", release: "ABC-004.1080p" },
     { sceneId: "s5", code: "ABC-005", name: "ABC-005.bad", ready: true, progress: 1, size: 600000000, status: "pushed", release: "ABC-005.bad", importError: "入库失败：Stash 未返回场景 ID" },
   ];
+  const progressRows = () => {
+    const mode = window.__bfCapsuleMode || "all";
+    if (mode === "paused") return progress.filter((r) => r.sceneId === "s2");
+    return progress;
+  };
+  const progressResult = () => ({ ok: true, torrents: progressRows(), conn: window.__bfConnOk ? { ok: true, error: "", qbVersion: "v5" } : { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
   const history = { ok: true, total: 2, items: [
     { kind: "linked", at: now - 1000, sceneId: "s3", code: "ABC-003", title: "Scene Three", studio: "Studio C" },
     { kind: "linked", at: now - 5000, sceneId: "", code: "ABC-004", title: "Scene Four", studio: "Studio D" },
@@ -126,10 +132,10 @@ const mockScript = `(() => {
     if (mode.startsWith("backfill_")) {
       const reply = (obj) => new Response(JSON.stringify({ data: { runPluginOperation: obj } }), { status: 200, headers: { "Content-Type": "application/json" } });
       const statusObj = { ok: true, counts, capsule: { sub: 2, dl: 1, warn: false }, control, pipeline: "self" };
-      if (mode === "backfill_capsule") return reply({ ok: true, status: statusObj, history });
+      if (mode === "backfill_capsule") return reply({ ok: true, status: statusObj, history, progress: progressResult() });
       if (mode === "backfill_status") return reply(statusObj);
       if (mode === "backfill_list") return reply({ ok: true, scenes, subs: {}, control });
-      if (mode === "backfill_progress") return reply({ ok: true, torrents: progress, conn: window.__bfConnOk ? { ok: true, error: "", qbVersion: "v5" } : { ok: false, error: "qBittorrent URL is empty" }, control, pipeline: "self", downloader: "qBittorrent" });
+      if (mode === "backfill_progress") return reply(progressResult());
       if (mode === "backfill_history") return reply(history);
       if (mode === "backfill_control") return reply({ control, daemon: { alive: false, ago: -1, lastAction: "" }, gate: { used: 0, limit: 0, open: true }, search: { hour: 0 } });
       if (mode === "backfill_worker") return reply({ ok: true, daemon: { alive: false, ago: -1, lastAction: "" }, note: "" });
@@ -199,21 +205,32 @@ try {
     15000,
   );
   const cap = await ev(
-    `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const grps=[...g.querySelectorAll('.ssd-dp-cap-grp')];return {hidden:g.hidden,groups:grps.map(b=>({tag:b.tagName,txt:b.textContent.trim(),n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',tip:b.dataset.tip||'',svg:b.querySelectorAll('svg').length,html:b.querySelector('svg')?.innerHTML||''})),hasPush:grps[0].classList.contains('has-push'),pushDot:getComputedStyle(grps[0].querySelector('.ssd-dp-cap-ico'),'::after').backgroundColor};})()`,
+    `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const grps=[...g.querySelectorAll('.ssd-dp-cap-grp')];const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-acc)';const acc=getComputedStyle(sp).color;sp.style.color='var(--ssd-danger)';const danger=getComputedStyle(sp).color;sp.remove();const ico=(b)=>{const i=b.querySelector('.ssd-dp-cap-ico');return {color:getComputedStyle(i).color,dot:getComputedStyle(i,'::after').content,dotBg:getComputedStyle(i,'::after').backgroundColor};};const num=(b)=>{const n=b.querySelector('.ssd-dp-cap-n');return {t:n?.textContent||'',color:getComputedStyle(n).color};};return {hidden:g.hidden,cls:g.className,border:getComputedStyle(g).borderTopColor,acc,danger,legacyDot:!!g.querySelector('.ssd-dp-cap-dot'),groups:grps.map(b=>({tag:b.tagName,cls:b.className,txt:b.textContent.trim(),n:num(b),tip:b.dataset.tip||'',svg:b.querySelectorAll('svg').length,html:b.querySelector('svg')?.innerHTML||'',ico:ico(b)}))};})()`,
   );
   assert(
-    "capsule shows 3 icon-only groups with counts and tips; pending group has green dot",
+    "capsule shows 3 icon-only groups: dynamic pending icon/number tone, downloads active count + fail red dot/border, history count",
     !cap.hidden &&
       cap.groups.length === 3 &&
-      cap.groups.every((x) => x.tag === "BUTTON" && x.txt === x.n && x.svg === 1 && x.tip !== "") &&
-      cap.groups[0].n === "2" &&
+      cap.groups.every(
+        (x) => x.tag === "BUTTON" && x.txt === x.n.t && x.svg === 1 && x.tip !== "",
+      ) &&
+      !cap.legacyDot &&
+      cap.groups[0].n.t === "2" &&
       cap.groups[0].tip === "待推送" &&
-      cap.groups[1].n === "1" &&
-      cap.groups[1].tip === "已推送" &&
-      cap.groups[2].n === "2" &&
+      cap.groups[0].cls.includes("is-gr") &&
+      cap.groups[0].ico.color === "rgb(31, 157, 99)" &&
+      cap.groups[0].n.color === "rgb(31, 157, 99)" &&
+      cap.groups[0].ico.dot === "none" &&
+      cap.groups[0].html.includes("M3 8.6l3.2 3.1L13 4.9") &&
+      cap.groups[1].n.t === "2" &&
+      cap.groups[1].tip === "下载中" &&
+      cap.groups[1].cls.includes("is-active") &&
+      cap.groups[1].cls.includes("has-fail") &&
+      cap.groups[1].n.color === cap.acc &&
+      cap.groups[1].ico.dotBg === cap.danger &&
+      cap.cls.includes("has-warn") &&
+      cap.groups[2].n.t === "2" &&
       cap.groups[2].tip === "已关联" &&
-      cap.hasPush &&
-      cap.pushDot === "rgb(31, 157, 99)" &&
       new Set(cap.groups.map((x) => x.html)).size === 3,
     JSON.stringify({ ...cap, groups: cap.groups.map((x) => ({ ...x, html: "" })) }),
   );
@@ -225,6 +242,40 @@ try {
     "capsule icon tooltip shows on hover",
     capTip.opacity === "1" && capTip.vis === "visible" && capTip.content.includes("待推送"),
     JSON.stringify(capTip),
+  );
+
+  // 暂停-only：下载中数字转黄色，无失败时红点变黄点、胶囊边框不告警
+  await ev(
+    `(()=>{window.__bfCapsuleMode='paused';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
+  );
+  const capPaused = await waitFor(
+    () =>
+      ev(
+        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('is-pause'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');return {cls:g.className,border:getComputedStyle(g).borderTopColor,bcls:b.className,n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',nColor:getComputedStyle(b.querySelector('.ssd-dp-cap-n')).color,dotBg:getComputedStyle(ico,'::after').backgroundColor};})()`,
+      ),
+    8000,
+  );
+  assert(
+    "paused-only capsule downloads: yellow count, yellow no-progress dot, no warning border",
+    capPaused &&
+      capPaused.n === "1" &&
+      capPaused.bcls.includes("has-noprogress") &&
+      !capPaused.bcls.includes("has-fail") &&
+      capPaused.nColor === "rgb(224, 165, 22)" &&
+      capPaused.dotBg === "rgb(224, 165, 22)" &&
+      !capPaused.cls.includes("has-warn") &&
+      capPaused.border !== cap.border,
+    JSON.stringify({ capPaused, warnBorder: cap.border }),
+  );
+  await ev(
+    `(()=>{window.__bfCapsuleMode='all';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `(()=>{const b=document.querySelectorAll('.ssd-dp-cap-grp')[1];return b?.classList.contains('has-fail')&&b.querySelector('.ssd-dp-cap-n')?.textContent==='2';})()`,
+      ),
+    8000,
   );
 
   // 从关注页点第二组（下载）直接进补档下载子 tab
@@ -262,11 +313,11 @@ try {
     8000,
   );
   const capClickRec = await ev(
-    `({on:document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent.trim()||'',rec:document.querySelectorAll('.ssd-dp-cap-n')[2]?.textContent||''})`,
+    `({on:document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on')?.textContent.trim()||'',rec:document.querySelectorAll('.ssd-dp-cap-n')[2]?.textContent||'',recBadge:!!document.querySelector('.ssd-dp-subtabs .ssd-dp-tab.on .ssd-dp-subtab-n')})`,
   );
   assert(
-    "capsule linked group opens history and clears linked count",
-    capClickRec.on.includes("记录") && capClickRec.rec === "0",
+    "capsule linked group opens history and clears linked increment (capsule + subtab)",
+    capClickRec.on.includes("记录") && capClickRec.rec === "0" && !capClickRec.recBadge,
     JSON.stringify(capClickRec),
   );
 
@@ -279,6 +330,23 @@ try {
   );
   await waitFor(() => ev(`!!document.querySelector('.sb-auto-flags .sb-auto-flag')`), 8000);
   await sleep(300);
+  const subBadges = await ev(
+    `(()=>{const tabs=[...document.querySelectorAll('.ssd-dp-subtabs .ssd-dp-tab')];return tabs.map(b=>{const n=b.querySelector('.ssd-dp-subtab-n');const l=b.querySelector('.ssd-dp-subtab-label');const s=n?getComputedStyle(n):null;const a=n?getComputedStyle(n,'::after'):null;return {t:b.textContent.trim(),warn:!!n?.classList.contains('is-warn'),num:n?.textContent||'',color:s?.color||'',bg:s?.backgroundColor||'',tri:a?a.borderBottomColor:'',dot:!!l?.classList.contains('has-dot'),dotBg:l?getComputedStyle(l,'::after').backgroundColor:''};});})()`,
+  );
+  assert(
+    "subtab badges: subscriptions = all results; downloads excludes awaiting, red triangle on failure, blue dot when awaiting; history increment cleared",
+    subBadges.length === 3 &&
+      subBadges[0].num === "5" &&
+      subBadges[1].num === "3" &&
+      subBadges[1].warn &&
+      subBadges[1].color === "rgba(0, 0, 0, 0)" &&
+      subBadges[1].dot &&
+      subBadges[1].dotBg === "rgb(59, 130, 246)" &&
+      subBadges[1].tri === "rgb(232, 112, 95)" &&
+      subBadges[2].num === "" &&
+      !subBadges[2].warn,
+    JSON.stringify(subBadges),
+  );
 
   // 2) 订阅页自动化状态：纯图标（药丸 + 圆点）、悬停显示文字、悬停不变色、未开启中性灰
   const auto = await ev(
@@ -357,12 +425,15 @@ try {
   );
 
   const bfIcons = await ev(
-    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>{const c=h.querySelector('.sb-gh-caret');const r=c?c.getBoundingClientRect():null;return {name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||'',caret:!!c,caretW:r?Math.round(r.width):0,caretH:r?Math.round(r.height):0,caretSvg:!!c?.querySelector('svg')};});const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].filter(s=>!s.closest('.sb-gh-caret')).map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));const tabSvgs=[...document.querySelectorAll('.ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab > svg')];return {tabHtml:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.innerHTML||'',tabVb:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('viewBox')||'',tabFill:document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg')?.getAttribute('fill')||'',tabSizes:tabSvgs.map(s=>{const r=s.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),inline:s.getAttribute('style')||''};}),gh,all};})()`,
+    `(()=>{const gh=[...document.querySelectorAll('.ssd-bf .sb-gh')].map(h=>{const c=h.querySelector('.sb-gh-caret');const r=c?c.getBoundingClientRect():null;return {name:h.querySelector('.sb-gh-name')?.textContent||'',html:h.querySelector('.sb-ico svg')?.outerHTML||'',caret:!!c,caretW:r?Math.round(r.width):0,caretH:r?Math.round(r.height):0,caretSvg:!!c?.querySelector('svg')};});const all=[...document.querySelectorAll('.ssd-bf .sb-ico svg')].filter(s=>!s.closest('.sb-gh-caret')).map(s=>({vb:s.getAttribute('viewBox'),sw:s.getAttribute('stroke-width'),cap:s.getAttribute('stroke-linecap'),join:s.getAttribute('stroke-linejoin')}));const tabSvgs=[...document.querySelectorAll('.ssd-dp-tabbar .ssd-dp-tabs:not(.ssd-dp-subtabs) .ssd-dp-tab > svg')];const tabSvg=document.querySelector('.ssd-dp-tabbar .ssd-dp-tab[data-view="backfill"] svg');const tb=tabSvg?.viewBox.baseVal;const bb=tabSvg?.getBBox();const tabCenter=tb&&bb?{dx:Math.abs(bb.x+bb.width/2-(tb.x+tb.width/2)),dy:Math.abs(bb.y+bb.height/2-(tb.y+tb.height/2))}:null;return {tabHtml:tabSvg?.innerHTML||'',tabVb:tabSvg?.getAttribute('viewBox')||'',tabCenter,tabFill:tabSvg?.getAttribute('fill')||'',tabSizes:tabSvgs.map(s=>{const r=s.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),inline:s.getAttribute('style')||''};}),gh,all};})()`,
   );
   const ghByName = Object.fromEntries(bfIcons.gh.map((x) => [x.name, x.html]));
   assert(
     "backfill group/card icons use SF 16-grid 1.6 stroke; seek group is a magnifier; tab uses FA solid magnet; every group head has a visible caret",
-    bfIcons.tabVb === "-32 -48 512 608" &&
+    bfIcons.tabVb === "64 32 512 608" &&
+      bfIcons.tabCenter &&
+      bfIcons.tabCenter.dx <= 0.5 &&
+      bfIcons.tabCenter.dy <= 0.5 &&
       bfIcons.tabFill === "currentColor" &&
       bfIcons.tabHtml.includes("M96 240v112") &&
       bfIcons.tabSizes.length >= 6 &&
@@ -588,6 +659,38 @@ try {
       Math.abs(detail.shotH - 148) <= 1,
     JSON.stringify(detail),
   );
+  // 桌面端弹窗滚动收口：外层不滚，只有内容区 .sb-modal-body 内部滚动，头/封面固定
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 560,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(220);
+  const detailScroll = await ev(
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const outer=d.querySelector(':scope > .ssd-modal-body');const inner=d.querySelector('.sb-modal-body');const head=d.querySelector('.sb-modal-head');const os=getComputedStyle(outer);const is=getComputedStyle(inner);const hb=head.getBoundingClientRect().top;inner.scrollTop=220;const ha=head.getBoundingClientRect().top;return {outerOverflow:os.overflowY,gutter:os.scrollbarGutter,outerScrolls:outer.scrollHeight>outer.clientHeight+1,innerOverflow:is.overflowY,innerThin:is.scrollbarWidth,innerScrolls:inner.scrollHeight>inner.clientHeight+1,scrolled:inner.scrollTop>0,headFixed:Math.abs(ha-hb)<=1,headOutside:!inner.contains(head),scrollW:inner.offsetWidth-inner.clientWidth};})()`,
+  );
+  assert(
+    "desktop detail dialog scrolls only inside .sb-modal-body with fixed head and no outer scrollbar",
+    detailScroll.outerOverflow === "hidden" &&
+      detailScroll.gutter === "auto" &&
+      !detailScroll.outerScrolls &&
+      detailScroll.innerOverflow === "auto" &&
+      detailScroll.innerThin === "thin" &&
+      detailScroll.innerScrolls &&
+      detailScroll.scrolled &&
+      detailScroll.headFixed &&
+      detailScroll.headOutside,
+    JSON.stringify(detailScroll),
+  );
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await sleep(220);
+  await ev(`document.querySelector('.ssd-bf-detail-dialog .sb-modal-body').scrollTop=0`);
   // 抛掉分组默认折叠，点击展开
   await ev(
     `[...document.querySelectorAll('.ssd-bf-detail-dialog .sb-gh')].find(b=>b.textContent.includes('已淘汰'))?.click()`,

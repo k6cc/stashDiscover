@@ -63,10 +63,6 @@ export function fetchBackfillList(): Promise<BackfillListResult> {
   return runPluginOp<BackfillListResult>({ mode: "backfill_list" });
 }
 
-export function fetchBackfillProgress(): Promise<BackfillProgressResult> {
-  return runPluginOp<BackfillProgressResult>({ mode: "backfill_progress" });
-}
-
 export function fetchBackfillHistory(): Promise<BackfillHistoryResult> {
   return runPluginOp<BackfillHistoryResult>({ mode: "backfill_history" });
 }
@@ -74,9 +70,10 @@ export function fetchBackfillHistory(): Promise<BackfillHistoryResult> {
 export interface BackfillCapsuleResult {
   status: BackfillStatusResult;
   history: BackfillHistoryResult;
+  progress: BackfillProgressResult;
 }
 
-/** 胶囊轮询：status + history 一次请求，少启一个 Python */
+/** 胶囊轮询：status + history + progress 一次请求，少启 Python 且胶囊「下载中」读实时进度 */
 export function fetchBackfillCapsule(): Promise<BackfillCapsuleResult> {
   return runPluginOp<BackfillCapsuleResult>({ mode: "backfill_capsule" });
 }

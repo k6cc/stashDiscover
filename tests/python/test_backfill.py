@@ -115,16 +115,19 @@ class BackfillDispatchTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("Unknown backfill task", result["error"])
 
-    def test_capsule_combines_status_and_history(self):
+    def test_capsule_combines_status_history_and_progress(self):
         from backend.backfill import ops
 
         with (
+            mock.patch.object(ops, "_wrap_progress", return_value={"torrents": [], "conn": {}}) as prog,
             mock.patch.object(ops, "do_status", return_value={"counts": {"push": 2}}) as status,
             mock.patch.object(ops, "do_history", return_value={"items": [{"at": 1}]}) as hist,
         ):
             out = ops.run(self._payload("backfill_capsule"), "9.9.9")
         self.assertEqual(out["status"], {"counts": {"push": 2}})
         self.assertEqual(out["history"], {"items": [{"at": 1}]})
+        self.assertEqual(out["progress"], {"torrents": [], "conn": {}})
+        self.assertEqual(prog.call_count, 1)
         self.assertEqual(status.call_count, 1)
         self.assertEqual(hist.call_count, 1)
 

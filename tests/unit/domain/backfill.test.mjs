@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   backfillBadgeText,
   bestCandidate,
-  capsuleCounts,
   downloadBucketOf,
   pendingCapsule,
   pickBackfillBadge,
@@ -108,16 +107,6 @@ describe("补档 · 下载与胶囊", () => {
     expect(downloadBucketOf({ sceneId: "1", status: "pushed", importError: "boom" })).toBe(
       "failed",
     );
-  });
-
-  it("胶囊口径：订阅 / 下载各取第一个非零组", () => {
-    expect(capsuleCounts({ push: 0, judge: 2, seek: 5 })).toEqual({ sub: 2, dl: 0 });
-    expect(capsuleCounts({ push: 0, judge: 0, seek: 5, downloading: 3 })).toEqual({
-      sub: 5,
-      dl: 3,
-    });
-    expect(capsuleCounts({ awaitLink: 0, downloading: 4 })).toEqual({ sub: 0, dl: 4 });
-    expect(capsuleCounts({ awaitLink: 2, downloading: 4 })).toEqual({ sub: 0, dl: 2 });
   });
 
   it("速度与大小格式", () => {

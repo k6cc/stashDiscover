@@ -446,19 +446,6 @@ export function formatSize(bytes: number | undefined): string {
   return `${value.toFixed(value >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
-/** 胶囊口径（与后端 ops.do_status 一致，纯函数版便于前端单测） */
-export function capsuleCounts(counts: {
-  push?: number;
-  judge?: number;
-  seek?: number;
-  downloading?: number;
-  awaitLink?: number;
-}): { sub: number; dl: number } {
-  const sub = counts.push || counts.judge || counts.seek || 0;
-  const dl = counts.awaitLink || counts.downloading || 0;
-  return { sub, dl };
-}
-
 export interface BackfillCapsulePending {
   n: number;
   zh: string;

@@ -675,6 +675,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **弹窗收口**：`backfill-panels.ts` 删除「启动守护 / 停止守护」按钮、`daemonBusy` 与 `runBackfillWorker` 引用，只保留只读状态胶囊与「保存」；保存结果带 `daemonError` 时 toast 提示启动失败。
 - 验证：新增 Python 单测 6 项（保存开关自动启动/全关不启动/总开关关闭清理/启动失败回报/`worker auto` 按开关自愈/全关跳过），Python 89 项全绿；typecheck / format:check / 374 前端单测 / build 通过；9999 实机：弹窗无启动/停止按钮、自动化页脚仅「保存」、打开页面自动化全关不启动守护；打开「捕获 → 搜索」保存后守护自动启动且状态胶囊变「守护中」；模拟重启（停守护→重新打开页面）3 秒后自动拉起；关闭开关保存后 want 清除；测试后恢复原配置并停掉测试守护，守护未存活。施工清单 `docs/dev/auto-backfill-daemon-1220.md`。
 
+### 第一百零八轮：补档角标新口径、胶囊实时下载态、磁铁居中与详情弹窗内滚动
+
+- **磁铁图标居中**：`ICONS.backfill` 的 `viewBox` 由 `-32 -48 512 608` 改为 `64 32 512 608`，按 FA6 magnet 实际字形包围盒（x 96..544 / y 96..576）双向居中，修正主 tab 图标偏下（并兼顾偏右）；`MAGNET_PATH` 不再导出。
+- **详情 / 下载弹窗滚动条**：桌面端（≥641px）外层 `.ssd-modal-body` 改 flex 列 + `overflow:hidden`，头部 / 封面 `.sb-modal-head` 固定，仅内容区 `.sb-modal-body` 内部滚动（`scrollbar-width:thin`、6px webkit thumb、`scrollbar-gutter:auto`），去除贯穿整高的原生粗灰滚动条；≤640px 保持原整页滚动。
+- **一次取齐补档三份数据**：后端 `do_capsule` 合并 `_wrap_progress`，`backfill_capsule` 一次返回 `{status, history, progress}`（同时触发自动关联）；补档页首刷直接复用 `capsule.progress`，删除无调用者的 `fetchBackfillProgress` 与 `capsuleCounts`（含旧单测）。
+- **补档子 tab 数字角标**：订阅 = 该页全部订阅结果数；下载 = 该页除「待关联」外全部结果数，存在失败/任务丢失时用红色三角覆盖数字（`.is-warn`），存在待关联时「下载」标签右上角加蓝点（`.has-dot`）；记录 = 只统计已关联增量，打开记录子 tab 即推进基线并清零（胶囊第 3 组同步）。
+- **补档胶囊角标**：第 1 组动态图标与数字同色（待推送绿勾 `#1f9d63` / 待判断黄三角 `#e0a516` / 待搜索中性放大镜），删除图标右上角绿点；第 2 组恢复名称「下载中」，只统计实时 progress 中 `downloading + paused`（有下载中任务数字主题色，仅暂停任务数字黄），图标右上角失败/任务丢失红点且胶囊边框同步变红（最高优先）、否则无进度任务黄点且边框不变；删除胶囊右侧旧 `cap-dot`；第 3 组保持已关联增量并在看记录后归零；主 tab 角标 `active` 同步改为实时 downloading + paused。
+- **文档与验证**：重写 `docs/BACKFILL-BADGE-SEMANTICS.md`，同步 `BEHAVIOR.md`、`tools/verify/README.md`；`verify-backfill-ui.mjs` mock 的 `backfill_capsule` 补齐 `progress`，新增磁铁字形包围盒居中、桌面弹窗内滚动（外层不滚 / 头部固定 / 内层细滚动条）、子 tab 角标（数字 / 红三角 / 蓝点 / 记录清零）、胶囊动态色 / 暂停黄数字 / 失败红点与边框 / 黄点无告警等断言。typecheck / format:check / build / 前端 381 单测 / Python 102 单测 / 部署 / verify 全 PASS；未改版本号、未 push。施工清单 `docs/dev/108-backfill-badge-semantics-2.md`（收尾删除）。
+
 ### 第一百零七轮：补档角标语义表、封面/标题热区、窄屏记录图标操作与 tab 图标统一
 
 - **主 tab 栏图标统一**：移除 `ICONS.satellite` 的内联 `width/height:1em`，统一由 `.ssd-dp-tab svg` 控制 16/15/14px 盒；磁铁 `viewBox="-32 -48 512 608"`、卫星 `viewBox="-32 -32 576 576"` 增加光学留白，避免实心图标比 24 网格描边图标显大。

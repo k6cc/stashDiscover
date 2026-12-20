@@ -189,6 +189,24 @@
   align-items: center;
 }
 
+.ssd-dp-subtabs .ssd-dp-subtab-label {
+  position: relative;
+  display: inline-block;
+}
+
+/* 下载标签右上角蓝点：有「待关联」结果但未计入下载子 tab 数字 */
+.ssd-dp-subtabs .ssd-dp-subtab-label.has-dot::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #3b82f6;
+  box-shadow: 0 0 0 1px var(--ssd-bar);
+}
+
 .ssd-dp-subtabs .ssd-dp-subtab-n {
   display: inline-flex;
   align-items: center;
@@ -204,6 +222,27 @@
   font-variant-numeric: tabular-nums;
   color: var(--ssd-acc-tx, #fff);
   background: color-mix(in srgb, var(--ssd-acc) 72%, transparent);
+}
+
+/* 失败 / 任务丢失：红色三角覆盖数字 */
+.ssd-dp-subtabs .ssd-dp-subtab-n.is-warn {
+  position: relative;
+  overflow: hidden;
+  color: transparent;
+  background: transparent;
+}
+
+.ssd-dp-subtabs .ssd-dp-subtab-n.is-warn::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: translate(-50%, -50%);
+  border-right: 5.5px solid transparent;
+  border-bottom: 9.5px solid #e8705f;
+  border-left: 5.5px solid transparent;
 }
 
 /* 子 tab 行：左侧子 tab（+ 时间范围），右侧「共 N 部」与页码。
