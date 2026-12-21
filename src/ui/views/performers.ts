@@ -206,9 +206,9 @@ export function coSub(group: CoStarGroup): string {
     : tc("与 " + first.name, "with " + first.name);
 }
 
-/** 头像后补：镜像只有 id/名字/性别，按需批量补图 */
+/** 头像后补：镜像只有 id/名字/性别，按需批量补图（视图挂载前写入，不能依赖 isConnected） */
 export function applyCardImage(card: HTMLElement | undefined, name: string, url: string): void {
-  if (card === undefined || !card.isConnected) return;
+  if (card === undefined) return;
   const avatar = card.querySelector(".ssd-dp-mini-ava");
   if (avatar === null) return;
   let img = avatar.querySelector("img");
@@ -219,6 +219,10 @@ export function applyCardImage(card: HTMLElement | undefined, name: string, url:
     avatar.replaceChildren(img);
   }
   img.alt = name;
+  img.onerror = () => {
+    const host = img.parentElement;
+    if (host !== null) host.textContent = (name || "?").slice(0, 1);
+  };
   img.src = url;
 }
 

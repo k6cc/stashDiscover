@@ -427,56 +427,9 @@
   color: var(--ssd-tx);
 }
 
-/* 徽章浮窗：本地演员排前（头像在上、名字在下），与远程名字共用 76px 单元格横排换行。 */
-.popover.hover-popover-content {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  align-items: flex-start;
-  gap: 8px 6px;
-  width: max-content;
-  max-width: min(620px, calc(100vw - 16px));
-}
-
-.popover.hover-popover-content .performer-tag-container.row {
-  display: flex;
-  flex: 0 0 76px;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 76px;
-  margin: 0;
-}
-
-.popover.hover-popover-content .performer-tag-container .performer-tag.col {
-  flex: none;
-  align-self: center;
-  width: 56px;
-  height: 84px;
-  overflow: hidden;
-  background: var(--ssd-ui2);
-  border-radius: 4px;
-}
-
-.popover.hover-popover-content .performer-tag-container.row > .tag-item,
-.popover.hover-popover-content > .tag-item.badge {
-  display: block;
-  box-sizing: border-box;
-  flex: 0 0 76px;
-  width: 76px;
-  max-width: 76px;
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.popover.hover-popover-content .performer-tag-container .image-thumbnail {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
+/* 演员浮窗沿用 Stash 原生流式布局：.hover-popover-content 居中限宽 32rem，
+   .performer-tag-container 为 inline-block（头像在上、名字在下），远程名字按
+   原生 .tag-item badge 排在同一条基线；这里只保留主题色覆写与尖尖。 */
 
 /* 尖尖：外层描边、内层填充；内层底边下探 2px 压过浮窗顶边框。 */
 .hover-popover-content .ssd-hover-arrow {

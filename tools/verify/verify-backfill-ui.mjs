@@ -2711,7 +2711,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(320);
   await hoverCardBadge("performer");
   const perfPop = await ev(
-    `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();const rem=p.querySelector(':scope > .tag-item');const rr=rem?.getBoundingClientRect();const cs=getComputedStyle(p);return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),display:cs.display,wrap:cs.flexWrap,localW:nr?Math.round(nr.width):0,remoteW:rr?Math.round(rr.width):0,vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();const rem=[...p.querySelectorAll(':scope > .tag-item')];const rr=rem[0]?.getBoundingClientRect();const rr2=rem[1]?.getBoundingClientRect();const pb=p.getBoundingClientRect();const cs=getComputedStyle(p);return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),display:cs.display,rowDisplay:row?getComputedStyle(row).display:'',localW:nr?Math.round(nr.width):0,remoteW:rr?Math.round(rr.width):0,remoteGap:rr&&rr2?Math.round(rr2.left-rr.right):-1,gapBelow:nr?Math.round(pb.bottom-nr.bottom):999,imgH:pr?Math.round(pr.height):0,vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
   );
   await ev(`document.querySelector('.popover.hover-popover-content')?.click()`);
   await sleep(150);
@@ -2735,11 +2735,13 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfPopNoOpen &&
       perfPop.vertical &&
       perfPop.avatarAbove &&
-      perfPop.display === "flex" &&
-      perfPop.wrap === "wrap" &&
+      perfPop.display === "block" &&
+      perfPop.rowDisplay === "inline-block" &&
+      perfPop.imgH >= 90 &&
+      perfPop.imgH <= 110 &&
       perfPop.localW > 0 &&
-      perfPop.localW <= 80 &&
-      (perfPop.remoteW === 0 || Math.abs(perfPop.localW - perfPop.remoteW) <= 1),
+      perfPop.gapBelow <= 12 &&
+      (perfPop.remoteGap === -1 || (perfPop.remoteGap >= 8 && perfPop.remoteGap <= 12)),
     JSON.stringify({ tagPop, tagPopNoOpen, perfPop, perfPopNoOpen }),
   );
 
@@ -2969,7 +2971,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(
     () =>
       ev(
-        `document.querySelectorAll('.ssd-scene-card').length > 0 && document.querySelectorAll('.ssd-dp-mini').length > 0`,
+        `document.querySelectorAll('.ssd-scene-card').length > 0 && document.querySelectorAll('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini').length > 0 && document.querySelectorAll('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini').length > 0`,
       ),
     20000,
   );
@@ -3075,6 +3077,43 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       ovActorModal.hasFollow === false &&
       ovActorModal.stat.includes("共演"),
     JSON.stringify(ovActorModal),
+  );
+
+  // 总览「有新发布的演员」本地演员头像：挂载前直接写入库内 /performer/<id>/image
+  const ovActorAvatars = await ev(
+    `(()=>{const cards=[...document.querySelectorAll('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini')];const imgs=cards.map(c=>c.querySelector('.ssd-dp-mini-ava img')).filter(Boolean);const local=imgs.filter(i=>(i.getAttribute('src')||'').includes('/performer/'));return {cards:cards.length,imgs:imgs.length,local:local.length,letters:cards.filter(c=>!c.querySelector('.ssd-dp-mini-ava img')).length,srcs:local.slice(0,3).map(i=>i.getAttribute('src'))};})()`,
+  );
+  assert(
+    "overview local updated performer cards render library avatar images before mount",
+    ovActorAvatars.local > 0 &&
+      ovActorAvatars.local >= ovActorAvatars.cards - ovActorAvatars.letters,
+    JSON.stringify(ovActorAvatars),
+  );
+
+  // 发现演员「本地有更新」：同样直接读库内头像，且不出现源站头像 URL
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="performers"]')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-dp-mini').length > 0`),
+    12000,
+  );
+  await sleep(200);
+  await ev(
+    `[...document.querySelectorAll('.ssd-view-performers .ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('本地有更新'))?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-dp-mini-ava img').length > 0`),
+    10000,
+  );
+  const localTabAvatars = await ev(
+    `(()=>{const imgs=[...document.querySelectorAll('.ssd-view-performers .ssd-dp-mini-ava img')];const srcs=imgs.map(i=>i.getAttribute('src')||'');return {count:imgs.length,local:srcs.filter(s=>s.includes('/performer/')).length,nonLocal:srcs.filter(s=>s!==''&&!s.includes('/performer/')).slice(0,3)};})()`,
+  );
+  assert(
+    "performers local-updates tab uses library performer avatars only",
+    localTabAvatars.count > 0 &&
+      localTabAvatars.local > 0 &&
+      localTabAvatars.local === localTabAvatars.count &&
+      localTabAvatars.nonLocal.length === 0,
+    JSON.stringify(localTabAvatars),
   );
 
   // 列表模式：多选复选框显示选中态（底色 + 对勾）

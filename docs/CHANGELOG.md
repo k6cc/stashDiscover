@@ -1057,6 +1057,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **旧注释**：更新阶段编号、旧日期控件 / 本地演员描边 / 演员浮窗宽度等过时说明；删除 `ssd-set-dialog-box` 无样式挂载类名。
 - 验证：`pnpm exec tsc --noEmit --noUnusedLocals --noUnusedParameters` 零告警；CSS 类 / 变量扫描剩余项均为动态拼接类名；`pnpm test`、`verify-backfill-ui` 全绿。
 
+### 第 119 轮补丁：演员浮窗恢复原生流式布局 + 本地演员卡头像修复（2026-12-22）
+
+- **演员浮窗**：删除 `src/css/card.css` 自造的 flex-wrap / 76px 单元格 / 固定名字宽规则，恢复 Stash 原生 `.hover-popover-content`（block、max-width 32rem）与 `.performer-tag-container`（inline-block、margin 5px），头像回归原生 `.image-thumbnail` 100px 高，远程名字与本地名字同基线、间距 10px；消除头像错位、本地名字下方大片空白与无头像名字间距过大。
+- **本地有更新演员头像**：`applyCardImage()` 去掉 `!card.isConnected` 提前返回（两处调用都发生在视图挂载前），改为仅判空并补图片失败回退首字；总览「有新发布的演员」6 张与发现演员「本地有更新」24 张头像均直接写库内 `/performer/<localId>/image`，不查源站。
+- **验证**：`verify-backfill-ui.mjs` 更新浮窗断言为原生 block / inline-block、头像 100px、本地名底距 ≤12px、远程间距 8–12px；新增总览演员卡与「本地有更新」tab 库内头像断言；门禁全绿、9999 实测多演员混排浮窗与单本地演员浮窗几何/截图核对通过。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
