@@ -1012,6 +1012,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **遮罩防误触**：关闭弹窗的遮罩点击补上起点位移 ≤8px、时长 ≤700ms、忽略键盘点击的守卫。
 - 验证：format:check / typecheck / 384 前端单测 / build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS（新增：浮窗标签与本地演员头像行、场景详情关闭钮半透明与性别色、桌面箭头 / 提示 / 下一场景不堆叠 / ← 键盘返回、全选空框与勾、各 tab 多选动作、移动端吸顶 / 标签面板底部避让 / 移动端隐藏箭头与横滑防误触），无运行时异常；更新 `BEHAVIOR.md` 与 `tools/verify/README.md`。施工清单 `docs/dev/115-backfill-discover-fixes.md` 已删除。未改版本号、未 push。
 
+### 第一百一十六轮：发现页空闲时停止胶囊轮询（定位控制台请求持续增长）
+
+- **问题定位**：无头 Chrome 抓包对照（`Network.requestWillBeSent` 的 `postData`）确认两路周期请求叠在一起：① 第三方插件 `OCheevsI18n`（O Cheevs I18n，v0.3.0-1）在**任意 Stash 页面**每 30s 发 2 次 `POST /graphql` + 1 次 `GET /plugin/OCheevsI18n/assets/cheevs_data.json`（其 `CHECK_INTERVAL = 30000`；首页 `/` 停留 38s 也复现，与 stashDiscover 无关，NAS 未装或版本不同所以 V2 无此现象）；② `stashDiscover` V3 发现页 `shell.ts::startBackfillCapsulePoll()` 每 15s 固定发 1 次 `backfill_capsule`，叠出截图里的「4 次 POST + 1 次 GET」循环；原版 V2 没有 `backfill_capsule`。另发现 `shell.destroy()` 漏摘 `ssd:backfill-changed` 监听且未置 `active=false`，卸载后旧闭包仍可能响应事件发请求。
+- **胶囊按需轮询**：`shell.ts` 去掉固定 `setInterval`，改 `setTimeout` 节流——发现页仅在页面可见、非补档视图且存在活跃下载（`dlActive > 0`）时 15s 轮询；空闲 / 仅暂停不轮询。首次挂载、打开补档开关、页面恢复可见（距上次 ≥15s）、`ssd:backfill-changed` 时刷新；抽出 `applyBackfillCapsuleData()` 并加并发保护；`setView()` 切视图重排定时器；`destroy()` 置 `active=false` 并移除全部兼容 / 可见性监听。
+- **补档页回传不重复请求**：`backfill.ts::refreshData()` 成功后派发 `ssd:backfill-changed`（detail 带 capsule），外壳直接应用；删掉 `runAction()` 里多余的重复事件；补档页自身 15s / 60s 轮询不变。
+- 验证：format:check / typecheck / 384 前端单测 / build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS；新增 `verify-capsule-poll.mjs` 全 PASS（发现页空闲 / 仅暂停 17.5s 内仅 1 次首读，活跃下载 33s 内 3 次，补档页 17.5s 内 capsule 2 次 + list 2 次无外壳重复请求）；实机发现页 40s 抓包首读后再无 `backfill_capsule`，补档页 21s 抓包只有自身 15s 刷新。更新 `BEHAVIOR.md`、`tools/verify/README.md`。施工清单 `docs/dev/116-capsule-poll-quiet.md` 已删除。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

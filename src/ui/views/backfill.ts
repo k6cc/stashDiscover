@@ -21,6 +21,7 @@ import {
   scanBackfillImport,
   searchBackfill,
   torrentBackfill,
+  type BackfillCapsuleResult,
   type BackfillPrefetchJob,
   type ImportScanScene,
 } from "../../api/backfill";
@@ -255,8 +256,10 @@ function parseRuleResolutions(text: string | undefined): string[] {
 }
 
 async function refreshData(forceModal = false): Promise<void> {
+  let capsuleData: BackfillCapsuleResult | null = null;
   try {
     const [list, capsule] = await Promise.all([fetchBackfillList(), fetchBackfillCapsule()]);
+    capsuleData = capsule;
     const { status, history, progress } = capsule;
     state.scenes = list.scenes ?? [];
     state.subs = list.subs ?? {};
@@ -275,6 +278,12 @@ async function refreshData(forceModal = false): Promise<void> {
   } catch (error) {
     state.loading = false;
     state.error = errText(error);
+  }
+  if (capsuleData !== null) {
+    // 补档页的轮询已经把 capsule 取回来了：直接交给外壳同步胶囊，不再额外发 backfill_capsule
+    window.dispatchEvent(
+      new CustomEvent("ssd:backfill-changed", { detail: { capsule: capsuleData } }),
+    );
   }
   const sig = JSON.stringify([
     state.scenes.map((s) => [s.id, s.status, s.error]),
@@ -575,7 +584,6 @@ async function runAction(fn: () => Promise<unknown>, okText?: string): Promise<b
   } finally {
     state.busy = false;
     await refreshData(true);
-    window.dispatchEvent(new Event("ssd:backfill-changed"));
   }
   return ok;
 }

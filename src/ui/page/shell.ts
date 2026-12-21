@@ -11,7 +11,12 @@ import type { SourcePerformerDetail } from "../../api/box";
 import { metaQuery } from "../../api/meta";
 import { whisparrPush, whisparrStatus } from "../../api/push";
 import { BF_ICONS } from "../backfill-icons";
-import { fetchBackfillCapsule, fetchBackfillList, subscribeBackfill } from "../../api/backfill";
+import {
+  fetchBackfillCapsule,
+  fetchBackfillList,
+  subscribeBackfill,
+  type BackfillCapsuleResult,
+} from "../../api/backfill";
 import {
   backfillBadgeText,
   downloadBucketOf,
@@ -763,9 +768,31 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     rec: 0,
     pipeline: "",
   };
+  const BF_CAP_POLL_MS = 15000;
   let bfCapTimer = 0;
   let bfCapLastAt = 0;
+  let bfCapBusy = false;
   let active = true;
+
+  function stopBackfillCapsulePoll(): void {
+    if (bfCapTimer !== 0) {
+      window.clearTimeout(bfCapTimer);
+      bfCapTimer = 0;
+    }
+  }
+
+  function scheduleBackfillCapsulePoll(): void {
+    stopBackfillCapsulePoll();
+    if (!active || !backfillEnabled || document.visibilityState === "hidden") return;
+    // 补档视图自己轮询并回传 capsule 数据；发现页只在存在活跃下载时定时刷新，
+    // 空闲 / 仅暂停时不发周期请求（15s 周期请求只在真正有进度变化时才有意义）
+    if (state.view === "backfill" || bfCap.dlActive <= 0) return;
+    bfCapTimer = window.setTimeout(() => {
+      bfCapTimer = 0;
+      if (!active || !backfillEnabled || document.visibilityState === "hidden") return;
+      void refreshBackfillCapsule();
+    }, BF_CAP_POLL_MS);
+  }
 
   function fitBackfillCapsule(): void {
     if (!backfillEnabled) {
@@ -855,7 +882,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     fitBackfillCapsule();
   }
 
-  function applyBackfillEnabledState(next: boolean): void {
+  function applyBackfillEnabledState(next: boolean, refresh = true): void {
     if (backfillEnabled === next) return;
     backfillEnabled = next;
     if (bfTabButton !== undefined) {
@@ -866,91 +893,123 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
     }
     if (!next) {
-      window.clearInterval(bfCapTimer);
-      bfCapTimer = 0;
+      stopBackfillCapsulePoll();
       bfTabBadge.hidden = true;
       bfTabBadge.textContent = "";
       capsule.hidden = true;
       if (state.view === "backfill") setView("overview");
       return;
     }
-    startBackfillCapsulePoll();
+    if (refresh) startBackfillCapsulePoll();
+  }
+
+  function applyBackfillCapsuleData(payload: BackfillCapsuleResult): void {
+    const { status, history, progress } = payload;
+    const enabled = status.control?.enabled !== false;
+    if (backfillEnabled !== enabled) {
+      cacheBackfillEnabled(enabled);
+      applyBackfillEnabledState(enabled, false);
+    }
+    if (!enabled) {
+      stopBackfillCapsulePoll();
+      bfTabBadge.hidden = true;
+      capsule.hidden = true;
+      return;
+    }
+    const counts = status.counts ?? {};
+    bfCap.push = counts.push || 0;
+    bfCap.judge = counts.judge || 0;
+    bfCap.seek = counts.seek || 0;
+    bfCap.awaitLink = counts.awaitLink || 0;
+    bfCap.pipeline = status.pipeline ?? "";
+    let activeCount = 0;
+    let paused = 0;
+    let failed = 0;
+    let noProgress = false;
+    for (const row of progress.torrents ?? []) {
+      const bucket = downloadBucketOf(row);
+      if (bucket === "downloading") {
+        activeCount += 1;
+        // 原版 SB：qB 报 stalledDL 即「无进度」（长时间没动静），显示黄点；暂停/0% 不算
+        if (row.state === "stalledDL") noProgress = true;
+      } else if (bucket === "paused") {
+        paused += 1;
+      } else if (bucket === "failed" || bucket === "missing") {
+        failed += 1;
+      }
+    }
+    const warn = failed > 0 || Boolean(status.capsule?.warn);
+    bfCap.dlActive = activeCount;
+    bfCap.dlPaused = paused;
+    bfCap.dl = activeCount + paused;
+    bfCap.dlNoProgress = noProgress;
+    bfCap.dlFail = warn;
+    const seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
+    bfCap.rec = (history.items ?? []).filter(
+      (row) => row.kind === "linked" && (Number(row.at) || 0) > seen,
+    ).length;
+    paintBackfillCapsule();
   }
 
   async function refreshBackfillCapsule(): Promise<void> {
-    if (!discoverPageEnabled()) return;
+    if (!discoverPageEnabled() || bfCapBusy) return;
+    if (!backfillEnabled && bfCapLastAt > 0) return;
+    bfCapBusy = true;
     bfCapLastAt = Date.now();
     try {
-      const { status, history, progress } = await fetchBackfillCapsule();
-      const enabled = status.control?.enabled !== false;
-      if (backfillEnabled !== enabled) {
-        cacheBackfillEnabled(enabled);
-        applyBackfillEnabledState(enabled);
-      }
-      if (!enabled) {
-        window.clearInterval(bfCapTimer);
-        bfCapTimer = 0;
-        bfTabBadge.hidden = true;
-        capsule.hidden = true;
-        return;
-      }
-      const counts = status.counts ?? {};
-      bfCap.push = counts.push || 0;
-      bfCap.judge = counts.judge || 0;
-      bfCap.seek = counts.seek || 0;
-      bfCap.awaitLink = counts.awaitLink || 0;
-      bfCap.pipeline = status.pipeline ?? "";
-      let active = 0;
-      let paused = 0;
-      let failed = 0;
-      let noProgress = false;
-      for (const row of progress.torrents ?? []) {
-        const bucket = downloadBucketOf(row);
-        if (bucket === "downloading") {
-          active += 1;
-          // 原版 SB：qB 报 stalledDL 即「无进度」（长时间没动静），显示黄点；暂停/0% 不算
-          if (row.state === "stalledDL") noProgress = true;
-        } else if (bucket === "paused") {
-          paused += 1;
-        } else if (bucket === "failed" || bucket === "missing") {
-          failed += 1;
-        }
-      }
-      const warn = failed > 0 || Boolean(status.capsule?.warn);
-      bfCap.dlActive = active;
-      bfCap.dlPaused = paused;
-      bfCap.dl = active + paused;
-      bfCap.dlNoProgress = noProgress;
-      bfCap.dlFail = warn;
-      const seen = Number(readRaw("SSD:backfillHistSeen")) || 0;
-      bfCap.rec = (history.items ?? []).filter(
-        (row) => row.kind === "linked" && (Number(row.at) || 0) > seen,
-      ).length;
-      paintBackfillCapsule();
+      applyBackfillCapsuleData(await fetchBackfillCapsule());
     } catch {
       // 补档后端不可达：胶囊保持现状
+    } finally {
+      bfCapBusy = false;
+      scheduleBackfillCapsulePoll();
     }
   }
 
   function startBackfillCapsulePoll(immediate = true): void {
-    window.clearInterval(bfCapTimer);
+    stopBackfillCapsulePoll();
     if (!active) return;
-    bfCapTimer = window.setInterval(() => {
-      if (!active || document.visibilityState === "hidden") return;
-      void refreshBackfillCapsule();
-    }, 15000);
-    const due = Date.now() - bfCapLastAt >= 15000;
-    if (active && document.visibilityState !== "hidden" && (immediate || due)) {
-      void refreshBackfillCapsule();
+    // 首次挂载仍探一次（本地缓存的开关可能落后于服务端）；关闭后不再周期探
+    if (!backfillEnabled && bfCapLastAt > 0) return;
+    // 补档视图的 refreshData 会回传 capsule 数据，不在外壳重复请求
+    if (state.view === "backfill") {
+      scheduleBackfillCapsulePoll();
+      return;
     }
+    const due = Date.now() - bfCapLastAt >= BF_CAP_POLL_MS;
+    if (document.visibilityState !== "hidden" && (immediate || due)) {
+      void refreshBackfillCapsule();
+      return;
+    }
+    scheduleBackfillCapsulePoll();
   }
 
-  window.addEventListener("resize", () => {
+  const onCapsuleResize = (): void => {
     if (active && backfillEnabled) fitBackfillCapsule();
-  });
-  window.addEventListener("ssd:backfill-changed", () => {
-    if (active && backfillEnabled) void refreshBackfillCapsule();
-  });
+  };
+  const onBackfillChanged = (event: Event): void => {
+    if (!active || !backfillEnabled) return;
+    const capsule = (event as CustomEvent<{ capsule?: BackfillCapsuleResult }>).detail?.capsule;
+    if (capsule !== undefined) {
+      bfCapLastAt = Date.now();
+      applyBackfillCapsuleData(capsule);
+      scheduleBackfillCapsulePoll();
+      return;
+    }
+    void refreshBackfillCapsule();
+  };
+  const onCapsuleVisibility = (): void => {
+    if (document.visibilityState === "hidden") {
+      stopBackfillCapsulePoll();
+      return;
+    }
+    if (!active || !backfillEnabled || state.view === "backfill") return;
+    if (Date.now() - bfCapLastAt >= BF_CAP_POLL_MS) void refreshBackfillCapsule();
+    else scheduleBackfillCapsulePoll();
+  };
+  window.addEventListener("resize", onCapsuleResize);
+  window.addEventListener("ssd:backfill-changed", onBackfillChanged);
+  document.addEventListener("visibilitychange", onCapsuleVisibility);
 
   // ── 视图上下文 ──────────────────────────────────────────────────────────
   function currentItemsRaw(): SceneItem[] {
@@ -4803,6 +4862,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (view === "backfill" && !backfillEnabled) view = "overview";
     if (state.view === view) return;
     state.view = view;
+    scheduleBackfillCapsulePoll();
     state.drill = null;
     // 多选不跨 tab：切到任何视图都退出多选，新 tab 只显示自己的动作按钮
     if (picker.isOn()) picker.setOn(false);
@@ -4934,8 +4994,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       active = next;
       setDiscoverActive(active);
       if (!active) {
-        window.clearInterval(bfCapTimer);
-        bfCapTimer = 0;
+        stopBackfillCapsulePoll();
         return;
       }
       // 回来先对齐当前 URL（角标直达关注带 ?view=follow），不重建状态，也不重新取数
@@ -4946,6 +5005,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       renderHeaderAndToolbar();
     },
     destroy: () => {
+      active = false;
       window.clearInterval(poll);
       window.clearInterval(clock);
       window.clearTimeout(noteTimer);
@@ -4953,13 +5013,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearTimeout(followImportTimer);
       window.clearTimeout(resetLayoutTimer);
       window.clearTimeout(ignoredSearchTimer);
+      stopBackfillCapsulePoll();
       window.removeEventListener("resize", syncStickTop);
+      window.removeEventListener("resize", onCapsuleResize);
       window.removeEventListener("ssd:locale-changed", syncLabels);
+      window.removeEventListener("ssd:backfill-changed", onBackfillChanged);
       window.removeEventListener(POLL_EVENT, onPollUpdate);
       window.removeEventListener(IGNORE_CHANGED, onIgnoreChanged);
       window.removeEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
       window.removeEventListener(BACKFILL_ENABLED_EVENT, onBackfillToggle);
-      window.clearInterval(bfCapTimer);
+      document.removeEventListener("visibilitychange", onCapsuleVisibility);
       document.removeEventListener("keydown", onEscape);
       watchdog.disarmAll();
       toolbar.destroy();
