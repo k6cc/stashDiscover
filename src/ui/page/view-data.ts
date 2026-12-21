@@ -125,6 +125,8 @@ export interface ViewData {
 export interface LibraryPerformers {
   ids: Set<string>;
   total: number;
+  /** 源站 stashId（小写）→ 本地演员档案 id：卡片演员浮窗头像/跳转用 */
+  localIds: Map<string, string>;
 }
 
 /** 演员钻取头的本地档案（原版 fillPerfDetail 那一份数据） */
@@ -402,17 +404,19 @@ export function createViewData(): ViewData {
       const endpoint = box.endpoint.trim().toLowerCase();
       const rows = await localPerformerRows();
       const ids = new Set<string>();
+      const localIds = new Map<string, string>();
       let total = 0;
       for (const row of rows) {
         for (const link of row.stashIds) {
           if (link.endpoint.trim().toLowerCase() === endpoint) {
             ids.add(link.stashId);
+            localIds.set(link.stashId.toLowerCase(), row.id);
             total += 1;
             break;
           }
         }
       }
-      return { ids, total };
+      return { ids, total, localIds };
     },
 
     async performerImages(host, ids) {

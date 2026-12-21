@@ -30,17 +30,18 @@ export function panelCardGrid(
   const selecting = options.selecting === true;
   for (const item of items) {
     const boxName = options.sourceNameOf?.(item.host) ?? "";
-    grid.appendChild(
-      buildSceneCard({
-        item,
-        selecting,
-        selected: selecting && options.isSelected?.(item) === true,
-        today,
-        ...(boxName === "" ? {} : { boxName }),
-        onOpen: (scene: SceneItem) => openSceneDialog(scene),
-        onToggleSelect: (scene: SceneItem) => options.onToggleSelect?.(scene),
-      }),
-    );
+    const card = buildSceneCard({
+      item,
+      selecting,
+      selected: selecting && options.isSelected?.(item) === true,
+      today,
+      ...(boxName === "" ? {} : { boxName }),
+      onOpen: (scene: SceneItem, anchor?: HTMLElement) =>
+        openSceneDialog(scene, anchor === undefined ? {} : { anchor }),
+      onToggleSelect: (scene: SceneItem) => options.onToggleSelect?.(scene),
+    }) as HTMLElement & { __ssdItem?: SceneItem };
+    card.__ssdItem = item;
+    grid.appendChild(card);
   }
   return grid;
 }
@@ -62,7 +63,8 @@ export function panelSceneRows(
   const selecting = options.selecting === true;
   for (const item of items) {
     const selected = selecting && options.isSelected?.(item) === true;
-    const row = el("article", "ssd-dp-row");
+    const row = el("article", "ssd-dp-row") as HTMLElement & { __ssdItem?: SceneItem };
+    row.__ssdItem = item;
     row.classList.toggle("is-selecting", selecting);
     row.classList.toggle("is-selected", selected);
     row.tabIndex = 0;
@@ -107,13 +109,13 @@ export function panelSceneRows(
 
     row.addEventListener("click", () => {
       if (selecting) options.onToggleSelect?.(item);
-      else openSceneDialog(item);
+      else openSceneDialog(item, { anchor: row });
     });
     row.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       if (selecting) options.onToggleSelect?.(item);
-      else openSceneDialog(item);
+      else openSceneDialog(item, { anchor: row });
     });
     rows.appendChild(row);
   }

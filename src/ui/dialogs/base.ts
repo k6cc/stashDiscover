@@ -16,20 +16,27 @@ export interface DialogOptions {
   /** 附加到面板上的类（如 `ssd-scene-dialog`） */
   className?: string;
   onClose?: () => void;
+  /** 关闭后一定执行（包括 silent 关闭，用于解绑弹窗自带的全局监听） */
+  onDestroy?: () => void;
+  /** 关闭后焦点优先回到这里（翻页重建时保留原始触发卡片） */
+  returnFocus?: HTMLElement | null;
 }
 
 export interface DialogHandle {
   element: HTMLElement;
   body: HTMLElement;
-  close(): void;
+  overlay: HTMLElement;
+  /** silent=true：仅拆 DOM 与监听，不恢复焦点、不触发 onClose（翻页替换用） */
+  close(silent?: boolean): void;
 }
 
 const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 export function openDialog(options: DialogOptions): DialogHandle {
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const previousFocus =
-    document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    options.returnFocus != null && options.returnFocus.isConnected ? options.returnFocus : active;
 
   const overlay = el("div", "ssd-modal-overlay");
   const modal = el("div", "ssd-modal" + (options.className ? " " + options.className : ""));
@@ -50,12 +57,14 @@ export function openDialog(options: DialogOptions): DialogHandle {
   overlay.appendChild(modal);
 
   let closed = false;
-  function close(): void {
+  function close(silent = false): void {
     if (closed) return;
     closed = true;
     document.removeEventListener("keydown", onKeyDown, true);
     overlay.remove();
     document.documentElement.classList.remove("ssd-modal-open");
+    options.onDestroy?.();
+    if (silent) return;
     if (previousFocus && previousFocus.isConnected) previousFocus.focus();
     options.onClose?.();
   }
@@ -93,20 +102,34 @@ export function openDialog(options: DialogOptions): DialogHandle {
   }
 
   // 遮罩关闭必须落在 click：若 pointerdown 就移除弹窗，随后的 click 会穿透到下层卡片。
-  // 同时记录按下起点，避免从弹窗内部拖选到遮罩时误关。
+  // 同时记录按下起点：只有起点在遮罩、位移 < 8px、且不是长按 (>700ms) 才关，
+  // 避免从弹窗内拖选到遮罩 / 长按选词松手时误关（原版防误触口径）。
   let downOnOverlay = false;
+  let downX = 0;
+  let downY = 0;
+  let downAt = 0;
   overlay.addEventListener("pointerdown", (event) => {
     downOnOverlay = event.target === overlay;
+    downX = event.clientX;
+    downY = event.clientY;
+    downAt = Date.now();
   });
   overlay.addEventListener("click", (event) => {
-    if (event.target === overlay && downOnOverlay) {
+    if (event.detail === 0) return;
+    if (
+      event.target === overlay &&
+      downOnOverlay &&
+      Math.abs(event.clientX - downX) <= 8 &&
+      Math.abs(event.clientY - downY) <= 8 &&
+      Date.now() - downAt <= 700
+    ) {
       event.preventDefault();
       event.stopPropagation();
       close();
     }
     downOnOverlay = false;
   });
-  closeButton.addEventListener("click", close);
+  closeButton.addEventListener("click", () => close());
   document.addEventListener("keydown", onKeyDown, true);
   document.documentElement.classList.add("ssd-modal-open");
 
@@ -115,5 +138,5 @@ export function openDialog(options: DialogOptions): DialogHandle {
   const firstFocusable = focusables()[0];
   (firstFocusable ?? modal).focus();
 
-  return { element: modal, body, close };
+  return { element: modal, body, overlay, close };
 }

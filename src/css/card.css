@@ -369,82 +369,89 @@
   display: none;
 }
 
-/* 演员浮窗：只列名字 + 性别色点（镜像里没有头像，P10 接库内映射） */
-.ssd-perf-pop {
-  position: fixed;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 140px;
-  max-width: 260px;
-  max-height: 280px;
-  padding: 6px;
-  overflow-y: auto;
-  color: var(--ssd-fg);
-  background: color-mix(in srgb, var(--ssd-fg) 10%, #141414);
-  border: 1px solid var(--ssd-border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+/* 徽章浮窗（照原版 2.10.1）：主题色走 --ssd-*，!important 压过主题对
+   .popover.hover-popover-content 的强制底色；徽章 20px 高，箭头从浮窗计算样式取色。 */
+.popover.hover-popover-content {
+  background: var(--ssd-ui) !important;
+  border: 1px solid var(--ssd-ui3) !important;
+  color: var(--ssd-tx) !important;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%) !important;
 }
 
-.ssd-perf-pop-row {
+.popover.hover-popover-content .tag-item {
+  padding: 2px 6px;
+  background: var(--ssd-ui2);
+  border-color: transparent;
+  color: var(--ssd-tx1b);
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.popover.hover-popover-content .tag-item:hover {
+  background: var(--ssd-ui3);
+  color: var(--ssd-tx);
+}
+
+.popover.hover-popover-content .performer-tag-container.row {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 6px;
-  font-size: 12px;
-  color: inherit;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
+  gap: 8px;
+  margin: 2px 0;
 }
 
-.ssd-perf-pop-link {
-  cursor: pointer;
-}
-
-.ssd-perf-pop-link:hover {
-  background: color-mix(in srgb, var(--ssd-fg) 12%, transparent);
-}
-
-.ssd-perf-pop-dot,
-.ssd-pill-dot {
+.popover.hover-popover-content .performer-tag-container .performer-tag.col {
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ssd-muted);
-}
-
-.ssd-perf-pop-dot.pf-f,
-.ssd-pill-dot.pf-f {
-  background: #ec4899;
-}
-
-.ssd-perf-pop-dot.pf-m,
-.ssd-pill-dot.pf-m {
-  background: #3b82f6;
-}
-
-.ssd-perf-pop-dot.pf-tf,
-.ssd-pill-dot.pf-tf {
-  background: #a855f7;
-}
-
-.ssd-perf-pop-dot.pf-tm,
-.ssd-pill-dot.pf-tm {
-  background: #06b6d4;
-}
-
-.ssd-perf-pop-dot.pf-nb,
-.ssd-pill-dot.pf-nb {
-  background: #f59e0b;
-}
-
-.ssd-perf-pop-name {
+  width: 58px;
+  height: 58px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--ssd-ui2);
+  border-radius: 4px;
+}
+
+.popover.hover-popover-content .performer-tag-container .image-thumbnail {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 尖尖：外层描边、内层填充；内层底边下探 2px 压过浮窗顶边框。 */
+.hover-popover-content .ssd-hover-arrow {
+  position: absolute;
+  top: -8px;
+  z-index: 1;
+  width: 18px;
+  height: 7px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.hover-popover-content .ssd-hover-arrow::before,
+.hover-popover-content .ssd-hover-arrow::after {
+  content: "";
+  position: absolute;
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+}
+
+.hover-popover-content .ssd-hover-arrow::before {
+  inset: 0;
+  background: var(--ssd-pop-line);
+}
+
+.hover-popover-content .ssd-hover-arrow::after {
+  top: 1px;
+  right: 1px;
+  bottom: -2px;
+  left: 1px;
+  background: var(--ssd-pop-bg);
+}
+
+/* 第三方主题可能隐藏原生卡片浮窗行（只处理带 <a href=/scenes/...> 的卡）：
+   我们的卡片是 div + onclick，用更高特异性把徽章行与分隔线恢复。 */
+.ssd-card-grid .scene-card.ssd-scene-card > .card-popovers {
+  display: flex !important;
+}
+
+.ssd-card-grid .scene-card.ssd-scene-card > hr {
+  display: block !important;
 }

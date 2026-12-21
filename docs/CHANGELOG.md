@@ -999,6 +999,19 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **窄屏详情关闭钮恢复原版**：删除 ≤640px 详情头部 `padding-top:40px`，恢复 14px 头部 padding 与封面原布局；关闭钮固定弹窗右上角 6px，位于封面与弹窗外框之间并轻压封面右上角约 18×18。
 - 验证：前端 46 文件 384 单测、typecheck、format:check、build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS（新增：卫星图标与其它导航图标同尺寸、三枚工具栏图标、无变化轮询不重建 DOM、遮罩点击不穿透下层、窄屏详情关闭钮压封面 14–22px 且头部 padding 14px、窄屏多选先隐藏视图单行 / 更窄时换行），无运行时异常；更新 `BEHAVIOR.md` 与 `tools/verify/README.md`。施工清单 `docs/dev/114-backfill-toolbar-modal.md` 已删除。未改版本号、未 push。
 
+### 第一百一十五轮：发现页工具栏 / 浮窗 / 详情翻页 / 性别徽章与移动端细节
+
+- **工具栏图标**：多选入口改回原版「笔 + 框」（`ICONS.edit`），全选按钮为空框 / 框 + 勾两态（`ICONS.box` / `ICONS.boxOn`），全选后标题切「取消全选」。
+- **关闭钮**：通用弹窗关闭钮保持半透明背景（`color-mix` 72% `--ssd-ui3`），边框与 × 更清晰（`--ssd-hi` 45%、SVG 2.1px）；补档弹窗关闭钮保持 `--bf-sink` 半透明底，边框对比度提升、× 2.1px。
+- **移动端多选吸顶**：`syncStickTop()` 只认顶部 `nav.top-nav`，不再把移动端底部 `.navbar` 误算进 `--ssd-stick-top`，滚动时工具条贴顶。
+- **标签筛选面板避让**：移植原版 `place()`：`visualViewport`、底部固定导航高度、安全区探针与触屏 20px 余量；下方不足先翻上方 `.is-above`，再不够 `position: fixed` 兜底；列表 / 面板限高并监听 resize / scroll / orientationchange。
+- **发现页各 tab 多选动作**：`selectionProfile()` 复刻原版 `selProfile()`（总览关注+订阅、关注已读+订阅、最新已读+订阅、热门仅订阅、发现演员本地有更新关注 / 其他入库、工作室与钻取已读+订阅）。
+- **卡片徽章浮窗**：场景卡标签 / 演员徽章复刻原版 hover popover（尖尖箭头、150ms grace、点击不冒泡）；演员浮窗本地演员头像 + 名字排前、非本地排后，本地头像点击跳本地演员详情；重绘时清理孤儿浮窗。
+- **场景详情翻页**：补左右箭头（弹窗外侧、窄屏隐藏、边界禁用）、底部按键 / 滑动手势提示与 `n / N` 位置；桌面 ←/→ 键盘，移动端单指横滑 50px + 横向 2 倍纵向阈值并排除封面区域防误触；静默关闭旧弹窗重开相邻场景。
+- **演员徽章按性别上色**：场景详情去掉性别小圆点，整颗 `.ssd-pill-performer` 按 `pf-f/m/tf/tm/nb/u` 固色。
+- **遮罩防误触**：关闭弹窗的遮罩点击补上起点位移 ≤8px、时长 ≤700ms、忽略键盘点击的守卫。
+- 验证：format:check / typecheck / 384 前端单测 / build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS（新增：浮窗标签与本地演员头像行、场景详情关闭钮半透明与性别色、桌面箭头 / 提示 / 下一场景不堆叠 / ← 键盘返回、全选空框与勾、各 tab 多选动作、移动端吸顶 / 标签面板底部避让 / 移动端隐藏箭头与横滑防误触），无运行时异常；更新 `BEHAVIOR.md` 与 `tools/verify/README.md`。施工清单 `docs/dev/115-backfill-discover-fixes.md` 已删除。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

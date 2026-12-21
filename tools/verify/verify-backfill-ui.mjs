@@ -292,14 +292,16 @@ try {
     JSON.stringify(navIcon),
   );
 
-  // 工具栏图标：多选 = 方框；标签筛选 = 两枚价签（FA tags）；更多 = 两横 + 两圈
+  // 工具栏图标：多选 = 笔 + 框；标签筛选 = 两枚价签（FA tags）；更多 = 两横 + 两圈
   const toolIcons = await ev(
     `(()=>({sel:document.querySelector('.ssd-dp-selbtn')?.innerHTML||'',tags:document.querySelector('.ssd-dp-tagbtn')?.innerHTML||'',more:document.querySelector('.ssd-dp-more')?.innerHTML||''}))()`,
   );
   assert(
-    "toolbar icons: multi-select is a box, tag filter is double-tag FA tags, more is two lines + two circles",
-    toolIcons.sel.includes('<rect x="3" y="3" width="18" height="18" rx="3.5"') &&
-      !toolIcons.sel.includes("M17.6 3.6") &&
+    "toolbar icons: multi-select is pen+box, tag filter is double-tag FA tags, more is two lines + two circles",
+    toolIcons.sel.includes(
+      'd="M12.5 3H5.5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6.5"',
+    ) &&
+      toolIcons.sel.includes("M17.6 3.6l2.8 2.8L11.6 15l-3.7.9.9-3.7z") &&
       toolIcons.tags.includes('viewBox="0 0 576 512"') &&
       toolIcons.tags.includes("M401.2 39.1") &&
       toolIcons.tags.includes("M32.1 229.5") &&
@@ -880,7 +882,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(200);
   const detail = await ev(
-    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const box=d.querySelector('.sb-modal');const close=d.querySelector('.ssd-modal-close');const pick=d.querySelector('.sb-pick');const cand=d.querySelector('.sb-cand');const head=d.querySelector('.sb-modal-head');const cs=box?getComputedStyle(box):null;const ss=close?getComputedStyle(close):null;const ps=pick?getComputedStyle(pick):null;const cds=cand?getComputedStyle(cand):null;const hs=head?getComputedStyle(head):null;const im=d.querySelector('.sb-modal-shot img');const wrap=d.querySelector('.sb-modal-shot');const wr=wrap.getBoundingClientRect();return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',cast:[...d.querySelectorAll('.sb-modal-info .sb-tags')].map(x=>x.textContent).join('|'),detail:d.querySelector('.sb-modal-details')?.textContent||'',rating:d.querySelector('.sb-score .sb-meta')?.textContent||'',pick:d.querySelector('.sb-pick .sb-pick-name')?.textContent||'',visible:d.querySelectorAll('.sb-cand').length,groups:[...d.querySelectorAll('.sb-gh')].map(x=>x.textContent.trim()),boxDisplay:cs?.display||'',boxFont:cs?.fontSize||'',closeW:Math.round(close?.getBoundingClientRect().width||0),closeBg:ss?.backgroundColor||'',closeBorder:ss?.borderTopColor||'',headPad:hs?.padding||'',pickRadius:ps?.borderRadius||'',pickBg:ps?.backgroundColor||'',candBorder:cds?.borderTopWidth||'',icons:d.querySelectorAll('.sb-ico svg').length,badges:d.querySelectorAll('.sb-pill .sb-ico svg').length,shotFit:im?getComputedStyle(im).objectFit:'',shotAR:wrap?getComputedStyle(wrap).aspectRatio:'',shotW:Math.round(wr.width),shotH:Math.round(wr.height),noFree:!d.textContent.includes('免比率'),actions:[...d.querySelectorAll('.sb-modal-actions .sb-btn')].map(b=>b.textContent.trim())};})()`,
+    `(()=>{const d=document.querySelector('.ssd-bf-detail-dialog');const box=d.querySelector('.sb-modal');const close=d.querySelector('.ssd-modal-close');const pick=d.querySelector('.sb-pick');const cand=d.querySelector('.sb-cand');const head=d.querySelector('.sb-modal-head');const cs=box?getComputedStyle(box):null;const ss=close?getComputedStyle(close):null;const ps=pick?getComputedStyle(pick):null;const cds=cand?getComputedStyle(cand):null;const hs=head?getComputedStyle(head):null;const im=d.querySelector('.sb-modal-shot img');const wrap=d.querySelector('.sb-modal-shot');const wr=wrap.getBoundingClientRect();return {code:d.querySelector('.sb-modal-code')?.textContent||'',title:d.querySelector('.sb-modal-title')?.textContent||'',cast:[...d.querySelectorAll('.sb-modal-info .sb-tags')].map(x=>x.textContent).join('|'),detail:d.querySelector('.sb-modal-details')?.textContent||'',rating:d.querySelector('.sb-score .sb-meta')?.textContent||'',pick:d.querySelector('.sb-pick .sb-pick-name')?.textContent||'',visible:d.querySelectorAll('.sb-cand').length,groups:[...d.querySelectorAll('.sb-gh')].map(x=>x.textContent.trim()),boxDisplay:cs?.display||'',boxFont:cs?.fontSize||'',closeW:Math.round(close?.getBoundingClientRect().width||0),closeBg:ss?.backgroundColor||'',closeBorder:ss?.borderTopColor||'',closeStroke:close?.querySelector('svg')?getComputedStyle(close.querySelector('svg')).strokeWidth:'',headPad:hs?.padding||'',pickRadius:ps?.borderRadius||'',pickBg:ps?.backgroundColor||'',candBorder:cds?.borderTopWidth||'',icons:d.querySelectorAll('.sb-ico svg').length,badges:d.querySelectorAll('.sb-pill .sb-ico svg').length,shotFit:im?getComputedStyle(im).objectFit:'',shotAR:wrap?getComputedStyle(wrap).aspectRatio:'',shotW:Math.round(wr.width),shotH:Math.round(wr.height),noFree:!d.textContent.includes('免比率'),actions:[...d.querySelectorAll('.sb-modal-actions .sb-btn')].map(b=>b.textContent.trim())};})()`,
   );
   assert(
     "clicking subscription card opens SB detail modal with metadata and best pick",
@@ -905,7 +907,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       detail.boxFont === "12px" &&
       detail.closeW === 26 &&
       detail.closeBg === "rgba(0, 0, 0, 0.26)" &&
-      detail.closeBorder === "rgba(255, 255, 255, 0.13)" &&
+      /\/ 0\.(?:3[8-9]|[4-9]\d*)\)/.test(detail.closeBorder) &&
+      detail.closeStroke === "2.1px" &&
       detail.headPad === "14px" &&
       detail.pickRadius === "11px" &&
       detail.pickBg.includes("0.09") &&
@@ -2664,6 +2667,324 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       histDeleted.tiles === 1,
     JSON.stringify({ histConfirm, histDeleted }),
   );
+
+  // ── 115：发现页工具条 / 浮窗 / 详情翻页 / 性别徽章 / 移动端吸顶与标签面板避让 ──
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await send("Page.navigate", {
+    url: "http://localhost:9999/plugins/stashDiscover?view=latest",
+  });
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length >= 2`), 25000);
+  await sleep(350);
+
+  const hoverCardBadge = async (which) => {
+    const rect = await ev(
+      `(()=>{const c=[...document.querySelectorAll('.ssd-scene-card')].find(c=>c.querySelector('.tag-count button')&&c.querySelector('.performer-count button'));const b=c?.querySelector('.${which}-count button');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`,
+    );
+    if (!rect) throw new Error("card badge missing: " + which);
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x, y: rect.y });
+    await sleep(350);
+  };
+  await hoverCardBadge("tag");
+  const tagPop = await ev(
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');return p?{cls:p.className,tags:p.querySelectorAll('.tag-item').length,arrow:!!p.querySelector('.ssd-hover-arrow'),inBody:p.parentElement===document.body}:null;})()`,
+  );
+  await ev(`document.querySelector('.popover.hover-popover-content')?.click()`);
+  await sleep(150);
+  const tagPopNoOpen = await ev(`!document.querySelector('.ssd-scene-dialog')`);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
+  await sleep(320);
+  await hoverCardBadge("performer");
+  const perfPop = await ev(
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');return p?{cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow')}:null;})()`,
+  );
+  await ev(`document.querySelector('.popover.hover-popover-content')?.click()`);
+  await sleep(150);
+  const perfPopNoOpen = await ev(`!document.querySelector('.ssd-scene-dialog')`);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
+  await sleep(260);
+  assert(
+    "scene card tag/performer badges open original hover popovers (tag items, local avatar rows, arrow) without opening dialog",
+    tagPop &&
+      tagPop.cls.includes("hover-popover-content") &&
+      tagPop.tags > 0 &&
+      tagPop.arrow &&
+      tagPop.inBody &&
+      tagPopNoOpen &&
+      perfPop &&
+      perfPop.cls.includes("hover-popover-content") &&
+      perfPop.tags > 0 &&
+      perfPop.rows > 0 &&
+      perfPop.imgs.some((x) => x.includes("/performer/")) &&
+      perfPop.arrow &&
+      perfPopNoOpen,
+    JSON.stringify({ tagPop, tagPopNoOpen, perfPop, perfPopNoOpen }),
+  );
+
+  await ev(
+    `(()=>{const c=[...document.querySelectorAll('.ssd-scene-card')].find(c=>c.querySelector('.performer-count button'));c?.querySelector('.card-section-title')?.click();})()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-scene-dialog')`), 6000);
+  await sleep(260);
+  const sceneDlg = await ev(
+    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const close=d.querySelector('.ssd-modal-close');const cs=getComputedStyle(close);const modal=d.getBoundingClientRect();const navs=[...d.parentElement.querySelectorAll('.ssd-modal-nav')].map(b=>({cls:b.className,disp:getComputedStyle(b).display,dis:b.disabled,rect:b.getBoundingClientRect().toJSON()}));const hint=d.querySelector('.ssd-modal-navhint');const pillMap={ 'pf-f':'rgb(255, 105, 180)','pf-m':'rgb(65, 105, 225)','pf-tf':'rgb(221, 160, 221)','pf-tm':'rgb(221, 160, 221)','pf-nb':'rgb(32, 201, 151)','pf-u':'rgb(108, 117, 125)'};const pills=[...d.querySelectorAll('.ssd-pill-performer')].map(p=>{const cls=Object.keys(pillMap).find(k=>p.classList.contains(k))||'';return {cls,bg:getComputedStyle(p).backgroundColor,color:getComputedStyle(p).color,txt:p.textContent.trim(),hasDot:!!p.querySelector('.ssd-pill-dot')};});return {title:d.querySelector('.ssd-modal-title')?.textContent.trim()||'',closeBg:cs.backgroundColor,closeBorder:cs.borderTopColor,closeStroke:getComputedStyle(close.querySelector('svg')).strokeWidth,navs,modal:{left:modal.left,right:modal.right},hint:hint?.textContent||'',pills,pillMap};})()`,
+  );
+  const firstDlgTitle = sceneDlg.title;
+  assert(
+    "scene dialog close button keeps translucent bg with clearer border/x; performer pills are fully gender-colored",
+    sceneDlg.title !== "" &&
+      sceneDlg.closeBg !== "rgba(0, 0, 0, 0)" &&
+      /\/ 0\.(?:3[0-9]|[4-8][0-9]?|9)\)/.test(sceneDlg.closeBg) &&
+      /\/ 0\.(?:3[8-9]|[4-9]\d*)\)/.test(sceneDlg.closeBorder) &&
+      sceneDlg.closeStroke === "2.1px" &&
+      sceneDlg.pills.length > 0 &&
+      sceneDlg.pills.every(
+        (p) =>
+          !p.hasDot &&
+          p.cls !== "" &&
+          p.bg === sceneDlg.pillMap[p.cls] &&
+          p.color === "rgb(255, 255, 255)",
+      ),
+    JSON.stringify(sceneDlg),
+  );
+  assert(
+    "scene dialog exposes desktop prev/next arrows outside the modal plus keyboard/slide hint",
+    sceneDlg.navs.length === 2 &&
+      sceneDlg.navs[0].disp !== "none" &&
+      sceneDlg.navs[1].disp !== "none" &&
+      sceneDlg.navs[0].dis === true &&
+      sceneDlg.navs[1].dis === false &&
+      sceneDlg.navs[0].rect.right <= sceneDlg.modal.left + 1 &&
+      sceneDlg.navs[1].rect.left >= sceneDlg.modal.right - 1 &&
+      /1 \/ \d+/.test(sceneDlg.hint),
+    JSON.stringify({ navs: sceneDlg.navs, modal: sceneDlg.modal, hint: sceneDlg.hint }),
+  );
+  await ev(`document.querySelector('.ssd-modal-nav-next')?.click()`);
+  await waitFor(
+    () =>
+      ev(
+        `(()=>{const t=document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim()||'';return t!==''&&t!==${JSON.stringify(firstDlgTitle)};})()`,
+      ),
+    5000,
+  );
+  const navNextState = await ev(
+    `(()=>({title:document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim()||'',hint:document.querySelector('.ssd-scene-dialog .ssd-modal-navhint')?.textContent||'',dialogs:document.querySelectorAll('.ssd-scene-dialog').length}))()`,
+  );
+  assert(
+    "scene dialog next arrow switches to the adjacent scene without stacking dialogs",
+    navNextState.title !== "" &&
+      navNextState.title !== firstDlgTitle &&
+      /2 \/ \d+/.test(navNextState.hint) &&
+      navNextState.dialogs === 1,
+    JSON.stringify(navNextState),
+  );
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowLeft", code: "ArrowLeft" });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowLeft", code: "ArrowLeft" });
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim() === ${JSON.stringify(firstDlgTitle)}`,
+      ),
+    5000,
+  );
+  const navKeyState = await ev(
+    `(()=>({title:document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim()||'',hint:document.querySelector('.ssd-scene-dialog .ssd-modal-navhint')?.textContent||''}))()`,
+  );
+  assert(
+    "scene dialog ArrowLeft keyboard shortcut navigates back",
+    navKeyState.title === firstDlgTitle && /1 \/ \d+/.test(navKeyState.hint),
+    JSON.stringify(navKeyState),
+  );
+  // 多选全选按钮：未全选空框，全选后框 + 勾，再点取消恢复空框
+  await ev(`document.querySelector('.ssd-scene-dialog > .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-scene-dialog')`), 5000);
+  await sleep(200);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(200);
+  const selBox = await ev(
+    `(()=>{const all=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'));return {title:all?.title||'',html:all?.querySelector('svg')?.innerHTML||''};})()`,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'))?.click()`,
+  );
+  await sleep(200);
+  const selBoxOn = await ev(
+    `(()=>{const all=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'));const cnt=document.querySelector('.ssd-dp-selcount b')?.textContent||'';return {title:all?.title||'',html:all?.querySelector('svg')?.innerHTML||'',count:Number(cnt)};})()`,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'))?.click()`,
+  );
+  await sleep(160);
+  const selBoxOff = await ev(
+    `(()=>{const all=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'));return {title:all?.title||'',html:all?.querySelector('svg')?.innerHTML||''};})()`,
+  );
+  assert(
+    "select-all uses empty box then checked box, and toggles back off",
+    selBox.html.includes('<rect x="3" y="3" width="18" height="18" rx="3.5"') &&
+      !selBox.html.includes("M7.5 12.3") &&
+      selBoxOn.title.includes("取消全选") &&
+      selBoxOn.html.includes("M7.5 12.3l3.2 3.2 5.8-6.4") &&
+      selBoxOn.count > 0 &&
+      selBoxOff.title.includes("全选") &&
+      !selBoxOff.html.includes("M7.5 12.3"),
+    JSON.stringify({ selBox, selBoxOn, selBoxOff }),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(160);
+
+  // 发现页各 tab 多选动作分工（照原版 selProfile）
+  const profileFor = async (view) => {
+    await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="${view}"]')?.click()`);
+    await waitFor(
+      () =>
+        ev(
+          view === "performers"
+            ? `document.querySelectorAll('.ssd-dp-mini').length > 0`
+            : `document.querySelectorAll('.ssd-scene-card').length > 0`,
+        ),
+      12000,
+    );
+    await sleep(220);
+    await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+    await sleep(160);
+    const out = await ev(
+      `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selact')].map(b=>({t:b.textContent.trim(),hidden:b.hidden,disp:getComputedStyle(b).display}));const vis={};for(const a of acts) vis[a.t]=a.disp!=="none"&&!a.hidden;return vis;})()`,
+    );
+    await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+    await sleep(140);
+    return out;
+  };
+  const profOverview = await profileFor("overview");
+  const profLatest = await profileFor("latest");
+  const profTrending = await profileFor("trending");
+  const profPerformers = await profileFor("performers");
+  assert(
+    "discover selection actions follow original selProfile per tab",
+    profOverview["关注"] === true &&
+      profOverview["已读"] === false &&
+      profOverview["订阅"] === true &&
+      profOverview["忽略"] === false &&
+      profLatest["关注"] === false &&
+      profLatest["已读"] === true &&
+      profLatest["订阅"] === true &&
+      profTrending["关注"] === false &&
+      profTrending["已读"] === false &&
+      profTrending["订阅"] === true &&
+      profPerformers["已读"] === false &&
+      (profPerformers["关注"] === true
+        ? profPerformers["入库"] !== true
+        : profPerformers["入库"] === true),
+    JSON.stringify({ profOverview, profLatest, profTrending, profPerformers }),
+  );
+
+  // 移动端：多选工具条吸顶、标签筛选面板底部避让、详情翻页提示/横滑 + 防误触
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 12000);
+  await sleep(220);
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await sleep(220);
+  await ev(`window.scrollTo(0, 0)`);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(260);
+  await ev(`window.scrollTo(0, 520)`);
+  await sleep(240);
+  const stickyMobile = await ev(
+    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const s=getComputedStyle(tb);return {top:s.top,pos:s.position,rectTop:Math.round(tb.getBoundingClientRect().top),stick:getComputedStyle(document.documentElement).getPropertyValue('--ssd-stick-top').trim(),scrollY};})()`,
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(160);
+  await ev(`window.scrollTo(0, 0)`);
+  await sleep(160);
+  assert(
+    "mobile selection toolbar sticks flush to viewport top while scrolling",
+    stickyMobile.pos === "sticky" &&
+      stickyMobile.stick === "0px" &&
+      stickyMobile.scrollY > 0 &&
+      Math.abs(stickyMobile.rectTop) <= 1,
+    JSON.stringify(stickyMobile),
+  );
+
+  await ev(`document.querySelector('.ssd-dp-tagbtn')?.click()`);
+  await sleep(360);
+  const tagPanelMobile = await ev(
+    `(()=>{const p=document.querySelector('.ssd-tagf-panel');if(!p)return null;const r=p.getBoundingClientRect();const bars=[...document.querySelectorAll('nav,.navbar')].filter(x=>getComputedStyle(x).position==='fixed'&&x.getBoundingClientRect().height>=20&&x.getBoundingClientRect().bottom>=innerHeight-2);const barH=Math.round(Math.max(0,...bars.map(x=>x.getBoundingClientRect().height)));return {hidden:p.hidden,bottomGap:Math.round(innerHeight-r.bottom),barH,left:Math.round(r.left),right:Math.round(r.right),vw:innerWidth,rows:p.querySelectorAll('.ssd-tagf-row').length};})()`,
+  );
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await sleep(160);
+  assert(
+    "mobile tag filter panel respects bottom fixed nav and safe-area clearance",
+    tagPanelMobile &&
+      !tagPanelMobile.hidden &&
+      tagPanelMobile.rows > 0 &&
+      tagPanelMobile.bottomGap >= Math.max(20, tagPanelMobile.barH + 4) &&
+      tagPanelMobile.left >= 0 &&
+      tagPanelMobile.right <= tagPanelMobile.vw,
+    JSON.stringify(tagPanelMobile),
+  );
+
+  await ev(`document.querySelectorAll('.ssd-scene-card .card-section-title')[0]?.click()`);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-scene-dialog')`), 6000);
+  await sleep(240);
+  const mobileDlg = await ev(
+    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const hint=d?.querySelector('.ssd-modal-navhint');return {title:d?.querySelector('.ssd-modal-title')?.textContent.trim()||'',navs:[...document.querySelectorAll('.ssd-modal-nav')].map(b=>getComputedStyle(b).display),hintMobile:hint?getComputedStyle(hint.querySelector('.ssd-navhint-mobile')).display:'',hintDesktop:hint?getComputedStyle(hint.querySelector('.ssd-navhint-desktop')).display:'',hintTxt:hint?.textContent||''};})()`,
+  );
+  const mobileFirstTitle = mobileDlg.title;
+  const swipeScene = async (selector, dx, dy) => {
+    await ev(
+      `(()=>{const t=document.querySelector(${JSON.stringify(selector)});if(!t)return false;const x=200,y=420;const mk=(type,cx,cy)=>new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[new Touch({identifier:1,target:t,clientX:cx,clientY:cy,pageX:cx,pageY:cy,screenX:cx,screenY:cy})],targetTouches:type==='touchend'?[]:[new Touch({identifier:1,target:t,clientX:cx,clientY:cy,pageX:cx,pageY:cy,screenX:cx,screenY:cy})],changedTouches:[new Touch({identifier:1,target:t,clientX:cx,clientY:cy,pageX:cx,pageY:cy,screenX:cx,screenY:cy})]});t.dispatchEvent(mk('touchstart',x,y));t.dispatchEvent(mk('touchend',x+${dx},y+${dy}));return true;})()`,
+    );
+  };
+  await swipeScene(".ssd-scene-dialog .ssd-modal-title", -70, 4);
+  await waitFor(
+    () =>
+      ev(
+        `(()=>{const t=document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim()||'';return t!==''&&t!==${JSON.stringify(mobileFirstTitle)};})()`,
+      ),
+    5000,
+  );
+  const swipeNext = await ev(
+    `(()=>({title:document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim()||'',hint:document.querySelector('.ssd-scene-dialog .ssd-modal-navhint')?.textContent||''}))()`,
+  );
+  await swipeScene(".ssd-scene-dialog .ssd-modal-cover", -80, 2);
+  await sleep(220);
+  const swipeCover = await ev(
+    `document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim() || ''`,
+  );
+  await swipeScene(".ssd-scene-dialog .ssd-modal-title", -24, 1);
+  await sleep(220);
+  const swipeSmall = await ev(
+    `document.querySelector('.ssd-scene-dialog .ssd-modal-title')?.textContent.trim() || ''`,
+  );
+  assert(
+    "mobile scene dialog hides side arrows, shows swipe hint, swipes to adjacent scene, and ignores cover/small swipes",
+    mobileDlg.navs.every((d) => d === "none") &&
+      mobileDlg.hintMobile !== "none" &&
+      mobileDlg.hintDesktop === "none" &&
+      swipeNext.title !== "" &&
+      swipeNext.title !== mobileFirstTitle &&
+      /2 \/ \d+/.test(swipeNext.hint) &&
+      swipeCover === swipeNext.title &&
+      swipeSmall === swipeNext.title,
+    JSON.stringify({
+      mobileDlg,
+      mobileFirstTitle,
+      swipeNext,
+      swipeCover,
+      swipeSmall,
+    }),
+  );
+  await ev(`document.querySelector('.ssd-scene-dialog > .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-scene-dialog')`), 5000);
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
   console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));

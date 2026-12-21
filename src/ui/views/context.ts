@@ -214,6 +214,8 @@ export interface ViewContext {
   previewCounted: boolean;
   /** 库内已关联演员 id（原版 capByActor 只给这些人计名额）；未读到时为 null */
   libIds: ReadonlySet<string> | null;
+  /** 源站演员 id（小写）→ 本地演员 id（卡片浮窗头像/跳转） */
+  libLocalIds: ReadonlyMap<string, string> | null;
   caps: Caps;
   /** 总览模块顺序 + 开关 */
   overview: OverviewLayout;
@@ -224,7 +226,7 @@ export interface ViewContext {
   onInitPlugin(): Promise<void>;
   mirrorInfo(): Promise<MirrorInfo | null>;
 
-  onOpen(item: SceneItem, options?: { readable?: boolean }): void;
+  onOpen(item: SceneItem, options?: { readable?: boolean; anchor?: HTMLElement }): void;
   onPerformer(item: SceneItem, performerId: string): void;
   onToggleSelect(item: SceneItem): void;
   onPage(page: number): void;

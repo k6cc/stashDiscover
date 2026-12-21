@@ -46,9 +46,14 @@ function unreadMarker(
   return (item) => ctx.isFollowUnread(item);
 }
 
-function openHandler(ctx: ViewContext, readable: boolean | undefined): (item: SceneItem) => void {
-  if (readable === false) return (item) => ctx.onOpen(item, { readable: false });
-  return (item) => ctx.onOpen(item);
+function openHandler(
+  ctx: ViewContext,
+  readable: boolean | undefined,
+): (item: SceneItem, anchor?: HTMLElement) => void {
+  if (readable === false)
+    return (item, anchor) =>
+      ctx.onOpen(item, { readable: false, ...(anchor === undefined ? {} : { anchor }) });
+  return (item, anchor) => ctx.onOpen(item, anchor === undefined ? undefined : { anchor });
 }
 
 /**
@@ -79,9 +84,8 @@ export function cardGrid(
       onOpen,
       onToggleSelect: ctx.onToggleSelect,
       onPerformer: (sceneItem, performerId) => ctx.onPerformer(sceneItem, performerId),
+      ...(ctx.libLocalIds === null ? {} : { localIds: ctx.libLocalIds }),
       unread: markUnread(item),
-      isFollowed: (performer) => ctx.isFollowed(performer),
-      onToggleFollow: (sceneItem, performer) => ctx.onToggleFollow(sceneItem, performer),
       ...(options.showRank === true ? { showRank: true } : {}),
       today: ctx.today,
     }) as ItemNode;
@@ -235,7 +239,7 @@ export function sceneRows(
 
     row.addEventListener("click", () => {
       if (ctx.selecting) ctx.onToggleSelect(item);
-      else onOpen(item);
+      else onOpen(item, row);
     });
     tbody.appendChild(row);
   }

@@ -6,6 +6,10 @@
  * 动作（想要 / 忽略 / 找资源 / 入库）由 P7–P9 注入回调；没接回调的动作不画按钮
  * （旧实现里没有「想要」，别留一个点不动的占位）。「在库 / 已忽略」这类可变状态
  * 一律从 `item` 读，不在 DOM 上打标记再反推（旧实现的坑）。
+ *
+ * 场景翻页（原版 2026-11-01）：从触发卡片反查同一容器里的兄弟节点（都挂了
+ * `__ssdItem`），两侧箭头贴在弹窗外侧（窄屏隐藏），桌面 ←/→，触屏左右滑（50px、
+ * 横向 2 倍纵向、封面轮播区域不接手势），底部提示当前位置 / 总数。
  */
 import { tc } from "../../core/i18n";
 import { formatDuration } from "../../domain/format";
@@ -48,6 +52,64 @@ export interface SceneDialogOptions {
   source?: { url: string; label: string };
   /** 已接线的 Whisparr 动作按钮（stashdb 且配置好时传） */
   whisperNode?: HTMLElement;
+  /** 触发卡片 / 行：用来收集同容器的兄弟节点做左右翻页 */
+  anchor?: HTMLElement;
+  /** 翻到相邻场景：调用方负责关旧弹窗 / 重建新弹窗（发现页顺便记已读） */
+  onNavigate?: (item: SceneItem, anchor: HTMLElement) => void;
+  /** 关闭后焦点归还目标 */
+  returnFocus?: HTMLElement | null;
+}
+
+interface ItemNode extends HTMLElement {
+  __ssdItem?: SceneItem;
+}
+
+interface NavEntry {
+  item: SceneItem;
+  el: HTMLElement;
+}
+
+function collectModalNav(anchor?: HTMLElement): { list: NavEntry[]; idx: number } {
+  if (anchor === undefined || !anchor.isConnected) return { list: [], idx: -1 };
+  const host = anchor.closest<HTMLElement>(".ssd-card-grid, .ssd-scene-table, tbody, .ssd-dp-rows");
+  if (host === null) return { list: [], idx: -1 };
+  const nodes = host.querySelectorAll<ItemNode>(".ssd-scene-card, .ssd-dp-row, tr");
+  const list: NavEntry[] = [];
+  let idx = -1;
+  for (const node of nodes) {
+    const item = node.__ssdItem;
+    if (item === undefined) continue;
+    if (node === anchor || node.contains(anchor)) idx = list.length;
+    list.push({ item, el: node });
+  }
+  return { list, idx };
+}
+
+function placeModalNav(overlay: HTMLElement, modal: HTMLElement): void {
+  const navs = overlay.querySelectorAll<HTMLElement>(".ssd-modal-nav");
+  if (navs.length < 2) return;
+  const prev = navs[0];
+  const next = navs[1];
+  if (prev === undefined || next === undefined) return;
+  const mr = modal.getBoundingClientRect();
+  const navW = prev.offsetWidth || 34;
+  const navH = prev.offsetHeight || 56;
+  const gap = 10;
+  if (mr.left < navW + gap * 2 || window.innerWidth - mr.right < navW + gap * 2) {
+    prev.style.display = "none";
+    next.style.display = "none";
+    return;
+  }
+  const hero = overlay.querySelector<HTMLElement>(".ssd-modal-cover");
+  let top = mr.top + (hero ? hero.offsetHeight + 8 : 14);
+  top = Math.min(top, window.innerHeight - navH - 12);
+  top = Math.max(top, mr.top + 8);
+  prev.style.display = "";
+  next.style.display = "";
+  prev.style.top = `${Math.round(top)}px`;
+  prev.style.left = `${Math.round(mr.left - navW - gap)}px`;
+  next.style.top = `${Math.round(top)}px`;
+  next.style.left = `${Math.round(mr.right + gap)}px`;
 }
 
 function group(label: string): HTMLElement {
@@ -121,6 +183,7 @@ function adoptButton(node: HTMLElement, className: string, icon: string): HTMLEl
 
 export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {}): DialogHandle {
   const body = el("div", "ssd-scene-details");
+  const nav = collectModalNav(options.anchor);
 
   const cover = item.images[0];
   let coverNode: HTMLElement | null = null;
@@ -174,15 +237,15 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     const row = el("div", "ssd-pill-row");
     for (const performer of item.performers) {
       const clickable = options.onPerformer !== undefined;
-      const pill = clickable ? el("button", "ssd-pill ssd-pill-performer") : el("span", "ssd-pill");
+      const className = `ssd-pill ssd-pill-performer ${genderClass(performer.gender)}`;
+      const pill = clickable ? el("button", className) : el("span", className);
       if (pill instanceof HTMLButtonElement) {
         pill.type = "button";
         pill.addEventListener("click", () => options.onPerformer?.(performer));
       }
-      const dot = el("span", "ssd-pill-dot " + genderClass(performer.gender));
       const name = el("span", "ssd-pill-text");
       name.textContent = performer.name || performer.id;
-      pill.append(dot, name);
+      pill.appendChild(name);
       row.appendChild(pill);
     }
     performers.appendChild(row);
@@ -314,12 +377,138 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   if (coverNode !== null) body.appendChild(coverNode);
   if (acts.childElementCount > 0) body.appendChild(actsSection);
   body.appendChild(info);
+
+  if (nav.idx >= 0 && nav.list.length > 1) {
+    const navHint = el("div", "ssd-modal-navhint");
+    const hintKey = el("span", "ssd-navhint-desktop");
+    hintKey.textContent = tc("按 ← → 切换", "Press ← → to switch");
+    const hintSwipe = el("span", "ssd-navhint-mobile");
+    hintSwipe.textContent = tc("左右滑动切换", "Swipe to switch");
+    const hintPos = el("span", "ssd-navhint-pos");
+    hintPos.textContent = `${nav.idx + 1} / ${nav.list.length}`;
+    navHint.append(hintKey, hintSwipe, hintPos);
+    body.appendChild(navHint);
+  }
   if (actions.find !== undefined) body.appendChild(searchSection);
 
-  return openDialog({
+  const cleanup: (() => void)[] = [];
+  const handle = openDialog({
     label: tc("场景详情", "Scene details"),
     body,
     className: "ssd-scene-dialog",
+    returnFocus: options.returnFocus ?? options.anchor ?? null,
     ...(options.onClose === undefined ? {} : { onClose: options.onClose }),
+    onDestroy: () => {
+      for (const fn of cleanup.splice(0)) fn();
+    },
   });
+
+  if (nav.idx >= 0 && nav.list.length > 1) {
+    const step = (delta: number): boolean => {
+      const target = nav.idx + delta;
+      if (target < 0 || target >= nav.list.length) return false;
+      const entry = nav.list[target];
+      if (entry === undefined) return false;
+      if (options.onNavigate !== undefined) {
+        options.onNavigate(entry.item, entry.el);
+        return true;
+      }
+      handle.close(true);
+      openSceneDialog(entry.item, { ...options, anchor: entry.el });
+      return true;
+    };
+
+    const canPrev = nav.idx > 0;
+    const canNext = nav.idx < nav.list.length - 1;
+    const navPrev = el("button", "ssd-modal-nav ssd-modal-nav-prev");
+    navPrev.type = "button";
+    navPrev.innerHTML = "&#10094;";
+    navPrev.title = tc("上一条场景", "Previous scene");
+    navPrev.setAttribute("aria-label", tc("上一条场景", "Previous scene"));
+    navPrev.disabled = !canPrev;
+    navPrev.addEventListener("click", (event) => {
+      event.stopPropagation();
+      step(-1);
+    });
+    handle.overlay.appendChild(navPrev);
+
+    const navNext = el("button", "ssd-modal-nav ssd-modal-nav-next");
+    navNext.type = "button";
+    navNext.innerHTML = "&#10095;";
+    navNext.title = tc("下一条场景", "Next scene");
+    navNext.setAttribute("aria-label", tc("下一条场景", "Next scene"));
+    navNext.disabled = !canNext;
+    navNext.addEventListener("click", (event) => {
+      event.stopPropagation();
+      step(1);
+    });
+    handle.overlay.appendChild(navNext);
+
+    // 触屏左右滑：封面轮播区域不接，阈值 50px 且横向位移 >= 纵向 2 倍
+    let tsx = 0;
+    let tsy = 0;
+    let tracking = false;
+    const onTouchStart = (event: TouchEvent): void => {
+      tracking = false;
+      if (event.touches.length !== 1) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target !== null &&
+        target.closest("[data-ssd-carousel-hero], .ssd-modal-cover") !== null
+      ) {
+        return;
+      }
+      const touch = event.touches[0];
+      if (touch === undefined) return;
+      tsx = touch.clientX;
+      tsy = touch.clientY;
+      tracking = true;
+    };
+    const onTouchEnd = (event: TouchEvent): void => {
+      if (!tracking) return;
+      tracking = false;
+      const touch = event.changedTouches[0];
+      if (touch === undefined) return;
+      const dx = touch.clientX - tsx;
+      const dy = touch.clientY - tsy;
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 2) return;
+      step(dx > 0 ? -1 : 1);
+    };
+    handle.body.addEventListener("touchstart", onTouchStart, { passive: true });
+    handle.body.addEventListener("touchend", onTouchEnd, { passive: true });
+
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (
+        target !== null &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector(".ssd-imp-overlay") !== null) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const selection = window.getSelection();
+      if (selection !== null && String(selection).length > 0) return;
+      if (step(event.key === "ArrowLeft" ? -1 : 1)) event.preventDefault();
+    };
+    document.addEventListener("keydown", onKey);
+    cleanup.push(() => document.removeEventListener("keydown", onKey));
+
+    const place = (): void => placeModalNav(handle.overlay, handle.element);
+    place();
+    requestAnimationFrame(place);
+    const onResize = (): void => place();
+    const onOrientation = (): void => {
+      window.setTimeout(place, 250);
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onOrientation);
+    cleanup.push(() => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onOrientation);
+    });
+  }
+
+  return handle;
 }

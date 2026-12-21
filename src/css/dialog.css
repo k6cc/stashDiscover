@@ -51,24 +51,27 @@
   width: 34px;
   height: 34px;
   padding: 0;
-  color: var(--ssd-tx);
-  background: var(--ssd-ui3);
-  border: 0;
+  color: var(--ssd-hi);
+  background: color-mix(in srgb, var(--ssd-ui3) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ssd-hi) 45%, transparent);
   border-radius: 4px;
   cursor: pointer;
   transition:
     background 0.15s,
-    color 0.15s;
+    color 0.15s,
+    border-color 0.15s;
 }
 
 .ssd-modal-close:hover {
   color: #fff;
   background: #c0392b;
+  border-color: color-mix(in srgb, #fff 45%, transparent);
 }
 
 .ssd-modal-close svg {
   width: 14px;
   height: 14px;
+  stroke-width: 2.1px;
   pointer-events: none;
 }
 
@@ -284,11 +287,54 @@
 }
 
 .ssd-pill-performer {
+  max-width: 180px;
+  color: #fff;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 35%);
+  border-color: transparent;
+}
+
+button.ssd-pill-performer {
   cursor: pointer;
 }
 
-.ssd-pill-performer:hover {
-  border-color: var(--ssd-accent);
+.ssd-pill-performer.pf-f {
+  background: #ff69b4;
+}
+.ssd-pill-performer.pf-m {
+  background: #4169e1;
+}
+.ssd-pill-performer.pf-tf,
+.ssd-pill-performer.pf-tm {
+  background: #dda0dd;
+}
+.ssd-pill-performer.pf-nb {
+  background: #20c997;
+}
+.ssd-pill-performer.pf-u {
+  background: #6c757d;
+}
+.ssd-pill-performer.pf-f:hover:not(:disabled) {
+  background: #e05c9e;
+}
+.ssd-pill-performer.pf-m:hover:not(:disabled) {
+  background: #3454be;
+}
+.ssd-pill-performer.pf-tf:hover:not(:disabled),
+.ssd-pill-performer.pf-tm:hover:not(:disabled) {
+  background: #c28dc2;
+}
+.ssd-pill-performer.pf-nb:hover:not(:disabled) {
+  background: #17a589;
+}
+.ssd-pill-performer.pf-u:hover:not(:disabled) {
+  background: #5a6268;
+}
+
+.ssd-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ssd-syn-clip {
@@ -349,6 +395,87 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+/* ─── 场景翻页：弹窗外侧悬浮箭头 + 底部提示 ─────────────────────────────── */
+
+.ssd-modal-nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 56px;
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+  color: #fff;
+  cursor: pointer;
+  background: rgb(0 0 0 / 55%);
+  border: 0;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 22%),
+    0 2px 8px rgb(0 0 0 / 45%);
+  opacity: 0.8;
+  transition:
+    opacity 0.15s,
+    background 0.15s;
+}
+
+.ssd-modal-nav:hover:not(:disabled) {
+  background: rgb(0 0 0 / 70%);
+  opacity: 1;
+}
+
+.ssd-modal-nav:disabled {
+  cursor: default;
+  opacity: 0.12;
+}
+
+.ssd-modal-navhint {
+  padding: 0 16px 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ssd-tx2);
+  text-align: center;
+  user-select: none;
+}
+
+.ssd-navhint-mobile {
+  display: none;
+}
+
+.ssd-navhint-pos {
+  font-variant-numeric: tabular-nums;
+  color: var(--ssd-tx);
+  opacity: 0.75;
+}
+
+.ssd-navhint-pos::before {
+  margin: 0 6px;
+  content: "·";
+  opacity: 0.6;
+}
+
+@media (max-width: 480px) {
+  .ssd-navhint-desktop {
+    display: none;
+  }
+
+  .ssd-navhint-mobile {
+    display: inline;
+  }
+
+  .ssd-modal-nav {
+    width: 30px;
+    height: 52px;
+    font-size: 15px;
+    opacity: 0.45;
+  }
 }
 
 @media (max-width: 560px) {

@@ -13,15 +13,17 @@ import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import { ignoredBadge, libraryBadge, previewBadge, rankBadge, sourceBadge } from "./overlays";
-import { attachPerformerPopover } from "./performer-pop";
+import { attachPerformerPopover, attachTagPopover } from "./performer-pop";
 
 export interface SceneCardOptions {
   item: SceneItem;
   selecting: boolean;
   selected: boolean;
-  onOpen(item: SceneItem): void;
+  onOpen(item: SceneItem, anchor?: HTMLElement): void;
   onToggleSelect(item: SceneItem): void;
   onPerformer?(item: SceneItem, performerId: string): void;
+  /** 当前源本地已关联演员：stashId 小写 → 本地演员 id */
+  localIds?: ReadonlyMap<string, string>;
   /** 多源时才显示源名角标 */
   boxName?: string;
   /** 只在热门 / 累计热度视图为 true；列表模式由调用方不传 */
@@ -29,8 +31,6 @@ export interface SceneCardOptions {
   today?: string;
   /** 关注演员的未读：卡片画红框 */
   unread?: boolean;
-  isFollowed?(performer: PerformerRef): boolean;
-  onToggleFollow?(item: SceneItem, performer: PerformerRef): boolean | Promise<boolean>;
 }
 
 function buildCover(item: SceneItem): HTMLElement {
@@ -140,7 +140,8 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
       const badge = el("button", "minimal btn btn-primary");
       badge.type = "button";
       badge.innerHTML = `${ICONS.tagFilled}<span>${item.tags.length}</span>`;
-      badge.title = item.tags.join(" · ");
+      badge.setAttribute("aria-label", tc("标签", "Tags"));
+      attachTagPopover(badge, item.tags);
       tagCount.appendChild(badge);
       popovers.appendChild(tagCount);
     }
@@ -151,24 +152,17 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
       badge.type = "button";
       badge.innerHTML = `${ICONS.userFilled}<span>${item.performers.length}</span>`;
       badge.setAttribute("aria-label", tc("出演的演员", "Performers"));
-      badge.title = item.performers
-        .map((performer) => performer.name)
-        .filter(Boolean)
-        .join(" · ");
       attachPerformerPopover(badge, item.performers, {
+        ...(options.localIds === undefined
+          ? {}
+          : {
+              localIdOf: (performer: PerformerRef) =>
+                options.localIds?.get(performer.id.toLowerCase()),
+            }),
         ...(options.onPerformer === undefined
           ? {}
           : {
-              onPick: (performer: PerformerRef) => {
-                options.onPerformer?.(item, performer.id);
-              },
-            }),
-        ...(options.isFollowed === undefined || options.onToggleFollow === undefined
-          ? {}
-          : {
-              isFollowed: (performer: PerformerRef) => options.isFollowed?.(performer) === true,
-              onToggleFollow: (performer: PerformerRef) =>
-                options.onToggleFollow?.(item, performer) ?? false,
+              onPickLocal: (performer: PerformerRef) => options.onPerformer?.(item, performer.id),
             }),
       });
       perfCount.appendChild(badge);
@@ -194,7 +188,7 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
 
   const activate = (): void => {
     if (options.selecting) options.onToggleSelect(item);
-    else options.onOpen(item);
+    else options.onOpen(item, card);
   };
   card.addEventListener("click", activate);
   card.addEventListener("keydown", (event) => {

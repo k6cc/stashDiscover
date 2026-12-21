@@ -1,30 +1,111 @@
 /**
- * 演员浮窗：卡片上「N 位演员」徽章悬停/聚焦时列出演员；有本地 id 的名字可点进详情。
+ * 场景卡徽章浮窗：照原版 2.10.1 的 hover popover 结构复刻。
  *
- * 镜像里只有演员的 id / 名字 / 性别，没有头像 —— 头像与「本地 id」要等 P10 接上
- * 库内映射（`PerformerRef.localId`）。所以这里先给名字 + 性别色点，别造一个假的
- * 头像占位。
+ * - 标签徽章：列出所有 `.tag-item.tag-link.badge.badge-secondary`。
+ * - 演员徽章：本地已关联演员（头像 + 名字）排前，其余演员名字排后；本地头像点击
+ *   跳本地演员详情（不冒泡打开场景弹窗），演员页自身可传 noActorJump 只展示不跳。
+ * - 浮窗本身 150ms 离开宽限、可悬停、点击吞掉不冒泡；位置按页面坐标夹在视口内，
+ *   箭头跟着徽章中心走，图片加载完由 ResizeObserver 重算。
  */
 import { tc } from "../../core/i18n";
+import { appUrl } from "../../core/url";
 import type { PerformerRef } from "../../domain/scene";
-import { createFollowBtn } from "../components/follow-btn";
-import { el } from "../dom";
 
 export interface PerformerPopOptions {
-  onPick?: (performer: PerformerRef) => void;
-  /** 卡片浮窗里的关注按钮：与关注页 / 弹窗同一套状态 */
-  isFollowed?: (performer: PerformerRef) => boolean;
-  onToggleFollow?: (performer: PerformerRef) => boolean | Promise<boolean>;
+  /** 源站演员 id（小写）→ 本地演员档案 id */
+  localIdOf?: (performer: PerformerRef) => string | undefined;
+  /** 点本地演员头像（浮窗只读，点击已 stopPropagation） */
+  onPickLocal?: (performer: PerformerRef, localId: string) => void;
+  /** 演员页自身的「发现」tab：只展示头像，不挂跳转 */
+  noActorJump?: boolean;
 }
 
-function genderClass(gender: string): string {
-  const value = gender.toUpperCase();
-  if (value === "FEMALE") return "pf-f";
-  if (value === "MALE") return "pf-m";
-  if (value === "TRANSGENDER_FEMALE") return "pf-tf";
-  if (value === "TRANSGENDER_MALE") return "pf-tm";
-  if (value === "NON_BINARY") return "pf-nb";
-  return "pf-u";
+function popoverBadge(text: string, block = false): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = "tag-item tag-link badge badge-secondary" + (block ? " d-block" : "");
+  span.textContent = text;
+  return span;
+}
+
+function attachHoverPopover(host: HTMLElement, buildContent: () => DocumentFragment): void {
+  let pop: HTMLElement | null = null;
+  let hideTimer = 0;
+  let resizeObs: ResizeObserver | null = null;
+  let arrow: HTMLElement | null = null;
+
+  function place(): void {
+    if (pop === null || !pop.isConnected || arrow === null) return;
+    const rect = host.getBoundingClientRect();
+    const width = pop.offsetWidth;
+    const pageX = window.scrollX;
+    const pageY = window.scrollY;
+    const center = rect.left + pageX + rect.width / 2;
+    let left = Math.round(center - width / 2);
+    left = Math.max(
+      Math.round(pageX) + 8,
+      Math.min(left, Math.round(pageX + document.documentElement.clientWidth - width - 8)),
+    );
+    pop.style.left = `${left}px`;
+    pop.style.top = `${Math.round(rect.bottom + pageY) + 7}px`;
+    const ax = Math.round(center - left);
+    arrow.style.left = `${Math.max(10, Math.min(ax, width - 10))}px`;
+  }
+
+  function show(): void {
+    window.clearTimeout(hideTimer);
+    if (pop !== null && pop.isConnected) return;
+    // 同一时刻只保留一个徽章浮窗；从一个徽章划到另一个时直接换内容。
+    for (const old of document.querySelectorAll(".popover.hover-popover-content")) old.remove();
+    pop = document.createElement("div");
+    pop.className = "popover hover-popover-content bs-popover-bottom show fade";
+    pop.setAttribute("role", "tooltip");
+    pop.style.pointerEvents = "auto";
+    pop.style.cursor = "default";
+    pop.style.margin = "0";
+    pop.appendChild(buildContent());
+    arrow = document.createElement("span");
+    arrow.className = "ssd-hover-arrow";
+    pop.appendChild(arrow);
+    document.body.appendChild(pop);
+
+    const computed = getComputedStyle(pop);
+    pop.style.setProperty("--ssd-pop-bg", computed.backgroundColor);
+    pop.style.setProperty("--ssd-pop-line", computed.borderTopColor);
+
+    place();
+    requestAnimationFrame(place);
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObs = new ResizeObserver(place);
+      resizeObs.observe(pop);
+    }
+    pop.addEventListener("mouseenter", () => window.clearTimeout(hideTimer));
+    pop.addEventListener("mouseleave", hide);
+    pop.addEventListener("click", (event) => event.stopPropagation());
+  }
+
+  function hide(): void {
+    window.clearTimeout(hideTimer);
+    hideTimer = window.setTimeout(() => {
+      resizeObs?.disconnect();
+      resizeObs = null;
+      pop?.remove();
+      pop = null;
+      arrow = null;
+    }, 150);
+  }
+
+  host.addEventListener("mouseenter", show);
+  host.addEventListener("mouseleave", hide);
+  // 点击徽章只响应浮窗，不打开场景弹窗
+  host.addEventListener("click", (event) => event.stopPropagation());
+}
+
+export function attachTagPopover(host: HTMLElement, tags: readonly string[]): void {
+  attachHoverPopover(host, () => {
+    const frag = document.createDocumentFragment();
+    for (const tag of tags) frag.appendChild(popoverBadge(tag));
+    return frag;
+  });
 }
 
 export function attachPerformerPopover(
@@ -32,77 +113,44 @@ export function attachPerformerPopover(
   performers: readonly PerformerRef[],
   options: PerformerPopOptions = {},
 ): void {
-  let pop: HTMLElement | null = null;
-  let hideTimer = 0;
-  let open = false;
-
-  function place(): void {
-    if (pop === null) return;
-    const rect = host.getBoundingClientRect();
-    pop.style.left = "0px";
-    pop.style.top = "0px";
-    const width = pop.offsetWidth;
-    const height = pop.offsetHeight;
-    const left = Math.min(Math.max(8, rect.left - 8), Math.max(8, window.innerWidth - width - 8));
-    const below = rect.bottom + 6;
-    const top = below + height > window.innerHeight - 8 ? rect.top - height - 6 : below;
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(Math.max(8, top))}px`;
+  const local: { performer: PerformerRef; localId: string }[] = [];
+  const remote: PerformerRef[] = [];
+  for (const performer of performers) {
+    const localId = options.localIdOf?.(performer);
+    if (localId !== undefined && localId !== "") local.push({ performer, localId });
+    else remote.push(performer);
   }
 
-  function show(): void {
-    window.clearTimeout(hideTimer);
-    if (open) return;
-    open = true;
-    pop = el("div", "ssd-perf-pop");
-    pop.setAttribute("role", "tooltip");
-    for (const performer of performers) {
-      const row = el("div", "ssd-perf-pop-row");
-      const dot = el("span", "ssd-perf-pop-dot " + genderClass(performer.gender));
-      const clickable = options.onPick !== undefined && performer.localId !== undefined;
-      const name = clickable
-        ? el("button", "ssd-perf-pop-name ssd-perf-pop-link")
-        : el("span", "ssd-perf-pop-name");
-      if (name instanceof HTMLButtonElement) {
-        name.type = "button";
-        name.title = tc("打开演员详情", "Open performer page");
-        name.addEventListener("click", (event) => {
+  attachHoverPopover(host, () => {
+    const frag = document.createDocumentFragment();
+    for (const { performer, localId } of local) {
+      const row = document.createElement("div");
+      row.className = "performer-tag-container row";
+      const imgWrap = document.createElement("div");
+      imgWrap.className = "performer-tag col m-auto zoom-2";
+      const img = document.createElement("img");
+      img.className = "image-thumbnail";
+      img.alt = performer.name || "";
+      img.loading = "lazy";
+      img.src = appUrl(`/performer/${encodeURIComponent(localId)}/image`);
+      imgWrap.appendChild(img);
+      if (!options.noActorJump && options.onPickLocal !== undefined) {
+        imgWrap.title = tc("查看本地演员详情", "Open local performer details");
+        imgWrap.style.cursor = "pointer";
+        imgWrap.addEventListener("click", (event) => {
+          event.preventDefault();
           event.stopPropagation();
-          options.onPick?.(performer);
+          options.onPickLocal?.(performer, localId);
+          imgWrap.closest(".hover-popover-content")?.remove();
         });
       }
-      name.textContent = performer.name || performer.id;
-      row.append(dot, name);
-      if (options.isFollowed !== undefined && options.onToggleFollow !== undefined) {
-        const follow = createFollowBtn({
-          followed: options.isFollowed(performer),
-          iconOnly: true,
-          onToggle: () => options.onToggleFollow?.(performer) ?? false,
-        });
-        follow.el.classList.add("ssd-perf-pop-follow");
-        row.appendChild(follow.el);
-      }
-      pop.appendChild(row);
+      row.appendChild(imgWrap);
+      row.appendChild(popoverBadge(performer.name || performer.id, true));
+      frag.appendChild(row);
     }
-    document.body.appendChild(pop);
-    place();
-    pop.addEventListener("mouseenter", () => window.clearTimeout(hideTimer));
-    pop.addEventListener("mouseleave", hide);
-  }
-
-  function hide(): void {
-    window.clearTimeout(hideTimer);
-    hideTimer = window.setTimeout(() => {
-      open = false;
-      pop?.remove();
-      pop = null;
-    }, 120);
-  }
-
-  host.addEventListener("mouseenter", show);
-  host.addEventListener("mouseleave", hide);
-  host.addEventListener("focus", show);
-  host.addEventListener("blur", hide);
-  window.addEventListener("scroll", hide, true);
-  window.addEventListener("resize", hide);
+    for (const performer of remote) {
+      frag.appendChild(popoverBadge(performer.name || performer.id));
+    }
+    return frag;
+  });
 }

@@ -77,14 +77,144 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     options: [],
   };
 
-  /** 窄屏：面板定宽 200，并左移让右缘贴住视口（原版同样在 JS 里挪 left） */
+  // 安全区探针：env() 读 computedStyle 是原始 token，用隐藏元素量真实像素后缓存
+  let sabPx: number | null = null;
+  function safeAreaBottom(): number {
+    if (sabPx !== null) return sabPx;
+    const probe = document.createElement("div");
+    probe.style.cssText =
+      "position:absolute;left:-9999px;top:0;width:0;height:0;" +
+      "height:env(safe-area-inset-bottom, 0px);visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe);
+    let h = 0;
+    try {
+      h = probe.getBoundingClientRect().height || 0;
+    } catch {
+      // 老浏览器
+    }
+    probe.remove();
+    sabPx = Math.round(h);
+    return sabPx;
+  }
+
+  function viewportBox(): { w: number; h: number; top: number; left: number } {
+    const vv = window.visualViewport;
+    return {
+      w: Math.round(vv?.width || document.documentElement.clientWidth || window.innerWidth),
+      h: Math.round(vv?.height || window.innerHeight || document.documentElement.clientHeight),
+      top: Math.round(vv?.offsetTop || 0),
+      left: Math.round(vv?.offsetLeft || 0),
+    };
+  }
+
+  /**
+   * 面板别伸出可视区（照原版 2.10.1 的 place）：visualViewport + 底部固定导航 +
+   * 安全区探针 + 纯触屏 20px 余量；下方装不下先翻到按钮上方，再不够改 fixed 兜底；
+   * 标签列表按剩余高度限高，面板本体不滚。
+   */
   function placePanel(): void {
-    const viewport = document.documentElement.clientWidth || window.innerWidth;
-    const narrow = viewport <= 560;
-    panel.style.width = narrow ? "200px" : "";
-    panel.style.left = narrow
-      ? Math.round(Math.min(0, viewport - 8 - 200 - button.getBoundingClientRect().left)) + "px"
-      : "";
+    if (panel.hidden) return;
+    panel.style.position = "";
+    panel.style.top = "";
+    panel.style.left = "";
+    panel.style.width = "";
+    panel.style.maxHeight = "";
+    panel.style.overflowY = "";
+    panel.classList.remove("is-above");
+    list.style.maxHeight = "";
+    const v = viewportBox();
+    let barH = 0;
+    for (const bar of document.querySelectorAll<HTMLElement>("nav, .navbar")) {
+      if (bar.contains(panel)) continue;
+      if (getComputedStyle(bar).position !== "fixed") continue;
+      const rc = bar.getBoundingClientRect();
+      if (rc.height < 20 || rc.bottom < window.innerHeight - 2) continue;
+      if (rc.height > barH) barH = rc.height;
+    }
+    barH = Math.round(barH);
+    const gutter = 8;
+    const host = wrap.getBoundingClientRect();
+    const availW = v.w - gutter * 2;
+    const roomRight = v.left + v.w - gutter - Math.max(host.left, v.left + gutter);
+    const width = Math.max(200, Math.min(300, availW, roomRight));
+    panel.style.width = `${width}px`;
+    const rect = panel.getBoundingClientRect();
+    let dx = 0;
+    if (rect.right > v.left + v.w - gutter) dx = v.left + v.w - gutter - rect.right;
+    if (rect.left + dx < v.left + gutter) dx = v.left + gutter - rect.left;
+    if (dx !== 0) panel.style.left = `${panel.offsetLeft + dx}px`;
+    let rect2 = panel.getBoundingClientRect();
+    const sab = safeAreaBottom();
+    const coarse = window.matchMedia?.("(pointer: coarse)").matches === true;
+    const bottomEdge = v.top + v.h - gutter - sab - (barH ? barH + 4 : coarse ? 20 : 0);
+    const below = bottomEdge - rect2.top;
+    const above = host.top - v.top - gutter - 6;
+    let flip = false;
+    let fixed = false;
+    let fixedRoom = 0;
+    if (rect2.height > below) {
+      if (above >= Math.min(rect2.height, 260) || above > below) flip = true;
+      else fixed = true;
+    }
+    if (fixed) {
+      panel.style.position = "fixed";
+      panel.style.overflowY = "auto";
+      const lw = Math.max(200, Math.min(width, availW));
+      panel.style.width = `${lw}px`;
+      const lx = Math.max(v.left + gutter, Math.min(host.left, v.left + v.w - gutter - lw));
+      panel.style.left = `${lx}px`;
+      const spaceBelow = bottomEdge - (host.bottom + 4);
+      const spaceAbove = host.top - (v.top + gutter) - 4;
+      const useBelow = spaceBelow >= spaceAbove;
+      const sideRoom = Math.max(140, useBelow ? spaceBelow : spaceAbove);
+      const wantH = Math.min(sideRoom, rect2.height);
+      panel.style.maxHeight = `${sideRoom}px`;
+      panel.style.top = useBelow
+        ? `${host.bottom + 4}px`
+        : `${Math.max(v.top + gutter, host.top - 4 - wantH)}px`;
+      rect2 = panel.getBoundingClientRect();
+      if (rect2.bottom > bottomEdge) {
+        panel.style.top = `${Math.max(v.top + gutter, bottomEdge - rect2.height)}px`;
+      }
+      rect2 = panel.getBoundingClientRect();
+      fixedRoom = bottomEdge - rect2.top;
+    }
+    if (flip) panel.classList.add("is-above");
+    const room = Math.max(120, flip ? above : fixed ? fixedRoom : below);
+    const chrome = rect2.height - list.offsetHeight;
+    const listCap = Math.max(60, Math.min(320, room - chrome - 8));
+    list.style.maxHeight = `${listCap}px`;
+    panel.style.maxHeight = `${room}px`;
+    const rect3 = panel.getBoundingClientRect();
+    const over = Math.round(rect3.bottom - bottomEdge);
+    if (over > 0) {
+      const capH = Math.max(96, Math.round(rect3.height - over));
+      panel.style.maxHeight = `${capH}px`;
+      const lh = list.offsetHeight;
+      list.style.maxHeight = `${Math.max(48, lh - over)}px`;
+    }
+    panel.style.overflowY = panel.scrollHeight > panel.clientHeight + 2 ? "auto" : "hidden";
+  }
+
+  let vpBound = false;
+  const onViewportChange = (): void => {
+    if (!panel.hidden) placePanel();
+  };
+  function bindVp(bind: boolean): void {
+    if (bind === vpBound) return;
+    vpBound = bind;
+    const vv = window.visualViewport;
+    if (bind) {
+      window.addEventListener("resize", onViewportChange);
+      window.addEventListener("orientationchange", onViewportChange);
+      vv?.addEventListener("resize", onViewportChange);
+      vv?.addEventListener("scroll", onViewportChange);
+    } else {
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("orientationchange", onViewportChange);
+      vv?.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("scroll", onViewportChange);
+    }
   }
 
   let docBound = false;
@@ -115,9 +245,13 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     button.setAttribute("aria-expanded", open ? "true" : "false");
     button.classList.toggle("on", open);
     bindDoc(open);
+    bindVp(open);
     if (open) {
-      placePanel();
       paintRows();
+      placePanel();
+      requestAnimationFrame(() => {
+        if (!panel.hidden) placePanel();
+      });
       window.setTimeout(() => query.focus(), 0);
     }
   }
@@ -236,7 +370,10 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       state = next;
       modeBox.checked = next.rules.all;
       paintButton();
-      if (!panel.hidden) paintRows();
+      if (!panel.hidden) {
+        paintRows();
+        placePanel();
+      }
     },
     setDisabled(disabled) {
       button.disabled = disabled;
@@ -247,6 +384,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     relabel,
     destroy() {
       bindDoc(false);
+      bindVp(false);
       wrap.remove();
     },
   };

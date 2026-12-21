@@ -292,6 +292,8 @@ interface ShellState {
   perfSrc: PerformerTab;
   /** 当前源上库内已关联的演员 id；null = 还没读到 */
   perfLibIds: Set<string> | null;
+  /** 源站演员 id（小写）→ 本地演员档案 id（卡片演员浮窗） */
+  perfLibLocal: Map<string, string>;
   /** 同一批关联演员的本地条数（页头「M 位演员」，原版 linkedCount）；null = 还没读到 */
   perfLibTotal: number | null;
   perfLibEndpoint: string;
@@ -404,12 +406,24 @@ function prefsNow(): {
 export function mountShell(host: HTMLElement, options: ShellOptions = {}): ShellHandle {
   clear(host);
   setDiscoverActive(true);
-  // 多选工具条要吸顶：与原版一致，量 Stash 固定顶栏高度写进 --ssd-stick-top
+  // 多选工具条吸顶：与原版 syncStickyEnv 一致 —— 只认顶部固定的 Stash 顶栏
+  // `nav.top-nav`（移动端底部导航也是 fixed，按 rect.top <= 8 排除，不能把它的高度当吸顶偏移）
   const syncStickTop = (): void => {
-    const nav = document.querySelector<HTMLElement>(".navbar.fixed-top, .navbar");
-    const pinned = nav !== null && getComputedStyle(nav).position === "fixed";
-    const top = pinned && nav !== null ? Math.round(nav.getBoundingClientRect().height) : 0;
-    document.documentElement.style.setProperty("--ssd-stick-top", `${top}px`);
+    const nav = document.querySelector<HTMLElement>("nav.top-nav");
+    if (nav === null) {
+      document.documentElement.style.setProperty("--ssd-stick-top", "0px");
+      return;
+    }
+    const rect = nav.getBoundingClientRect();
+    if (rect.height <= 0) {
+      document.documentElement.style.setProperty("--ssd-stick-top", "0px");
+      return;
+    }
+    const pinnedTop = getComputedStyle(nav).position !== "static" && rect.top <= 8;
+    document.documentElement.style.setProperty(
+      "--ssd-stick-top",
+      `${pinnedTop ? Math.round(rect.height) : 0}px`,
+    );
   };
   syncStickTop();
   window.addEventListener("resize", syncStickTop);
@@ -446,6 +460,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     csize: prefs.csize,
     perfSrc: prefs.perfSrc,
     perfLibIds: null,
+    perfLibLocal: new Map(),
     perfLibTotal: null,
     perfLibEndpoint: "",
     lookbackDays: prefs.lookbackDays,
@@ -627,7 +642,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   // 原版同款顺序：× / 计数 / 全选 / 关注 / 已读 / 忽略 / 入库；× 与全选是图标按钮
   const selExit = el("button", "ssd-dp-selicon", ICONS.close);
   const selCount = el("span", "ssd-dp-selcount");
-  const selAll = el("button", "ssd-dp-selicon", ICONS.check);
+  const selAll = el("button", "ssd-dp-selicon", ICONS.box);
   const selFollow = el("button", "ssd-dp-selact");
   const selRead = el("button", "ssd-dp-selact");
   const selIgnore = el("button", "ssd-dp-selact");
@@ -1108,6 +1123,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     // 库内锚点变了：下次渲染重读，本地有更新 / 共同出演按新锚点重算
     endImport();
     state.perfLibIds = null;
+    state.perfLibLocal = new Map();
     ensurePerformerLibrary();
     const parts = [tc("入库 " + ok + " 位", ok + " added")];
     if (exist > 0) parts.push(tc("跳过 " + exist + " 位已在库", exist + " already linked"));
@@ -1384,11 +1400,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       .then((lib) => {
         if (state.host !== host) return;
         state.perfLibIds = lib.ids;
+        state.perfLibLocal = lib.localIds;
         state.perfLibTotal = lib.total;
         state.perfLibEndpoint = endpoint;
         void getViewCache().then((cache) =>
           cache?.write(`ssd3:${host}:perfLib`, host, "perfLib", {
             ids: [...lib.ids],
+            localIds: [...lib.localIds.entries()],
             total: lib.total,
           }),
         );
@@ -1396,6 +1414,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       .catch(() => {
         if (state.host !== host) return;
         state.perfLibIds = new Set();
+        state.perfLibLocal = new Map();
         state.perfLibTotal = 0;
         state.perfLibEndpoint = endpoint;
       })
@@ -1663,6 +1682,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       caps: state.caps,
       // 演员上限只给库内已关联的演员计名额（原版 capByActor 口径）
       libIds: state.perfLibIds,
+      libLocalIds: state.perfLibLocal,
       previewCounted: state.previewCounted,
       overview: state.overview,
       settings: {
@@ -1693,62 +1713,72 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onInitPlugin: initPluginAndReload,
       mirrorInfo,
       onOpen: (item, openOptions) => {
-        // 点开即记已读（关注与否都记；红框口径由各视图单独决定）。
-        // readable:false（总览热门模块）不写已读；预告未计入统计时也不写，
-        // 否则发布后会被当成已读。
-        // 不在这里重绘：会换掉正在点击的卡片、丢掉弹窗关闭后的焦点归还。
-        const endpoint = endpointFor(item.host);
-        const readable =
-          openOptions?.readable !== false &&
-          (state.previewCounted || !sceneIsPreview(item, todayIso()));
-        if (readable) {
-          markRead(endpoint, item.id);
-          rebuildFollow();
-        }
-        let dialog: ReturnType<typeof openSceneDialog> | null = null;
-        // 发现页开启 → 「订阅」（默认只入补档队列；开关「同时保存无文件场景元数据」时先建无文件场景再订阅）
-        // 发现页关闭 → 「入库」保存无文件场景元数据（原流程不变）
-        const subscribeMode = discoverPageEnabled();
-        const importNode = createImportBtn({
-          owned: isOwnedItem(item),
-          variant: subscribeMode ? "subscribe" : "import",
-          onImport: () => {
-            if (subscribeMode) {
-              void startSceneSubscribe(item, importNode);
-              return;
-            }
-            void startSceneImport(item, () => {
-              // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
-              if (!importNode.isConnected) return;
-              importNode.textContent = tc("在库中", "In Library");
-              importNode.disabled = true;
-              importNode.classList.add("is-owned");
-            });
-          },
-        });
-        if (subscribeMode) void markIfSubscribed(item, importNode);
-        const whisperNode = createWhisparrAction(item, endpoint);
-        dialog = openSceneDialog(item, {
-          onPerformer: (performer) => jumpPerformer(performer),
-          addNode: importNode,
-          source: { url: boxSceneUrl(endpoint, item.id), label: boxBrandName(endpoint) },
-          ...(whisperNode === null ? {} : { whisperNode }),
-          actions: {
-            find: (host) => mountFindSection(host, { scene: item, endpoint }),
-            ignore: () => {
-              dialog?.close();
-              ignoreItem(item);
-            },
-          },
-          onClose: () => {
+        const openFor = (current: SceneItem, anchor?: HTMLElement): void => {
+          // 点开即记已读（关注与否都记；红框口径由各视图单独决定）。
+          // readable:false（总览热门模块）不写已读；预告未计入统计时也不写，
+          // 否则发布后会被当成已读。
+          // 不在这里重绘：会换掉正在点击的卡片、丢掉弹窗关闭后的焦点归还。
+          const endpoint = endpointFor(current.host);
+          const readable =
+            openOptions?.readable !== false &&
+            (state.previewCounted || !sceneIsPreview(current, todayIso()));
+          if (readable) {
+            markRead(endpoint, current.id);
             rebuildFollow();
-            render();
-          },
-        });
+          }
+          let dialog: ReturnType<typeof openSceneDialog> | null = null;
+          // 发现页开启 → 「订阅」（默认只入补档队列；开关「同时保存无文件场景元数据」时先建无文件场景再订阅）
+          // 发现页关闭 → 「入库」保存无文件场景元数据（原流程不变）
+          const subscribeMode = discoverPageEnabled();
+          const importNode = createImportBtn({
+            owned: isOwnedItem(current),
+            variant: subscribeMode ? "subscribe" : "import",
+            onImport: () => {
+              if (subscribeMode) {
+                void startSceneSubscribe(current, importNode);
+                return;
+              }
+              void startSceneImport(current, () => {
+                // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
+                if (!importNode.isConnected) return;
+                importNode.textContent = tc("在库中", "In Library");
+                importNode.disabled = true;
+                importNode.classList.add("is-owned");
+              });
+            },
+          });
+          if (subscribeMode) void markIfSubscribed(current, importNode);
+          const whisperNode = createWhisparrAction(current, endpoint);
+          dialog = openSceneDialog(current, {
+            ...(anchor === undefined ? {} : { anchor }),
+            onNavigate: (nextItem, nextAnchor) => {
+              dialog?.close(true);
+              openFor(nextItem, nextAnchor);
+            },
+            onPerformer: (performer) => jumpPerformer(performer),
+            addNode: importNode,
+            source: { url: boxSceneUrl(endpoint, current.id), label: boxBrandName(endpoint) },
+            ...(whisperNode === null ? {} : { whisperNode }),
+            actions: {
+              find: (host) => mountFindSection(host, { scene: current, endpoint }),
+              ignore: () => {
+                dialog?.close();
+                ignoreItem(current);
+              },
+            },
+            onClose: () => {
+              rebuildFollow();
+              render();
+            },
+          });
+        };
+        openFor(item, openOptions?.anchor);
       },
       onPerformer: (item, performerId) => {
         const performer = item.performers.find((entry) => entry.id === performerId);
-        if (performer !== undefined) jumpPerformer(performer);
+        if (performer === undefined) return;
+        const localId = state.perfLibLocal.get(performer.id.toLowerCase());
+        jumpPerformer(localId === undefined ? performer : { ...performer, localId });
       },
       onPage: (page) => {
         state.pageByView[view] = page;
@@ -1891,6 +1921,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (nextHost === state.host) return;
     state.host = nextHost;
     state.perfLibIds = null;
+    state.perfLibLocal = new Map();
     state.perfLibEndpoint = "";
     const source = state.sources.find((item) => item.host === nextHost);
     if (source !== undefined) writePagePrefs({ source: source.endpoint });
@@ -2968,7 +2999,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           return hit === null ? null : { key, ck, hit };
         }),
       ),
-      cache.read<{ ids?: unknown; total?: unknown }>(`ssd3:${hint.host}:perfLib`),
+      cache.read<{ ids?: unknown; localIds?: unknown; total?: unknown }>(
+        `ssd3:${hint.host}:perfLib`,
+      ),
     ]);
     let applied = 0;
     for (const entry of entries) {
@@ -2982,6 +3015,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const libIds = libHit?.value.ids;
     if (Array.isArray(libIds) && libIds.every((id) => typeof id === "string")) {
       state.perfLibIds = new Set(libIds as string[]);
+      const localRaw = libHit?.value.localIds;
+      const localMap = new Map<string, string>();
+      if (Array.isArray(localRaw)) {
+        for (const pair of localRaw) {
+          if (
+            Array.isArray(pair) &&
+            typeof pair[0] === "string" &&
+            typeof pair[1] === "string" &&
+            pair[1] !== ""
+          ) {
+            localMap.set(pair[0].toLowerCase(), pair[1]);
+          }
+        }
+      }
+      state.perfLibLocal = localMap;
       state.perfLibTotal =
         typeof libHit?.value.total === "number" && Number.isFinite(libHit.value.total)
           ? libHit.value.total
@@ -3314,6 +3362,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   // ── 渲染 ────────────────────────────────────────────────────────────────
   function renderContent(): void {
+    // 重绘会换掉卡片节点：先收掉挂在 body 上的徽章浮窗，避免遗留成孤儿。
+    for (const pop of document.querySelectorAll(".popover.hover-popover-content")) pop.remove();
     clear(content);
     if (state.drill !== null) {
       content.appendChild(renderDrill(state.drill));
@@ -4234,6 +4284,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         : tc("全选本页", "Select this page");
     selAll.title = selectAllLabel;
     selAll.setAttribute("aria-label", selectAllLabel);
+    selAll.innerHTML = allOn ? ICONS.boxOn : ICONS.box;
     const offList = Math.max(0, count - onList);
     const sceneN = selectedScenes.size;
     const perfN = selectedPerfs.size;
@@ -4251,6 +4302,37 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           : "· " + tc("本页 " + pageKeys.size + " 项", pageKeys.size + " on page");
     selCount.replaceChildren(...(isZh() ? [label, strong, mix] : [strong, label, mix]));
     toolbar.refit();
+  }
+
+  /** 原版 discover.js selProfile()：不同 tab 给不同的多选动作 */
+  function selectionProfile(): {
+    follow: boolean;
+    read: boolean;
+    importKind: "scene" | "performer" | null;
+  } {
+    if (state.drill !== null) return { follow: false, read: true, importKind: "scene" };
+    switch (state.view) {
+      case "overview":
+        return { follow: true, read: false, importKind: "scene" };
+      case "follow":
+        return { follow: false, read: true, importKind: "scene" };
+      case "latest":
+        return {
+          follow: false,
+          read: state.latestTab === "preview" ? state.previewCounted : true,
+          importKind: "scene",
+        };
+      case "trending":
+        return { follow: false, read: false, importKind: "scene" };
+      case "performers":
+        return state.perfSrc === "local"
+          ? { follow: true, read: false, importKind: null }
+          : { follow: false, read: false, importKind: "performer" };
+      case "studios":
+        return { follow: false, read: true, importKind: "scene" };
+      default:
+        return { follow: false, read: false, importKind: null };
+    }
   }
 
   function renderChrome(): void {
@@ -4289,30 +4371,34 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const sceneSubscribe = state.view !== "performers" && discoverPageEnabled();
       selImport.textContent = sceneSubscribe ? tc("订阅", "Subscribe") : tc("入库", "Add");
       selIgnore.textContent = tc("忽略", "Ignore");
-      // 演员动作按子源分流：本地有更新只关注；共同出演 / 热门榜只入库
-      const perfView = state.view === "performers";
-      const localTab = state.perfSrc === "local";
+      const profile = selectionProfile();
       const sceneCount = selectedScenes.size;
       const perfCount = selectedPerfs.size;
       const bfView = state.view === "backfill";
-      // 关注：演员视图按子源分流；场景视图保留（第二十二轮需求）
-      selFollow.hidden = bfView || (perfView && !localTab);
-      // 入库：演员视图只在共同出演 / 热门榜给；场景视图一律给（原版同口径，批量入库场景）
-      selImport.hidden = bfView || (perfView && localTab);
-      // 场景批量已读：总览是模块拼盘，不给「已读」入口（原版同口径）
-      selRead.hidden = bfView || perfView || state.view === "overview";
+      const hideFollow = bfView || !profile.follow;
+      const hideRead = bfView || !profile.read;
+      const hideImport = bfView || profile.importKind === null;
+      selFollow.hidden = hideFollow;
+      selFollow.setAttribute("aria-hidden", hideFollow ? "true" : "false");
+      selImport.hidden = hideImport;
+      selImport.setAttribute("aria-hidden", hideImport ? "true" : "false");
+      selRead.hidden = hideRead;
+      selRead.setAttribute("aria-hidden", hideRead ? "true" : "false");
       selIgnore.hidden = bfView || sceneCount + perfCount === 0;
-      selFollow.disabled = importBusy || (perfView ? perfCount === 0 : sceneCount === 0);
-      selImport.disabled = importBusy || (perfView ? perfCount === 0 : sceneCount === 0);
+      selFollow.disabled =
+        importBusy || (profile.importKind === null ? perfCount === 0 : sceneCount === 0);
+      selImport.disabled =
+        importBusy || (profile.importKind === "performer" ? perfCount === 0 : sceneCount === 0);
       selRead.disabled = importBusy || sceneCount === 0;
       selIgnore.disabled = importBusy || sceneCount + perfCount === 0;
       selFollow.title = tc("关注选中的演员", "Follow the selected performers");
       selRead.title = tc("标记选中的场景为已读", "Mark the selected scenes as read");
-      selImport.title = perfView
-        ? tc("把选中的演员加入库", "Add the selected performers to the library")
-        : sceneSubscribe
-          ? tc("把选中的场景加入补档订阅", "Subscribe the selected scenes to Backfill")
-          : tc("把选中的场景加入库", "Add the selected scenes to the library");
+      selImport.title =
+        profile.importKind === "performer"
+          ? tc("把选中的演员加入库", "Add the selected performers to the library")
+          : sceneSubscribe
+            ? tc("把选中的场景加入补档订阅", "Subscribe the selected scenes to Backfill")
+            : tc("把选中的场景加入库", "Add the selected scenes to the library");
       selIgnore.title = tc("忽略选中的场景 / 演员", "Ignore the selected scenes / performers");
       selBfWrap.hidden = !bfView;
       if (bfView) {
@@ -4346,8 +4432,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
     } else {
       selFollow.hidden = true;
+      selFollow.setAttribute("aria-hidden", "true");
       selRead.hidden = true;
+      selRead.setAttribute("aria-hidden", "true");
       selImport.hidden = true;
+      selImport.setAttribute("aria-hidden", "true");
       selIgnore.hidden = true;
       selBfWrap.hidden = true;
       selBfWrap.replaceChildren();
@@ -4572,6 +4661,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.performers = null;
         state.studios = null;
         state.perfLibIds = null;
+        state.perfLibLocal = new Map();
         state.perfLibTotal = null;
         state.perfLibEndpoint = "";
         state.errors = {};

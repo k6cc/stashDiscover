@@ -681,11 +681,17 @@
   width: min(300px, calc(100vw - 24px));
   max-height: min(78vh, 690px);
   padding: 8px;
+  overflow: hidden;
   color: var(--ssd-tx);
   background: var(--ssd-panel2);
   border: 0.667px solid var(--ssd-ui3);
   border-radius: 9px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.ssd-tagf-panel.is-above {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .ssd-tagf-panel[hidden] {
@@ -768,7 +774,7 @@
   flex-direction: column;
   gap: 1px;
   overflow-y: auto;
-  min-height: 60px;
+  min-height: 0;
   max-height: 320px;
   padding: 6px 0 0;
 }

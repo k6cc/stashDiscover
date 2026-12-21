@@ -427,5 +427,5 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
         error.textContent = tc("入库失败：", "Import failed: ") + message;
       });
   });
-  return { element: panel, body, close };
+  return { element: panel, body, overlay, close };
 }

@@ -2340,9 +2340,9 @@
   right: 10px;
   width: 26px;
   height: 26px;
-  color: var(--bf-tx2);
+  color: var(--bf-hi);
   background: var(--bf-sink);
-  border: 1px solid var(--bf-line);
+  border: 1px solid color-mix(in srgb, var(--bf-hi) 38%, transparent);
   border-radius: 7px;
   box-shadow: none;
 }
@@ -2350,12 +2350,13 @@
 .ssd-modal.ssd-bf-dialog > .ssd-modal-close:hover {
   color: var(--bf-hi);
   background: var(--bf-hover);
-  border-color: var(--bf-line);
+  border-color: color-mix(in srgb, var(--bf-hi) 55%, transparent);
 }
 
 .ssd-modal.ssd-bf-dialog > .ssd-modal-close svg {
   width: 14px;
   height: 14px;
+  stroke-width: 2.1px;
   filter: none;
 }
 
