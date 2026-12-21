@@ -56,6 +56,8 @@ export interface PerformerItem {
   image: string;
   /** 源站榜单位次（1 起，取数时按返回顺序记）：补位后角标仍用它，不重编号 */
   rank?: number;
+  /** 共同出演弹窗统计行：与谁共演（first 等 coWith.length 位演员） */
+  coWith?: readonly { name: string }[];
 }
 
 export interface PerformerDataset {

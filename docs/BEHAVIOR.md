@@ -880,3 +880,15 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - **热门**：子 tab 累计热度英文改为 `Popular`；时间范围英文对齐 `Past week / Past month / Past year / All time / Since a date…`；选择「自某日起…」后下拉收起为左侧 ▾ 按钮 + 同高日期输入 + 原生日历下拉，手动改日期生效。
 - **补档记录**：「今天 / 昨天 / 近 7 天」分组头按语言显示 `Today / Yesterday / Last 7 days`（域层分组键不变）。
 - **演员 / 工作室详情「发现」tab**：工具栏及控件补挂 Stash 原生类名（`.filtered-list-toolbar.btn-toolbar`、`.clearable-input-group.search-term-input`、`.form-control`、`.btn.btn-secondary`、`.btn-group`、`.page-size-selector`、`.sort-by-select`、`.zoom-slider-container`），样式读取 Bootstrap/Stash 主题变量以适配第三方主题；「全部源」下拉移到刷新按钮左侧并与工具栏控件统一 34px 高度；查询 / 提示状态用带图标 `.ssd-panel-state.card` 状态框；标签筛选浮窗加 `ssd-tagf-native` 与原生按钮 / card / 表单类名并随主题着色；标签 / 演员浮窗、封面徽章、详情弹窗与发现页复用同一套共享组件，详情弹窗接入忽略 / 找资源 / 入库动作。
+
+### 22.11 第 119 轮 UI 复刻与交互修补
+
+- **演员浮窗**：`.popover.hover-popover-content` 改为横排 flex-wrap 网格；本地演员头在上、名在下排前，本地与远程名字徽章统一 76px 同宽、单行省略；本地有更新演员卡直接读 `/performer/<localId>/image`，不查源站头像。
+- **卡片时长**：`.overlay-duration` 强制普通数字特性与正常字距，避免主题 `tabular-nums` 挤扁冒号。
+- **列表**：多选切换时保存并恢复 `window.scrollY`，不再跳顶；复选框 `z-index:2`，字段栏 `relative; z-index:50`、菜单 `60`、表头 `3`，滚动时不透传盖住「字段」；字段开关改原生窗格 SVG 图标。
+- **演员弹窗**：共演 / 热门演员弹窗移除「关注」；头像区恢复卡片底色、描边与圆角，翻页箭头贴头像左右；共演统计按「与 A/B 等 N 位演员 · 共演 M 部」，热门按「热门榜 #N · M 部作品」；加载态改原版三点动画 +「加载中…」；共演场景仍全列。
+- **总览全选**：总览行数裁剪在下一帧 rAF 执行，`render()` / 总览局部刷新之后补一次 rAF `renderSelCount()`；`selectAll` 非空时显式 `on=true`，全选后按钮带色带勾且可一键取消。
+- **场景详情**：本地演员名字前的主题色细描边删除，改为左上角边框叠加半透明主题色小号关联图标（`pointer-events:none`）；「找资源」去掉外层整段滚底，只保留 `find-dialog` 的状态 / 结果最小滚动。
+- **热门时间范围**：`src/ui/components/date-range.ts` 移植 V2 `drMount`：非 since 用自绘范围菜单；since 为 `[▾][文本日期框][日历按钮]` 三格连体（自动补 `-`、700ms/失焦/回车生效），自绘 react-datepicker 结构月历（月 / 年下拉、前后月、周末 / 今日 / 选中 / 禁用、选中✓、弹层限高翻上），焦点描边统一主题色。
+- **点击热区**：发现页场景卡本体默认箭头；非多选仅封面 / 标题手型，简介 `cursor:text`；多选态整卡手型。列表行仅多选态手型。
+- **说明**：本节覆盖 22.10 中列表复选框 `z-index:10`、本地演员内描边、原生日期控件相关旧口径；发现页 / 演员工作室详情「发现」tab 本轮未动，另开任务按假数据截图逐项复刻。

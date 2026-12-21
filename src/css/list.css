@@ -65,7 +65,7 @@
   position: absolute;
   top: 50%;
   left: 4px;
-  z-index: 10;
+  z-index: 2;
   display: none;
   align-items: center;
   justify-content: center;
@@ -92,9 +92,16 @@
 
 /* 列表字段开关（左上角）：持久化列显示，不改排序/分页 */
 .ssd-list-cols-bar {
+  position: relative;
+  z-index: 50;
   display: flex;
   align-items: center;
   margin: 0 0 8px;
+}
+
+.ssd-dp-rows.is-list thead {
+  position: relative;
+  z-index: 3;
 }
 
 .ssd-list-cols {
@@ -112,18 +119,38 @@
   display: none;
 }
 
+.ssd-list-cols-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
 .ssd-list-cols-btn::after {
-  content: "▾";
-  margin-left: 5px;
-  font-size: 10px;
-  opacity: 0.8;
+  display: none;
+}
+
+.ssd-list-cols-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.ssd-list-cols-ico svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .ssd-list-cols-menu {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  z-index: 30;
+  z-index: 60;
   display: flex;
   flex-direction: column;
   gap: 2px;

@@ -518,6 +518,7 @@
 
 /* 演员竖版头像（原版 108×162，窄屏 72×108） */
 .ssd-dp-pfav {
+  position: relative;
   flex: none;
   width: 108px;
   height: 162px;
@@ -1228,6 +1229,39 @@
   color: var(--ssd-muted);
 }
 
+.ssd-dp-loading-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.ssd-dp-loading-dots i {
+  width: 6px;
+  height: 6px;
+  background: var(--ssd-muted);
+  border-radius: 50%;
+  animation: ssd-dp-pulse 1.2s ease-in-out infinite;
+}
+
+.ssd-dp-loading-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ssd-dp-loading-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes ssd-dp-pulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
 /* ─── 演员详情弹窗（原版 .ssd-dp-modal：共演 / 热门榜 / 总览发现演员） ──────
    760 宽、86vh 上限，头与钻取页共用 pfhead，只去掉卡片底与描边；
    动作行沿用 pfactions，场景区标题 13/700。 */
@@ -1306,9 +1340,6 @@
 .ssd-dp-modal-head {
   padding: 16px 36px 16px 16px;
   margin-bottom: 12px;
-  background: none;
-  border: 0;
-  border-radius: 0;
 }
 
 .ssd-dp-modal-scenes .ssd-dp-pfsect {
@@ -1320,4 +1351,458 @@
 
 .ssd-dp-modal-scenes .ssd-card-grid {
   gap: 10px;
+}
+
+/* ─── 第 119 轮：累计热度 · 发行时间范围（复刻 V2 .ssd-range-dp）──────────── */
+.ssd-range {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.ssd-range-dp {
+  gap: 8px;
+}
+
+.ssd-range .ssd-range-sel.is-hidden {
+  display: none;
+}
+
+.ssd-range-dp .ssd-range-sel,
+.ssd-range-dp .ssd-range-date {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 28px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  color: var(--ssd-tx);
+  cursor: pointer;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-line2);
+  border-radius: 7px;
+}
+
+.ssd-range-dp .ssd-range-date {
+  color-scheme: var(--ssd-scheme, dark);
+}
+
+.ssd-range-dp .ssd-range-sel:focus,
+.ssd-range-dp .ssd-range-date:focus {
+  border-color: var(--ssd-acc);
+  outline: 1px solid var(--ssd-acc);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+.ssd-range .ssd-range-since {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+.ssd-range-dp .ssd-range-since > * {
+  position: relative;
+  margin-left: -1px;
+  border-radius: 0;
+}
+
+.ssd-range-dp .ssd-range-since > :first-child {
+  margin-left: 0;
+  border-radius: 7px 0 0 7px;
+}
+
+.ssd-range-dp .ssd-range-since > :last-child {
+  border-radius: 0 7px 7px 0;
+}
+
+.ssd-range-dp .ssd-range-since > :focus,
+.ssd-range-dp .ssd-range-since > :focus-visible {
+  z-index: 2;
+}
+
+.ssd-range-dp .ssd-range-open,
+.ssd-range-dp .ssd-range-cal {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  line-height: 1;
+  color: var(--ssd-tx);
+  cursor: pointer;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-line2);
+  border-radius: 7px;
+}
+
+.ssd-range-dp .ssd-range-open:hover,
+.ssd-range-dp .ssd-range-cal:hover {
+  color: var(--ssd-hi);
+  border-color: var(--ssd-edge);
+}
+
+.ssd-range-dp .ssd-range-since > .ssd-range-date {
+  width: 90px;
+  height: 28px;
+  padding: 0 4px;
+  line-height: 26px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--ssd-ui);
+  border-color: var(--ssd-line2);
+}
+
+.ssd-range-dp .ssd-range-cal.on,
+.ssd-range-dp .ssd-range-open.on {
+  color: var(--ssd-hi);
+  background: var(--ssd-ui);
+  border-color: var(--ssd-edge);
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 45%);
+}
+
+.ssd-range .ssd-range-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ssd-range-dp .ssd-range-open svg {
+  width: 7.5px;
+  height: 12px;
+}
+
+.ssd-range-dp .ssd-range-cal svg {
+  width: 17px;
+  height: 13px;
+}
+
+.ssd-range-dp .ssd-range-sel {
+  padding-right: 24px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='1.25 3.0 2.5 4.0' fill='%23f5f8fa'><polygon points='1.41 4.67 2.48 3.18 3.54 4.67'/><polygon points='3.54 5.33 2.48 6.82 1.41 5.33'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 7.5px 12px;
+  appearance: none;
+}
+
+.ssd-range-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 140px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ssd-tx);
+  background: var(--ssd-ui2);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.ssd-range-menu.is-above {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.ssd-range-item {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+}
+
+.ssd-range-item:hover {
+  background: var(--ssd-ui3);
+}
+
+.ssd-range-item.on {
+  color: var(--ssd-acc);
+}
+
+/* 自绘月历：DOM 结构/类名全部沿用 Stash 原生 react-datepicker */
+.ssd-range-cal-pop.react-datepicker {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1050;
+  display: block;
+  width: max-content;
+  min-width: 212px;
+  max-width: calc(100vw - 16px);
+  overflow: visible;
+  font-size: 0.8rem;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 32%);
+}
+
+.ssd-range-cal-pop.react-datepicker.is-above {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.ssd-range-cal-pop.react-datepicker.is-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ssd-range-cal-sel {
+  cursor: pointer;
+}
+
+.ssd-range-cal-sel:hover {
+  background: var(--ssd-ui2);
+}
+
+.ssd-range-cal-sel[aria-expanded="true"] {
+  background: var(--ssd-ui3);
+}
+
+.ssd-range-cal-sel:focus-visible {
+  outline: 1px solid var(--ssd-acc);
+  outline-offset: 1px;
+}
+
+.ssd-range-cal-menu {
+  position: absolute;
+  z-index: 1060;
+  min-width: 105px;
+  max-height: 288px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 32%);
+}
+
+.ssd-range-cal-opt {
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.ssd-range-cal-opt.on {
+  font-weight: 700;
+}
+
+.ssd-range-cal-day.react-datepicker__day--outside-month {
+  cursor: default;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation-icon::before {
+  position: absolute;
+  top: 6px;
+  display: block;
+  width: 9px;
+  height: 9px;
+  content: "";
+  border-color: #ccc;
+  border-style: solid;
+  border-width: 3px 3px 0 0;
+}
+
+.ssd-range-cal-pop .react-datepicker__header {
+  position: relative;
+  padding: 8px 0;
+  text-align: center;
+  background-color: #f0f0f0;
+  border-bottom: 1px solid var(--bs-border-color, #30404d);
+  border-top-left-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__header:not(.react-datepicker__header--has-time-select) {
+  border-top-right-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__month-dropdown-container--scroll,
+.ssd-range-cal-pop .react-datepicker__year-dropdown-container--scroll {
+  display: inline-block;
+  margin: 0 15px;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation {
+  position: absolute;
+  top: 2px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  overflow: hidden;
+  text-align: center;
+  text-indent: -999em;
+  cursor: pointer;
+  background: none;
+  border: none;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation--previous {
+  left: 2px;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation--next {
+  right: 2px;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation:hover *::before {
+  border-color: #a6a6a6;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation-icon {
+  position: relative;
+  top: -1px;
+  width: 0;
+  font-size: 20px;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation-icon--next {
+  left: -2px;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation-icon--next::before {
+  left: -7px;
+  transform: rotate(45deg);
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation-icon--previous {
+  right: -2px;
+}
+
+.ssd-range-cal-pop .react-datepicker__navigation-icon--previous::before {
+  right: -7px;
+  transform: rotate(225deg);
+}
+
+.ssd-range-cal-pop .react-datepicker__month {
+  margin: 0.4rem;
+  text-align: center;
+}
+
+.ssd-range-cal-pop .react-datepicker__day-names {
+  margin-bottom: -8px;
+  white-space: nowrap;
+}
+
+.ssd-range-cal-pop .react-datepicker__week {
+  white-space: nowrap;
+}
+
+.ssd-range-cal-pop .react-datepicker__day-name,
+.ssd-range-cal-pop .react-datepicker__day {
+  display: inline-block;
+  width: 1.7rem;
+  margin: 0.166rem;
+  line-height: 1.7rem;
+  color: #000;
+  text-align: center;
+}
+
+.ssd-range-cal-pop .react-datepicker__day {
+  cursor: pointer;
+}
+
+.ssd-range-cal-pop .react-datepicker__day:hover {
+  background-color: #f0f0f0;
+  border-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__day--today {
+  font-weight: 700;
+}
+
+.ssd-range-cal-pop .react-datepicker__day--disabled {
+  color: #ccc;
+  cursor: default;
+}
+
+.ssd-range-cal-pop .react-datepicker__day--disabled:hover {
+  background-color: transparent;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-read-view,
+.ssd-range-cal-pop .react-datepicker__month-read-view {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-read-view:hover,
+.ssd-range-cal-pop .react-datepicker__month-read-view:hover {
+  cursor: pointer;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-dropdown,
+.ssd-range-cal-pop .react-datepicker__month-dropdown {
+  position: absolute;
+  top: 30px;
+  left: 25%;
+  z-index: 1;
+  width: 50%;
+  text-align: center;
+  background-color: #f0f0f0;
+  border: 1px solid var(--bs-border-color, #30404d);
+  border-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-dropdown:hover,
+.ssd-range-cal-pop .react-datepicker__month-dropdown:hover {
+  cursor: pointer;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-option,
+.ssd-range-cal-pop .react-datepicker__month-option {
+  display: block;
+  width: 100%;
+  margin-right: auto;
+  margin-left: auto;
+  line-height: 20px;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-option:first-of-type,
+.ssd-range-cal-pop .react-datepicker__month-option:first-of-type {
+  border-top-left-radius: 0.3rem;
+  border-top-right-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-option:last-of-type,
+.ssd-range-cal-pop .react-datepicker__month-option:last-of-type {
+  user-select: none;
+  border-bottom-right-radius: 0.3rem;
+  border-bottom-left-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-option:hover,
+.ssd-range-cal-pop .react-datepicker__month-option:hover {
+  background-color: #ccc;
+}
+
+.ssd-range-cal-pop .react-datepicker__year-option--selected,
+.ssd-range-cal-pop .react-datepicker__month-option--selected {
+  position: absolute;
+  left: 15px;
+}
+
+.ssd-range-cal-pop .react-datepicker__day--selected {
+  color: #fff;
+  background-color: #216ba5;
+  border-radius: 0.3rem;
+}
+
+.ssd-range-cal-pop .react-datepicker__day--selected:hover {
+  background-color: #1d5d90;
 }

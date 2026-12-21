@@ -264,6 +264,11 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
           options.onPerformer?.(performer, pill);
         });
       }
+      if (local) {
+        const linkIcon = el("span", "ssd-pill-link");
+        linkIcon.innerHTML = ICONS.link;
+        pill.appendChild(linkIcon);
+      }
       const name = el("span", "ssd-pill-text");
       name.textContent = performer.name || performer.id;
       pill.appendChild(name);
@@ -350,7 +355,6 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     actions.find === undefined
       ? undefined
       : () => {
-          const body = searchSection.closest<HTMLElement>(".ssd-modal-body");
           let busy = false;
           if (findNode !== null) {
             findNode.disabled = true;
@@ -366,19 +370,8 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
             findNode.disabled = false;
             findNode.removeAttribute("aria-busy");
           }
-          // 滚动容器是 .ssd-modal-body（外层 fixed 的 scrollIntoView 会滚整页）
-          if (body !== null) {
-            const sb = searchSection.getBoundingClientRect();
-            const bb = body.getBoundingClientRect();
-            if (sb.bottom > bb.bottom) {
-              body.scrollTo({
-                top: body.scrollTop + sb.bottom - bb.bottom + 12,
-                behavior: "smooth",
-              });
-            } else if (sb.top < bb.top) {
-              body.scrollTo({ top: body.scrollTop - (bb.top - sb.top) - 12, behavior: "smooth" });
-            }
-          }
+          // 滚动交给 find-dialog 自己的原版逻辑：只在 loading 行落到视口外时滚最小一段，
+          // 结果回来再把结果抬头对齐顶部；这里不再把整个搜索区底边推到底部。
         },
     { icon: SEARCH_ICON },
   );

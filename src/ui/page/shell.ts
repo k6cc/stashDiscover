@@ -551,7 +551,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const data: ViewData = options.data ?? createViewData();
   const watchdog = createWatchdog();
   const picker: SelectionStore = createSelection();
-  picker.subscribe(() => render());
+  picker.subscribe(() => {
+    // 多选切换会全量重绘内容区：记住窗口滚动位置，重绘后原位恢复，列表选中不再跳回顶部
+    const keepY = window.scrollY;
+    render();
+    if (window.scrollY !== keepY) window.scrollTo({ top: keepY, behavior: "auto" });
+  });
   /** 选中演员的完整信息（键 → 演员）：批量关注 / 入库要用名字和头像 */
   const selectedPerfs = new Map<string, PerformerItem>();
   /** 选中场景的完整信息（键 → 场景）：批量忽略 / 已读要用快照与源编号 */
@@ -1064,7 +1069,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function pagePerformerItems(): PerformerItem[] {
     const items: PerformerItem[] = [];
     for (const card of document.querySelectorAll<HTMLElement>(
-      ".ssd-perf-grid .ssd-dp-mini[data-perf-id]",
+      ".ssd-dp-content .ssd-perf-grid .ssd-dp-mini[data-perf-id]",
     )) {
       const id = card.dataset.perfId ?? "";
       if (id === "") continue;
@@ -3043,7 +3048,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     renderChrome();
     renderHeaderAndToolbar();
     if (state.view === "overview" && state.drill === null && refreshOverviewModules([key])) {
-      if (picker.isOn()) renderSelCount();
+      if (picker.isOn()) {
+        renderSelCount();
+        requestAnimationFrame(() => {
+          if (picker.isOn()) renderSelCount();
+        });
+      }
       return;
     }
     renderContent();
@@ -3934,9 +3944,35 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     fillGenderLine(genderLine, performer.gender, "");
     const fromSource = items === null;
     const statText = (list: readonly SceneItem[] | null): string => {
+      // 共演：与 A/B 等 N 位演员 · 共演 M 部（M 优先用分组总数，场景列表只是当前展示的全部）
+      const coWith = performer.coWith ?? [];
+      if (coWith.length > 0) {
+        const count = performer.sceneCount > 0 ? performer.sceneCount : (list?.length ?? 0);
+        const names = coWith
+          .slice(0, 2)
+          .map((entry) => entry.name)
+          .filter((name) => name !== "")
+          .join("/");
+        if (names === "") return count > 0 ? tc("共演 " + count + " 部", count + " scenes") : "";
+        if (coWith.length > 2) {
+          return tc(
+            "与 " + names + " 等 " + coWith.length + " 位演员 · 共演 " + count + " 部",
+            "with " + names + " and " + (coWith.length - 2) + " more actors · " + count + " scenes",
+          );
+        }
+        return tc(
+          "与 " + names + " 共演 " + count + " 部",
+          "with " + names + " · " + count + " scenes",
+        );
+      }
       if (fromSource) {
         const count = performer.sceneCount > 0 ? performer.sceneCount : (list?.length ?? 0);
-        return count > 0 ? tc(count + " 部作品", count + " scenes") : "";
+        return count > 0
+          ? tc(
+              "热门榜 #" + (performer.rank ?? "?") + " · " + count + " 部作品",
+              "Trending #" + (performer.rank ?? "?") + " · " + count + " scenes",
+            )
+          : "";
       }
       const count = list?.length ?? 0;
       return count > 0 ? tc("共演 " + count + " 场", count + " co-starred") : "";
@@ -4010,29 +4046,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       })
       .catch(() => {});
 
-    const followed = state.follow?.store.performers[performer.id] !== undefined;
-    const heartBtn = el("button", "ssd-dp-btn" + (followed ? " loved" : ""));
-    heartBtn.type = "button";
-    heartBtn.innerHTML = heartLabel(followed);
-    heartBtn.addEventListener("click", () => {
-      if (heartBtn.disabled) return;
-      heartBtn.disabled = true;
-      void setFollowFor({
-        stashId: performer.id,
-        endpoint,
-        name: performer.name,
-        image: performer.image === "" ? null : performer.image,
-        localId: null,
-      }).then(() => {
-        if (!heartBtn.isConnected) return;
-        const on = state.follow?.store.performers[performer.id] !== undefined;
-        heartBtn.disabled = false;
-        heartBtn.className = "ssd-dp-btn" + (on ? " loved" : "");
-        heartBtn.innerHTML = heartLabel(on);
-      });
-    });
-    acts.appendChild(heartBtn);
-
+    // 外部演员弹窗不提供「关注」（原版只有本地演员钻取页能关注）
     const boxBtn = el("a", "ssd-dp-btn");
     boxBtn.href = boxPerformerUrl(endpoint, performer.id);
     boxBtn.target = "_blank";
@@ -4079,7 +4093,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (items !== null) {
       fillScenes(items);
     } else {
-      holder.appendChild(loadingBox());
+      holder.appendChild(loadingBox(tc("加载中…", "Loading…")));
       void data
         .performerScenes(state.host, performer.id, genderOptions())
         .then((list) => {
@@ -4365,7 +4379,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function pageSelectItems(): SceneItem[] {
     const out: SceneItem[] = [];
     for (const node of document.querySelectorAll<ItemNode>(
-      ".ssd-dp-page .scene-card, .ssd-dp-page .ssd-dp-row",
+      ".ssd-dp-content .scene-card, .ssd-dp-content .ssd-dp-row",
     )) {
       if (node.__ssdItem !== undefined) out.push(node.__ssdItem);
     }
@@ -4383,11 +4397,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     if (state.view === "performers" || state.view === "overview") {
       const endpoint = currentEndpoint();
-      for (const node of document.querySelectorAll<HTMLElement>(
-        ".ssd-perf-grid .ssd-dp-mini[data-perf-id]",
-      )) {
-        const id = node.dataset.perfId ?? "";
-        if (id !== "") keys.add(performerKey(endpoint, id));
+      // 与「全选本页」共用同一个回读函数，保证键集完全一致（否则全选按钮永远算不出 allOn）
+      for (const item of pagePerformerItems()) {
+        if (item.id !== "") keys.add(performerKey(endpoint, item.id));
       }
     }
     return keys;
@@ -4628,6 +4640,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     renderContent();
     // 计数依赖本页实际渲染出的卡（本页 N 项），必须在 renderContent 之后算
     if (picker.isOn()) renderSelCount();
+    // 总览的行数裁剪在下一帧才真正移除多余卡片；裁剪后再算一次本页键集，
+    // 否则全选后会把尚未移除的卡片算进「本页 N 项」，全选按钮永远算不出 allOn。
+    if (picker.isOn() && state.view === "overview" && state.drill === null) {
+      requestAnimationFrame(() => {
+        if (picker.isOn() && state.view === "overview" && state.drill === null) renderSelCount();
+      });
+    }
   }
 
   // ── 刷新（镜像 + 当前视图的源站数据集）──────────────────────────────────

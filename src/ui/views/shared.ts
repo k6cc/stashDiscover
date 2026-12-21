@@ -209,7 +209,11 @@ export function sceneRows(
   colDetails.className = "ssd-list-cols";
   const colSummary = document.createElement("summary");
   colSummary.className = "ssd-dp-btn ghost sm ssd-list-cols-btn";
-  colSummary.textContent = tc("字段", "Columns");
+  colSummary.title = tc("字段", "Columns");
+  colSummary.setAttribute("aria-label", tc("字段", "Columns"));
+  const colIcon = el("span", "ssd-list-cols-ico");
+  colIcon.innerHTML = ICONS.columns;
+  colSummary.appendChild(colIcon);
   const colMenu = el("div", "ssd-list-cols-menu");
   for (const [name, zh, en] of LIST_COLUMNS) {
     const row = el("label", "ssd-list-cols-item");
@@ -460,7 +464,11 @@ export function stateBox(text: string): HTMLElement {
 
 export function loadingBox(text = tc("正在取数…", "Loading…")): HTMLElement {
   const box = el("div", "ssd-dp-state is-loading");
-  box.textContent = text;
+  const dots = el("span", "ssd-dp-loading-dots");
+  dots.append(el("i"), el("i"), el("i"));
+  const label = el("div");
+  label.textContent = text;
+  box.append(dots, label);
   return box;
 }
 

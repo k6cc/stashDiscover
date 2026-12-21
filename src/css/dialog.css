@@ -410,9 +410,33 @@
   border-color: transparent;
 }
 
-/* 本地演员：名字徽章加一圈极细主题色描边 */
+/* 本地演员：名字右上方不描边，左上角叠一枚半透明主题色小关联图标 */
+.ssd-pill-performer {
+  position: relative;
+}
+
 .ssd-pill-performer.is-local {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ssd-accent) 85%, #fff);
+  box-shadow: none;
+}
+
+.ssd-pill-link {
+  position: absolute;
+  top: -6px;
+  left: -5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  color: color-mix(in srgb, var(--ssd-accent) 68%, transparent);
+  pointer-events: none;
+}
+
+.ssd-pill-link svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke-width: 2.6;
 }
 
 button.ssd-pill-performer {

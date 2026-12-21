@@ -1,5 +1,6 @@
 /** 热门：近期热门（原榜顺序 + 名次）/ 累计热度（默认近一个月，可切范围） */
 import { tc } from "../../core/i18n";
+import { mountDateRangePicker } from "../components/date-range";
 import { el } from "../dom";
 import { relTime } from "../page/status";
 import type { ViewContext } from "./context";
@@ -14,12 +15,6 @@ const RANGES = [
 
 /** 第五项不是天数：选它出日期框（原版同款） */
 const SINCE_KEY = "since";
-
-/** 原版自选日期模式里替换下拉的展开箭头（双三角，几何同 select 原生箭头） */
-const RANGE_CARET =
-  '<svg viewBox="1.25 3.0 2.5 4.0" fill="currentColor" aria-hidden="true">' +
-  '<polygon points="1.41 4.67 2.48 3.18 3.54 4.67"/>' +
-  '<polygon points="3.54 5.33 2.48 6.82 1.41 5.33"/></svg>';
 
 export function renderTrendingView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-trending");
@@ -79,75 +74,20 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
   return wrap;
 }
 
-/** 时间范围：4 个相对窗口 + 「自某日起…」（选后者时下拉换成 [▾][日期输入+日历]） */
+/** 时间范围：4 个相对窗口 + 「自某日起…」（复刻原版 [▾][日期框][日历] 与自绘月历） */
 function rangeSelect(ctx: ViewContext): { node: HTMLElement } {
-  const wrap = el("span", "ssd-dp-range-wrap");
-  const select = document.createElement("select");
-  select.className = "ssd-dp-rangesel";
-  select.setAttribute("aria-label", tc("累计热度的时间范围", "Window for all-time popularity"));
-  select.title = tc(
-    "发行时间（热度仍按全时段的匹配人数排）",
-    "Released (popularity counts all-time)",
-  );
-  for (const range of RANGES) {
-    const option = document.createElement("option");
-    option.value = range.key;
-    option.textContent = tc(range.zh, range.en);
-    option.selected = ctx.popSince === "" && range.days === ctx.popRange;
-    select.appendChild(option);
-  }
-  const since = document.createElement("option");
-  since.value = SINCE_KEY;
-  since.textContent = tc("自某日起…", "Since a date…");
-  since.selected = ctx.popSince !== "";
-  select.appendChild(since);
-
-  const date = document.createElement("input");
-  date.type = "date";
-  date.className = "ssd-dp-rangedate";
-  date.min = "1900-01-01";
-  date.value = ctx.popSince;
-  date.hidden = true;
-  date.setAttribute("aria-label", tc("发行起始日", "Released since"));
-  date.addEventListener("change", () => {
-    if (date.value !== "" && date.value !== ctx.popSince) ctx.onPopSince(date.value);
+  const node = mountDateRangePicker({
+    range: ctx.popSince !== "" ? SINCE_KEY : String(ctx.popRange),
+    since: ctx.popSince,
+    options: RANGES,
+    onPick: (key, since) => {
+      if (key === SINCE_KEY) {
+        if (since !== "" && since !== ctx.popSince) ctx.onPopSince(since);
+        return;
+      }
+      const range = RANGES.find((item) => item.key === key);
+      if (range !== undefined) ctx.onPopRange(range.days);
+    },
   });
-
-  select.addEventListener("change", () => {
-    if (select.value === SINCE_KEY) {
-      // 切到「自某日起…」预填当前窗口的起点：窗口没变，卡片就该原样留着
-      const fallback =
-        (date.value !== "" ? date.value : cutoffDate(ctx.popRange)) || cutoffDate(30);
-      if (fallback !== "") ctx.onPopSince(fallback);
-      return;
-    }
-    const range = RANGES.find((item) => item.key === select.value);
-    if (range !== undefined) ctx.onPopRange(range.days);
-  });
-
-  if (ctx.popSince === "") {
-    wrap.append(select, date);
-  } else {
-    // 原版：选「自某日起…」后原生下拉收起，展开箭头挪到日期框左侧接管换范围，
-    // 日期框右侧保留自带的日历下拉按钮。
-    const openWrap = el("span", "ssd-dp-since-openwrap");
-    const open = el("span", "ssd-dp-since-open");
-    open.innerHTML = RANGE_CARET;
-    open.title = select.title;
-    openWrap.append(open, select);
-    date.hidden = false;
-    wrap.classList.add("is-since");
-    wrap.append(openWrap, date);
-  }
-
-  return { node: wrap };
-}
-
-/** 时间范围换成「自某日起…」时的预填日期：今天往前 N 天 */
-function cutoffDate(days: number): string {
-  if (days <= 0) return "";
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  const pad = (n: number): string => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return { node };
 }

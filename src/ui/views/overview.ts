@@ -6,6 +6,7 @@
  * 版式照原版：标题 15/650 + 模块图标、旁边一行 12px 统计说明、右侧「查看更多 →」。
  */
 import { boxBrandName } from "../../core/endpoints";
+import { appUrl } from "../../core/url";
 import { tc } from "../../core/i18n";
 import { capPerLinkedPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
@@ -193,17 +194,17 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
   body.appendChild(grid);
 
   const cap = ctx.overview.rows.actors * ROW_CAP;
-  const ids = groups
-    .slice(0, cap)
-    .filter((group: PerformerSceneGroup) => group.id !== "")
-    .map((group) => group.id);
   queueTrim(grid, ctx.overview.rows.actors);
-  void ctx.performerImages(ids).then((map) => {
-    for (const group of groups.slice(0, cap)) {
-      const url = map[group.id];
-      if (url !== undefined && url !== "") applyCardImage(cards.get(group.id), group.name, url);
-    }
-  });
+  // 本地有更新的演员：直接用库内头像，不再向源站查头像
+  for (const group of groups.slice(0, cap)) {
+    const localId = ctx.libLocalIds?.get(group.id.toLowerCase());
+    if (localId === undefined || localId === "") continue;
+    applyCardImage(
+      cards.get(group.id),
+      group.name,
+      appUrl(`/performer/${encodeURIComponent(localId)}/image`),
+    );
+  }
   return section;
 }
 
@@ -394,6 +395,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
         // 总览「发现演员」里的共演演员也是外部演员（不在本地库），按 0 占位让
         // selectionProfile 归入外部演员（多选给「入库 / 忽略」而不是「关注 / 忽略」）
         rank: 0,
+        coWith: group.coWith,
       };
       const card = performerCard(performer, ctx, {
         module: true,

@@ -5,6 +5,7 @@
  * 这里只负责排序、分页、卡片与空态。热门榜仍取源站榜单，不分页（名次有意义）。
  */
 import { tc } from "../../core/i18n";
+import { appUrl } from "../../core/url";
 import { clampPage, pageCount } from "../../domain/list";
 import {
   type CoStarGroup,
@@ -353,6 +354,7 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
       gender: group.gender,
       sceneCount: group.count,
       image: "",
+      ...(local ? {} : { coWith: (group as CoStarGroup).coWith }),
     };
     const followed = ctx.isFollowed({ id: group.id, name: group.name, gender: group.gender });
     card = performerCard(performer, ctx, {
@@ -385,14 +387,27 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
   }
   wrap.appendChild(grid);
 
-  // 镜像里没有头像：当前页一次性补齐（缓存过的立即回填）
-  const ids = shown.filter((group) => group.id !== "").map((group) => group.id);
-  void ctx.performerImages(ids).then((map) => {
+  if (local) {
+    // 本地有更新：直接读库内头像，不向源站查
     for (const group of shown) {
-      const url = map[group.id];
-      if (url !== undefined && url !== "") applyCardImage(cards.get(group.id), group.name, url);
+      const localId = ctx.libLocalIds?.get(group.id.toLowerCase());
+      if (localId === undefined || localId === "") continue;
+      applyCardImage(
+        cards.get(group.id),
+        group.name,
+        appUrl(`/performer/${encodeURIComponent(localId)}/image`),
+      );
     }
-  });
+  } else {
+    // 共同出演是外部演员：镜像只有 id/名字/性别，按需批量补源站头像
+    const ids = shown.filter((group) => group.id !== "").map((group) => group.id);
+    void ctx.performerImages(ids).then((map) => {
+      for (const group of shown) {
+        const url = map[group.id];
+        if (url !== undefined && url !== "") applyCardImage(cards.get(group.id), group.name, url);
+      }
+    });
+  }
 
   if (!paged && matched.length > SEARCH_LIMIT) {
     wrap.appendChild(

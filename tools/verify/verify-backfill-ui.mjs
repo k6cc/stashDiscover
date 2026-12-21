@@ -2711,7 +2711,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(320);
   await hoverCardBadge("performer");
   const perfPop = await ev(
-    `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();const rem=p.querySelector(':scope > .tag-item');const rr=rem?.getBoundingClientRect();const cs=getComputedStyle(p);return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),display:cs.display,wrap:cs.flexWrap,localW:nr?Math.round(nr.width):0,remoteW:rr?Math.round(rr.width):0,vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
   );
   await ev(`document.querySelector('.popover.hover-popover-content')?.click()`);
   await sleep(150);
@@ -2734,7 +2734,12 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfPop.arrow &&
       perfPopNoOpen &&
       perfPop.vertical &&
-      perfPop.avatarAbove,
+      perfPop.avatarAbove &&
+      perfPop.display === "flex" &&
+      perfPop.wrap === "wrap" &&
+      perfPop.localW > 0 &&
+      perfPop.localW <= 80 &&
+      (perfPop.remoteW === 0 || Math.abs(perfPop.localW - perfPop.remoteW) <= 1),
     JSON.stringify({ tagPop, tagPopNoOpen, perfPop, perfPopNoOpen }),
   );
 
@@ -2978,7 +2983,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(320);
   const ovAll = await ev(
-    `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selact')].filter(b=>!b.hidden&&getComputedStyle(b).display!=='none').map(b=>b.textContent.trim());const mod=document.querySelector('.ssd-overview-module');const grid=mod?.querySelector('.ssd-overview-body > .ssd-card-grid, .ssd-overview-body > .ssd-perf-grid');const head=mod?.querySelector('.ssd-sec-head');const title=mod?.querySelector('.ssd-sec-title');const sc=document.querySelector('.ssd-scene-card.is-selected');const scc=sc?.querySelector('.ssd-scene-card-check');const sr=sc?.getBoundingClientRect();const cr=scc?.getBoundingClientRect();const mini=document.querySelector('.ssd-dp-mini.is-selected');const mc=mini?.querySelector('.ssd-mini-check');const mr=mini?.getBoundingClientRect();const cmr=mc?.getBoundingClientRect();return {acts,count:Number(document.querySelector('.ssd-dp-selcount b')?.textContent||'0'),sceneSel:document.querySelectorAll('.ssd-scene-card.is-selected').length,miniSel:document.querySelectorAll('.ssd-dp-mini.is-selected').length,actorSel:document.querySelectorAll('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini.is-selected').length,extSel:document.querySelectorAll('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini.is-selected').length,gridMt:grid?getComputedStyle(grid).marginTop:'',headAlign:head?getComputedStyle(head).alignItems:'',titleDisplay:title?getComputedStyle(title).display:'',sceneCheck:cr&&sr?{left:Math.round(cr.left-sr.left),top:Math.round(cr.top-sr.top),w:Math.round(cr.width)}:null,miniCheck:cmr&&mr?{left:Math.round(cmr.left-mr.left),top:Math.round(cmr.top-mr.top),w:Math.round(cmr.width)}:null};})()`,
+    `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selact')].filter(b=>!b.hidden&&getComputedStyle(b).display!=='none').map(b=>b.textContent.trim());const all=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'));const allOn=!!all?.classList.contains('on');const allTitle=all?.title||'';const mod=document.querySelector('.ssd-overview-module');const grid=mod?.querySelector('.ssd-overview-body > .ssd-card-grid, .ssd-overview-body > .ssd-perf-grid');const head=mod?.querySelector('.ssd-sec-head');const title=mod?.querySelector('.ssd-sec-title');const sc=document.querySelector('.ssd-scene-card.is-selected');const scc=sc?.querySelector('.ssd-scene-card-check');const sr=sc?.getBoundingClientRect();const cr=scc?.getBoundingClientRect();const mini=document.querySelector('.ssd-dp-mini.is-selected');const mc=mini?.querySelector('.ssd-mini-check');const mr=mini?.getBoundingClientRect();const cmr=mc?.getBoundingClientRect();return {acts,allOn,allTitle,count:Number(document.querySelector('.ssd-dp-selcount b')?.textContent||'0'),sceneSel:document.querySelectorAll('.ssd-scene-card.is-selected').length,miniSel:document.querySelectorAll('.ssd-dp-mini.is-selected').length,actorSel:document.querySelectorAll('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini.is-selected').length,extSel:document.querySelectorAll('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini.is-selected').length,gridMt:grid?getComputedStyle(grid).marginTop:'',headAlign:head?getComputedStyle(head).alignItems:'',titleDisplay:title?getComputedStyle(title).display:'',sceneCheck:cr&&sr?{left:Math.round(cr.left-sr.left),top:Math.round(cr.top-sr.top),w:Math.round(cr.width)}:null,miniCheck:cmr&&mr?{left:Math.round(cmr.left-mr.left),top:Math.round(cmr.top-mr.top),w:Math.round(cmr.width)}:null};})()`,
   );
   await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
   await sleep(180);
@@ -3020,6 +3025,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       ovDefault["忽略"]?.disabled === true &&
       ovAll.acts.length === 1 &&
       ovAll.acts[0] === "忽略" &&
+      ovAll.allOn === true &&
+      ovAll.allTitle.includes("取消全选") &&
       ovAll.sceneSel > 0 &&
       ovAll.actorSel > 0 &&
       ovAll.miniSel > 0 &&
@@ -3048,6 +3055,28 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify({ ovDefault, ovAll, ovSceneActs, ovLocalActs, hasExtCard, ovExtActs }),
   );
 
+  // 总览「发现演员」热门演员弹窗：无关注按钮、头像区有背景/描边、热门榜统计
+  await ev(
+    `document.querySelector('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini-badge.co')?.click()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-modal')`), 10000);
+  await sleep(260);
+  const ovActorModal = await ev(
+    `(()=>{const m=document.querySelector('.ssd-dp-modal');if(!m)return null;const head=m.querySelector('.ssd-dp-modal-head');const cs=head?getComputedStyle(head):null;const stat=m.querySelector('.ssd-dp-pfstat')?.textContent||'';const btns=[...m.querySelectorAll('button')].map(b=>b.textContent.trim());return {bg:cs?.backgroundColor||'',bw:cs?.borderTopWidth||'',stat,hasFollow:btns.some(t=>t==='关注'||t==='取消关注'||t==='已关注')};})()`,
+  );
+  await ev(`document.querySelector('.ssd-dp-modal-close')?.click()`);
+  await sleep(220);
+  assert(
+    "overview co-star performer modal drops Follow, keeps painted head card and co-star stat",
+    ovActorModal &&
+      ovActorModal.bg !== "" &&
+      ovActorModal.bg !== "rgba(0, 0, 0, 0)" &&
+      ovActorModal.bw !== "0px" &&
+      ovActorModal.hasFollow === false &&
+      ovActorModal.stat.includes("共演"),
+    JSON.stringify(ovActorModal),
+  );
+
   // 列表模式：多选复选框显示选中态（底色 + 对勾）
   await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
   await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 12000);
@@ -3062,12 +3091,15 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(250);
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(200);
+  await ev(`window.scrollTo(0, 260)`);
+  await sleep(160);
+  const listSelYBefore = await ev(`window.scrollY`);
   await ev(
     `document.querySelector('.ssd-dp-rows.is-list tr.ssd-dp-row .ssd-scene-card-check')?.click()`,
   );
   await sleep(220);
   const listSel = await ev(
-    `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const c=tr?.querySelector('.ssd-scene-card-check');if(!tr||!c)return {row:!!tr,check:!!c};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,left:Math.round(cr.left-trr.left),top:Math.round(cr.top-trr.top),centerDelta:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),z:Number(getComputedStyle(c).zIndex||0)};})()`,
+    `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const c=tr?.querySelector('.ssd-scene-card-check');const field=document.querySelector('.ssd-list-cols-bar');if(!tr||!c)return {row:!!tr,check:!!c};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,left:Math.round(cr.left-trr.left),top:Math.round(cr.top-trr.top),centerDelta:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),z:Number(getComputedStyle(c).zIndex||0),fieldZ:field?Number(getComputedStyle(field).zIndex||0):0,scrollY:window.scrollY};})()`,
   );
   await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
   await sleep(180);
@@ -3084,7 +3116,9 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       listSel.afterOpacity === "1" &&
       listSel.left <= 8 &&
       listSel.centerDelta <= 2 &&
-      listSel.z >= 9,
+      listSel.z >= 2 &&
+      listSel.fieldZ > listSel.z &&
+      Math.abs(listSel.scrollY - listSelYBefore) <= 2,
     JSON.stringify(listSel),
   );
 

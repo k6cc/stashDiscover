@@ -60,6 +60,8 @@ export function createSelection(): SelectionStore {
       notify();
     },
     selectAll(keys) {
+      if (keys.length === 0) return;
+      on = true;
       for (const key of keys) selected.add(key);
       notify();
     },

@@ -23,8 +23,22 @@
 .ssd-scene-card {
   position: relative;
   margin: 0;
-  cursor: pointer;
+  cursor: default;
   outline: none;
+}
+
+/* 点击热区：只有封面与标题可开详情；空白/简介区不显示手型（简介保持文本光标） */
+.ssd-scene-card:not(.is-selecting) .scene-card-preview,
+.ssd-scene-card:not(.is-selecting) .card-section-title {
+  cursor: pointer;
+}
+
+.ssd-scene-card.is-selecting {
+  cursor: pointer;
+}
+
+.ssd-scene-card .scene-card__description {
+  cursor: text;
 }
 
 .ssd-scene-card:focus-visible {
@@ -157,6 +171,13 @@
 
 /* 时长（原生 .scene-specs-overlay 在右下角）。Sticky 用 !important 把它挪到右上角，
    会和我们的「忽略」按钮叠在一起，所以这里只能同样用 !important 钉回右下角。 */
+.ssd-scene-card .video-section .scene-specs-overlay .overlay-duration {
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+  font-kerning: normal;
+  letter-spacing: normal;
+}
+
 .ssd-scene-card .video-section .scene-specs-overlay {
   position: absolute;
   top: auto !important;
@@ -408,30 +429,49 @@
 
 /* 原版浮窗里是「头像在上、名称在下」：Bootstrap .row 横排在这里改回纵向。
    本地演员统一占满一行宽度（与远程标签不同，本地名字徽章等宽）；有头像的排在前。 */
+.popover.hover-popover-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  gap: 8px 6px;
+  width: max-content;
+  max-width: min(620px, calc(100vw - 16px));
+}
+
+/* 原版浮窗：本地演员头像在上、名字在下，排最前；远程名字与本地名字格同宽，
+   全部按同一套 76px 单元格横排换行，不再让本地演员独占整行。 */
 .popover.hover-popover-content .performer-tag-container.row {
   display: flex;
+  flex: 0 0 76px;
   flex-direction: column;
-  align-items: stretch;
+  align-items: center;
   gap: 4px;
-  width: 100%;
-  margin: 2px 0;
+  width: 76px;
+  margin: 0;
 }
 
 .popover.hover-popover-content .performer-tag-container .performer-tag.col {
   flex: none;
   align-self: center;
-  width: 58px;
-  height: 58px;
+  width: 56px;
+  height: 84px;
   overflow: hidden;
   background: var(--ssd-ui2);
   border-radius: 4px;
 }
 
-.popover.hover-popover-content .performer-tag-container.row > .tag-item {
+.popover.hover-popover-content .performer-tag-container.row > .tag-item,
+.popover.hover-popover-content > .tag-item.badge {
   display: block;
   box-sizing: border-box;
-  width: 100%;
+  flex: 0 0 76px;
+  width: 76px;
+  max-width: 76px;
+  overflow: hidden;
   text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .popover.hover-popover-content .performer-tag-container .image-thumbnail {
