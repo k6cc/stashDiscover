@@ -58,10 +58,9 @@ export const ICONS = {
     '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   ),
   list: svg('<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'),
-  /** 列表字段开关：Stash 原生列选择图标（窗格） */
-  columns: svg(
-    '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 4v16"/>',
-  ),
+  /** 列表字段开关：Stash 原生 `fa-table-columns`（双竖窗格，表头最左列） */
+  columns:
+    '<svg class="svg-inline--fa fa-icon fa-table-columns" role="img" viewBox="0 0 448 512" fill="currentColor" aria-hidden="true"><path d="M0 96C0 60.7 28.7 32 64 32l320 0c35.3 0 64 28.7 64 64l0 320c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64L0 96zm64 64l0 256 128 0 0-256-128 0zm320 0l-128 0 0 256 128 0 0-256z"/></svg>',
   /** 更多工具：两横 + 两圈（原版折叠入口） */
   sliders: svg(
     '<path d="M3 8h10M17 8h4M3 16h4M11 16h10"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>',

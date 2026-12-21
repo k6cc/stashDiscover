@@ -3129,16 +3129,22 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(250);
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
-  await sleep(200);
+  await sleep(220);
   await ev(`window.scrollTo(0, 260)`);
-  await sleep(160);
   const listSelYBefore = await ev(`window.scrollY`);
   await ev(
-    `document.querySelector('.ssd-dp-rows.is-list tr.ssd-dp-row .ssd-scene-card-check')?.click()`,
+    `(()=>{const w=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');if(w)w.scrollTop=420;})()`,
   );
-  await sleep(220);
+  await sleep(160);
+  const listSelWrapBefore = await ev(
+    `document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table')?.scrollTop ?? 0`,
+  );
+  await ev(
+    `document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row .ssd-scene-card-check')[5]?.click()`,
+  );
+  await sleep(240);
   const listSel = await ev(
-    `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const c=tr?.querySelector('.ssd-scene-card-check');const field=document.querySelector('.ssd-list-cols-bar');if(!tr||!c)return {row:!!tr,check:!!c};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,left:Math.round(cr.left-trr.left),top:Math.round(cr.top-trr.top),centerDelta:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),z:Number(getComputedStyle(c).zIndex||0),fieldZ:field?Number(getComputedStyle(field).zIndex||0):0,scrollY:window.scrollY};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const td=tr?.querySelector(':scope > td.select-col');const c=td?.querySelector('.ssd-scene-card-check');const field=document.querySelector('.ssd-dp-rows.is-list thead th.select-col');const cover=document.querySelector('.ssd-dp-rows.is-list thead th.cover_image-head');const thead=document.querySelector('.ssd-dp-rows.is-list thead');const btn=field?.querySelector('.ssd-list-cols-btn');const svg=btn?.querySelector('svg');if(!tr||!c||!field||!cover||!thead||!wrap)return {row:!!tr,check:!!c,field:!!field,cover:!!cover};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();const tdr=td.getBoundingClientRect();const fr=field.getBoundingClientRect();const cor=cover.getBoundingClientRect();const wr=wrap.getBoundingClientRect();const thr=thead.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,inCell:!!td,checkCenter:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),checkH:Math.round(Math.abs((cr.left+cr.width/2)-(tdr.left+tdr.width/2))),fieldLeftOfCover:fr.right<=cor.left+1,fieldInHead:field.parentElement?.parentElement===thead,svgClass:svg?.getAttribute('class')||'',svgViewBox:svg?.getAttribute('viewBox')||'',barGone:!document.querySelector('.ssd-list-cols-bar'),sticky:getComputedStyle(thead).position,stickyTop:Math.round(thr.top-wr.top),wrapTop:Math.round(wrap.scrollTop),scrollY:window.scrollY};})()`,
   );
   await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
   await sleep(180);
@@ -3148,17 +3154,25 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 10000);
   await sleep(220);
   assert(
-    "list-mode scene selection checkbox renders checked state at left-center above cell text",
+    "list-mode scene selection checkbox renders checked state in left select-col; header sticky and column toggle embedded",
     listSel.row &&
       listSel.selectedRows === 1 &&
       listSel.bg !== "rgba(0, 0, 0, 0)" &&
       listSel.afterOpacity === "1" &&
-      listSel.left <= 8 &&
-      listSel.centerDelta <= 2 &&
-      listSel.z >= 2 &&
-      listSel.fieldZ > listSel.z &&
+      listSel.inCell &&
+      listSel.checkCenter <= 2 &&
+      listSel.checkH <= 2 &&
+      listSel.fieldLeftOfCover &&
+      listSel.fieldInHead &&
+      listSel.svgClass.includes("fa-table-columns") &&
+      listSel.svgViewBox === "0 0 448 512" &&
+      listSel.barGone &&
+      listSel.sticky === "sticky" &&
+      Math.abs(listSel.stickyTop) <= 1 &&
+      Math.abs(listSel.wrapTop - listSelWrapBefore) <= 2 &&
+      listSelWrapBefore >= 400 &&
       Math.abs(listSel.scrollY - listSelYBefore) <= 2,
-    JSON.stringify(listSel),
+    JSON.stringify({ ...listSel, listSelWrapBefore }),
   );
 
   // 移动端：多选工具条吸顶、标签筛选面板底部避让、详情翻页提示/横滑 + 防误触

@@ -1063,6 +1063,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **本地有更新演员头像**：`applyCardImage()` 去掉 `!card.isConnected` 提前返回（两处调用都发生在视图挂载前），改为仅判空并补图片失败回退首字；总览「有新发布的演员」6 张与发现演员「本地有更新」24 张头像均直接写库内 `/performer/<localId>/image`，不查源站。
 - **验证**：`verify-backfill-ui.mjs` 更新浮窗断言为原生 block / inline-block、头像 100px、本地名底距 ≤12px、远程间距 8–12px；新增总览演员卡与「本地有更新」tab 库内头像断言；门禁全绿、9999 实测多演员混排浮窗与单本地演员浮窗几何/截图核对通过。未改版本号、未 push。
 
+### 第 119 轮补丁 2：列表原生 select-col 表头吸顶 + 多选保留内部滚动（2026-12-22）
+
+- **列表跳到最上面**：列表滚动实际发生在原生 `.table-list.scene-table` 内部（max-height `calc(100dvh - 210px)`），`picker.subscribe` 重绘只恢复 `window.scrollY` 没恢复内部 `scrollTop`；改为同时保存 / 恢复 `.ssd-scene-table` 的 `scrollTop`（实测 420 → 420）与窗口滚动，勾选行不再跳顶。
+- **字段行跟随滚动**：`list.css` 的 `.ssd-dp-rows.is-list thead { position: relative }` 覆盖了原生 `.table-list thead { position: sticky; top: 0 }`，改为 `position: sticky; top: 0; z-index: 3`；表头固定在列表滚动容器顶部，行内容在其下滚动。
+- **字段开关**：删除表外 `.ssd-list-cols-bar`，按原生 Stash 结构在表头新增首列 `th.select-col`（46px，紧贴「封面图片」左侧）承载 `details` 开关与菜单；图标改原生 `fa-table-columns`（双竖窗格，viewBox `0 0 448 512`）。数据行同步补 `td.select-col`，多选框从封面叠层移入首列垂直居中（20×20，`position:static` 覆盖卡片绝对定位），彻底消除透传与层级问题。
+- **验证**：`verify-backfill-ui.mjs` 列表断言改为内部滚动 `scrollTop` 保持 420、窗口 `scrollY` 保持、`thead` sticky 顶差 0、字段开关位于表头 `th.select-col` 且紧贴 `cover_image-head` 左侧、SVG `fa-table-columns` / `0 0 448 512`、多选框在 `td.select-col` 水平垂直居中；全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

@@ -43,10 +43,9 @@
   white-space: nowrap;
 }
 
-/* 封面：缩略图 133×100（原版实测同尺寸），多选勾画在封面左上 */
+/* 封面：缩略图 133×100（原版实测同尺寸）；多选勾移到首列 select-col */
 .ssd-dp-rows.is-list td.cover_image-data {
   padding: 0;
-  position: relative;
 }
 
 .ssd-dp-rows.is-list td.cover_image-data a {
@@ -61,20 +60,35 @@
   border-radius: 4px;
 }
 
+/* 原生首列 select-col：表头字段开关 / 数据行多选框，都在封面图片左侧 */
+.ssd-dp-rows.is-list th.select-col,
+.ssd-dp-rows.is-list td.select-col {
+  width: 20px;
+  min-width: 20px;
+  padding: 0 10.5px;
+  text-align: center;
+}
+
+.ssd-dp-rows.is-list td.select-col {
+  vertical-align: middle;
+}
+
 .ssd-dp-rows.is-list .ssd-scene-card-check {
-  position: absolute;
-  top: 50%;
-  left: 4px;
-  z-index: 2;
+  position: static;
+  top: auto;
+  left: auto;
+  z-index: auto;
   display: none;
   align-items: center;
   justify-content: center;
   width: 20px;
   height: 20px;
+  margin: 0 auto;
   background: #101418;
   border: 1.5px solid rgb(255 255 255 / 80%);
   box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
-  transform: translateY(-50%);
+  cursor: pointer;
+  transform: none;
 }
 
 .ssd-dp-rows.is-list tr.is-selecting .ssd-scene-card-check {
@@ -90,20 +104,14 @@
   opacity: 1;
 }
 
-/* 列表字段开关（左上角）：持久化列显示，不改排序/分页 */
-.ssd-list-cols-bar {
-  position: relative;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  margin: 0 0 8px;
-}
-
+/* 表头吸顶（原生 .table-list thead）：列表在自己的滚动容器内滚动，字段行固定不动 */
 .ssd-dp-rows.is-list thead {
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 3;
 }
 
+/* 列表字段开关：Stash 原生表头首列双窗格图标（fa-table-columns），持久化列显示 */
 .ssd-list-cols {
   position: relative;
   display: inline-block;
@@ -123,8 +131,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 25px;
+  height: 25px;
   padding: 0;
 }
 

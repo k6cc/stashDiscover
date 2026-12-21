@@ -203,8 +203,8 @@ export function sceneRows(
   const markUnread = unreadMarker(ctx, options.unread);
   const onOpen = openHandler(ctx, options.readable);
 
-  // 列表字段开关（左上角，浏览器持久化）：只开关列，不改当前排序/分页
-  const colBar = el("div", "ssd-list-cols-bar");
+  // 列表字段开关（表头最左列，对齐 Stash 原生 `th.select-col`，浏览器持久化）：
+  // 只开关列，不改当前排序/分页
   const colDetails = document.createElement("details");
   colDetails.className = "ssd-list-cols";
   const colSummary = document.createElement("summary");
@@ -239,11 +239,13 @@ export function sceneRows(
     colMenu.appendChild(row);
   }
   colDetails.append(colSummary, colMenu);
-  colBar.appendChild(colDetails);
-  rows.appendChild(colBar);
 
   const thead = el("thead");
   const headRow = el("tr");
+  // 原生列表首列：select-col（字段开关 / 行多选框所在列），紧贴封面图片左侧
+  const selectTh = el("th", "select-col ssd-list-cols-head");
+  selectTh.appendChild(colDetails);
+  headRow.appendChild(selectTh);
   for (const [name, zh, en] of LIST_COLUMNS) {
     const th = el("th", `${name}-head`);
     th.textContent = tc(zh, en);
@@ -270,6 +272,18 @@ export function sceneRows(
     row.classList.toggle("ssd-row-new", unread);
     row.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
 
+    // 原生列表首列：多选框独立成列，不再叠在封面上
+    const selectCell = el("td", "select-col");
+    const check = el("span", "ssd-scene-card-check");
+    check.setAttribute("role", "checkbox");
+    check.setAttribute("aria-checked", selected ? "true" : "false");
+    check.addEventListener("click", (event) => {
+      event.stopPropagation();
+      ctx.onToggleSelect(item);
+    });
+    selectCell.appendChild(check);
+    row.appendChild(selectCell);
+
     const cover = el("td", "cover_image-data");
     const coverLink = el("a");
     coverLink.href = "javascript:void(0)";
@@ -283,14 +297,7 @@ export function sceneRows(
     } else {
       coverLink.appendChild(el("span", "ssd-card-cover-empty", ICONS.satellite));
     }
-    const check = el("span", "ssd-scene-card-check");
-    check.setAttribute("role", "checkbox");
-    check.setAttribute("aria-checked", selected ? "true" : "false");
-    check.addEventListener("click", (event) => {
-      event.stopPropagation();
-      ctx.onToggleSelect(item);
-    });
-    cover.append(coverLink, check);
+    cover.appendChild(coverLink);
     cover.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();

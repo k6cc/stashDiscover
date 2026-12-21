@@ -550,9 +550,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const watchdog = createWatchdog();
   const picker: SelectionStore = createSelection();
   picker.subscribe(() => {
-    // 多选切换会全量重绘内容区：记住窗口滚动位置，重绘后原位恢复，列表选中不再跳回顶部
+    // 多选切换会全量重绘内容区：同时记住窗口与列表内部滚动容器（.ssd-scene-table
+    // 自带 max-height 内部滚动）的位置，重绘后原位恢复，列表选中不再跳回顶部
     const keepY = window.scrollY;
+    const keepListTop = content.querySelector<HTMLElement>(".ssd-scene-table")?.scrollTop ?? 0;
     render();
+    const nextList = content.querySelector<HTMLElement>(".ssd-scene-table");
+    if (nextList !== null && keepListTop > 0) nextList.scrollTop = keepListTop;
     if (window.scrollY !== keepY) window.scrollTo({ top: keepY, behavior: "auto" });
   });
   /** 选中演员的完整信息（键 → 演员）：批量关注 / 入库要用名字和头像 */
