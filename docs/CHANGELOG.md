@@ -1019,6 +1019,16 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **补档页回传不重复请求**：`backfill.ts::refreshData()` 成功后派发 `ssd:backfill-changed`（detail 带 capsule），外壳直接应用；删掉 `runAction()` 里多余的重复事件；补档页自身 15s / 60s 轮询不变。
 - 验证：format:check / typecheck / 384 前端单测 / build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS；新增 `verify-capsule-poll.mjs` 全 PASS（发现页空闲 / 仅暂停 17.5s 内仅 1 次首读，活跃下载 33s 内 3 次，补档页 17.5s 内 capsule 2 次 + list 2 次无外壳重复请求）；实机发现页 40s 抓包首读后再无 `backfill_capsule`，补档页 21s 抓包只有自身 15s 刷新。更新 `BEHAVIOR.md`、`tools/verify/README.md`。施工清单 `docs/dev/116-capsule-poll-quiet.md` 已删除。未改版本号、未 push。
 
+### 第一百一十七轮：发现页 / 场景详情 / 总览多选原版对齐
+
+- **总览标题间距与场景详情分块**：`views.css` 恢复 `.ssd-sec-head` 基线对齐 / `flex-wrap:wrap` / `gap:0.7rem`（actors 行距 1px、计数行高 1.3）、`.ssd-sec-title` inline-flex 基线对齐 / `gap:0.45rem`，总览模块 body 网格 `margin-top:4px`；`dialog.css` 恢复 `.ssd-modal-section` 底部分隔线、`.ssd-modal-acts` 居中、`.ssd-meta-grid` 底部间距、`.ssd-meta-item` / `.ssd-dg-panel` 描边与分组间距（实测动作区到信息标题 33px、描边 1px）。
+- **卡片演员浮窗**：`card.css` 恢复演员浮窗纵向布局（头像在上、名称在下）；`shell.ts` 新增 `drillReturn` 与 `openPerformerFromRef()`，本地演员头像点击走发现页演员钻取并记录视图 / 页码 / 滚动位置，`leaveDrill()` 恢复原位置，所有退出钻取路径同步清理或恢复。
+- **总览演员小卡多选与动态动作**：`overview.ts` / `performers.ts` 演员小卡开启 `selectable` 并写 `data-perf-rank`；`shell.ts` 新增 `pagePerformerItems()` / `selectAllPerformers()` / `selectAllOverview()` 纳入总览全选；`selectionProfile()` 总览按选中类型动态计算动作（空选显示置灰 订阅 / 忽略；全选混合只给忽略；仅场景 订阅 / 忽略；仅本地更新演员 关注 / 忽略；仅外部演员 入库 / 忽略）。
+- **列表模式打勾**：`list.css` 补 `tr.is-selected .ssd-scene-card-check` 背景 / 边框与 `::after` 对勾显示。
+- **场景详情演员浮动卡**：新增 `src/ui/cards/performer-card.ts`（96×144 头像框、年龄 / 国籍角标、异步补本地或源站头像、点击新标签打开源站演员页、点击外部 / 滚动 / 关弹窗收起）；`scene-dialog.ts` 传 pill 并阻止冒泡，`shell.ts` 的 `onPerformer` 接线本地 / 源站查询。
+- **复选框位置**：`card.css` 场景卡、`views.css` 演员小卡、`backfill.css` 补档卡多选复选框统一移到左上角。
+- 验证：format:check / typecheck / 46 文件 384 前端单测 / build 全绿；`verify-backfill-ui.mjs` 全 PASS（新增：总览标题间距 4px 与 baseline、演员浮动卡 96×144 异步头像 / 外点关闭、总览默认动作 / 全选仅忽略 / 场景 / 本地演员 / 外部演员动作、总览演员小卡可全选、场景 / 演员 / 补档复选框左上角、列表模式选中底色与对勾、演员浮窗纵向布局、本地头像进钻取并恢复 scrollY）；`verify-capsule-poll.mjs` 全 PASS；无运行时异常。施工清单 `docs/dev/117-discover-ui-align.md` 已删除。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

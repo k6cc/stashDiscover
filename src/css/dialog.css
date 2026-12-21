@@ -177,6 +177,11 @@
 
 .ssd-modal-section {
   padding: 16px 20px;
+  border-bottom: 1px solid var(--ssd-ui3);
+}
+
+.ssd-modal-section:last-child {
+  border-bottom: none;
 }
 
 .ssd-modal-cover {
@@ -206,12 +211,13 @@
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
+  margin-bottom: 8px;
 }
 
 .ssd-meta-item {
   padding: 5px 7px 6px;
-  background: var(--ssd-bar);
-  border: 0;
+  background: var(--ssd-panel);
+  border: 1px solid var(--ssd-ui3);
   border-radius: 6px;
 }
 
@@ -247,7 +253,9 @@
 }
 
 .ssd-dg + .ssd-dg {
+  margin-top: 10px;
   padding-top: 10px;
+  border-top: 1px solid var(--ssd-line);
 }
 
 .ssd-dg-label {
@@ -257,14 +265,14 @@
 }
 
 .ssd-dg-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
   padding: 10px 12px;
-  margin-top: 10px;
-  background: var(--ssd-bar);
-  border: 0;
+  background: var(--ssd-panel-strong);
+  border: 1px solid var(--ssd-ui3);
   border-radius: 8px;
+}
+
+.ssd-dg-panel + .ssd-dg {
+  margin-top: 10px;
 }
 
 .ssd-pill-row {
@@ -393,6 +401,7 @@ button.ssd-pill-performer {
 
 .ssd-modal-acts {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }

@@ -36,7 +36,7 @@ import { AppError, classifyError, describeError, rateLimitMessage } from "../../
 import { isZh, tc } from "../../core/i18n";
 import { POLL_EVENT } from "../../core/poll";
 import { appUrl } from "../../core/url";
-import { type StorageLike, saveReturn, takeReturn } from "../../domain/back-stack";
+import { type StorageLike, takeReturn } from "../../domain/back-stack";
 import { capPerPerformer } from "../../domain/caps";
 import {
   type DatasetKey,
@@ -136,6 +136,7 @@ import { SHARED_PREFS_EVENT, queueSharedPrefs, syncSharedPrefs } from "../../sto
 import { readPollState } from "../../store/poll";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
 import { getViewCache, readBootHint, writeBootHint } from "../../store/view-cache";
+import { showPerformerCard } from "../cards/performer-card";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
 import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
@@ -538,6 +539,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const selectedPerfs = new Map<string, PerformerItem>();
   /** 选中场景的完整信息（键 → 场景）：批量忽略 / 已读要用快照与源编号 */
   const selectedScenes = new Map<string, SceneItem>();
+  type DrillReturn = { view: ViewId; page: number; scrollY: number };
+  /** 进入钻取前的原视图 / 页码 / 滚动位置；返回按钮原地恢复 */
+  let drillReturn: DrillReturn | null = null;
 
   let noteTimer = 0;
   let noteExpiryAt = 0;
@@ -663,6 +667,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   selbar.append(selExit, selCount, selAll, selFollow, selRead, selIgnore, selImport, selBfWrap);
   selbar.hidden = true;
   selAll.addEventListener("click", () => {
+    if (state.view === "overview") {
+      selectAllOverview();
+      return;
+    }
     if (state.view === "performers") {
       selectAllPerformers();
       return;
@@ -693,9 +701,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   selFollow.addEventListener("click", () => void batchFollowSelected());
   selRead.addEventListener("click", () => batchReadSelected());
   selImport.addEventListener("click", () => {
-    if (state.view === "performers") void batchImportSelected();
-    else if (discoverPageEnabled()) void batchSubscribeScenes();
-    else void batchImportScenes();
+    const kind = selectionProfile().importKind;
+    if (kind === "performer") void batchImportSelected();
+    else if (kind === "scene") {
+      if (discoverPageEnabled()) void batchSubscribeScenes();
+      else void batchImportScenes();
+    }
   });
   selIgnore.addEventListener("click", () => batchIgnoreSelected());
   selExit.addEventListener("click", () => picker.setOn(false));
@@ -1032,25 +1043,32 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return endpointFor(state.host) || state.sources[0]?.endpoint || "";
   }
 
-  /** 「全选本页」在发现演员里点的是演员卡：按 DOM 上的 data-* 回读，尊重搜索与分页 */
-  function selectAllPerformers(): void {
-    const endpoint = currentEndpoint();
-    if (endpoint === "") return;
-    const cards = [
-      ...document.querySelectorAll<HTMLElement>(".ssd-perf-grid .ssd-dp-mini[data-perf-id]"),
-    ];
+  /** 本页演员小卡（发现演员视图与总览模块）：按 DOM 上的 data-* 回读，尊重搜索与分页 */
+  function pagePerformerItems(): PerformerItem[] {
     const items: PerformerItem[] = [];
-    for (const card of cards) {
+    for (const card of document.querySelectorAll<HTMLElement>(
+      ".ssd-perf-grid .ssd-dp-mini[data-perf-id]",
+    )) {
       const id = card.dataset.perfId ?? "";
       if (id === "") continue;
+      const rank = Number.parseInt(card.dataset.perfRank ?? "", 10);
       items.push({
         id,
         name: card.dataset.perfName ?? "",
         gender: card.dataset.perfGender ?? "",
         sceneCount: Number.parseInt(card.dataset.perfCount ?? "0", 10) || 0,
         image: card.querySelector<HTMLImageElement>(".ssd-dp-mini-ava img")?.src ?? "",
+        ...(Number.isFinite(rank) ? { rank } : {}),
       });
     }
+    return items;
+  }
+
+  /** 发现演员「全选本页」：全选 / 取消本页演员小卡 */
+  function selectAllPerformers(): void {
+    const endpoint = currentEndpoint();
+    if (endpoint === "") return;
+    const items = pagePerformerItems();
     if (items.length === 0) return;
     const keys = items.map((item) => performerKey(endpoint, item.id));
     if (keys.every((key) => picker.has(key))) {
@@ -1059,6 +1077,26 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     for (const item of items) selectedPerfs.set(performerKey(endpoint, item.id), item);
+    picker.selectAll(keys);
+  }
+
+  /** 总览「全选本页」：演员小卡 + 场景卡 / 行一起选（原版口径） */
+  function selectAllOverview(): void {
+    const endpoint = currentEndpoint();
+    const items = pageSelectItems();
+    const perfs = endpoint === "" ? [] : pagePerformerItems();
+    const sceneKeys = items.map((item) => sceneKey(item));
+    const perfKeys = perfs.map((item) => performerKey(endpoint, item.id));
+    const keys = [...sceneKeys, ...perfKeys];
+    if (keys.length === 0) return;
+    if (keys.every((key) => picker.has(key))) {
+      for (const key of sceneKeys) selectedScenes.delete(key);
+      for (const key of perfKeys) selectedPerfs.delete(key);
+      picker.unselectAll(keys);
+      return;
+    }
+    for (const item of items) selectedScenes.set(sceneKey(item), item);
+    for (const item of perfs) selectedPerfs.set(performerKey(endpoint, item.id), item);
     picker.selectAll(keys);
   }
 
@@ -1814,7 +1852,43 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
               dialog?.close(true);
               openFor(nextItem, nextAnchor);
             },
-            onPerformer: (performer) => jumpPerformer(performer),
+            onPerformer: (performer, pill) => {
+              const localId =
+                performer.localId ?? state.perfLibLocal.get(performer.id.toLowerCase());
+              const localAvatar =
+                localId === undefined
+                  ? ""
+                  : appUrl("/performer/" + encodeURIComponent(localId) + "/image");
+              const ageText = (birth: string): string => {
+                const age = ageFromBirth(birth);
+                return age === null ? "" : tc(age + " 岁", age + "yo");
+              };
+              showPerformerCard(pill, {
+                image: localAvatar,
+                url: boxPerformerUrl(endpoint, performer.id),
+                loadInfo: async () => {
+                  if (localId !== undefined) {
+                    const info = await data
+                      .performerLocal(state.host, performer.id)
+                      .catch(() => null);
+                    return {
+                      age: info === null ? "" : ageText(info.birthdate),
+                      country: info?.country ?? "",
+                      image: "",
+                    };
+                  }
+                  const detail = await data
+                    .performerDetail(state.host, performer.id)
+                    .catch(() => null);
+                  if (detail === null) return { age: "", country: "", image: "" };
+                  return {
+                    age: ageText(detail.birth_date),
+                    country: detail.country,
+                    image: detail.images[0]?.url ?? "",
+                  };
+                },
+              });
+            },
             addNode: importNode,
             source: { url: boxSceneUrl(endpoint, current.id), label: boxBrandName(endpoint) },
             ...(whisperNode === null ? {} : { whisperNode }),
@@ -1837,7 +1911,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         const performer = item.performers.find((entry) => entry.id === performerId);
         if (performer === undefined) return;
         const localId = state.perfLibLocal.get(performer.id.toLowerCase());
-        jumpPerformer(localId === undefined ? performer : { ...performer, localId });
+        openPerformerFromRef(performer, localId);
       },
       onPage: (page) => {
         state.pageByView[view] = page;
@@ -1847,10 +1921,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onOpenStudio: (group) => {
         // 钻取列表照常给全量（含预告）：原版关掉「预告计入统计」时列表也不剔除预告，
         // 只在头部把「N 部新作品 · M 部预告」分开写。
-        state.drill = { kind: "studio", id: group.id, name: group.name, items: group.items };
-        state.pageByView[view] = 1;
-        renderContent();
-        scrollTop();
+        openDrill({ kind: "studio", id: group.id, name: group.name, items: group.items });
       },
       onOpenPerformer: (performer) => {
         const drill: Drill = {
@@ -1863,14 +1934,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           items: null,
           error: null,
         };
-        state.drill = drill;
-        renderContent();
-        scrollTop();
+        openDrill(drill);
         void loadPerformerScenes(drill);
       },
       onOpenPerformerScenes: (performer, items) => {
         // 本地有更新 / 共同出演：场景已经在镜像里，直接开钻取，不再问源站
-        state.drill = {
+        openDrill({
           kind: "performer",
           id: performer.id,
           name: performer.name,
@@ -1880,10 +1949,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           items,
           error: null,
           fresh: true,
-        };
-        state.pageByView[state.view] = 1;
-        renderContent();
-        scrollTop();
+        });
       },
       onOpenPerformerModal: (performer, items) => openPerformerModal(performer, items),
       onPerfSrc: (tab) => {
@@ -2166,6 +2232,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.studios = null;
     state.errors = {};
     state.drill = null;
+    drillReturn = null;
     state.pageByView[state.view] = 1;
     render();
     await bootstrapRead(days);
@@ -2577,6 +2644,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.ignoredKind = "scenes";
     state.ignoredQ = "";
     state.drill = null;
+    drillReturn = null;
     resetIgnored(false);
     if (state.view === "ignored") {
       render();
@@ -3494,11 +3562,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>';
-    back.addEventListener("click", () => {
-      state.drill = null;
-      state.pageByView[state.view] = 1;
-      renderContent();
-    });
+    back.addEventListener("click", () => leaveDrill());
     return back;
   }
 
@@ -3705,9 +3769,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         gender: drill.local?.gender || drill.gender,
       },
       () => {
-        state.drill = null;
-        state.pageByView[state.view] = 1;
-        renderContent();
+        leaveDrill();
       },
     );
   }
@@ -4218,11 +4280,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>';
-    back.addEventListener("click", () => {
-      state.drill = null;
-      state.pageByView[state.view] = 1;
-      renderContent();
-    });
+    back.addEventListener("click", () => leaveDrill());
     head.append(pic, info, back);
     wrap.appendChild(head);
 
@@ -4286,7 +4344,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         if (key !== "") keys.add(key);
       }
     }
-    if (state.view === "performers") {
+    if (state.view === "performers" || state.view === "overview") {
       const endpoint = currentEndpoint();
       for (const node of document.querySelectorAll<HTMLElement>(
         ".ssd-perf-grid .ssd-dp-mini[data-perf-id]",
@@ -4363,7 +4421,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     toolbar.refit();
   }
 
-  /** 原版 discover.js selProfile()：不同 tab 给不同的多选动作 */
+  /** 原版 discover.js selProfile()：不同 tab 给不同的多选动作；总览按实际选中类型细分 */
   function selectionProfile(): {
     follow: boolean;
     read: boolean;
@@ -4371,8 +4429,26 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   } {
     if (state.drill !== null) return { follow: false, read: true, importKind: "scene" };
     switch (state.view) {
-      case "overview":
-        return { follow: true, read: false, importKind: "scene" };
+      case "overview": {
+        const sceneN = selectedScenes.size;
+        const perfs = [...selectedPerfs.values()];
+        // 总览「有新发布的演员」是本地演员（无 rank），「发现演员」来自热门榜（带 rank）
+        const external = perfs.filter((performer) => performer.rank !== undefined).length;
+        const local = perfs.length - external;
+        if (sceneN === 0 && perfs.length === 0) {
+          return { follow: false, read: false, importKind: "scene" };
+        }
+        if (sceneN > 0 && perfs.length === 0) {
+          return { follow: false, read: false, importKind: "scene" };
+        }
+        if (sceneN === 0 && local > 0 && external === 0) {
+          return { follow: true, read: false, importKind: null };
+        }
+        if (sceneN === 0 && external > 0 && local === 0) {
+          return { follow: false, read: false, importKind: "performer" };
+        }
+        return { follow: false, read: false, importKind: null };
+      }
       case "follow":
         return { follow: false, read: true, importKind: "scene" };
       case "latest":
@@ -4428,9 +4504,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selFollow.textContent = tc("关注", "Follow");
       selRead.textContent = tc("已读", "Read");
       const sceneSubscribe = state.view !== "performers" && discoverPageEnabled();
-      selImport.textContent = sceneSubscribe ? tc("订阅", "Subscribe") : tc("入库", "Add");
-      selIgnore.textContent = tc("忽略", "Ignore");
       const profile = selectionProfile();
+      selImport.textContent =
+        profile.importKind === "performer"
+          ? tc("入库", "Add")
+          : sceneSubscribe
+            ? tc("订阅", "Subscribe")
+            : tc("入库", "Add");
+      selIgnore.textContent = tc("忽略", "Ignore");
       const sceneCount = selectedScenes.size;
       const perfCount = selectedPerfs.size;
       const bfView = state.view === "backfill";
@@ -4443,7 +4524,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selImport.setAttribute("aria-hidden", hideImport ? "true" : "false");
       selRead.hidden = hideRead;
       selRead.setAttribute("aria-hidden", hideRead ? "true" : "false");
-      selIgnore.hidden = bfView || sceneCount + perfCount === 0;
+      selIgnore.hidden = bfView || (sceneCount + perfCount === 0 && state.view !== "overview");
       selFollow.disabled =
         importBusy || (profile.importKind === null ? perfCount === 0 : sceneCount === 0);
       selImport.disabled =
@@ -4827,6 +4908,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.degraded = { trending: false, popular: false, performers: false };
     state.displayAt = 0;
     state.drill = null;
+    drillReturn = null;
     state.followOpenKey = null;
     state.pageByView[state.view] = 1;
     state.host = nextHost;
@@ -4843,18 +4925,67 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     ensureDatasets();
   }
 
-  // ── 演员跳转 / 返回原位 ─────────────────────────────────────────────────
-  function jumpPerformer(performer: PerformerRef): void {
-    const localId = performer.localId ?? "";
-    if (localId === "") return;
-    saveReturn(sessionStore(), {
-      path: location.pathname + location.search,
-      view: state.view,
-      page: state.pageByView[state.view] ?? 1,
-      search: state.search,
-      scrollTop: window.scrollY || document.scrollingElement?.scrollTop || 0,
-    });
-    location.href = appUrl("/performer/" + encodeURIComponent(localId));
+  // ── 钻取 / 返回原位 ────────────────────────────────────────────────────
+  function openDrill(drill: Drill): void {
+    if (state.drill === null) {
+      drillReturn = {
+        view: state.view,
+        page: state.pageByView[state.view] ?? 1,
+        scrollY: window.scrollY || document.scrollingElement?.scrollTop || 0,
+      };
+    }
+    state.drill = drill;
+    state.pageByView[state.view] = 1;
+    renderContent();
+    scrollTop();
+  }
+
+  function leaveDrill(): void {
+    const back = drillReturn;
+    drillReturn = null;
+    state.drill = null;
+    if (back !== null && back.view === state.view) state.pageByView[state.view] = back.page;
+    else state.pageByView[state.view] = 1;
+    renderContent();
+    if (back !== null && back.view === state.view && back.scrollY > 0) {
+      const top = back.scrollY;
+      window.requestAnimationFrame(() => window.scrollTo(0, top));
+    } else {
+      scrollTop();
+    }
+  }
+
+  /** 卡片演员浮窗 / 详情演员名：本地或源站演员都进发现页演员钻取，返回时恢复原页与位置 */
+  function openPerformerFromRef(performer: PerformerRef, localIdHint?: string): void {
+    const localId =
+      localIdHint ?? performer.localId ?? state.perfLibLocal.get(performer.id.toLowerCase());
+    if (performer.id === "") {
+      if (localId !== undefined && localId !== "") {
+        window.location.href = appUrl("/performer/" + encodeURIComponent(localId));
+      }
+      return;
+    }
+    const key = performer.id.toLowerCase();
+    const items = latestItems()
+      .filter((item) => !isOwnedItem(item) && !isIgnoredItem(item))
+      .filter((item) => item.performers.some((entry) => entry.id.toLowerCase() === key))
+      .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
+    const drill: Drill = {
+      kind: "performer",
+      id: performer.id,
+      name: performer.name,
+      image:
+        localId === undefined || localId === ""
+          ? ""
+          : appUrl("/performer/" + encodeURIComponent(localId) + "/image"),
+      gender: performer.gender,
+      sceneCount: items.length,
+      items: items.length > 0 ? items : null,
+      error: null,
+      ...(items.length > 0 ? { fresh: true } : {}),
+    };
+    openDrill(drill);
+    if (items.length === 0) void loadPerformerScenes(drill);
   }
 
   // ── 视图 / URL / 语言 ───────────────────────────────────────────────────
@@ -4864,6 +4995,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.view = view;
     scheduleBackfillCapsulePoll();
     state.drill = null;
+    drillReturn = null;
     // 多选不跨 tab：切到任何视图都退出多选，新 tab 只显示自己的动作按钮
     if (picker.isOn()) picker.setOn(false);
     if (!(view in state.sortByView)) state.sortByView[view] = defaultSort(view, prefs.sort);
@@ -4969,8 +5101,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     if (state.drill !== null) {
-      state.drill = null;
-      renderContent();
+      leaveDrill();
       return;
     }
     if (state.view === "ignored") {

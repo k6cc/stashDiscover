@@ -860,3 +860,12 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - **场景详情翻页**：按打开锚点所在容器的 `.ssd-scene-card` / `.ssd-scene-row` / `tr`（`__ssdItem`）收集序列；桌面在弹窗外侧显示左右箭头（窄屏隐藏，不循环，到边界禁用），底部提示桌面「按 ← → 切换」/ 移动端「左右滑动切换」+ 等宽 `n / N`；键盘 ←/→ 翻页（忽略输入框 / 选区 / 导入预览打开），移动端单指横滑阈值 50px、横向需 ≥ 纵向 2 倍且起点排除封面区域，避免误触；翻页静默关闭旧弹窗并重开新场景，不堆叠弹窗。
 - **场景详情演员徽章按性别整颗着色**：去掉性别小圆点，按 `performer.gender` 给整颗 `.ssd-pill-performer` 加 `pf-f` 粉 `#ff69b4` / `pf-m` 蓝 `#4169e1` / `pf-tf`·`pf-tm` 紫 `#dda0dd` / `pf-nb` 青绿 `#20c997` / `pf-u` 灰 `#6c757d`（白字 + 深色 text-shadow，hover 深一档）。
 - **遮罩防误触补全**：遮罩关闭仍走 `click`，并补上原版起点判定——必须从遮罩 pointerdown 起手、位移 ≤ 8px、时长 ≤ 700ms 且不是键盘触发的 `detail===0` 点击才关闭。
+
+### 22.9 发现页第 117 轮交互对齐
+
+- **总览标题间距与场景详情分块**：总览模块标题行恢复原版 `.ssd-sec-head` 基线对齐 / `flex-wrap:wrap` / `gap:0.7rem`（actors 行距 1px、计数行高 1.3）、`.ssd-sec-title` inline-flex 基线对齐 / `gap:0.45rem`，模块 body 网格补回 `margin-top:4px`。场景详情弹窗恢复 `.ssd-modal-section` 底部分隔线、`.ssd-modal-acts` 居中（动作区到信息标题 33px）、`.ssd-meta-grid` 底部 8px 与 `.ssd-meta-item` / `.ssd-dg-panel` 描边及分组间距。
+- **卡片演员浮窗**：`.popover.hover-popover-content .performer-tag-container.row` 恢复原版纵向布局（58×58 头像在上、名称在下）；本地演员头像点击进入发现页演员钻取（无本地场景时向源站补取），`drillReturn` 记录进入前视图 / 页码 / 滚动位置，返回按钮恢复页码并滚回原位置；其他退出钻取路径同步清理或恢复。
+- **总览演员小卡多选与动作**：总览「有新发布的演员 / 发现演员」小卡传入 `selectable:true`，`data-perf-rank` 标记外部演员来源；总览全选同时选择场景卡 / 行与演员小卡。`selectionProfile()` 在总览按选中类型动态计算：零选中显示置灰「订阅 / 忽略」；混合（如全选演员+场景）只显示「忽略」；仅选场景显示「订阅 / 忽略」；仅选本地更新演员显示「关注 / 忽略」；仅选外部演员显示「入库 / 忽略」。
+- **列表模式多选打勾**：列表行 `tr.is-selected .ssd-scene-card-check` 补选中态背景 / 边框与 `::after` 对勾显示（实测主题色底、对勾 opacity 1）。
+- **场景详情演员浮动卡**：场景详情里的演员名字 pill 可点击（`stopPropagation` 后打开），复刻原版 `showPerformerCard` 浮动卡：96×144（2:3）头像框 + 左下年龄 / 右下国旗，本地演员查 `performerLocal`、非本地查 `performerDetail` 异步补头像 / 年龄 / 国籍；点击卡片在新标签打开源站演员页，点击外部 / 弹窗 body 滚动 / 切换或关闭弹窗收起，再次点击同一 pill 切换关闭。
+- **复选框统一左上角**：场景卡 `.ssd-scene-card-check` `top/left:0.5rem`、演员小卡 `.ssd-mini-check` `top:4px; left:4px`、补档卡 `.ssd-bf .sb-selcheck` `left:7px`（列表行保持垂直居中），实测均在卡片左上角。

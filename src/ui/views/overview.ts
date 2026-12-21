@@ -176,6 +176,7 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
     };
     let card: HTMLElement;
     card = performerCard(performer, ctx, {
+      selectable: true,
       sub: latestSub(group.newest),
       badge: tc("新作 " + group.count, group.count + " new"),
       badgeTitle: tc(group.count + " 部新作品", group.count + " new"),
@@ -368,6 +369,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
       grid.appendChild(
         performerCard(performer, ctx, {
           module: true,
+          selectable: true,
           sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
           badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
           badgeKind: "hot",

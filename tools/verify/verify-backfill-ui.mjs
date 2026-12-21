@@ -1079,6 +1079,17 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     guarded === false,
     String(guarded),
   );
+  const bfCheckPos = await ev(
+    `(()=>{const t=document.querySelector('.ssd-bf .sb-tile[data-bf-key="bf:sub:s1"]');const c=t?.querySelector('.sb-selcheck');if(!t||!c)return null;const tr=t.getBoundingClientRect();const cr=c.getBoundingClientRect();return {left:Math.round(cr.left-tr.left),top:Math.round(cr.top-tr.top),right:Math.round(tr.right-cr.right),w:Math.round(cr.width)};})()`,
+  );
+  assert(
+    "backfill tile selection checkbox sits at top-left corner",
+    bfCheckPos &&
+      bfCheckPos.left <= 12 &&
+      bfCheckPos.top <= 12 &&
+      bfCheckPos.right > bfCheckPos.left + bfCheckPos.w,
+    JSON.stringify(bfCheckPos),
+  );
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(250);
 
@@ -2683,7 +2694,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
 
   const hoverCardBadge = async (which) => {
     const rect = await ev(
-      `(()=>{const c=[...document.querySelectorAll('.ssd-scene-card')].find(c=>c.querySelector('.tag-count button')&&c.querySelector('.performer-count button'));const b=c?.querySelector('.${which}-count button');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`,
+      `(()=>{const cards=[...document.querySelectorAll('.ssd-scene-card')].filter(c=>c.querySelector('.tag-count button')&&c.querySelector('.performer-count button'));const c=cards.find(c=>{const r=c.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;})||cards[0];const b=c?.querySelector('.${which}-count button');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`,
     );
     if (!rect) throw new Error("card badge missing: " + which);
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x, y: rect.y });
@@ -2700,7 +2711,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(320);
   await hoverCardBadge("performer");
   const perfPop = await ev(
-    `(()=>{const p=document.querySelector('.popover.hover-popover-content');return p?{cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow')}:null;})()`,
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
   );
   await ev(`document.querySelector('.popover.hover-popover-content')?.click()`);
   await sleep(150);
@@ -2721,8 +2732,38 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfPop.rows > 0 &&
       perfPop.imgs.some((x) => x.includes("/performer/")) &&
       perfPop.arrow &&
-      perfPopNoOpen,
+      perfPopNoOpen &&
+      perfPop.vertical &&
+      perfPop.avatarAbove,
     JSON.stringify({ tagPop, tagPopNoOpen, perfPop, perfPopNoOpen }),
+  );
+
+  // 卡片演员浮窗点击本地头像 → 演员钻取；返回恢复原视图 / 页码 / 滚动位置
+  await ev(`window.scrollTo(0, 320)`);
+  await sleep(220);
+  const beforeDrillScroll = await ev(`window.scrollY`);
+  await hoverCardBadge("performer");
+  await ev(
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');const img=p?.querySelector('.performer-tag-container img');img?.click();})()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-performer-drill')`), 8000);
+  await sleep(220);
+  const drillState = await ev(
+    `({drill:!!document.querySelector('.ssd-dp-performer-drill'),name:document.querySelector('.ssd-dp-pfname')?.textContent||'',back:!!document.querySelector('.ssd-dp-pfhead .ssd-dp-extbtn')})`,
+  );
+  await ev(`document.querySelector('.ssd-dp-pfhead .ssd-dp-extbtn')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 8000);
+  await sleep(320);
+  const afterDrillScroll = await ev(`window.scrollY`);
+  const afterDrillView = await ev(`document.querySelector('.ssd-dp-tab.on')?.dataset.view||''`);
+  assert(
+    "card popover local avatar opens performer drill and back restores view/page/scroll",
+    drillState.drill &&
+      drillState.name !== "" &&
+      drillState.back &&
+      afterDrillView === "latest" &&
+      Math.abs(afterDrillScroll - beforeDrillScroll) <= 4,
+    JSON.stringify({ drillState, beforeDrillScroll, afterDrillScroll, afterDrillView }),
   );
 
   await ev(
@@ -2731,7 +2772,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`!!document.querySelector('.ssd-scene-dialog')`), 6000);
   await sleep(260);
   const sceneDlg = await ev(
-    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const close=d.querySelector('.ssd-modal-close');const cs=getComputedStyle(close);const modal=d.getBoundingClientRect();const navs=[...d.parentElement.querySelectorAll('.ssd-modal-nav')].map(b=>({cls:b.className,disp:getComputedStyle(b).display,dis:b.disabled,rect:b.getBoundingClientRect().toJSON()}));const hint=d.querySelector('.ssd-modal-navhint');const pillMap={ 'pf-f':'rgb(255, 105, 180)','pf-m':'rgb(65, 105, 225)','pf-tf':'rgb(221, 160, 221)','pf-tm':'rgb(221, 160, 221)','pf-nb':'rgb(32, 201, 151)','pf-u':'rgb(108, 117, 125)'};const pills=[...d.querySelectorAll('.ssd-pill-performer')].map(p=>{const cls=Object.keys(pillMap).find(k=>p.classList.contains(k))||'';return {cls,bg:getComputedStyle(p).backgroundColor,color:getComputedStyle(p).color,txt:p.textContent.trim(),hasDot:!!p.querySelector('.ssd-pill-dot')};});return {title:d.querySelector('.ssd-modal-title')?.textContent.trim()||'',closeBg:cs.backgroundColor,closeBorder:cs.borderTopColor,closeStroke:getComputedStyle(close.querySelector('svg')).strokeWidth,navs,modal:{left:modal.left,right:modal.right},hint:hint?.textContent||'',pills,pillMap};})()`,
+    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const close=d.querySelector('.ssd-modal-close');const cs=getComputedStyle(close);const modal=d.getBoundingClientRect();const navs=[...d.parentElement.querySelectorAll('.ssd-modal-nav')].map(b=>({cls:b.className,disp:getComputedStyle(b).display,dis:b.disabled,rect:b.getBoundingClientRect().toJSON()}));const hint=d.querySelector('.ssd-modal-navhint');const sections=[...d.querySelectorAll('.ssd-modal-section')];const acts=d.querySelector('.ssd-modal-acts');const title=d.querySelector('.ssd-modal-title');const ar=acts?.getBoundingClientRect();const tr=title?.getBoundingClientRect();const panel=d.querySelector('.ssd-dg-panel');const metaItem=d.querySelector('.ssd-meta-item');const pillMap={ 'pf-f':'rgb(255, 105, 180)','pf-m':'rgb(65, 105, 225)','pf-tf':'rgb(221, 160, 221)','pf-tm':'rgb(221, 160, 221)','pf-nb':'rgb(32, 201, 151)','pf-u':'rgb(108, 117, 125)'};const pills=[...d.querySelectorAll('.ssd-pill-performer')].map(p=>{const cls=Object.keys(pillMap).find(k=>p.classList.contains(k))||'';return {cls,bg:getComputedStyle(p).backgroundColor,color:getComputedStyle(p).color,txt:p.textContent.trim(),hasDot:!!p.querySelector('.ssd-pill-dot')};});return {title:d.querySelector('.ssd-modal-title')?.textContent.trim()||'',closeBg:cs.backgroundColor,closeBorder:cs.borderTopColor,closeStroke:getComputedStyle(close.querySelector('svg')).strokeWidth,navs,modal:{left:modal.left,right:modal.right},hint:hint?.textContent||'',pills,pillMap,actsTitleGap:ar&&tr?Math.round((tr.top-ar.bottom)*10)/10:null,sectionBorder:sections[0]?getComputedStyle(sections[0]).borderBottomWidth:'',panelBorder:panel?getComputedStyle(panel).borderTopWidth:'',metaBorder:metaItem?getComputedStyle(metaItem).borderTopWidth:''};})()`,
   );
   const firstDlgTitle = sceneDlg.title;
   assert(
@@ -2750,6 +2791,43 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
           p.color === "rgb(255, 255, 255)",
       ),
     JSON.stringify(sceneDlg),
+  );
+  assert(
+    "scene dialog restores original section divider, action-title spacing, and bordered info panels",
+    sceneDlg.actsTitleGap !== null &&
+      sceneDlg.actsTitleGap >= 31 &&
+      sceneDlg.actsTitleGap <= 36 &&
+      sceneDlg.sectionBorder === "1px" &&
+      sceneDlg.panelBorder === "1px" &&
+      sceneDlg.metaBorder === "1px",
+    JSON.stringify({
+      actsTitleGap: sceneDlg.actsTitleGap,
+      sectionBorder: sceneDlg.sectionBorder,
+      panelBorder: sceneDlg.panelBorder,
+      metaBorder: sceneDlg.metaBorder,
+    }),
+  );
+  // 演员名字可点击：原版浮动头像卡（头像框 + 角标），点击外部收起
+  await ev(`document.querySelector('.ssd-scene-dialog .ssd-pill-performer')?.click()`);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-performer-card')`), 3000);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-performer-card .ssd-perf-avatar')`), 5000);
+  const floatingPerf = await ev(
+    `(()=>{const c=document.querySelector('.ssd-performer-card');if(!c)return null;const w=c.querySelector('.ssd-perf-avatar-wrap');const img=w?.querySelector('img');const r=w?.getBoundingClientRect();return {exists:true,w:r?.width||0,h:r?.height||0,hasImg:!!img,src:img?.getAttribute('src')||'',age:!!c.querySelector('.ssd-perf-age'),flag:!!c.querySelector('.ssd-perf-flag')};})()`,
+  );
+  await ev(`document.querySelector('.ssd-modal-title')?.click()`);
+  await sleep(160);
+  const floatingPerfClosed = await ev(`!document.querySelector('.ssd-performer-card')`);
+  assert(
+    "scene dialog performer names open original floating avatar card and dismiss on outside click",
+    floatingPerf &&
+      floatingPerf.exists &&
+      Math.round(floatingPerf.w) === 96 &&
+      Math.round(floatingPerf.h) === 144 &&
+      floatingPerf.hasImg &&
+      floatingPerf.age &&
+      floatingPerf.flag &&
+      floatingPerfClosed,
+    JSON.stringify({ floatingPerf, floatingPerfClosed }),
   );
   assert(
     "scene dialog exposes desktop prev/next arrows outside the modal plus keyboard/slide hint",
@@ -2864,10 +2942,10 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   const profPerformers = await profileFor("performers");
   assert(
     "discover selection actions follow original selProfile per tab",
-    profOverview["关注"] === true &&
+    profOverview["关注"] === false &&
       profOverview["已读"] === false &&
       profOverview["订阅"] === true &&
-      profOverview["忽略"] === false &&
+      profOverview["忽略"] === true &&
       profLatest["关注"] === false &&
       profLatest["已读"] === true &&
       profLatest["订阅"] === true &&
@@ -2879,6 +2957,134 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
         ? profPerformers["入库"] !== true
         : profPerformers["入库"] === true),
     JSON.stringify({ profOverview, profLatest, profTrending, profPerformers }),
+  );
+
+  // ── 117：总览多选动作按选中类型 / 演员小卡多选 / 列表勾选态 / 卡片复选框左上角 / 模块标题间距 ──
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="overview"]')?.click()`);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-scene-card').length > 0 && document.querySelectorAll('.ssd-dp-mini').length > 0`,
+      ),
+    20000,
+  );
+  await sleep(300);
+  const ovActsExpr = `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selact')].filter(b=>!b.hidden&&getComputedStyle(b).display!=='none');const out={};for(const b of acts) out[b.textContent.trim()]={disabled:b.disabled};return out;})()`;
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(200);
+  const ovDefault = await ev(ovActsExpr);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'))?.click()`,
+  );
+  await sleep(320);
+  const ovAll = await ev(
+    `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selact')].filter(b=>!b.hidden&&getComputedStyle(b).display!=='none').map(b=>b.textContent.trim());const mod=document.querySelector('.ssd-overview-module');const grid=mod?.querySelector('.ssd-overview-body > .ssd-card-grid, .ssd-overview-body > .ssd-perf-grid');const head=mod?.querySelector('.ssd-sec-head');const title=mod?.querySelector('.ssd-sec-title');const sc=document.querySelector('.ssd-scene-card.is-selected');const scc=sc?.querySelector('.ssd-scene-card-check');const sr=sc?.getBoundingClientRect();const cr=scc?.getBoundingClientRect();const mini=document.querySelector('.ssd-dp-mini.is-selected');const mc=mini?.querySelector('.ssd-mini-check');const mr=mini?.getBoundingClientRect();const cmr=mc?.getBoundingClientRect();return {acts,count:Number(document.querySelector('.ssd-dp-selcount b')?.textContent||'0'),sceneSel:document.querySelectorAll('.ssd-scene-card.is-selected').length,miniSel:document.querySelectorAll('.ssd-dp-mini.is-selected').length,actorSel:document.querySelectorAll('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini.is-selected').length,extSel:document.querySelectorAll('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini.is-selected').length,gridMt:grid?getComputedStyle(grid).marginTop:'',headAlign:head?getComputedStyle(head).alignItems:'',titleDisplay:title?getComputedStyle(title).display:'',sceneCheck:cr&&sr?{left:Math.round(cr.left-sr.left),top:Math.round(cr.top-sr.top),w:Math.round(cr.width)}:null,miniCheck:cmr&&mr?{left:Math.round(cmr.left-mr.left),top:Math.round(cmr.top-mr.top),w:Math.round(cmr.width)}:null};})()`,
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(180);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(180);
+  await ev(`document.querySelector('.ssd-scene-card .ssd-scene-card-check')?.click()`);
+  await sleep(200);
+  const ovSceneActs = await ev(ovActsExpr);
+  await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(180);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(180);
+  await ev(
+    `document.querySelector('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini')?.click()`,
+  );
+  await sleep(220);
+  const ovLocalActs = await ev(ovActsExpr);
+  await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(180);
+  const hasExtCard = await ev(
+    `!!document.querySelector('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini')`,
+  );
+  let ovExtActs = null;
+  if (hasExtCard) {
+    await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+    await sleep(180);
+    await ev(
+      `document.querySelector('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini')?.click()`,
+    );
+    await sleep(220);
+    ovExtActs = await ev(ovActsExpr);
+    await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+    await sleep(180);
+  }
+  assert(
+    "overview selection actions follow original type rules and select-all selects actors+scenes with only Ignore",
+    Object.keys(ovDefault).length === 2 &&
+      ovDefault["订阅"]?.disabled === true &&
+      ovDefault["忽略"]?.disabled === true &&
+      ovAll.acts.length === 1 &&
+      ovAll.acts[0] === "忽略" &&
+      ovAll.sceneSel > 0 &&
+      ovAll.actorSel > 0 &&
+      ovAll.miniSel > 0 &&
+      ovAll.gridMt === "4px" &&
+      ovAll.headAlign === "baseline" &&
+      (ovAll.titleDisplay === "flex" || ovAll.titleDisplay === "inline-flex") &&
+      ovAll.sceneCheck &&
+      ovAll.sceneCheck.left <= 12 &&
+      ovAll.sceneCheck.top <= 12 &&
+      ovAll.miniCheck &&
+      ovAll.miniCheck.left <= 8 &&
+      ovAll.miniCheck.top <= 8 &&
+      ovSceneActs["订阅"] !== undefined &&
+      ovSceneActs["忽略"] !== undefined &&
+      ovSceneActs["关注"] === undefined &&
+      ovSceneActs["已读"] === undefined &&
+      ovLocalActs["关注"] !== undefined &&
+      ovLocalActs["忽略"] !== undefined &&
+      ovLocalActs["订阅"] === undefined &&
+      ovLocalActs["入库"] === undefined &&
+      (!hasExtCard ||
+        (ovExtActs["入库"] !== undefined &&
+          ovExtActs["忽略"] !== undefined &&
+          ovExtActs["关注"] === undefined &&
+          ovExtActs["订阅"] === undefined)),
+    JSON.stringify({ ovDefault, ovAll, ovSceneActs, ovLocalActs, hasExtCard, ovExtActs }),
+  );
+
+  // 列表模式：多选复选框显示选中态（底色 + 对勾）
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 12000);
+  await sleep(250);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row').length > 0`),
+    12000,
+  );
+  await sleep(250);
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(200);
+  await ev(
+    `document.querySelector('.ssd-dp-rows.is-list tr.ssd-dp-row .ssd-scene-card-check')?.click()`,
+  );
+  await sleep(220);
+  const listSel = await ev(
+    `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const c=tr?.querySelector('.ssd-scene-card-check');if(!tr||!c)return {row:!!tr,check:!!c};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,left:Math.round(cr.left-trr.left),top:Math.round(cr.top-trr.top)};})()`,
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(180);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 10000);
+  await sleep(220);
+  assert(
+    "list-mode scene selection checkbox renders checked state and top-left position",
+    listSel.row &&
+      listSel.selectedRows === 1 &&
+      listSel.bg !== "rgba(0, 0, 0, 0)" &&
+      listSel.afterOpacity === "1" &&
+      listSel.left <= 8 &&
+      listSel.top <= 8,
+    JSON.stringify(listSel),
   );
 
   // 移动端：多选工具条吸顶、标签筛选面板底部避让、详情翻页提示/横滑 + 防误触

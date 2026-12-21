@@ -17,6 +17,7 @@ import { dedupeLinks } from "../../domain/links";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import { ICONS } from "../icons";
+import { hidePerformerCard } from "../cards/performer-card";
 import { type DialogHandle, openDialog } from "./base";
 
 const PLUS_ICON =
@@ -42,7 +43,7 @@ export interface SceneDialogActions {
 
 export interface SceneDialogOptions {
   actions?: SceneDialogActions;
-  onPerformer?: (performer: PerformerRef) => void;
+  onPerformer?: (performer: PerformerRef, pill: HTMLElement) => void;
   /** 关闭后回调（已读标记的重绘放在这里，避免打开时把卡片 DOM 换掉） */
   onClose?: () => void;
   /** 已接线好的动作节点（入库 / 忽略）；不传就不画 */
@@ -241,7 +242,10 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
       const pill = clickable ? el("button", className) : el("span", className);
       if (pill instanceof HTMLButtonElement) {
         pill.type = "button";
-        pill.addEventListener("click", () => options.onPerformer?.(performer));
+        pill.addEventListener("click", (event) => {
+          event.stopPropagation();
+          options.onPerformer?.(performer, pill);
+        });
       }
       const name = el("span", "ssd-pill-text");
       name.textContent = performer.name || performer.id;
@@ -399,6 +403,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     returnFocus: options.returnFocus ?? options.anchor ?? null,
     ...(options.onClose === undefined ? {} : { onClose: options.onClose }),
     onDestroy: () => {
+      hidePerformerCard();
       for (const fn of cleanup.splice(0)) fn();
     },
   });

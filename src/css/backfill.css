@@ -1202,7 +1202,7 @@
 .ssd-bf .sb-selcheck {
   position: absolute;
   top: 7px;
-  right: 7px;
+  left: 7px;
   z-index: 4;
   display: inline-flex;
   align-items: center;

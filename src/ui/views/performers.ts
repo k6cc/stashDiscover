@@ -74,7 +74,7 @@ export function genderIcon(gender: string): HTMLElement | null {
 export interface PerformerCardOptions {
   /** 总览模块里的卡（is-module 更窄） */
   module?: boolean;
-  /** 「发现演员」视图的卡：多选态可点选（总览模块不参与） */
+  /** 「发现演员」视图与总览演员小卡的多选态 */
   selectable?: boolean;
   sub?: string | Node;
   badge?: string;
@@ -108,6 +108,7 @@ export function performerCard(
     card.dataset.perfName = performer.name;
     card.dataset.perfGender = performer.gender;
     card.dataset.perfCount = String(performer.sceneCount);
+    if (performer.rank !== undefined) card.dataset.perfRank = String(performer.rank);
   }
 
   const avatar = el("div", "ssd-dp-mini-ava");

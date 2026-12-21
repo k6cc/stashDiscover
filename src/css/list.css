@@ -76,6 +76,15 @@
   display: flex;
 }
 
+.ssd-dp-rows.is-list tr.is-selected .ssd-scene-card-check {
+  background: var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+.ssd-dp-rows.is-list tr.is-selected .ssd-scene-card-check::after {
+  opacity: 1;
+}
+
 /* 列宽（原版同一顺序；auto layout 下当最小宽度用） */
 .ssd-dp-rows.is-list th.cover_image-head,
 .ssd-dp-rows.is-list td.cover_image-data {
