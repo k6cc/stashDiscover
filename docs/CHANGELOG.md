@@ -1070,6 +1070,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **字段开关**：删除表外 `.ssd-list-cols-bar`，按原生 Stash 结构在表头新增首列 `th.select-col`（46px，紧贴「封面图片」左侧）承载 `details` 开关与菜单；图标改原生 `fa-table-columns`（双竖窗格，viewBox `0 0 448 512`）。数据行同步补 `td.select-col`，多选框从封面叠层移入首列垂直居中（20×20，`position:static` 覆盖卡片绝对定位），彻底消除透传与层级问题。
 - **验证**：`verify-backfill-ui.mjs` 列表断言改为内部滚动 `scrollTop` 保持 420、窗口 `scrollY` 保持、`thead` sticky 顶差 0、字段开关位于表头 `th.select-col` 且紧贴 `cover_image-head` 左侧、SVG `fa-table-columns` / `0 0 448 512`、多选框在 `td.select-col` 水平垂直居中；全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 3：列表复选框列收窄 + 封面列固定 + 标题字段锁定（2026-12-22）
+
+- **复选框列收窄**：`th/td.select-col` 由 46px 收到 36px（左右 padding 10.5px → 8px，内容宽 20px）；字段开关按钮 25px → 20px，复选框 20px 仍水平垂直居中。
+- **封面位置固定**：`th.cover_image-head` / `td.cover_image-data` 显式锁定 `width/min-width/max-width: 160px`；切换其它字段（实测隐藏 tags）时剩余宽度只分给其它列，封面单元格左边界 65px、宽 160px、缩略图 left 79px / 宽 133px 全程不变。
+- **标题字段锁定**：菜单中 title 复选框 `disabled` + `.is-locked` 置灰（opacity 0.55、not-allowed），默认勾选、点击无效果；`readListColumns` 与 `writeListColumns` 均强制补回 `title`，旧 / 损坏配置也不会丢标题列。
+- **验证**：`verify-backfill-ui.mjs` 新增断言（select-col 宽 30–38；标题 disabled / checked / opacity <0.8 且列仍显示；隐藏 / 恢复 tags 后封面几何与初始完全一致），全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

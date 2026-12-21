@@ -65,7 +65,7 @@
 .ssd-dp-rows.is-list td.select-col {
   width: 20px;
   min-width: 20px;
-  padding: 0 10.5px;
+  padding: 0 8px;
   text-align: center;
 }
 
@@ -131,8 +131,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 25px;
-  height: 25px;
+  width: 20px;
+  height: 20px;
   padding: 0;
 }
 
@@ -186,6 +186,21 @@
   background: var(--ssd-ui2, rgb(255 255 255 / 8%));
 }
 
+/* 标题列锁定：置灰、不可取消 */
+.ssd-list-cols-item.is-locked {
+  color: var(--ssd-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ssd-list-cols-item.is-locked:hover {
+  background: transparent;
+}
+
+.ssd-list-cols-item.is-locked input {
+  cursor: not-allowed;
+}
+
 .ssd-list-cols-item input {
   margin: 0;
   accent-color: var(--ssd-accent);
@@ -195,10 +210,13 @@
   display: none !important;
 }
 
-/* 列宽（原版同一顺序；auto layout 下当最小宽度用） */
+/* 列宽（原版同一顺序；auto layout 下当最小宽度用）。
+   封面列锁定宽度：其它字段开关时剩余列得到的余量只分给其它列，封面不移动。 */
 .ssd-dp-rows.is-list th.cover_image-head,
 .ssd-dp-rows.is-list td.cover_image-data {
+  width: 160px;
   min-width: 160px;
+  max-width: 160px;
 }
 
 .ssd-dp-rows.is-list th.title-head,

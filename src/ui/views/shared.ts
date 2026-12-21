@@ -128,6 +128,9 @@ function bindColsOutsideClose(): void {
   );
 }
 
+/** 标题列锁定：始终显示，不随持久化配置或菜单取消 */
+const LOCKED_LIST_COLUMN = "title";
+
 /** 读浏览器持久化的字段开关；未设置/损坏时全部显示（默认 = Stash v0.32 原生列表 + 当前已有字段） */
 function readListColumns(): Set<string> {
   const all = LIST_COLUMNS.map(([name]) => name);
@@ -139,7 +142,9 @@ function readListColumns(): Set<string> {
     const picked = parsed.filter(
       (name): name is string => typeof name === "string" && all.includes(name),
     );
-    return picked.length > 0 ? new Set(picked) : new Set(all);
+    const columns = new Set(picked.length > 0 ? picked : all);
+    columns.add(LOCKED_LIST_COLUMN);
+    return columns;
   } catch {
     return new Set(all);
   }
@@ -147,7 +152,9 @@ function readListColumns(): Set<string> {
 
 function writeListColumns(columns: ReadonlySet<string>): void {
   try {
-    localStorage.setItem(LIST_COLUMNS_KEY, JSON.stringify([...columns]));
+    const locked = new Set(columns);
+    locked.add(LOCKED_LIST_COLUMN);
+    localStorage.setItem(LIST_COLUMNS_KEY, JSON.stringify([...locked]));
   } catch {
     // 隐私模式等写失败：本次仍生效
   }
@@ -216,18 +223,24 @@ export function sceneRows(
   colSummary.appendChild(colIcon);
   const colMenu = el("div", "ssd-list-cols-menu");
   for (const [name, zh, en] of LIST_COLUMNS) {
-    const row = el("label", "ssd-list-cols-item");
+    const locked = name === LOCKED_LIST_COLUMN;
+    const row = el("label", "ssd-list-cols-item" + (locked ? " is-locked" : ""));
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = visibleCols.has(name);
+    input.checked = locked || visibleCols.has(name);
+    input.disabled = locked;
     input.dataset.column = name;
     const text = el("span");
     text.textContent = tc(zh, en);
     input.addEventListener("change", () => {
+      if (locked) {
+        input.checked = true;
+        return;
+      }
       if (input.checked) visibleCols.add(name);
       else visibleCols.delete(name);
       if (visibleCols.size === 0) {
-        visibleCols.add(name);
+        visibleCols.add(LOCKED_LIST_COLUMN);
         input.checked = true;
       }
       writeListColumns(visibleCols);

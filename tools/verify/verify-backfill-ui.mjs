@@ -3144,7 +3144,10 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(240);
   const listSel = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const td=tr?.querySelector(':scope > td.select-col');const c=td?.querySelector('.ssd-scene-card-check');const field=document.querySelector('.ssd-dp-rows.is-list thead th.select-col');const cover=document.querySelector('.ssd-dp-rows.is-list thead th.cover_image-head');const thead=document.querySelector('.ssd-dp-rows.is-list thead');const btn=field?.querySelector('.ssd-list-cols-btn');const svg=btn?.querySelector('svg');if(!tr||!c||!field||!cover||!thead||!wrap)return {row:!!tr,check:!!c,field:!!field,cover:!!cover};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();const tdr=td.getBoundingClientRect();const fr=field.getBoundingClientRect();const cor=cover.getBoundingClientRect();const wr=wrap.getBoundingClientRect();const thr=thead.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,inCell:!!td,checkCenter:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),checkH:Math.round(Math.abs((cr.left+cr.width/2)-(tdr.left+tdr.width/2))),fieldLeftOfCover:fr.right<=cor.left+1,fieldInHead:field.parentElement?.parentElement===thead,svgClass:svg?.getAttribute('class')||'',svgViewBox:svg?.getAttribute('viewBox')||'',barGone:!document.querySelector('.ssd-list-cols-bar'),sticky:getComputedStyle(thead).position,stickyTop:Math.round(thr.top-wr.top),wrapTop:Math.round(wrap.scrollTop),scrollY:window.scrollY};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const td=tr?.querySelector(':scope > td.select-col');const c=td?.querySelector('.ssd-scene-card-check');const field=document.querySelector('.ssd-dp-rows.is-list thead th.select-col');const cover=document.querySelector('.ssd-dp-rows.is-list thead th.cover_image-head');const thead=document.querySelector('.ssd-dp-rows.is-list thead');const btn=field?.querySelector('.ssd-list-cols-btn');const svg=btn?.querySelector('svg');if(!tr||!c||!field||!cover||!thead||!wrap)return {row:!!tr,check:!!c,field:!!field,cover:!!cover};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();const tdr=td.getBoundingClientRect();const fr=field.getBoundingClientRect();const cor=cover.getBoundingClientRect();const wr=wrap.getBoundingClientRect();const thr=thead.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,inCell:!!td,checkCenter:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),checkH:Math.round(Math.abs((cr.left+cr.width/2)-(tdr.left+tdr.width/2))),selectW:Math.round(tdr.width),fieldLeftOfCover:fr.right<=cor.left+1,fieldInHead:field.parentElement?.parentElement===thead,svgClass:svg?.getAttribute('class')||'',svgViewBox:svg?.getAttribute('viewBox')||'',barGone:!document.querySelector('.ssd-list-cols-bar'),sticky:getComputedStyle(thead).position,stickyTop:Math.round(thr.top-wr.top),wrapTop:Math.round(wrap.scrollTop),scrollY:window.scrollY};})()`,
+  );
+  const listColToggle = await ev(
+    `(()=>{const det=document.querySelector('.ssd-dp-rows.is-list .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const colR=()=>{const td=wrap?.querySelector('tbody td.cover_image-data');const img=td?.querySelector('img');if(!td||!img)return null;const tr=td.getBoundingClientRect();const ir=img.getBoundingClientRect();return {l:Math.round(tr.left),w:Math.round(tr.width),imgL:Math.round(ir.left),imgW:Math.round(ir.width)};};const title=det.querySelector('input[data-column="title"]');const titleRow=title?.closest('.ssd-list-cols-item');const tags=det.querySelector('input[data-column="tags"]');const before=colR();title?.click();const afterTitle=colR();tags?.click();const afterTags=colR();const tagsHidden=wrap?.querySelector('thead th.tags-head')?.classList.contains('ssd-col-hidden')??false;tags?.click();const afterRestore=colR();return {det:true,titleDisabled:!!title?.disabled,titleChecked:!!title?.checked,titleOpacity:Number(getComputedStyle(titleRow).opacity||1),titleHidden:wrap?.querySelector('thead th.title-head')?.classList.contains('ssd-col-hidden')??true,tagsHidden,before,afterTitle,afterTags,afterRestore};})()`,
   );
   await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
   await sleep(180);
@@ -3162,6 +3165,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       listSel.inCell &&
       listSel.checkCenter <= 2 &&
       listSel.checkH <= 2 &&
+      listSel.selectW >= 30 &&
+      listSel.selectW <= 38 &&
       listSel.fieldLeftOfCover &&
       listSel.fieldInHead &&
       listSel.svgClass.includes("fa-table-columns") &&
@@ -3173,6 +3178,22 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       listSelWrapBefore >= 400 &&
       Math.abs(listSel.scrollY - listSelYBefore) <= 2,
     JSON.stringify({ ...listSel, listSelWrapBefore }),
+  );
+  const sameCover = (a, b) =>
+    a && b && a.l === b.l && a.w === b.w && a.imgL === b.imgL && a.imgW === b.imgW;
+  assert(
+    "list-mode select-col is narrower; toggling fields keeps cover geometry fixed; title field is locked and grayed",
+    listColToggle.det &&
+      listColToggle.titleDisabled &&
+      listColToggle.titleChecked &&
+      listColToggle.titleOpacity < 0.8 &&
+      !listColToggle.titleHidden &&
+      listColToggle.tagsHidden &&
+      sameCover(listColToggle.before, listColToggle.afterTitle) &&
+      sameCover(listColToggle.before, listColToggle.afterTags) &&
+      sameCover(listColToggle.before, listColToggle.afterRestore) &&
+      listColToggle.before.w <= 162,
+    JSON.stringify(listColToggle),
   );
 
   // 移动端：多选工具条吸顶、标签筛选面板底部避让、详情翻页提示/横滑 + 防误触
