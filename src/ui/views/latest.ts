@@ -65,7 +65,14 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
       ? true
       : (item: SceneItem) => ctx.isFollowUnread(item);
 
-  wrap.appendChild(pagedScenes(items, ctx, { head: tabs, cap, unread }));
+  wrap.appendChild(
+    pagedScenes(items, ctx, {
+      head: tabs,
+      cap,
+      unread,
+      ...(ctx.latestTab === "preview" ? { previewDays: true } : {}),
+    }),
+  );
   return wrap;
 }
 

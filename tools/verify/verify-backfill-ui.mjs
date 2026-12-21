@@ -3067,7 +3067,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(220);
   const listSel = await ev(
-    `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const c=tr?.querySelector('.ssd-scene-card-check');if(!tr||!c)return {row:!!tr,check:!!c};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,left:Math.round(cr.left-trr.left),top:Math.round(cr.top-trr.top)};})()`,
+    `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const c=tr?.querySelector('.ssd-scene-card-check');if(!tr||!c)return {row:!!tr,check:!!c};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,left:Math.round(cr.left-trr.left),top:Math.round(cr.top-trr.top),centerDelta:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),z:Number(getComputedStyle(c).zIndex||0)};})()`,
   );
   await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
   await sleep(180);
@@ -3077,13 +3077,14 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 10000);
   await sleep(220);
   assert(
-    "list-mode scene selection checkbox renders checked state and top-left position",
+    "list-mode scene selection checkbox renders checked state at left-center above cell text",
     listSel.row &&
       listSel.selectedRows === 1 &&
       listSel.bg !== "rgba(0, 0, 0, 0)" &&
       listSel.afterOpacity === "1" &&
       listSel.left <= 8 &&
-      listSel.top <= 8,
+      listSel.centerDelta <= 2 &&
+      listSel.z >= 9,
     JSON.stringify(listSel),
   );
 

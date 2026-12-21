@@ -50,6 +50,7 @@
 .ssd-sec-ico {
   display: inline-flex;
   flex: none;
+  align-self: center;
   width: 15px;
   height: 15px;
   color: var(--ssd-mod-c, var(--ssd-hi));
@@ -271,23 +272,23 @@
 /* 演员卡多选：左上角勾选框（与场景卡同款），选中整卡描主色 */
 .ssd-mini-check {
   position: absolute;
-  top: 4px;
-  left: 4px;
-  z-index: 3;
+  top: 2px;
+  left: 2px;
+  z-index: 5;
   display: none;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   background: rgb(0 0 0 / 55%);
   border: 1.5px solid rgb(255 255 255 / 75%);
-  border-radius: 5px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .ssd-mini-check::after {
-  width: 11px;
-  height: 6px;
+  width: 9px;
+  height: 5px;
   content: "";
   border-bottom: 2px solid var(--ssd-accent-ink);
   border-left: 2px solid var(--ssd-accent-ink);
@@ -904,6 +905,13 @@
 
 /* ─── 累计热度范围（子 tab 同一行，原版 .ssd-range-dp） ─────────────────── */
 
+.ssd-dp-range-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
 .ssd-dp-rangesel {
   height: 28px;
   padding: 4px 24px 4px 10px;
@@ -912,6 +920,58 @@
   background: var(--ssd-ui);
   border: 1px solid var(--ssd-line2);
   border-radius: 7px;
+}
+
+/* 「自某日起…」：下拉收起成左侧 [▾] 按钮，右侧是同高日期输入 + 原生日历下拉 */
+.ssd-dp-range-wrap.is-since {
+  gap: 0;
+}
+
+.ssd-dp-since-openwrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-line2);
+  border-radius: 7px 0 0 7px;
+}
+
+.ssd-dp-since-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ssd-tx);
+  pointer-events: none;
+}
+
+.ssd-dp-since-open svg {
+  width: 8px;
+  height: 12px;
+}
+
+/* 透明原生 select 叠在 ▾ 按钮上：点 ▾ 直接弹出同一份范围选项 */
+.ssd-dp-since-openwrap .ssd-dp-rangesel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* 日期框与左侧箭头拼成一组（边框叠一条、右端圆角） */
+.ssd-dp-range-wrap.is-since .ssd-dp-rangedate {
+  margin-left: -1px;
+  border-radius: 0 7px 7px 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  width: 126px;
 }
 
 /* 「自某日起…」的日期框：与下拉同高，窄屏会换到下一行 */

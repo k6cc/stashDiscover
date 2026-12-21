@@ -63,13 +63,18 @@
 
 .ssd-dp-rows.is-list .ssd-scene-card-check {
   position: absolute;
-  top: 4px;
+  top: 50%;
   left: 4px;
+  z-index: 10;
   display: none;
   align-items: center;
   justify-content: center;
   width: 20px;
   height: 20px;
+  background: #101418;
+  border: 1.5px solid rgb(255 255 255 / 80%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+  transform: translateY(-50%);
 }
 
 .ssd-dp-rows.is-list tr.is-selecting .ssd-scene-card-check {
@@ -83,6 +88,76 @@
 
 .ssd-dp-rows.is-list tr.is-selected .ssd-scene-card-check::after {
   opacity: 1;
+}
+
+/* 列表字段开关（左上角）：持久化列显示，不改排序/分页 */
+.ssd-list-cols-bar {
+  display: flex;
+  align-items: center;
+  margin: 0 0 8px;
+}
+
+.ssd-list-cols {
+  position: relative;
+  display: inline-block;
+}
+
+.ssd-list-cols-btn {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ssd-list-cols-btn::-webkit-details-marker {
+  display: none;
+}
+
+.ssd-list-cols-btn::after {
+  content: "▾";
+  margin-left: 5px;
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.ssd-list-cols-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 168px;
+  padding: 6px;
+  background: var(--ssd-panel-strong, var(--ssd-ui));
+  border: 1px solid var(--ssd-line2);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+}
+
+.ssd-list-cols-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  font-size: 13px;
+  color: var(--ssd-tx);
+  white-space: nowrap;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.ssd-list-cols-item:hover {
+  background: var(--ssd-ui2, rgb(255 255 255 / 8%));
+}
+
+.ssd-list-cols-item input {
+  margin: 0;
+  accent-color: var(--ssd-accent);
+}
+
+.ssd-col-hidden {
+  display: none !important;
 }
 
 /* 列宽（原版同一顺序；auto layout 下当最小宽度用） */

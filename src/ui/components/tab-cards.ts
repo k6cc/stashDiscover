@@ -17,6 +17,8 @@ export interface PanelCardGridOptions {
   onToggleSelect?: (item: SceneItem) => void;
   /** 卡片大小 0-3（原版 zoom，默认 1） */
   zoom?: number;
+  /** 覆盖卡片点击行为（详情页发现 tab 用来挂原版详情弹窗动作） */
+  onOpen?: (item: SceneItem, anchor?: HTMLElement) => void;
 }
 
 export function panelCardGrid(
@@ -36,8 +38,13 @@ export function panelCardGrid(
       selected: selecting && options.isSelected?.(item) === true,
       today,
       ...(boxName === "" ? {} : { boxName }),
-      onOpen: (scene: SceneItem, anchor?: HTMLElement) =>
-        openSceneDialog(scene, anchor === undefined ? {} : { anchor }),
+      onOpen: (scene: SceneItem, anchor?: HTMLElement) => {
+        if (options.onOpen !== undefined) {
+          options.onOpen(scene, anchor);
+          return;
+        }
+        openSceneDialog(scene, anchor === undefined ? {} : { anchor });
+      },
       onToggleSelect: (scene: SceneItem) => options.onToggleSelect?.(scene),
     }) as HTMLElement & { __ssdItem?: SceneItem };
     card.__ssdItem = item;
@@ -50,6 +57,7 @@ export interface PanelRowOptions {
   selecting?: boolean;
   isSelected?: (item: SceneItem) => boolean;
   onToggleSelect?: (item: SceneItem) => void;
+  onOpen?: (item: SceneItem, anchor?: HTMLElement) => void;
 }
 
 /** 列表模式：与发现页的行式列表同一套 class（列宽、字号、徽章都跟主题走） */
@@ -107,15 +115,19 @@ export function panelSceneRows(
       row.appendChild(badge);
     }
 
+    const openRow = (): void => {
+      if (options.onOpen !== undefined) options.onOpen(item, row);
+      else openSceneDialog(item, { anchor: row });
+    };
     row.addEventListener("click", () => {
       if (selecting) options.onToggleSelect?.(item);
-      else openSceneDialog(item, { anchor: row });
+      else openRow();
     });
     row.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       if (selecting) options.onToggleSelect?.(item);
-      else openSceneDialog(item, { anchor: row });
+      else openRow();
     });
     rows.appendChild(row);
   }

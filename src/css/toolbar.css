@@ -461,6 +461,12 @@
   border-color: var(--ssd-edge);
 }
 
+.ssd-dp-selicon.on {
+  color: var(--ssd-hi);
+  background: color-mix(in srgb, var(--ssd-accent) 22%, var(--ssd-ui));
+  border-color: var(--ssd-accent);
+}
+
 .ssd-dp-selicon:disabled {
   opacity: 0.45;
   cursor: default;

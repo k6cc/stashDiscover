@@ -12,7 +12,14 @@ import { formatDuration, localDate } from "../../domain/format";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import { ICONS } from "../icons";
-import { ignoredBadge, libraryBadge, previewBadge, rankBadge, sourceBadge } from "./overlays";
+import {
+  ignoredBadge,
+  libraryBadge,
+  previewBadge,
+  previewDaysBadge,
+  rankBadge,
+  sourceBadge,
+} from "./overlays";
 import { attachPerformerPopover, attachTagPopover } from "./performer-pop";
 
 export interface SceneCardOptions {
@@ -29,6 +36,8 @@ export interface SceneCardOptions {
   /** 只在热门 / 累计热度视图为 true；列表模式由调用方不传 */
   showRank?: boolean;
   today?: string;
+  /** 预告角标显示「N 天后」而非「预告」（仅总览预告模块 / 最新-预告 开启） */
+  previewDays?: boolean;
   /** 关注演员的未读：卡片画红框 */
   unread?: boolean;
 }
@@ -60,14 +69,24 @@ function buildCover(item: SceneItem): HTMLElement {
 function buildBadges(options: SceneCardOptions): HTMLElement {
   const { item } = options;
   const stack = el("div", "ssd-badges");
-  if (item.ignored === true) stack.appendChild(ignoredBadge());
-  if (item.inLib !== undefined) stack.appendChild(libraryBadge());
+  // 角标优先级：多选复选框最高（CSS 让角标整体避让）> 榜单名次 > 其余按原版顺序
   if (options.showRank === true && item.rank !== undefined) {
     const rank = rankBadge(item.rank);
     if (rank !== null) stack.appendChild(rank);
   }
+  if (item.ignored === true) stack.appendChild(ignoredBadge());
+  if (item.inLib !== undefined) stack.appendChild(libraryBadge());
   const today = options.today ?? localDate();
-  if (item.releaseDate !== "" && item.releaseDate > today) stack.appendChild(previewBadge());
+  if (item.releaseDate !== "" && item.releaseDate > today) {
+    if (options.previewDays === true) {
+      const days = Math.round(
+        (Date.parse(item.releaseDate + "T00:00:00") - Date.parse(today + "T00:00:00")) / 86400000,
+      );
+      stack.appendChild(days > 0 ? previewDaysBadge(days) : previewBadge());
+    } else {
+      stack.appendChild(previewBadge());
+    }
+  }
   if (options.boxName !== undefined && options.boxName !== "") {
     stack.appendChild(sourceBadge(options.boxName));
   }
@@ -186,15 +205,26 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
   card.classList.toggle("ssd-card-new", options.unread === true);
   check.setAttribute("aria-checked", options.selected ? "true" : "false");
 
-  const activate = (): void => {
-    if (options.selecting) options.onToggleSelect(item);
-    else options.onOpen(item, card);
-  };
-  card.addEventListener("click", activate);
+  // 原版点击热区：非多选时只有封面和标题打开详情弹窗；多选时整卡任意位置切换选中
+  card.addEventListener("click", (event) => {
+    if (options.selecting) {
+      options.onToggleSelect(item);
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (target === null) return;
+    if (
+      target.closest(".video-section") !== null ||
+      target.closest(".card-section-title") !== null
+    ) {
+      options.onOpen(item, card);
+    }
+  });
   card.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    activate();
+    if (options.selecting) options.onToggleSelect(item);
+    else options.onOpen(item, card);
   });
 
   return card;

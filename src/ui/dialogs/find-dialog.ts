@@ -41,6 +41,8 @@ function kindLabel(kind: QueryTerm["kind"]): string {
 export interface FindSectionOptions {
   scene: SceneItem;
   endpoint: string;
+  /** 搜索进行中状态：原版会同时置灰「找资源」和「搜索」两个按钮 */
+  onBusy?: (busy: boolean) => void;
 }
 
 function errorText(error: unknown): string {
@@ -82,8 +84,39 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
   const primary = searchQueryFor(scene);
   const alts = searchQueryAlts(scene);
   let currentQuery = primary?.q ?? "";
+  let busy = false;
   input.value = currentQuery;
   const sceneDate = scene.releaseDate || scene.productionDate;
+
+  /** 滚动容器是 .ssd-modal-body（外层 fixed 的 scrollIntoView 会滚整页） */
+  function revealNode(node: HTMLElement): void {
+    const body = host.closest<HTMLElement>(".ssd-modal-body");
+    if (body === null || !node.isConnected) return;
+    const nb = node.getBoundingClientRect();
+    const bb = body.getBoundingClientRect();
+    if (nb.top >= bb.top && nb.bottom <= bb.bottom) return;
+    let top = body.scrollTop;
+    if (nb.bottom > bb.bottom) top += nb.bottom - bb.bottom + 12;
+    else if (nb.top < bb.top) top -= bb.top - nb.top + 12;
+    body.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
+  /** 结果出来后把结果区抬头对齐到弹窗滚动区顶部 */
+  function scrollResultsToTop(): void {
+    const body = host.closest<HTMLElement>(".ssd-modal-body");
+    if (body === null || !host.isConnected) return;
+    const anchor = resultsBox.firstElementChild as HTMLElement | null;
+    if (anchor === null) return;
+    const top =
+      body.scrollTop + anchor.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+    body.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
+  function setBusy(next: boolean): void {
+    busy = next;
+    searchBtn.disabled = next;
+    options.onBusy?.(next);
+  }
 
   function setChip(query: string, kind: QueryTerm["kind"] | null): void {
     chip.textContent = kind === null ? "" : kindLabel(kind);
@@ -246,16 +279,20 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
   }
 
   async function runSearch(query: string): Promise<void> {
+    if (busy) return;
     currentQuery = query.trim() || query;
     input.value = currentQuery;
     setChip(currentQuery, kindFor(currentQuery));
+    setBusy(true);
     setStatus(tc("搜索中…", "Searching…"), "loading");
     resultsBox.replaceChildren();
+    revealNode(status);
     try {
       const args = await cacheBuster();
       const response = await searchResources({ query: currentQuery, ...args });
       if (response.count === 0) {
         setStatus(tc("未找到资源", "No resources found"));
+        revealNode(status);
         return;
       }
       setStatus(
@@ -274,8 +311,12 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
           : "",
       );
       renderResults(response.results, currentQuery);
+      scrollResultsToTop();
     } catch (error) {
       setStatus(tc("搜索失败: ", "Search failed: ") + errorText(error), "fail");
+      revealNode(status);
+    } finally {
+      setBusy(false);
     }
   }
 

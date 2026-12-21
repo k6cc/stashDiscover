@@ -19,6 +19,7 @@ import { el } from "../dom";
 import { ICONS } from "../icons";
 import { hidePerformerCard } from "../cards/performer-card";
 import { type DialogHandle, openDialog } from "./base";
+import { buildGalleryCover } from "./gallery";
 
 const PLUS_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
@@ -36,14 +37,16 @@ const EXTERNAL_ICON =
 export interface SceneDialogActions {
   want?: () => void;
   ignore?: () => void;
-  /** 点「找资源」：把搜索区挂进传进来的 section（原版同位置） */
-  find?: (host: HTMLElement) => void;
+  /** 点「找资源」：把搜索区挂进传进来的 section（原版同位置）；onBusy 同步搜索中状态 */
+  find?: (host: HTMLElement, onBusy?: (busy: boolean) => void) => void;
   add?: () => void;
 }
 
 export interface SceneDialogOptions {
   actions?: SceneDialogActions;
   onPerformer?: (performer: PerformerRef, pill: HTMLElement) => void;
+  /** 该演员是否已关联本地库（本地演员名字徽章加极细主题色描边） */
+  isLocalPerformer?: (performer: PerformerRef) => boolean;
   /** 关闭后回调（已读标记的重绘放在这里，避免打开时把卡片 DOM 换掉） */
   onClose?: () => void;
   /** 已接线好的动作节点（入库 / 忽略）；不传就不画 */
@@ -127,8 +130,36 @@ function metaItem(label: string, value: string): HTMLElement {
   name.textContent = label;
   const text = el("div", "ssd-meta-value");
   text.textContent = value;
+  text.title = value;
   item.append(name, text);
   return item;
+}
+
+/** 复制文本：优先 Clipboard API，非安全上下文退回 execCommand */
+async function copyText(value: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard !== undefined && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // 落到下方兜底
+  }
+  const area = document.createElement("textarea");
+  area.value = value;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.left = "-9999px";
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
 }
 
 function genderClass(gender: string): string {
@@ -186,19 +217,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   const body = el("div", "ssd-scene-details");
   const nav = collectModalNav(options.anchor);
 
-  const cover = item.images[0];
-  let coverNode: HTMLElement | null = null;
-  if (cover !== undefined && cover !== "") {
-    const wrap = el("div", "ssd-modal-cover");
-    const img = document.createElement("img");
-    img.loading = "lazy";
-    img.decoding = "async";
-    img.alt = item.title || item.code || "";
-    img.src = cover;
-    img.addEventListener("error", () => wrap.remove());
-    wrap.appendChild(img);
-    coverNode = wrap;
-  }
+  const coverNode = buildGalleryCover(item);
 
   const title = el("h3", "ssd-modal-title");
   title.textContent = item.title || item.code || tc("无标题", "Untitled");
@@ -209,15 +228,11 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     code.classList.add("ssd-code-copyable");
     code.title = tc("点击复制番号", "Click to copy the code");
     code.addEventListener("click", () => {
-      void navigator.clipboard?.writeText(item.code).then(
-        () => {
-          code.classList.add("ssd-copied");
-          window.setTimeout(() => code.classList.remove("ssd-copied"), 800);
-        },
-        () => {
-          // 剪贴板不可用（非 https / 权限拒绝）：保持静默，用户可手动选中
-        },
-      );
+      void copyText(item.code).then((ok) => {
+        if (!ok) return;
+        code.classList.add("ssd-copied");
+        window.setTimeout(() => code.classList.remove("ssd-copied"), 800);
+      });
     });
     meta.appendChild(code);
   }
@@ -238,7 +253,9 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     const row = el("div", "ssd-pill-row");
     for (const performer of item.performers) {
       const clickable = options.onPerformer !== undefined;
-      const className = `ssd-pill ssd-pill-performer ${genderClass(performer.gender)}`;
+      const local = options.isLocalPerformer?.(performer) === true;
+      const className =
+        `ssd-pill ssd-pill-performer ${genderClass(performer.gender)}` + (local ? " is-local" : "");
       const pill = clickable ? el("button", className) : el("span", className);
       if (pill instanceof HTMLButtonElement) {
         pill.type = "button";
@@ -327,13 +344,41 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
           className: "primary",
         })
       : adoptButton(options.addNode, "primary", PLUS_ICON);
-  const findNode = actionButton(
+  let findNode: HTMLButtonElement | null = null;
+  findNode = actionButton(
     tc("找资源", "Find sources"),
     actions.find === undefined
       ? undefined
       : () => {
-          actions.find?.(searchSection);
-          searchSection.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          const body = searchSection.closest<HTMLElement>(".ssd-modal-body");
+          let busy = false;
+          if (findNode !== null) {
+            findNode.disabled = true;
+            findNode.setAttribute("aria-busy", "true");
+          }
+          actions.find?.(searchSection, (next) => {
+            busy = next;
+            if (findNode === null || !findNode.isConnected) return;
+            findNode.disabled = busy;
+            findNode.toggleAttribute("aria-busy", busy);
+          });
+          if (!busy && findNode !== null) {
+            findNode.disabled = false;
+            findNode.removeAttribute("aria-busy");
+          }
+          // 滚动容器是 .ssd-modal-body（外层 fixed 的 scrollIntoView 会滚整页）
+          if (body !== null) {
+            const sb = searchSection.getBoundingClientRect();
+            const bb = body.getBoundingClientRect();
+            if (sb.bottom > bb.bottom) {
+              body.scrollTo({
+                top: body.scrollTop + sb.bottom - bb.bottom + 12,
+                behavior: "smooth",
+              });
+            } else if (sb.top < bb.top) {
+              body.scrollTo({ top: body.scrollTop - (bb.top - sb.top) - 12, behavior: "smooth" });
+            }
+          }
         },
     { icon: SEARCH_ICON },
   );

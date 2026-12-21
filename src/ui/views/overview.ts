@@ -18,7 +18,7 @@ import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { PerformerItem } from "../page/view-data";
 import type { ViewContext } from "./context";
-import { applyCardImage, latestSub, performerCard, trendingPool } from "./performers";
+import { applyCardImage, coSub, latestSub, performerCard, trendingPool } from "./performers";
 import { blockedBy, cardGrid, filterScenes, loadingBox, sectionHead, stateBox } from "./shared";
 
 /** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
@@ -327,6 +327,7 @@ function previewBlock(ctx: ViewContext): HTMLElement {
   else if (items.length === 0) body.appendChild(stateBox(tc("暂无预告", "No upcoming releases")));
   else {
     const grid = cardGrid(items, ctx, {
+      previewDays: true,
       // 原版：仅开启「预告也计入统计」后标关注演员未读，关闭时不标
       unread: ctx.previewCounted ? (item) => ctx.isFollowUnread(item) : false,
     });
@@ -338,17 +339,26 @@ function previewBlock(ctx: ViewContext): HTMLElement {
 
 function performersBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "performers");
+  const blockedLatest = blockedBy(ctx, "latest");
   const needle = ctx.search.trim().toLowerCase();
-  // 与「热门演员榜」同一池子：已在库 / 已忽略的先摘掉，角标保留原始名次
-  const pool = blocked === null && !ctx.degraded.performers ? trendingPool(ctx, TRENDING_POOL) : [];
-  const list = pool
-    .filter(
-      (performer) =>
-        needle === "" || matchesQuery({ ...emptyScene(), title: performer.name }, ctx.search),
-    )
-    .slice(0, ctx.overview.rows.performers * ROW_CAP);
+  const matchName = (name: string): boolean =>
+    needle === "" || matchesQuery({ ...emptyScene(), title: name }, ctx.search);
+  // 原版总览「发现演员」：先共同出演（按每源名额截断），名额不满再拿热门演员榜补位
+  const coGroups = blocked === null && blockedLatest === null ? (ctx.coStars ?? []) : [];
+  const coList = coGroups.filter((group) => matchName(group.name));
+  const pool =
+    blocked === null && blockedLatest === null && !ctx.degraded.performers
+      ? trendingPool(ctx, TRENDING_POOL)
+      : [];
+  const hotPool = pool.filter((performer) => matchName(performer.name));
+  const cap = ctx.overview.rows.performers * ROW_CAP;
+  const chosenCo = coList.slice(0, cap);
+  const coIds = new Set(chosenCo.map((group) => group.id));
+  const chosenHot = hotPool
+    .filter((performer) => !coIds.has(performer.id))
+    .slice(0, Math.max(0, cap - chosenCo.length));
   const note =
-    blocked === null && !ctx.degraded.performers && ctx.performers !== null
+    blocked === null && blockedLatest === null && ctx.performers !== null
       ? tc("不在库", "Not in library")
       : null;
   const { section, body } = moduleShell(
@@ -359,13 +369,44 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     true,
   );
   if (blocked !== null) body.appendChild(blocked);
-  else if (ctx.degraded.performers)
-    body.appendChild(stateBox(tc("该源不提供热门演员榜", "No trending performers on this source")));
-  else if (list.length === 0)
-    body.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
+  else if (blockedLatest !== null) body.appendChild(blockedLatest);
+  else if (chosenCo.length === 0 && chosenHot.length === 0)
+    body.appendChild(
+      stateBox(
+        ctx.degraded.performers
+          ? tc(
+              "该源不提供热门演员榜；共同出演暂无可发现演员",
+              "No trending list on this source; no co-starred performers to discover",
+            )
+          : tc("暂无可发现的演员", "No performers to discover"),
+      ),
+    );
   else {
     const grid = el("div", "ssd-perf-grid mini");
-    for (const performer of list) {
+    const cards = new Map<string, HTMLElement>();
+    for (const group of chosenCo) {
+      const performer: PerformerItem = {
+        id: group.id,
+        name: group.name,
+        gender: group.gender,
+        sceneCount: group.count,
+        image: "",
+        // 总览「发现演员」里的共演演员也是外部演员（不在本地库），按 0 占位让
+        // selectionProfile 归入外部演员（多选给「入库 / 忽略」而不是「关注 / 忽略」）
+        rank: 0,
+      };
+      const card = performerCard(performer, ctx, {
+        module: true,
+        selectable: true,
+        sub: coSub(group),
+        badge: group.fallback ? tc("补充共演", "Co-star+") : tc("共同出演", "Co-star"),
+        badgeKind: "co",
+        onOpen: () => ctx.onOpenPerformerModal(performer, group.scenes.slice()),
+      });
+      cards.set(group.id, card);
+      grid.appendChild(card);
+    }
+    for (const performer of chosenHot) {
       grid.appendChild(
         performerCard(performer, ctx, {
           module: true,
@@ -384,6 +425,17 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     }
     body.appendChild(grid);
     queueTrim(grid, ctx.overview.rows.performers);
+    const ids = chosenCo.filter((group) => group.id !== "").map((group) => group.id);
+    if (ids.length > 0) {
+      void ctx.performerImages(ids).then((map) => {
+        for (const group of chosenCo) {
+          const url = map[group.id];
+          if (url !== undefined && url !== "") {
+            applyCardImage(cards.get(group.id), group.name, url);
+          }
+        }
+      });
+    }
   }
   return section;
 }

@@ -196,7 +196,7 @@ export function latestSub(date: string): Node {
 }
 
 /** 共演副标题：只负责「和谁」，类型由角标交代 */
-function coSub(group: CoStarGroup): string {
+export function coSub(group: CoStarGroup): string {
   const first = group.coWith[0];
   if (first === undefined) return tc("共同出演", "Co-star");
   const more = group.coWith.length - 1;

@@ -15,6 +15,8 @@ export interface TagFilterState {
 
 export interface TagFilterEvents {
   onRules(rules: TagRules): void;
+  /** 详情页「发现」tab：套 Stash 原生按钮/表单类名，让第三方主题直接命中 */
+  native?: boolean;
 }
 
 export interface TagFilterHandle {
@@ -31,31 +33,37 @@ export interface TagFilterHandle {
 const MAX_ROWS = 200;
 
 export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
-  const wrap = el("div", "ssd-tagf ssd-tagf-dp");
-  const button = el("button", "ssd-dp-tagbtn ssd-tagf-btn");
+  const native = events.native === true;
+  const wrap = el("div", "ssd-tagf ssd-tagf-dp" + (native ? " ssd-tagf-native" : ""));
+  const button = el("button", "ssd-dp-tagbtn ssd-tagf-btn" + (native ? " btn btn-secondary" : ""));
   button.type = "button";
   button.setAttribute("aria-haspopup", "dialog");
   button.setAttribute("aria-expanded", "false");
   wrap.appendChild(button);
 
-  const panel = el("div", "ssd-tagf-panel");
+  const panel = el("div", "ssd-tagf-panel" + (native ? " card" : ""));
   panel.setAttribute("role", "dialog");
   panel.hidden = true;
 
   const query = document.createElement("input");
   query.type = "text";
-  query.className = "ssd-tagf-q";
+  query.className = "ssd-tagf-q" + (native ? " form-control" : "");
   const queryWrap = el("div", "ssd-tagf-qwrap");
   queryWrap.appendChild(query);
-  const queryClear = el("button", "ssd-clear-x", ICONS.close);
+  const queryClear = el(
+    "button",
+    "ssd-clear-x" + (native ? " btn btn-secondary clearable-text-field-clear" : ""),
+    ICONS.close,
+  );
   queryClear.type = "button";
   queryClear.tabIndex = -1;
   queryWrap.appendChild(queryClear);
   panel.appendChild(queryWrap);
 
-  const mode = el("label", "ssd-tagf-mode");
+  const mode = el("label", "ssd-tagf-mode" + (native ? " form-check" : ""));
   const modeBox = document.createElement("input");
   modeBox.type = "checkbox";
+  if (native) modeBox.className = "form-check-input";
   const modeTrack = el("span", "ssd-tagf-switch");
   const modeText = el("span", "ssd-tagf-modelabel");
   mode.append(modeBox, modeTrack, modeText);
@@ -66,7 +74,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
 
   const foot = el("div", "ssd-tagf-foot");
   const hint = el("div", "ssd-tagf-hint");
-  const clear = el("button", "ssd-tagf-clear");
+  const clear = el("button", "ssd-tagf-clear" + (native ? " btn btn-secondary" : ""));
   clear.type = "button";
   foot.append(hint, clear);
   panel.appendChild(foot);
@@ -285,7 +293,12 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
 
     const nodes: HTMLElement[] = [];
     for (const option of rows) {
-      const row = el("button", "ssd-tagf-row" + (option.state === "" ? "" : " is-" + option.state));
+      const row = el(
+        "button",
+        "ssd-tagf-row" +
+          (native ? " list-group-item list-group-item-action" : "") +
+          (option.state === "" ? "" : " is-" + option.state),
+      );
       row.type = "button";
       row.setAttribute("aria-pressed", option.state === "" ? "false" : "true");
       const mark = el("span", "ssd-tagf-mark");

@@ -69,6 +69,11 @@ export interface PerformerBuildOptions {
   isIgnored?(id: string): boolean;
 }
 
+export interface CoStarBuildOptions extends PerformerBuildOptions {
+  /** 同一位第一共演源头最多贡献几位主候选（总览传 2，原版 overviewCoStarPerSource） */
+  perSource?: number;
+}
+
 /** 主候选不足这个数时补弱候选（原版 CO_STAR_MAIN_MIN） */
 const CO_STAR_MAIN_MIN = 12;
 /** 补位后的总上限（原版 CO_STAR_FALLBACK_MAX） */
@@ -158,7 +163,7 @@ interface CoStarAcc {
 export function buildCoStars(
   items: readonly SceneItem[],
   libraryIds: ReadonlySet<string>,
-  options: PerformerBuildOptions,
+  options: CoStarBuildOptions,
 ): CoStarGroup[] {
   const acc = new Map<string, CoStarAcc>();
 
@@ -244,7 +249,7 @@ export function buildCoStars(
     return group;
   });
 
-  const main = all
+  let main = all
     .filter((group) => !group.fallback)
     .sort(
       (a, b) =>
@@ -254,6 +259,21 @@ export function buildCoStars(
         newestFirst(a, b) ||
         a.name.localeCompare(b.name),
     );
+
+  // 原版 opts.perSource：总览一行 12 格要覆盖更多人，限制同一第一共演源头的主候选数；
+  // 兜底弱候选仍走自己的每源上限（CO_STAR_FALLBACK_PER_SOURCE）。
+  const perSource = Math.max(0, Math.trunc(options.perSource ?? 0));
+  if (perSource > 0) {
+    const usedMain = new Map<string, number>();
+    main = main.filter((group) => {
+      const source = group.coWith[0]?.id ?? "";
+      if (source === "") return true;
+      const used = usedMain.get(source) ?? 0;
+      if (used >= perSource) return false;
+      usedMain.set(source, used + 1);
+      return true;
+    });
+  }
 
   const out = [...main];
   if (out.length < CO_STAR_MAIN_MIN) {

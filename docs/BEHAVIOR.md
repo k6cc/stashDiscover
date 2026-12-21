@@ -869,3 +869,14 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - **列表模式多选打勾**：列表行 `tr.is-selected .ssd-scene-card-check` 补选中态背景 / 边框与 `::after` 对勾显示（实测主题色底、对勾 opacity 1）。
 - **场景详情演员浮动卡**：场景详情里的演员名字 pill 可点击（`stopPropagation` 后打开），复刻原版 `showPerformerCard` 浮动卡：96×144（2:3）头像框 + 左下年龄 / 右下国旗，本地演员查 `performerLocal`、非本地查 `performerDetail` 异步补头像 / 年龄 / 国籍；点击卡片在新标签打开源站演员页，点击外部 / 弹窗 body 滚动 / 切换或关闭弹窗收起，再次点击同一 pill 切换关闭。
 - **复选框统一左上角**：场景卡 `.ssd-scene-card-check` `top/left:0.5rem`、演员小卡 `.ssd-mini-check` `top:4px; left:4px`、补档卡 `.ssd-bf .sb-selcheck` `left:7px`（列表行保持垂直居中），实测均在卡片左上角。
+
+### 22.10 发现页 / 场景详情 / 补档 / 详情发现 tab 第 118 轮对齐
+
+- **总览**：模块标题图标 `align-self:center`；「发现演员」先取共同出演（`perSource=2`，默认 `rows.performers*12` 即 12 张），不足用热门榜补满，共演卡为外部演员（多选给入库 / 忽略）；浏览器窗口宽度变化 ≥2px 防抖 200ms 重算总览卡片行数（忽略高度变化，避免移动端地址栏导致滚动复位）。
+- **卡片与列表**：演员浮窗名称列等宽、头像在上名称在下；演员小卡复选框 18×18 贴边（`top/left:2px`）；总览 / 各视图全选按钮带色且带勾；列表多选复选框移到最左列垂直居中、实底 z-index 10 防透传；封面角标竖向排列，优先级复选框（选中下移）> 榜单名次 > 其他；封面「预告」仅在总览预告模块 / 最新-预告显示「N 天后」，热门 / 详情发现 tab 保持「预告」。
+- **列表字段开关**：列表内容区左上角新增「字段」`details` 开关，8 列（封面图片 / 标题 / 日期 / 工作室代码 / 时长 / 工作室 / 演员 / 标签）可逐项开关并写 `localStorage` 键 `ssd3:listColumns`，默认全显示，至少保留一列；只切列显示不改排序 / 分页。
+- **点击热区**：发现页卡片仅封面 / 标题打开详情弹窗；列表仅封面打开详情，标题新标签打开源站；多选态卡片 / 列表任意位置仍切换选中（列表标题拦住默认跳转）。
+- **场景详情弹窗**：本地演员名字徽章加 1px 主题色内描边；去掉演员 / 标签 / 简介之间的分割线（有意偏离）；番号点击复制（Clipboard API + execCommand 兜底）并对文字与标签染绿；「找资源」挂出搜索区时「找资源 / 搜索」按钮置灰，按 `.ssd-modal-body` 内部滚动到搜索状态 / 结果顶部；六张信息值单行省略并带全文 `title`；封面右下角补页码 / 「查找剧照」入口（`gallery.ts`：r18.dev combined JSON 自动取 DMM gallery，失败时按 1–30 张探测 DMM CDN，真实尺寸 ≥300×200 过滤，支持左右按钮 / 横滑切换、结果内存缓存、无剧照 2.5s 提示后归位页码）。
+- **热门**：子 tab 累计热度英文改为 `Popular`；时间范围英文对齐 `Past week / Past month / Past year / All time / Since a date…`；选择「自某日起…」后下拉收起为左侧 ▾ 按钮 + 同高日期输入 + 原生日历下拉，手动改日期生效。
+- **补档记录**：「今天 / 昨天 / 近 7 天」分组头按语言显示 `Today / Yesterday / Last 7 days`（域层分组键不变）。
+- **演员 / 工作室详情「发现」tab**：工具栏及控件补挂 Stash 原生类名（`.filtered-list-toolbar.btn-toolbar`、`.clearable-input-group.search-term-input`、`.form-control`、`.btn.btn-secondary`、`.btn-group`、`.page-size-selector`、`.sort-by-select`、`.zoom-slider-container`），样式读取 Bootstrap/Stash 主题变量以适配第三方主题；「全部源」下拉移到刷新按钮左侧并与工具栏控件统一 34px 高度；查询 / 提示状态用带图标 `.ssd-panel-state.card` 状态框；标签筛选浮窗加 `ssd-tagf-native` 与原生按钮 / card / 表单类名并随主题着色；标签 / 演员浮窗、封面徽章、详情弹窗与发现页复用同一套共享组件，详情弹窗接入忽略 / 找资源 / 入库动作。

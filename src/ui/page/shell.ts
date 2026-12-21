@@ -433,6 +433,23 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   syncStickTop();
   window.addEventListener("resize", syncStickTop);
+  // 总览：窗口宽度变化时按新列数重排卡片行数（原版 bindResize 同口径，仅宽度变化触发；
+  // 高度变化如移动端地址栏收起不重绘，避免滚动位置被重置）。
+  let lastWinWidth = window.innerWidth;
+  let overviewResizeTimer = 0;
+  const onOverviewResize = (): void => {
+    const width = window.innerWidth;
+    if (Math.abs(width - lastWinWidth) < 2) return;
+    lastWinWidth = width;
+    window.clearTimeout(overviewResizeTimer);
+    overviewResizeTimer = window.setTimeout(() => {
+      if (!host.isConnected || state.view !== "overview" || state.drill !== null) return;
+      if (content.querySelector(".ssd-view-overview") === null) return;
+      renderContent();
+      if (picker.isOn()) renderSelCount();
+    }, 200);
+  };
+  window.addEventListener("resize", onOverviewResize);
   const prefs = prefsNow();
   const restored = takeReturn(sessionStore(), location.pathname + location.search);
   const restoredView =
@@ -1687,7 +1704,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const local = buildLocalPerformers(anchorItems, anchors, buildOptions);
       performerGroups = local.groups;
       performerPreviewOnly = local.previewOnly;
-      coStars = buildCoStars(anchorItems, anchors, buildOptions);
+      // 总览「发现演员」按原版给同一个第一共演源头限 2 个主候选名额；发现演员页不限额
+      coStars = buildCoStars(
+        anchorItems,
+        anchors,
+        view === "overview"
+          ? { ...buildOptions, perSource: state.caps.overviewCoStarPerSource }
+          : buildOptions,
+      );
     }
     return {
       view,
@@ -1892,8 +1916,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             addNode: importNode,
             source: { url: boxSceneUrl(endpoint, current.id), label: boxBrandName(endpoint) },
             ...(whisperNode === null ? {} : { whisperNode }),
+            isLocalPerformer: (performer) => {
+              const key = performer.id.toLowerCase();
+              return (
+                performer.localId !== undefined ||
+                state.perfLibLocal.has(key) ||
+                state.perfLibIds?.has(performer.id) === true
+              );
+            },
             actions: {
-              find: (host) => mountFindSection(host, { scene: current, endpoint }),
+              find: (host, onBusy) =>
+                mountFindSection(host, {
+                  scene: current,
+                  endpoint,
+                  ...(onBusy === undefined ? {} : { onBusy }),
+                }),
               ignore: () => {
                 dialog?.close();
                 ignoreItem(current);
@@ -4402,6 +4439,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     selAll.title = selectAllLabel;
     selAll.setAttribute("aria-label", selectAllLabel);
     selAll.innerHTML = allOn ? ICONS.boxOn : ICONS.box;
+    selAll.classList.toggle("on", allOn);
     const offList = Math.max(0, count - onList);
     const sceneN = selectedScenes.size;
     const perfN = selectedPerfs.size;
@@ -5144,7 +5182,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearTimeout(followImportTimer);
       window.clearTimeout(resetLayoutTimer);
       window.clearTimeout(ignoredSearchTimer);
+      window.clearTimeout(overviewResizeTimer);
       stopBackfillCapsulePoll();
+      window.removeEventListener("resize", onOverviewResize);
       window.removeEventListener("resize", syncStickTop);
       window.removeEventListener("resize", onCapsuleResize);
       window.removeEventListener("ssd:locale-changed", syncLabels);

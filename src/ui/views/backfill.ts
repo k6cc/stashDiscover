@@ -3335,14 +3335,16 @@ function renderHistory(barHost: HTMLElement): HTMLElement {
   const shown = filtered.slice(0, state.historyShown);
   for (const group of groupHistoryByDate(shown)) {
     const section = el("section", "sb-group");
+    const groupLabel =
+      group.label === "今天"
+        ? tc("今天", "Today")
+        : group.label === "昨天"
+          ? tc("昨天", "Yesterday")
+          : group.label === "近 7 天"
+            ? tc("近 7 天", "Last 7 days")
+            : group.label;
     section.appendChild(
-      groupHead(
-        `history:${group.label}`,
-        "tx3",
-        BF_ICONS.calendar,
-        group.label,
-        group.items.length,
-      ),
+      groupHead(`history:${group.label}`, "tx3", BF_ICONS.calendar, groupLabel, group.items.length),
     );
     if (state.folded[`history:${group.label}`] === true) {
       wrap.appendChild(section);

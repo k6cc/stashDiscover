@@ -40,6 +40,15 @@ export function previewBadge(): HTMLSpanElement {
   );
 }
 
+/** 即将发布：距离发行 N 天（原版仅总览预告模块 / 最新-预告 使用） */
+export function previewDaysBadge(days: number): HTMLSpanElement {
+  return badge(
+    "ssd-overlay-days",
+    tc(days + " 天后", "in " + days + "d"),
+    tc("未来发行的场景", "Future release"),
+  );
+}
+
 export function ignoredBadge(): HTMLSpanElement {
   return badge(
     "ssd-overlay-ignored",

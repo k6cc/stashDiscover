@@ -91,6 +91,15 @@
   pointer-events: none;
 }
 
+/* 多选复选框优先级最高：左上角勾选圈占位后，默认角标整体下移避让（左下模式不冲突） */
+.ssd-scene-card.is-selecting .ssd-badges {
+  top: 36px;
+}
+
+.ssd-card-grid[data-badge-pos="bl"] .ssd-scene-card.is-selecting .ssd-badges {
+  top: auto;
+}
+
 /* P11：自定义角标可切到左下（与右侧时长角标分居两角） */
 .ssd-card-grid[data-badge-pos="bl"] .ssd-badges {
   top: auto;
@@ -111,6 +120,11 @@
 /* 预告：紫 */
 .ssd-overlay-preview {
   background: rgba(121, 80, 242, 0.92);
+}
+
+/* 即将发布：距发行 N 天后（原版 .ssd-overlay-days 橄榄绿实底） */
+.ssd-overlay-days {
+  background: color-mix(in srgb, #879a39 85%, #000);
 }
 
 /* 已忽略：红 */
@@ -392,22 +406,32 @@
   color: var(--ssd-tx);
 }
 
-/* 原版浮窗里是「头像在上、名称在下」：Bootstrap .row 横排在这里改回纵向 */
+/* 原版浮窗里是「头像在上、名称在下」：Bootstrap .row 横排在这里改回纵向。
+   本地演员统一占满一行宽度（与远程标签不同，本地名字徽章等宽）；有头像的排在前。 */
 .popover.hover-popover-content .performer-tag-container.row {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 4px;
+  width: 100%;
   margin: 2px 0;
 }
 
 .popover.hover-popover-content .performer-tag-container .performer-tag.col {
   flex: none;
+  align-self: center;
   width: 58px;
   height: 58px;
   overflow: hidden;
   background: var(--ssd-ui2);
   border-radius: 4px;
+}
+
+.popover.hover-popover-content .performer-tag-container.row > .tag-item {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  text-align: center;
 }
 
 .popover.hover-popover-content .performer-tag-container .image-thumbnail {

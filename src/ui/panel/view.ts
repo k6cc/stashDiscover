@@ -30,6 +30,8 @@ import {
 } from "../../store/ignore";
 import { panelCardGrid, panelSceneRows } from "../components/tab-cards";
 import { openDialog } from "../dialogs/base";
+import { mountFindSection } from "../dialogs/find-dialog";
+import { openSceneDialog, type SceneDialogActions } from "../dialogs/scene-dialog";
 import { ICONS } from "../icons";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
@@ -54,10 +56,44 @@ function modalTitle(text: string): HTMLElement {
   return title;
 }
 
-function statusItem(text: string, tone: "warn" | "error" | "" = ""): HTMLElement {
-  const item = el("span", "ssd-panel-status-item" + (tone === "" ? "" : " is-" + tone));
+function statusItem(text: string, tone: "warn" | "error" | "" = "", native = false): HTMLElement {
+  const item = el(
+    "span",
+    "ssd-panel-status-item" +
+      (native ? " ssd-src-status" : "") +
+      (tone === "" ? "" : " is-" + tone),
+  );
   item.textContent = text;
   return item;
+}
+
+/** 状态/提示框：原版 .ssd-panel 结构与 card 类名，样式由 .ssd-tab-pane 内的 CSS 复刻 */
+function statePanel(
+  node: HTMLElement,
+  variant: "loading" | "warn" | "danger" | "neutral",
+): HTMLElement {
+  const box = el("div", `ssd-panel-state ssd-panel--${variant} card`);
+  const head = el("div", "ssd-panel-head");
+  if (variant === "loading") {
+    head.appendChild(el("span", "ssd-spinner ssd-spinner-sm"));
+  } else {
+    const icon = el(
+      "span",
+      "ssd-panel-icon ssd-panel-icon--" +
+        (variant === "danger" ? "danger" : variant === "warn" ? "warn" : "info"),
+    );
+    icon.innerHTML =
+      variant === "danger"
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><circle cx="12" cy="16.5" r=".6" fill="currentColor"/></svg>'
+        : variant === "warn"
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l9.5 16.5h-19z"/><path d="M12 9v5"/><circle cx="12" cy="16.5" r=".6" fill="currentColor"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/></svg>';
+    head.appendChild(icon);
+  }
+  box.appendChild(head);
+  node.classList.add("ssd-panel-desc");
+  box.appendChild(node);
+  return box;
 }
 
 function stopText(stop: PanelStop | null): string | null {
@@ -128,16 +164,22 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     (rules.all ? "1|" : "0|") + Object.keys(rules.inc).sort().join("|");
 
   const root = el("div", "ssd-panel");
-  const status = el("div", "ssd-panel-status");
-  const bar = el("div", "ssd-panel-bar ssd-panel-toolbar");
+  const status = el("div", "ssd-panel-status ssd-find-note text-muted");
+  // 1:1 Stash 原生 .filtered-list-toolbar 结构（第三方主题直接命中原生控件样式）
+  const bar = el("div", "filtered-list-toolbar btn-toolbar ssd-panel-bar ssd-panel-toolbar");
+  bar.setAttribute("role", "toolbar");
   const sourceSlot = el("span", "ssd-panel-srcslot");
 
   // ── 搜索：只筛已拉到的场景（与发现页搜索同一层，不回源） ───────────────
-  const searchWrap = el("span", "ssd-panel-search");
+  const searchWrap = el("span", "clearable-input-group search-term-input ssd-panel-search");
   const searchInput = document.createElement("input");
-  searchInput.type = "search";
-  searchInput.className = "ssd-panel-input";
-  const searchClear = el("button", "ssd-clear-x", ICONS.close);
+  searchInput.type = "text";
+  searchInput.className = "clearable-text-field form-control ssd-panel-input";
+  const searchClear = el(
+    "button",
+    "clearable-text-field-clear btn btn-secondary ssd-clear-x",
+    ICONS.close,
+  );
   searchClear.type = "button";
   searchClear.tabIndex = -1;
   searchWrap.append(searchInput, searchClear);
@@ -145,6 +187,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
   const tagFilter: TagFilterHandle | null = tagButtonOn
     ? mountTagFilter({
+        native: true,
         onRules: (next) => {
           rules = next;
           page = 1;
@@ -159,7 +202,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   // ── 发行时间范围：默认窗口 / 不限 / 自某日起（只影响这个 tab，会话内有效） ──
   const rangeWrap = el("span", "ssd-panel-range");
   const rangeSelect = document.createElement("select");
-  rangeSelect.className = "ssd-panel-select";
+  rangeSelect.className = "btn-secondary form-control ssd-panel-select";
   for (const key of ["default", "7", "30", "365", "all", "custom"] as const) {
     const option = document.createElement("option");
     option.value = key;
@@ -167,7 +210,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   }
   const rangeDate = document.createElement("input");
   rangeDate.type = "date";
-  rangeDate.className = "ssd-panel-date";
+  rangeDate.className = "form-control ssd-panel-date";
   rangeDate.min = "1900-01-01";
   rangeDate.hidden = true;
   rangeWrap.append(rangeSelect, rangeDate);
@@ -181,23 +224,23 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     { value: "PERFORMERS", zh: "演员数", en: "Performers" },
     { value: "POPULARITY", zh: "热度", en: "Popularity" },
   ];
-  const sortWrap = el("span", "ssd-panel-sort");
+  const sortWrap = el("span", "sort-by-select btn-group ssd-panel-sort");
   const sortSelect = document.createElement("select");
-  sortSelect.className = "ssd-panel-select";
+  sortSelect.className = "btn-secondary form-control ssd-panel-select";
   for (const field of SORT_FIELDS) {
     const option = document.createElement("option");
     option.value = field.value;
     sortSelect.appendChild(option);
   }
-  const dirBtn = el("button", "ssd-panel-dir", ICONS.caretDown);
+  const dirBtn = el("button", "btn btn-secondary ssd-panel-dir", ICONS.caretDown);
   dirBtn.type = "button";
   sortWrap.append(sortSelect, dirBtn);
   bar.appendChild(sortWrap);
 
   // ── 每页：原版 20 / 40 / 80 ────────────────────────────────────────────
-  const perPageWrap = el("span", "ssd-panel-perpage");
+  const perPageWrap = el("span", "page-size-selector ssd-panel-perpage");
   const perPageSelect = document.createElement("select");
-  perPageSelect.className = "ssd-panel-select";
+  perPageSelect.className = "btn-secondary form-control ssd-panel-select";
   for (const value of [20, 40, 80]) {
     const option = document.createElement("option");
     option.value = String(value);
@@ -208,20 +251,24 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   bar.appendChild(perPageWrap);
 
   // ── 多选入口 + 多选操作组（原版操作组在 toolbar 内、进入多选替换控件） ──
-  const selBtn = el("button", "ssd-dp-selbtn ssd-panel-selbtn", ICONS.check);
+  const selBtn = el(
+    "button",
+    "btn btn-secondary ssd-tabsel-btn ssd-dp-selbtn ssd-panel-selbtn",
+    ICONS.check,
+  );
   selBtn.type = "button";
   bar.appendChild(selBtn);
 
   const selbar = el("div", "ssd-dp-selbar ssd-panel-selbar");
-  const selCore = el("div", "ssd-panel-selcore");
-  const selExit = el("button", "ssd-dp-selicon", ICONS.close);
+  const selCore = el("div", "ssd-panel-selcore btn-group");
+  const selExit = el("button", "btn btn-secondary ssd-dp-selicon", ICONS.close);
   const selCount = el("span", "ssd-dp-selcount");
-  const selAll = el("button", "ssd-dp-selicon", ICONS.check);
+  const selAll = el("button", "btn btn-secondary ssd-dp-selicon", ICONS.check);
   selExit.type = "button";
   selAll.type = "button";
   selCore.append(selExit, selCount, selAll);
-  const selIgnoreBtn = el("button", "ssd-dp-selact");
-  const selImportBtn = el("button", "ssd-dp-selact primary");
+  const selIgnoreBtn = el("button", "btn btn-secondary ssd-dp-selact ssd-tabsel-ignore");
+  const selImportBtn = el("button", "btn btn-primary ssd-dp-selact primary ssd-tabsel-import");
   selIgnoreBtn.type = "button";
   selImportBtn.type = "button";
   selbar.append(selCore, selIgnoreBtn, selImportBtn);
@@ -229,24 +276,30 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   bar.appendChild(selbar);
 
   // ── 网格 / 列表（本地持久化，原版同一把键） ─────────────────────────────
-  const displayGroup = el("div", "ssd-dp-viewtoggle ssd-panel-display");
-  const gridBtn = el("button", "", ICONS.grid);
-  const listBtn = el("button", "", ICONS.list);
+  const displayGroup = el("div", "btn-group ssd-dp-viewtoggle ssd-panel-display");
+  const gridBtn = el("button", "btn btn-secondary", ICONS.grid);
+  const listBtn = el("button", "btn btn-secondary", ICONS.list);
   gridBtn.type = "button";
   listBtn.type = "button";
   displayGroup.append(gridBtn, listBtn);
   bar.appendChild(displayGroup);
+  // 全部源：原版没有的控件，位置放在刷新按钮左侧；刷新按钮仍在工具栏最末的可打断动作位置
+  bar.appendChild(sourceSlot);
 
   // ── 刷新：清掉搜索与标签，重新问源站 ───────────────────────────────────
-  const refreshBtn = el("button", "ssd-dp-selbtn ssd-panel-refresh", ICONS.refresh);
+  const refreshBtn = el(
+    "button",
+    "btn btn-secondary ssd-tab-refresh ssd-dp-selbtn ssd-panel-refresh",
+    ICONS.refresh,
+  );
   refreshBtn.type = "button";
   bar.appendChild(refreshBtn);
 
   // ── 缩放：0-3，列表模式隐藏（原版同款） ────────────────────────────────
-  const zoomWrap = el("div", "ssd-panel-zoom");
+  const zoomWrap = el("div", "zoom-slider-container ssd-panel-zoom");
   const zoomInput = document.createElement("input");
   zoomInput.type = "range";
-  zoomInput.className = "ssd-panel-zoom-range";
+  zoomInput.className = "zoom-slider form-control-range ssd-panel-zoom-range";
   zoomInput.min = "0";
   zoomInput.max = "3";
   zoomInput.step = "1";
@@ -254,7 +307,6 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   zoomWrap.appendChild(zoomInput);
   bar.appendChild(zoomWrap);
 
-  bar.appendChild(sourceSlot);
   const body = el("div", "ssd-panel-body");
   root.append(status, bar, body);
   clear(pane);
@@ -746,7 +798,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const row = el("div", "ssd-panel-sources");
     for (const source of sources) {
       const linked = source.ids.length > 0;
-      const chip = el("span", "ssd-panel-source");
+      const chip = el("span", "badge badge-secondary ssd-panel-source");
       chip.classList.toggle("is-off", !linked || source.unsupported);
       chip.classList.toggle("is-error", source.error !== null);
       const state = source.unsupported
@@ -799,7 +851,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const text = el("span", "ssd-panel-filter-label");
     text.textContent = tc("源", "Source");
     const select = document.createElement("select");
-    select.className = "ssd-panel-select";
+    select.className = "btn-secondary form-control ssd-panel-select";
     const all = document.createElement("option");
     all.value = "";
     all.textContent = tc("全部源", "All sources");
@@ -889,6 +941,65 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     renderBody();
   }
 
+  /** 详情页发现 tab 的场景详情弹窗：原版动作（忽略 / 入库 / 找资源）就地接到当前 tab */
+  function openPanelScene(item: SceneItem, anchor?: HTMLElement): void {
+    const endpoint = endpointOf(item.host);
+    const actions: SceneDialogActions = {
+      ignore: () => {
+        if (endpoint === "" || item.id === "") return;
+        if (!isSceneIgnored(endpoint, item.id)) {
+          ignoreScene(endpoint, item.id, sceneIgnoreRecord(item));
+        }
+        renderToolbar();
+        renderBody();
+        showToast({ text: tc("已忽略 1 部场景", "1 scene ignored") });
+      },
+      find: (host, onBusy) =>
+        mountFindSection(host, {
+          scene: item,
+          endpoint,
+          ...(onBusy === undefined ? {} : { onBusy }),
+        }),
+      add: () => {
+        if (endpoint === "") return;
+        void (async () => {
+          const codeDedupe = await readSettings()
+            .then((settings) => settings.codeDedupe)
+            .catch(() => false);
+          try {
+            const batch = await importScenesBatch([item], () => endpoint, {
+              codeDedupe,
+              ownedKeys: new Set<string>(),
+              onImported: (scene, localId) => {
+                scene.inLib = localId === "" ? {} : { id: localId };
+              },
+            });
+            if (batch.ok > 0) {
+              showToast({ text: tc("已入库 1 部", "1 added") });
+            } else if (batch.skip > 0) {
+              showToast({ text: tc("已在库中", "Already linked") });
+            } else {
+              showToast({ text: tc("入库失败", "Import failed"), duration: 7000 });
+            }
+            renderToolbar();
+            renderBody();
+          } catch (cause) {
+            showToast({
+              text:
+                tc("入库失败：", "Import failed: ") +
+                (cause instanceof AppError ? cause.message : describeError(cause)),
+              duration: 7000,
+            });
+          }
+        })();
+      },
+    };
+    openSceneDialog(item, {
+      ...(anchor === undefined ? {} : { anchor }),
+      actions,
+    });
+  }
+
   /** 底部翻页：上一页 / 页号窗口 / 下一页（原版 .pagination 同结构） */
   function panelPager(pages: number): HTMLElement {
     const wrap = el("div", "ssd-pager ssd-panel-pager");
@@ -952,11 +1063,18 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     lastPageItems = [];
 
     if (loading) {
-      body.appendChild(loadingBox(tc("正在扫描源站…", "Scanning the sources…")));
+      body.appendChild(
+        statePanel(loadingBox(tc("正在扫描源站…", "Scanning the sources…")), "loading"),
+      );
       return;
     }
     if (result === null) {
-      body.appendChild(errorBox(error ?? tc("取数失败", "Failed to load"), () => void load()));
+      body.appendChild(
+        statePanel(
+          errorBox(error ?? tc("取数失败", "Failed to load"), () => void load()),
+          "danger",
+        ),
+      );
       return;
     }
 
@@ -983,30 +1101,36 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
     if (current.sources.length === 0) {
       body.appendChild(
-        stateBox(
-          tc(
-            "还没有配置 stash-box 源。先在 Stash 设置里添加一个源。",
-            "No stash-box source configured yet. Add one in Stash settings.",
+        statePanel(
+          stateBox(
+            tc(
+              "还没有配置 stash-box 源。先在 Stash 设置里添加一个源。",
+              "No stash-box source configured yet. Add one in Stash settings.",
+            ),
           ),
+          "warn",
         ),
       );
       return;
     }
 
     if (current.unlinked) {
-      body.appendChild(unlinkedBlock());
+      body.appendChild(statePanel(unlinkedBlock(), "neutral"));
       return;
     }
 
     if (linkedSources.length === 0) {
       body.appendChild(
-        stateBox(
-          anyUnsupported
-            ? tc(
-                "已关联的源暂不支持这类查询",
-                "The linked sources don't support this kind of query yet",
-              )
-            : tc("已关联的源上都没有这个工作室", "None of the linked sources has this studio"),
+        statePanel(
+          stateBox(
+            anyUnsupported
+              ? tc(
+                  "已关联的源暂不支持这类查询",
+                  "The linked sources don't support this kind of query yet",
+                )
+              : tc("已关联的源上都没有这个工作室", "None of the linked sources has this studio"),
+          ),
+          "warn",
         ),
       );
       return;
@@ -1026,34 +1150,43 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     if (shown.length === 0) {
       if (tagOn && wanted.length > 0) {
         body.appendChild(
-          stateBox(tc("没有符合标签筛选的新作品", "No new scenes match the tag filter")),
+          statePanel(
+            stateBox(tc("没有符合标签筛选的新作品", "No new scenes match the tag filter")),
+            "neutral",
+          ),
         );
         return;
       }
       if (needle !== "") {
         body.appendChild(
-          filteredEmptyBlock(
-            tc(
-              "没有匹配「" + search.trim() + "」的场景",
-              'No scenes match "' + search.trim() + '"',
+          statePanel(
+            filteredEmptyBlock(
+              tc(
+                "没有匹配「" + search.trim() + "」的场景",
+                'No scenes match "' + search.trim() + '"',
+              ),
             ),
+            "neutral",
           ),
         );
         return;
       }
       const failed = linkedSources.every((source) => source.error !== null);
       body.appendChild(
-        failed
-          ? errorBox(
-              tc("源站都没有取到数据", "None of the sources returned data"),
-              () => void load(),
-            )
-          : stateBox(
-              tc(
-                "已关联的源上没有未拥有的场景",
-                "No scenes left to discover on the linked sources",
+        statePanel(
+          failed
+            ? errorBox(
+                tc("源站都没有取到数据", "None of the sources returned data"),
+                () => void load(),
+              )
+            : stateBox(
+                tc(
+                  "已关联的源上没有未拥有的场景",
+                  "No scenes left to discover on the linked sources",
+                ),
               ),
-            ),
+          failed ? "danger" : "neutral",
+        ),
       );
       return;
     }
@@ -1065,7 +1198,10 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     lastPageItems = pageItems;
 
     // 计数行：与原版一致 —— 有搜索 / 标签时写「匹配 N / M 个」
-    const countInfo = el("div", "ssd-panel-count");
+    const countInfo = el(
+      "div",
+      "ssd-count-info ssd-count-line filter-container paginationIndex center-text text-muted ssd-panel-count",
+    );
     countInfo.textContent =
       needle !== "" || tagOn
         ? tc(
@@ -1105,12 +1241,18 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       onToggleSelect: togglePanelSel,
     };
     if (displayMode === "list") {
-      body.appendChild(panelSceneRows(pageItems, current.today, selectionOptions));
+      body.appendChild(
+        panelSceneRows(pageItems, current.today, {
+          ...selectionOptions,
+          onOpen: openPanelScene,
+        }),
+      );
     } else {
       body.appendChild(
         panelCardGrid(pageItems, current.today, {
           ...selectionOptions,
           zoom,
+          onOpen: openPanelScene,
           ...(nameOf === undefined ? {} : { sourceNameOf: nameOf }),
         }),
       );
