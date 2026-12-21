@@ -52,12 +52,6 @@ export function buildSceneImportDraft(item: SceneItem, endpoint: string): SceneI
   };
 }
 
-export function sceneCodeKey(code: string): string {
-  return String(code ?? "")
-    .trim()
-    .toLowerCase();
-}
-
 export interface TagIndex {
   /** 小写名字 → tag id */
   byName: Record<string, string>;

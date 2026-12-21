@@ -1342,7 +1342,7 @@ function openInitConfirm(ctx: ViewContext): void {
   const dialog = openDialog({
     label: tc("初始化插件", "Reset plugin"),
     body,
-    className: "ssd-modal-sm ssd-set-dialog-box",
+    className: "ssd-modal-sm",
   });
   cancel.addEventListener("click", () => dialog.close());
   ok.addEventListener("click", () => {

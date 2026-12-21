@@ -63,10 +63,6 @@ export function fetchBackfillList(): Promise<BackfillListResult> {
   return runPluginOp<BackfillListResult>({ mode: "backfill_list" });
 }
 
-export function fetchBackfillHistory(): Promise<BackfillHistoryResult> {
-  return runPluginOp<BackfillHistoryResult>({ mode: "backfill_history" });
-}
-
 export interface BackfillCapsuleResult {
   status: BackfillStatusResult;
   history: BackfillHistoryResult;

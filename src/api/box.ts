@@ -177,7 +177,7 @@ async function callBoxGqlRaw(
 }
 
 /**
- * 只在网络层失败时试等价写法；试通就记住（P3 落盘），试不通 10 分钟内不再试。
+ * 只在网络层失败时试等价写法；试通就记入 ctx.rewrites，试不通 10 分钟内不再试。
  * 鉴权 / 接口报错说明「连上了」——记住改写并把真正的错误交给用户，不继续猜。
  */
 async function healEndpoint(

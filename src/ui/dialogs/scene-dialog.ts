@@ -3,7 +3,7 @@
  *
  * 版式照原版 2.10.1：封面通栏（3:2、纯黑底），下面第一条 section 是动作行，
  * 第二条 section（16px 20px）才是标题 / 6 列元信息 / 面板 / 链接。
- * 动作（想要 / 忽略 / 找资源 / 入库）由 P7–P9 注入回调；没接回调的动作不画按钮
+ * 动作（想要 / 忽略 / 找资源 / 入库）由调用方注入回调；没接回调的动作不画按钮
  * （旧实现里没有「想要」，别留一个点不动的占位）。「在库 / 已忽略」这类可变状态
  * 一律从 `item` 读，不在 DOM 上打标记再反推（旧实现的坑）。
  *
@@ -45,7 +45,7 @@ export interface SceneDialogActions {
 export interface SceneDialogOptions {
   actions?: SceneDialogActions;
   onPerformer?: (performer: PerformerRef, pill: HTMLElement) => void;
-  /** 该演员是否已关联本地库（本地演员名字徽章加极细主题色描边） */
+  /** 该演员是否已关联本地库（本地演员名字左上角叠加关联图标） */
   isLocalPerformer?: (performer: PerformerRef) => boolean;
   /** 关闭后回调（已读标记的重绘放在这里，避免打开时把卡片 DOM 换掉） */
   onClose?: () => void;

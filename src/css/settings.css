@@ -565,28 +565,6 @@
 
 /* ─── 弹窗：入库默认字段 / 初始化确认 / 回看窗口 ─────────────────────── */
 
-.ssd-set-dialog {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ssd-set-dialog .ssd-modal-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.ssd-set-dialog .ssd-set-box {
-  padding: 0 0.8rem;
-}
-
-.ssd-set-acts {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-start;
-  margin-top: 2px;
-}
-
 /* ─── 入库字段弹窗（原版 openImportFieldsDialog）：520 宽 + 三张分组卡 ──── */
 
 .ssd-modal.ssd-set-fields-modal,

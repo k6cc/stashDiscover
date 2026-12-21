@@ -1,5 +1,5 @@
 /* 主题令牌层：只读，不写死任何色值。
-   `--sx-*` 由 P12 的派生层挂到 :root；现在读不到时：
+   主题插件派生层挂的 `--sx-*` 读不到时：
    · 正文色 / 次要色 / 描边由 core/theme.ts 采样 body 的 computed color 后挂成
      `--ssd-fg` / `--ssd-muted` / `--ssd-border`（内联到 :root，优先级高于这里）；
    · 主色直接吃 Stash 的 `--primary`（主题插件会覆盖它）。
@@ -31,8 +31,6 @@
   --ssd-danger: #ee9285;
   /* 原版的成功绿（连接测试 ✓），主题无关的常量 */
   --ssd-success: #37b24d;
-  --ssd-radius: 6px;
-  --ssd-gap: 0.5rem;
 }
 
 /* Stash 给 `.svg-inline--fa` 的图标挂了左右外边距（约 0.4rem），旧插件用的是没有
@@ -42,7 +40,6 @@
 .ssd-dp-page svg,
 .ssd-panel svg,
 .ssd-modal-overlay svg,
-.ssd-imp-overlay svg,
-.ssd-perf-pop svg {
+.ssd-imp-overlay svg {
   margin: 0;
 }

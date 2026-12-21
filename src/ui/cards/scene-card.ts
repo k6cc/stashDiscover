@@ -5,7 +5,7 @@
  *
  * 从上到下：封面（16:9、懒加载、失败占位）→ 角标（源 / 已忽略 / 在库 / 名次 / 预告）
  * → 标题（两行截断）→ 日期 + 简介 → 标签数 / 演员数。
- * 演员头像与浮窗在 `performer-pop.ts`（镜像里没有头像，P10 接库内映射后才有）。
+ * 演员头像与浮窗在 `performer-pop.ts`（本地演员头像直读库内，外部演员按需补取）。
  */
 import { tc } from "../../core/i18n";
 import { formatDuration, localDate } from "../../domain/format";

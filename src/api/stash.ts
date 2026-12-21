@@ -129,7 +129,7 @@ export async function ownedSceneKeys(): Promise<Set<string>> {
   return keys;
 }
 
-/** 入库：本地索引、判重、建库（P8）──────────────────────────────────────── */
+/** 入库：本地索引、判重、建库 ──────────────────────────────────────────── */
 
 interface SceneIdQuery {
   bySid?: { scenes?: { id?: string }[] };

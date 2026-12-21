@@ -16,7 +16,7 @@ function badge(className: string, text: string, title = ""): HTMLSpanElement {
   return node;
 }
 
-/** 在库中：这部片本身已经在库里（P8 填 `item.inLib` 后出现） */
+/** 在库中：`item.inLib` 有值时显示 */
 export function libraryBadge(): HTMLSpanElement {
   return badge(
     "ssd-overlay-owned",

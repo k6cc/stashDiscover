@@ -11,7 +11,7 @@ export interface PerformerRef {
   id: string;
   name: string;
   gender: string;
-  /** 本地演员 id：P10 接上库内映射后才有，用来从浮窗跳详情 */
+  /** 本地演员 id：由库内映射注入，用来从浮窗跳详情 */
   localId?: string;
 }
 
@@ -45,9 +45,9 @@ export interface SceneItem {
   urls: SceneUrl[];
   /** 榜单名次：只有热门 / 累计热度视图注入，列表模式不显示 */
   rank?: number;
-  /** 在库中（P8 接上库内匹配后填）：有值就画蓝标 */
+  /** 在库中（库内匹配后填）：有值就画蓝标 */
   inLib?: { id?: string };
-  /** 已忽略（P8）：只在「临时查看已忽略」时出现 */
+  /** 已忽略：只在「临时查看已忽略」时出现 */
   ignored?: boolean;
 }
 
@@ -211,17 +211,6 @@ export function fromSourceScene(
 /** 场景内演员数：水滴卡按它排「演员数 ↑/↓」，0 人恒沉底 */
 export function performerCount(item: SceneItem): number {
   return item.performers.length;
-}
-
-/** 去重后的演员数（页头「N 位演员」的近似口径，P6 接上库内关联演员后替换） */
-export function uniquePerformerCount(items: readonly SceneItem[]): number {
-  const seen = new Set<string>();
-  for (const item of items) {
-    for (const performer of item.performers) {
-      if (performer.id !== "") seen.add(performer.id);
-    }
-  }
-  return seen.size;
 }
 
 /** 未来档期 = 预告（与 py 的 `preview` 块同一判据） */

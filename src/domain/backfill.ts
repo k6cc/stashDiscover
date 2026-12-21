@@ -198,10 +198,6 @@ export function groupSubscriptions(
   return out;
 }
 
-export function groupSubscriptionsForDisplay(scenes: readonly BackfillScene[]): BackfillScene[] {
-  return scenes.filter((scene) => subGroupOf(scene.status) !== null);
-}
-
 /** 候选判定计数（SB 卡片 / 列表的判定徽章：通过 / 待定 / 未知 / 淘汰） */
 export function verdictCounts(scene: BackfillScene): {
   pass: number;

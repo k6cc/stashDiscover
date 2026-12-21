@@ -659,13 +659,6 @@
   flex: 0 0 auto;
 }
 
-.ssd-bf .sb-hint {
-  display: block;
-  font-size: 11.5px;
-  color: var(--bf-ye);
-  margin-top: 2px;
-}
-
 /* ── 列表行 ───────────────────────────────────────────── */
 .ssd-bf .sb-rows {
   display: flex;
@@ -976,15 +969,6 @@
   background: color-mix(in srgb, var(--bf-or) 10%, transparent);
   color: var(--bf-or);
   border-color: color-mix(in srgb, var(--bf-or) 45%, transparent);
-  filter: none;
-}
-
-/* 仅悬停危险：悬停黄边黄字 */
-.ssd-bf .sb-btn.hv-risk:hover:not(:disabled),
-.ssd-bf-dialog .sb-btn.hv-risk:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bf-ye) 10%, transparent);
-  color: var(--bf-ye);
-  border-color: color-mix(in srgb, var(--bf-ye) 45%, transparent);
   filter: none;
 }
 
@@ -1479,10 +1463,6 @@
   border-radius: 11px;
 }
 
-.ssd-bf .sb-empty--sm {
-  padding: 14px 12px;
-}
-
 /* 卡片信息区的徽章最多两行（随三档徽章高度计算） */
 .ssd-bf .sb-tile .sb-score {
   align-content: flex-start;
@@ -1499,12 +1479,6 @@
   font-size: 15px;
   font-weight: 650;
   margin-bottom: 0.3rem;
-}
-
-.ssd-bf-dialog-hint {
-  font-size: 12px;
-  color: var(--bf-tx2);
-  margin-bottom: 0.4rem;
 }
 
 .ssd-bf-dialog.ssd-bf-import-dialog {

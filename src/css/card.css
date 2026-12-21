@@ -427,8 +427,7 @@
   color: var(--ssd-tx);
 }
 
-/* 原版浮窗里是「头像在上、名称在下」：Bootstrap .row 横排在这里改回纵向。
-   本地演员统一占满一行宽度（与远程标签不同，本地名字徽章等宽）；有头像的排在前。 */
+/* 徽章浮窗：本地演员排前（头像在上、名字在下），与远程名字共用 76px 单元格横排换行。 */
 .popover.hover-popover-content {
   display: flex;
   flex-wrap: wrap;
@@ -439,8 +438,6 @@
   max-width: min(620px, calc(100vw - 16px));
 }
 
-/* 原版浮窗：本地演员头像在上、名字在下，排最前；远程名字与本地名字格同宽，
-   全部按同一套 76px 单元格横排换行，不再让本地演员独占整行。 */
 .popover.hover-popover-content .performer-tag-container.row {
   display: flex;
   flex: 0 0 76px;

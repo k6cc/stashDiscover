@@ -1,4 +1,4 @@
-/** Whisparr 质量档案的设备偏好（P11 设置页接共享偏好后挪走）。 */
+/** Whisparr 质量档案的设备偏好（走发现页本地偏好 `SSD:dp:prefs`）。 */
 import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 
 export function readWhisparrProfile(): string {

@@ -48,7 +48,7 @@ export interface SourceContext {
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
-  /** endpoint → 已验证可用的等价写法（P3 落盘，这里先内存） */
+  /** endpoint → 已验证可用的等价写法（缓存在当前页面上下文） */
   rewrites: Map<string, string>;
   /** endpoint → 候选全失败的截止时间戳（期间不再试） */
   badUntil: Map<string, number>;

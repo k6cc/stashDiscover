@@ -447,15 +447,6 @@ export function pagedScenes(
   return wrap;
 }
 
-/** 当前页要显示的条目（与 pagedScenes 同一套过滤/排序/上限/分页） */
-export function computePaged(
-  items: readonly SceneItem[],
-  ctx: ViewContext,
-  options: PagedOptions = {},
-): SceneItem[] {
-  return pageOf(items, ctx, options).pageItems;
-}
-
 export function stateBox(text: string): HTMLElement {
   const box = el("div", "ssd-dp-state");
   box.textContent = text;

@@ -118,10 +118,3 @@ export async function bootstrapIgnoreSnapshot(): Promise<BootstrapIgnoreSnapshot
     ids: entry.ids ?? { scenes: {}, performers: {} },
   };
 }
-
-export function resetBootstrapForTest(): void {
-  priming = null;
-  started = false;
-  cache = null;
-  used.clear();
-}

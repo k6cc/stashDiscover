@@ -410,7 +410,7 @@
   border-color: transparent;
 }
 
-/* 本地演员：名字右上方不描边，左上角叠一枚半透明主题色小关联图标 */
+/* 本地演员：名字徽章不描边，左上角叠一枚半透明主题色小关联图标 */
 .ssd-pill-performer {
   position: relative;
 }

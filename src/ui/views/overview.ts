@@ -11,7 +11,7 @@ import { tc } from "../../core/i18n";
 import { capPerLinkedPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
 import { sortOverviewItems, type UnreadSort } from "../../domain/list";
-import { TRENDING_POOL, type PerformerSceneGroup } from "../../domain/performers";
+import { TRENDING_POOL } from "../../domain/performers";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import { enabledOverviewModules } from "../../domain/settings-prefs";

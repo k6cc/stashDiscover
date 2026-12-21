@@ -17,7 +17,7 @@ export type ViewKey =
 
 export const VIEW_DATA: Record<ViewKey, readonly DatasetKey[]> = {
   overview: ["performers", "trending", "studios", "latest"],
-  // 关注页的数据来自 latest 的过滤，P7 接未读
+  // 关注页的数据来自 latest 的过滤（未读判据由视图注入）
   follow: ["latest"],
   latest: ["latest"],
   trending: ["trending", "popular"],

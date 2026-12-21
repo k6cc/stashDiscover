@@ -186,10 +186,6 @@
   margin-top: 4px;
 }
 
-.ssd-overview-module .ssd-studio-group {
-  margin-bottom: 0.6rem;
-}
-
 /* 热门 ∥ 即将发布：相邻时并排；≤900 自动堆叠（原版同档） */
 .ssd-dp-duo {
   display: grid;
@@ -422,12 +418,6 @@
   color: var(--ssd-tx2);
   background: var(--ssd-ui2);
   box-shadow: inset 0 0 0 1px var(--ssd-line2);
-}
-
-/* ─── 工作室分组 ───────────────────────────────────────────────────────── */
-
-.ssd-studio-group + .ssd-studio-group {
-  margin-top: 1.2rem;
 }
 
 /* ─── 工作室筛选 chip 条（原版 .ssd-dp-grpstrip / .ssd-dp-grpchip） ─────── */
@@ -904,93 +894,6 @@
   display: none;
 }
 
-/* ─── 累计热度范围（子 tab 同一行，原版 .ssd-range-dp） ─────────────────── */
-
-.ssd-dp-range-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-}
-
-.ssd-dp-rangesel {
-  height: 28px;
-  padding: 4px 24px 4px 10px;
-  font-size: 12.5px;
-  color: var(--ssd-tx);
-  background: var(--ssd-ui);
-  border: 1px solid var(--ssd-line2);
-  border-radius: 7px;
-}
-
-/* 「自某日起…」：下拉收起成左侧 [▾] 按钮，右侧是同高日期输入 + 原生日历下拉 */
-.ssd-dp-range-wrap.is-since {
-  gap: 0;
-}
-
-.ssd-dp-since-openwrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  box-sizing: border-box;
-  background: var(--ssd-ui);
-  border: 1px solid var(--ssd-line2);
-  border-radius: 7px 0 0 7px;
-}
-
-.ssd-dp-since-open {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ssd-tx);
-  pointer-events: none;
-}
-
-.ssd-dp-since-open svg {
-  width: 8px;
-  height: 12px;
-}
-
-/* 透明原生 select 叠在 ▾ 按钮上：点 ▾ 直接弹出同一份范围选项 */
-.ssd-dp-since-openwrap .ssd-dp-rangesel {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-/* 日期框与左侧箭头拼成一组（边框叠一条、右端圆角） */
-.ssd-dp-range-wrap.is-since .ssd-dp-rangedate {
-  margin-left: -1px;
-  border-radius: 0 7px 7px 0;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  width: 126px;
-}
-
-/* 「自某日起…」的日期框：与下拉同高，窄屏会换到下一行 */
-.ssd-dp-rangedate {
-  height: 28px;
-  padding: 3px 8px;
-  font-size: 12.5px;
-  color: var(--ssd-tx);
-  color-scheme: var(--ssd-scheme, dark);
-  background: var(--ssd-ui);
-  border: 1px solid var(--ssd-line2);
-  border-radius: 7px;
-}
-
-.ssd-dp-rangedate[hidden] {
-  display: none;
-}
-
 .ssd-dp-subtime {
   font-size: 12px;
   white-space: nowrap;
@@ -1353,7 +1256,7 @@
   gap: 10px;
 }
 
-/* ─── 第 119 轮：累计热度 · 发行时间范围（复刻 V2 .ssd-range-dp）──────────── */
+/* ─── 累计热度 · 发行时间范围（复刻 V2 .ssd-range-dp）────────────────────── */
 .ssd-range {
   position: relative;
   display: inline-flex;
@@ -1623,7 +1526,7 @@
   border-top-left-radius: 0.3rem;
 }
 
-.ssd-range-cal-pop .react-datepicker__header:not(.react-datepicker__header--has-time-select) {
+.ssd-range-cal-pop .react-datepicker__header {
   border-top-right-radius: 0.3rem;
 }
 

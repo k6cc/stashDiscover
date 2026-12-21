@@ -1049,6 +1049,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **热区**：发现页卡片空白 / 简介不再手型（简介文本光标），仅封面 / 标题手型；多选态整卡手型。
 - **验证**：format / typecheck / 46 文件 384 单测 / build 全绿；部署 9999 后 `verify-backfill-ui.mjs` 全 PASS（新增/同步：演员浮窗同宽横排、列表滚位恢复与 z-index 低于字段栏、共演弹窗无关注 / 有底有边 / 共演统计）；施工清单已删除。发现 tab 工具栏与状态框留待独立任务。未改版本号、未 push。
 
+### 推送前清理：临时文件 / 旧注释 / 死代码（2026-12-22）
+
+- **临时文件**：删除 `docs/dev/` 下 3 份已并入文档的旧施工清单，清掉 `.ruff_cache/`；仓库无未跟踪源码与 `*.orig/*.bak/*.tmp` 残留。
+- **死代码**：删除零引用 TS 导出 `fetchBackfillHistory`、`resetBootstrapForTest`、`groupSubscriptionsForDisplay`、`sceneCodeKey`、`uniquePerformerCount`、`computePaged`；清理 `capPerPerformer` / `PerformerSceneGroup` 未用 import，`subscribeSceneById` 去掉多余 `item` 参数。
+- **CSS**：删除未使用的 `.sb-hint`、`.hv-risk`、`.sb-empty--sm`、`.ssd-bf-dialog-hint`、`.ssd-perf-pop-follow`、`.ssd-perf-pop`、`.ssd-set-dialog`、`.ssd-set-acts`、`.ssd-studio-group`、旧 `.ssd-dp-range-*` / `.ssd-dp-since-*` 日期控件样式与 `--ssd-radius` / `--ssd-gap`；简化日历头部已无意义的 `:not(...--has-time-select)` 选择器。
+- **旧注释**：更新阶段编号、旧日期控件 / 本地演员描边 / 演员浮窗宽度等过时说明；删除 `ssd-set-dialog-box` 无样式挂载类名。
+- 验证：`pnpm exec tsc --noEmit --noUnusedLocals --noUnusedParameters` 零告警；CSS 类 / 变量扫描剩余项均为动态拼接类名；`pnpm test`、`verify-backfill-ui` 全绿。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

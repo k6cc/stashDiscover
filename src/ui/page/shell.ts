@@ -3,7 +3,7 @@
  *
  * 数据：五个数据集（latest / trending / popular / performers / studios）各自加载、各自
  * 成败；总览只做组合。壳子本身不做取数规则（在 page/view-data.ts），也不画卡片
- * （在 ui/views/*）。多选、弹窗、返回原位沿用 P5。
+ * （在 ui/views/*）。
  */
 
 import { initPlugin } from "../../api/maintenance";
@@ -37,7 +37,6 @@ import { isZh, tc } from "../../core/i18n";
 import { POLL_EVENT } from "../../core/poll";
 import { appUrl } from "../../core/url";
 import { type StorageLike, takeReturn } from "../../domain/back-stack";
-import { capPerPerformer } from "../../domain/caps";
 import {
   type DatasetKey,
   datasetsFor,
@@ -177,7 +176,6 @@ import { flushOverviewTrims, renderOverviewModule, renderOverviewView } from "..
 import { genderIcon, genderLabel, renderPerformersView } from "../views/performers";
 import {
   cardGrid,
-  computePaged,
   errorBox,
   filterScenes,
   type ItemNode,
@@ -2865,7 +2863,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (settings.saveBackfillMeta) {
         // 同时保存无文件场景元数据：走现有入库预览建无文件场景，再按 A 型订阅
         await startSceneImport(item, (localId) => {
-          if (localId !== undefined) void subscribeSceneById(item, localId, node);
+          if (localId !== undefined) void subscribeSceneById(localId, node);
         });
         return;
       }
@@ -2897,11 +2895,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  async function subscribeSceneById(
-    item: SceneItem,
-    sceneId: string,
-    node: HTMLButtonElement,
-  ): Promise<void> {
+  async function subscribeSceneById(sceneId: string, node: HTMLButtonElement): Promise<void> {
     try {
       const out = await subscribeBackfill([{ sceneId }]);
       if ((out.added ?? []).length > 0) {

@@ -1,9 +1,8 @@
 /**
  * 六个一级视图的定义与空态。
  *
- * id 与旧实现一致（overview/follow/latest/trending/performers/studios），
- * 方便后续与新实现做差分对比；`?view=` 深链也按这套 id 解析。
- * P1 只出空态，不请求任何源站。
+ * id 与旧实现一致（overview/follow/latest/trending/performers/studios），方便差分对比；
+ * `?view=` 深链也按这套 id 解析。
  */
 import { tc } from "../../core/i18n";
 import { clear, el } from "../dom";
@@ -48,7 +47,7 @@ export function viewLabel(view: ViewDef): string {
   return tc(view.zh, view.en);
 }
 
-/** 空态：数据接入在 P2/P3 之后，这里不发起任何请求 */
+/** 兜底空态：未知 / 未接入视图不发起任何请求 */
 export function renderView(host: HTMLElement, view: ViewDef): void {
   clear(host);
   const state = el("div", "ssd-dp-state", tc("还没有数据", "No data yet"));
