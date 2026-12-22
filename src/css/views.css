@@ -243,6 +243,14 @@
   gap: 12px;
 }
 
+/* iPad mini 竖屏（如 768 宽，网格约 710）：大档稳定 3 列，中档收紧最小列宽到 160
+   让中档比大档多 1~2 列（710 宽下 4 列、每列约 168），桌面保持 180 原列宽 */
+@media (min-width: 761px) and (max-width: 900px) {
+  .ssd-perf-grid[data-csize="1"] {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+}
+
 .ssd-dp-mini {
   position: relative;
   display: flex;

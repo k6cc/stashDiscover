@@ -3755,6 +3755,37 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify(perfMobileMedium),
   );
 
+  // iPad mini 竖屏 768：大档 3 列，中档比大档多 1~2 列（4~5 列）
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 768,
+    height: 1024,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(320);
+  await setPerfCsize(2);
+  const perfIpadLarge = await ev(perfTierExpr);
+  await setPerfCsize(1);
+  const perfIpadMedium = await ev(perfTierExpr);
+  assert(
+    "iPad mini 768 performer grid: large tier 3 cols, medium tier adds 1-2 cols",
+    perfIpadLarge &&
+      perfIpadMedium &&
+      perfIpadLarge.csize === "2" &&
+      perfIpadLarge.colCount === 3 &&
+      perfIpadMedium.csize === "1" &&
+      perfIpadMedium.colCount >= perfIpadLarge.colCount + 1 &&
+      perfIpadMedium.colCount <= perfIpadLarge.colCount + 2,
+    JSON.stringify({ perfIpadLarge, perfIpadMedium }),
+  );
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await sleep(320);
+
   // 移动端宽屏布局：<561px 工具栏忽略宽屏差异，沿用未开启宽屏时的满宽/可见底边/默认对齐
   const mobileWideToolbarExpr = `(()=>{const page=document.querySelector('.ssd-dp-page');const tb=document.querySelector('.ssd-dp-toolbar');const sw=tb.querySelector('.ssd-dp-searchwrap');const tag=tb.querySelector('.ssd-tagf');const more=tb.querySelector('.ssd-dp-more');const sb=tb.querySelector('.ssd-dp-selbar');const r=e=>e.getBoundingClientRect();const rr=r(tb),mr=r(more),sr=r(sw),tr=r(tag);const sc=tb?getComputedStyle(tb):null;const ps=page?getComputedStyle(page):null;const pageInner=page?Math.round(page.clientWidth-parseFloat(ps.paddingLeft)-parseFloat(ps.paddingRight)):0;const tagVisible=!!tag&&!tag.hidden&&getComputedStyle(tag).display!=='none'&&tr.width>0;return {vw:innerWidth,tbH:Math.round(rr.height),tbW:Math.round(rr.width),tbL:Math.round(rr.left),tbAlign:sc?.alignSelf||'',tbBorder:sc?.borderBottomColor||'',pageInner,tbFull:Math.abs(Math.round(rr.width)-pageInner)<=1,searchW:Math.round(sr.width),moreW:Math.round(mr.width),moreDisp:getComputedStyle(more).display,moreSameRowSearch:Math.abs(mr.top+mr.height/2-(sr.top+sr.height/2))<=8,moreSameRowTag:!tagVisible||Math.abs(mr.top+mr.height/2-(tr.top+tr.height/2))<=8,tagVisible,moreRightInTb:Math.round(rr.right-10-mr.right),selTop:sb&&!sb.hidden?Math.round(r(sb).top):0,searchBottom:Math.round(sr.bottom),selW:sb&&!sb.hidden?Math.round(r(sb).width):0,overflow:document.documentElement.scrollWidth-innerWidth};})()`;
   const mobileBaseNormal = await ev(mobileWideToolbarExpr);

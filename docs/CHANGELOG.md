@@ -1205,6 +1205,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 热门子 tab 铺满：`shell.css` 的 `@media (max-width:760px)` 增加 `.ssd-dp-headrow > .ssd-dp-subhead { flex:1 1 100%; width:100%; min-width:0 }`；此前 subhead 作为 `headrow` 的 flex 子项只按内容宽撑开，内部 `width:100%` 的 `subtabs` 相对内容宽而非整行，累计热度追加范围控件后子 tab 仍偏窄。修复后 390 宽下 head / tabs 同宽 352，两个子 tab 各 169 等分，累计热度时范围下拉与更新时间换到第二行，无横向溢出。
 - 测试：`verify-backfill-ui.mjs` 新增 390 宽「宽屏 <561 工具栏与未开启宽屏同满宽 / 同底边 / 同对齐」对比断言（多选态重打 is-wide 确保覆盖宽屏多选），新增热门近期 / 累计两档 `subhead == subtabs`、双 tab 等分与累计热度范围控件下移断言；全量回归 PASS。
 
+### 第 119 轮补丁 24：iPad mini 演员卡中档列数增加（2026-12-22）
+
+- 问题：768 宽下发现演员网格宽约 710px，大档 `minmax(225px,1fr)` 为 3 列，中档 `minmax(180px,1fr)` 因 4×180+3×12=756 > 710 也只能排 3 列。
+- 修复：`views.css` 增加 `@media (min-width:761px) and (max-width:900px)` 中档覆盖，最小列宽改为 `160px`（大档不动）；768 实测大档 3 列约 228.7px，中档 4 列约 168.5px，900 下大档 3 列 / 中档 4 列，桌面与 390 窄屏规则不受影响。
+- 测试：`verify-backfill-ui.mjs` 新增 768×1024 大档 3 列、中档列数比大档多 1~2 列断言；全量回归 PASS。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
