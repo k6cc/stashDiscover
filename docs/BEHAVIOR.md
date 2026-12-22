@@ -259,6 +259,8 @@ needsFullRefetch = !windowCovers
   未读优先 → 发布日期倒序 → id 升序（原版 `discover.js:7587`：恒「未读优先」会把用户
   正看的分组整页重排）。预告块内部恒按档期升序。
 - 组排序：有未读（tier 0）→ 有已发布（tier 1）→ 其余（tier 2）；同 tier 按演员名
+- 组内展开只显示前「每页」条（`perPage`），超过时尾部显示原版「仅显示前 N 部，还有 M 部・查看全部 →」，点击与组头「详情」一样进入演员钻取。
+- 组头「详情」与尾部「查看全部」都直接复用关注镜像窗口内 `group.items` 进入普通本地演员钻取（`onOpenPerformerScenes`，fresh），不再向源站查 `performerScenes`，也不会拉取窗口外作品。
   `localeCompare("ja", { numeric: true })`。
 
 ### 6.3 两个数字，两个口径
@@ -404,7 +406,7 @@ items
 
 - 三个子源：本地有更新 `local` / 共同出演 `co` / 热门榜 `hot`。
 - 子源选择持久化（`perfSrc`）。
-- 工具栏排序为演员专属选项（隐藏全部场景排序，按子 tab 各自记忆）：本地有更新 = 默认 / 名字 A→Z / 年龄（小→大，本地生日计算，缺失排后）/ 新作数（多→少）/ 最新作品（新→旧）/ 作品数（多→少，本地库总数）；共同出演 = 默认 / 名字 / 同场次数（多→少）/ 最新作品 / 共演人数（多→少）；热门演员榜 = 默认（原榜顺序）/ 名字 / 作品数（多→少）。排序在分页前作用于完整列表。
+- 工具栏排序为演员专属选项（隐藏全部场景排序，按子 tab 各自记忆）：本地有更新 = 默认 / 名字 A→Z / 年龄 ↑（本地生日计算，缺失排后）/ 新作数 ↓ / 最新作品 ↓ / 作品数 ↓（本地库总数）；共同出演 = 默认 / 名字 / 同场次数 ↓ / 最新作品 ↓ / 共演人数 ↓；热门演员榜 = 原榜顺序 / 名字 / 作品数 ↓。排序在分页前作用于完整列表。
 - 性别偏好默认 `FEMALE + TRANSGENDER_FEMALE`（偏好列表为空时回这套默认）：
   - 场景层：至少一位演员符合；无演员的条目不拦。
   - 热门演员榜：按源返回的宽页（`perPage×3`，最少 90 条）过滤，性别未知**一律剔除**，
@@ -909,6 +911,7 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - **场景详情字重 / 卡片默认角标 / 关注页（第 127 轮）**：场景详情弹窗字重对齐原版 v2.10.1——`.ssd-meta-value` 500、普通 `.ssd-pill` 500、演员 `.ssd-pill-performer` 600（`.ssd-dg-label` 原已 600），简介 `.ssd-synopsis-text` 原版无字重保持常规 400。网格卡片鼠标悬停封面时 `.ssd-badges`（默认角标，含名次 / 在库中 / 预告等）与原生工作室 / 时长角标一起 0.12s 淡出透明，移出恢复（仅 `hover:hover` 设备）；列表模式把同套默认角标复用到标题下方 `.ssd-list-badges` 横向一行。关注页「全部标记为已读」图标改为原版双勾（`M18 6 7 17l-5-5` + `m22 10-7.5 7.5L13 16`），`.ssd-view-follow` 改回块级流，演员分组间距由 `.ssd-dp-fgrp` 单独控制为原版 12px。
 - **工作室列表与排序 / 未读样式与钻取页（第 128 轮）**：工作室 tab 支持工具栏网格 / 列表切换，列表模式复用场景列表（`.ssd-dp-rows.is-list`）并显示未读行样式；工作室 tab、演员钻取页、工作室钻取页的工具栏排序均生效（按当前排序对过滤后的场景排序后再分页），进入 / 退出钻取时同步刷新工具栏可用状态。未读卡片样式对齐原版 v2.10.1：去掉卡片根外描边 `box-shadow` 与列表左侧红条，改由卡片根 `isolation: isolate` + `::before` 9% `--ssd-re` 背景滤镜（`z-index:-1`）+ `::after` 2px `--ssd-re` 内描边（`inset:0; z-index:12; pointer-events:none`）；列表未读行 `td` 背景为 14% `--ssd-re`，封面 `outline: 2px solid var(--ssd-re); outline-offset:-2px`。热门 tab 的排序下拉保持可用，`option[value="unread"]` 置灰禁用并带提示「当前视图没有未读场景可排序 / Unread scenes are not available in this view」（发现演员已改演员专属排序，见第 131 轮）；若历史排序值为 unread 则回退（热门回 `hot`，其余回 `date-desc`）。演员钻取页 / 工作室钻取页默认对所有未读场景显示原版粉色内框与背景滤镜，不依赖是否选择「未读场景」排序。
 - **钻取封面模糊铺底与返回按钮悬停（第 130 轮）**：工作室钻取头 `.ssd-dp-studiopic` 复刻原版 1:1 方框：主体封面 `object-fit: contain` 完整显示不裁切，容器 `isolation: isolate` + `::before` 用同一张图 `background-size: cover`、`inset: -14%` 铺底，滤镜 `blur(18px) saturate(1.2) brightness(0.46)`（比原版 0.62 再压暗一档）；`renderStudioDrill` 同步把封面地址写入 `--ssd-studio-bg`，加载失败 / 无图回退名字首字母时清除变量。演员 / 工作室钻取右上角返回按钮 `.ssd-dp-extbtn` 补回原版 `1px solid var(--ssd-ui3)` 边框与 `transition: color 0.15s, border-color 0.15s`，悬停时文字与边框同步变为主题强调色 `--ssd-accent-text`。
+- **第 132 轮演员排序文案与关注演员详情**：发现演员排序文案精简为「年龄 ↑ / 新作数 ↓ / 最新作品 ↓ / 作品数 ↓」「同场次数 ↓ / 最新作品 ↓ / 共演人数 ↓」，热门演员榜默认项改称「原榜顺序」（排序键与行为不变）。关注演员组头「详情」改走 `onOpenPerformerScenes(performer, group.items.slice())`，不再触发源站 `performerScenes` 查询，直接使用关注镜像窗口内场景进入普通本地演员钻取；组内超过 `perPage` 时尾部补原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」，单行省略、强调色链接），点击同样打开缓存内的本地演员钻取。
 - **第 131 轮发现页对齐**：工作室钻取页补「源站打开」按钮（`core/endpoints.ts` 新增 `boxStudioUrl`，`renderStudioDrill` 动作区按原版品牌名 + 外链图标生成）；总览工具栏「每页个数」只显示用户偏好一项、置灰不可点并提示「总览页不支持」（`lockPerPage`；离开总览恢复完整 24/48/96）；场景详情弹窗本地演员关联标记改为订书针图标 `ICONS.paperclip`，位置 `top:-4px; left:-5px`（仍 16×16 不透明主题色）；发现演员 tab 工具栏排序改为演员专属选项（场景排序全部隐藏）：本地有更新含年龄 / 新作数 / 最新作品 / 作品数，共同出演含同场次数 / 最新作品 / 共演人数，热门演员榜含作品数，均含默认与名字，按子 tab 各自记忆。`toolbar.ts` 支持 `sortOptions` 自定义选项，`domain/performers.ts` 增加 `PerformerSortKey` 与归一化。
 - **发现页细节对齐（第 129 轮）**：热门 / 发现演员排序的「未读场景」禁用项改为显式 `color: GrayText; opacity: 1`，还原浏览器原生禁用灰（实测 `rgb(109,109,109)` 对启用项 `rgb(245,248,250)`）。场景详情弹窗本地演员链接角标放大为 16×16、改用不透明 `var(--ssd-accent)` 主题按钮色；移除 `.ssd-modal-title` 右侧 40px 预留 padding，并把 `.ssd-modal-body` 的 `scrollbar-gutter` 从 `stable` 改为 `auto`，消除标题 / 简介等所有内容右侧的固定空白条（section 左右 20px、面板左右 12px 对称）。列表模式（场景 / 演员）表头与字段值统一左对齐，仅首列选择框、场景封面列、演员头像列保持居中；演员数值列保留 `tabular-nums`。工作室钻取页封面不再要求分组 id 为数字：`favoriteStudioRows()` 查询补 `image_path`，收藏工作室映射带出 `image` / `localId` 写入 `StudioGroup` 与 studio `Drill`，钻取头优先加载本地收藏工作室封面（缺失 / 加载失败回退名字首字母），「工作室主页」按钮改按 `localId` 显示。
 - **说明**：本节覆盖 22.10 中演员浮窗 58×58 / 名字列等宽、列表复选框叠封面 / 字段开关独立条与 `z-index:10`、本地演员内描边、原生日期控件相关旧口径；发现页 / 演员工作室详情「发现」tab 本轮未动，另开任务按假数据截图逐项复刻。

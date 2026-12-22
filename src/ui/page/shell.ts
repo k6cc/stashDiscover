@@ -268,21 +268,25 @@ function performerSortOptions(tab: PerformerTab): { value: PerformerSortKey; lab
   if (tab === "local") {
     return [
       ...base,
-      { value: "age-asc", label: tc("年龄（小→大）", "Age (young→old)") },
-      { value: "new-desc", label: tc("新作数（多→少）", "New works ↓") },
-      { value: "latest-desc", label: tc("最新作品（新→旧）", "Newest ↓") },
-      { value: "works-desc", label: tc("作品数（多→少）", "Scenes ↓") },
+      { value: "age-asc", label: tc("年龄 ↑", "Age ↑") },
+      { value: "new-desc", label: tc("新作数 ↓", "New works ↓") },
+      { value: "latest-desc", label: tc("最新作品 ↓", "Newest ↓") },
+      { value: "works-desc", label: tc("作品数 ↓", "Scenes ↓") },
     ];
   }
   if (tab === "co") {
     return [
       ...base,
-      { value: "count-desc", label: tc("同场次数（多→少）", "Co-scenes ↓") },
-      { value: "latest-desc", label: tc("最新作品（新→旧）", "Newest ↓") },
-      { value: "co-desc", label: tc("共演人数（多→少）", "Co-stars ↓") },
+      { value: "count-desc", label: tc("同场次数 ↓", "Co-scenes ↓") },
+      { value: "latest-desc", label: tc("最新作品 ↓", "Newest ↓") },
+      { value: "co-desc", label: tc("共演人数 ↓", "Co-stars ↓") },
     ];
   }
-  return [...base, { value: "works-desc", label: tc("作品数（多→少）", "Scenes ↓") }];
+  return [
+    { value: "default", label: tc("原榜顺序", "List order") },
+    { value: "name", label: tc("名字 A→Z", "Name A→Z") },
+    { value: "works-desc", label: tc("作品数 ↓", "Scenes ↓") },
+  ];
 }
 
 /** 原版 unreadSortAvailable：热门 / 发现演员 tab 没有「未读场景」排序（钻取页有） */

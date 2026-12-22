@@ -1219,6 +1219,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 132 轮：演员排序文案简化 + 关注演员详情读缓存 + 查看全部（2026-12-22）
+
+- 发现演员排序文案：`shell.ts` `performerSortOptions` 文案精简为「年龄 ↑ / 新作数 ↓ / 最新作品 ↓ / 作品数 ↓」「同场次数 ↓ / 最新作品 ↓ / 共演人数 ↓」，热门演员榜默认项改为「原榜顺序」；排序键与逻辑不变。
+- 关注演员「详情」：`views/follow.ts` `openPerformer` 改为 `ctx.onOpenPerformerScenes(performer, group.items.slice())`，复用关注镜像窗口内场景直接开普通本地演员钻取，不再调用 `onOpenPerformer` 触发源站 `performerScenes` 查询（含窗口外作品）。
+- 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
+- 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
+
 ### 第 131 轮：发现页对齐（工作室源站按钮、总览每页锁定、订书针图标、演员专属排序）（2026-12-22）
 
 - 工作室钻取：`core/endpoints.ts` 新增 `boxStudioUrl(endpoint, studioId)`；`shell.ts` `renderStudioDrill` 动作区补「源站打开」外链按钮（品牌名 + 外链图标、`target="_blank"`、`rel="noopener noreferrer"`、title「在 stash-box 打开」），与本地收藏工作室的「工作室主页」并存。

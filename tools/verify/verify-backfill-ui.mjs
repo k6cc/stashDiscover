@@ -92,6 +92,7 @@ const mockScript = `(() => {
   window.__bfScans = 0;
   window.__bfPrefetch = null;
   window.__bfPrefetchPolls = 0;
+  window.__boxSceneQueries = 0;
   const shot = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23334455'/%3E%3C/svg%3E";
   const scenes = [
     { id: "s1", status: "matched", code: "ABC-001", title: "Scene One", studio: "Studio A", date: "2026-12-01", performers: ["Actor A", "Actor B"], tags: ["Tag A", "Tag B"], details: "Details for Scene One.", rating: 88, shot, candidates: [{ title: "ABC-001.1080p", verdict: "pass", score: 90, seeders: 12, size: 1000000000, resolution: "1080p", indexer: "Indexer A", prefetched: true, freeleech: true }, { title: "ABC-001.bad", verdict: "fail", score: 10, seeders: 1, size: 100, failed: ["size"] }] },
@@ -134,6 +135,7 @@ const mockScript = `(() => {
   window.fetch = async (url, init) => {
     let payload = {};
     try { payload = JSON.parse(String(init?.body || "")); } catch {}
+    try { if (String(init?.body || "").includes("queryScenes")) window.__boxSceneQueries += 1; } catch {}
     const a = payload?.variables?.a;
     const mode = a && typeof a.mode === "string" ? a.mode : "";
     // 仅关注页“双勾全部已读”断言使用：清空服务端已读快照，让本机临时 profile 出现未读（不写回服务端）
@@ -342,6 +344,115 @@ try {
     20000,
   );
   await sleep(200);
+
+  // 关注演员：详情 / 查看全部都走镜像窗口内场景的本地演员钻取，不向源站查 performerScenes
+  const openFollowGroup = async (index) => {
+    const opened = await ev(
+      `document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp')[${index}]?.classList.contains('is-open') === true`,
+    );
+    if (!opened) {
+      await ev(
+        `document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp')[${index}]?.querySelector('.ssd-dp-fgrp-head')?.click()`,
+      );
+      await sleep(220);
+    }
+    await waitFor(
+      () =>
+        ev(
+          `document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp')[${index}]?.classList.contains('is-open') === true`,
+        ),
+      5000,
+    );
+  };
+  const followGroupCount = await ev(
+    `document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp').length`,
+  );
+  const followGroupInfos = [];
+  for (let i = 0; i < followGroupCount; i++) {
+    await openFollowGroup(i);
+    const info = await ev(
+      `(()=>{const g=document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp')[${i}];if(!g)return null;const m=g.querySelector('.ssd-dp-fgrp-more');const link=m?.querySelector('.ssd-dp-fgrp-more-link');return {index:${i},name:g.querySelector('.ssd-dp-mini-name')?.textContent.trim()||'',cards:g.querySelectorAll('.ssd-scene-card').length,rows:g.querySelectorAll('.ssd-dp-row').length,more:!!m,moreText:m?.textContent.trim()||'',moreTitle:m?.title||'',moreDisplay:m?getComputedStyle(m).display:'',moreCursor:m?getComputedStyle(m).cursor:'',moreLink:link?getComputedStyle(link).color:''};})()`,
+    );
+    if (info) followGroupInfos.push(info);
+  }
+  const followDetailIdx = followGroupInfos.findIndex((x) => x.cards + x.rows > 0);
+  const followMoreIdx = followGroupInfos.findIndex((x) => x.more);
+  const followDetailTarget = followGroupInfos[followDetailIdx] || null;
+  await openFollowGroup(followDetailIdx >= 0 ? followDetailIdx : 0);
+  await ev(`window.__boxSceneQueries=0`);
+  await ev(
+    `(()=>{const g=document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp')[${followDetailIdx >= 0 ? followDetailIdx : 0}];const b=[...g.querySelectorAll('.ssd-dp-fgrp-acts button')].find(x=>x.textContent.trim()==='详情');b?.click();})()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-performer-drill')`), 10000);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-dp-performer-drill .ssd-scene-card').length > 0 || document.querySelectorAll('.ssd-dp-performer-drill .ssd-dp-row').length > 0 || !!document.querySelector('.ssd-dp-performer-drill .ssd-dp-statebox')`,
+      ),
+    10000,
+  );
+  await sleep(220);
+  const followDetail = await ev(
+    `(()=>{const d=document.querySelector('.ssd-dp-performer-drill');return {drill:!!d,name:d?.querySelector('.ssd-dp-pfname')?.textContent.trim()||'',cards:d?.querySelectorAll('.ssd-scene-card').length||0,rows:d?.querySelectorAll('.ssd-dp-row').length||0,boxQueries:window.__boxSceneQueries||0};})()`,
+  );
+  assert(
+    "follow actor Details opens normal local performer drill from cached window scenes without querying source",
+    followDetailIdx >= 0 &&
+      followDetail.drill &&
+      followDetail.name.includes(followDetailTarget?.name || "") &&
+      followDetail.boxQueries === 0 &&
+      followDetail.cards + followDetail.rows > 0,
+    JSON.stringify({ followDetailIdx, followDetailTarget, followDetail }),
+  );
+  await ev(`document.querySelector('.ssd-dp-performer-drill .ssd-dp-extbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp').length >= 1`),
+    8000,
+  );
+  await sleep(200);
+
+  const followMoreTarget = followGroupInfos[followMoreIdx] || null;
+  let followMoreDrill = null;
+  if (followMoreIdx >= 0) {
+    await openFollowGroup(followMoreIdx);
+    await ev(`window.__boxSceneQueries=0`);
+    await ev(
+      `document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp')[${followMoreIdx}]?.querySelector('.ssd-dp-fgrp-more')?.click()`,
+    );
+    await waitFor(() => ev(`!!document.querySelector('.ssd-dp-performer-drill')`), 10000);
+    await waitFor(
+      () =>
+        ev(
+          `document.querySelectorAll('.ssd-dp-performer-drill .ssd-scene-card').length > 0 || document.querySelectorAll('.ssd-dp-performer-drill .ssd-dp-row').length > 0 || !!document.querySelector('.ssd-dp-performer-drill .ssd-dp-statebox')`,
+        ),
+      10000,
+    );
+    await sleep(220);
+    followMoreDrill = await ev(
+      `(()=>{const d=document.querySelector('.ssd-dp-performer-drill');return {drill:!!d,name:d?.querySelector('.ssd-dp-pfname')?.textContent.trim()||'',boxQueries:window.__boxSceneQueries||0};})()`,
+    );
+    await ev(`document.querySelector('.ssd-dp-performer-drill .ssd-dp-extbtn')?.click()`);
+    await waitFor(
+      () => ev(`document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp').length >= 1`),
+      8000,
+    );
+    await sleep(180);
+  }
+  assert(
+    "follow group over per-page limit shows original tail line and View-all opens cached performer drill",
+    followMoreIdx >= 0 &&
+      followMoreTarget &&
+      followMoreTarget.moreDisplay === "block" &&
+      followMoreTarget.moreCursor === "pointer" &&
+      followMoreTarget.moreText.includes("仅显示前 24 部") &&
+      followMoreTarget.moreText.includes("查看全部 →") &&
+      followMoreTarget.moreTitle.startsWith("查看全部 ") &&
+      followMoreDrill &&
+      followMoreDrill.drill &&
+      followMoreDrill.name.includes(followMoreTarget.name) &&
+      followMoreDrill.boxQueries === 0,
+    JSON.stringify({ followMoreIdx, followMoreTarget, followMoreDrill }),
+  );
 
   // 导航栏卫星图标规格与其它 .nav-menu-icon 一致（不再被内联 1em 锁小）
   const navIcon = await ev(
@@ -4431,7 +4542,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
         "latest-desc",
         "works-desc",
       ]) &&
-      perfLocalSort.labels.some((label) => label.includes("年龄")) &&
+      JSON.stringify(perfLocalSort.labels) ===
+        JSON.stringify(["默认", "名字 A→Z", "年龄 ↑", "新作数 ↓", "最新作品 ↓", "作品数 ↓"]) &&
       perfLocalSort.value === "default" &&
       perfLocalSort.pp &&
       perfLocalSort.pp.count > 1 &&
@@ -4454,6 +4566,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
         "latest-desc",
         "co-desc",
       ]) &&
+      JSON.stringify(perfCoSort.labels) ===
+        JSON.stringify(["默认", "名字 A→Z", "同场次数 ↓", "最新作品 ↓", "共演人数 ↓"]) &&
       perfCoSort.value === "default",
     JSON.stringify(perfCoSort),
   );
@@ -4464,6 +4578,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     "performers hot subtab uses dedicated sort options (default/name/scenes) without scene sorts",
     perfSubtabs[2].includes("热门演员榜") &&
       hasOnlyPerformerOpts(perfHotSort, ["default", "name", "works-desc"]) &&
+      JSON.stringify(perfHotSort.labels) === JSON.stringify(["原榜顺序", "名字 A→Z", "作品数 ↓"]) &&
       perfHotSort.value === "default",
     JSON.stringify(perfHotSort),
   );

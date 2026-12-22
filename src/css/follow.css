@@ -179,6 +179,47 @@
   margin-left: calc(-1 * var(--ssd-grid-pad));
 }
 
+/* 分组内只截断不翻页：告诉用户还有多少部，整行点击进详情看全量。
+   窄屏不换行，文字放不下时只省略左侧提示，保留右侧「查看全部」。 */
+.ssd-dp-fgrp-more {
+  display: block;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ssd-tx2);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ssd-dp-fgrp-more-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssd-dp-fgrp-more-link {
+  color: var(--ssd-accent);
+  white-space: nowrap;
+}
+
+.ssd-dp-fgrp-more:hover .ssd-dp-fgrp-more-link {
+  color: var(--ssd-accent-text);
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .ssd-dp-fgrp-more {
+    font-size: 11.5px;
+  }
+}
+
 /* ─── 关注按钮（组头 / 卡片演员浮窗共用）──────────────────────────────── */
 
 .ssd-follow-btn {

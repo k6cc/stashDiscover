@@ -4,7 +4,7 @@
  * 规则（与旧实现一致）：
  *   · 有未读的组优先、组内未读优先；末读的组不重排（顺序由外壳每次显式动作重算）；
  *   · 组头文案矩阵：`N 部未读` / `已读` / `M 部预告`（预告不计入统计时单独成段）；
- *   · 组内只铺前「每页」条，不嵌分页；看全部走组头「详情」钻取；
+ *   · 组内只铺前「每页」条，不嵌分页；看全部走组头「详情」或尾部「查看全部」钻取（用镜像已有窗口内场景，不问源站）；
  *   · 「全部已读」二次确认，取消不改任何状态。
  */
 import { tc } from "../../core/i18n";
@@ -220,18 +220,45 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
 
   const page = items.slice(0, ctx.perPage);
   body.appendChild(ctx.mode === "list" ? sceneRows(page, ctx) : cardGrid(page, ctx));
+  if (items.length > ctx.perPage) {
+    const rest = items.length - ctx.perPage;
+    const more = el("button", "ssd-dp-fgrp-more");
+    more.type = "button";
+    more.title = tc("查看全部 " + items.length + " 部", "View all " + items.length);
+    const line = el("span", "ssd-dp-fgrp-more-text");
+    line.appendChild(
+      document.createTextNode(
+        tc(
+          "仅显示前 " + ctx.perPage + " 部，还有 " + rest + " 部・",
+          "Showing " + ctx.perPage + " of " + items.length + " · ",
+        ),
+      ),
+    );
+    const link = el("span", "ssd-dp-fgrp-more-link");
+    link.textContent = tc("查看全部 →", "View all →");
+    line.appendChild(link);
+    more.appendChild(line);
+    more.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openPerformer(group, ctx);
+    });
+    body.appendChild(more);
+  }
   wrap.appendChild(body);
   return wrap;
 }
 
 function openPerformer(group: FollowGroup, ctx: ViewContext): void {
-  ctx.onOpenPerformer({
-    id: group.performer.stashId,
-    name: group.performer.name,
-    gender: "",
-    sceneCount: group.items.length,
-    image: group.performer.image ?? "",
-  });
+  ctx.onOpenPerformerScenes(
+    {
+      id: group.performer.stashId,
+      name: group.performer.name,
+      gender: "",
+      sceneCount: group.items.length,
+      image: group.performer.image ?? "",
+    },
+    group.items.slice(),
+  );
 }
 
 export function renderFollowView(ctx: ViewContext): HTMLElement {
