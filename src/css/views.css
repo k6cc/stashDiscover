@@ -429,9 +429,15 @@
   transform: translateY(-50%);
 }
 
-.ssd-dp-mini-badge.co {
+.ssd-dp-mini-badge.co,
+.ssd-dp-mini-badge.co-plus {
   color: var(--ssd-bl-tx);
   background: color-mix(in srgb, var(--ssd-bl) 18%, transparent);
+}
+
+.ssd-dp-mini-badge.co-plus {
+  color: var(--ssd-tx2);
+  background: color-mix(in srgb, var(--ssd-tx2) 16%, transparent);
 }
 
 .ssd-dp-mini-badge.has-ico {
@@ -447,10 +453,16 @@
   height: 11px;
 }
 
-/* 中 / 大卡封面是图片底：共同出演徽章去掉低透明度，改用高对比蓝底白字 */
+/* 中 / 大卡封面是图片底：共同出演用高对比蓝底白字，补充共演用中性深底白字 */
 .ssd-dp-mini.is-poster .ssd-dp-mini-badge.co {
   color: #fff;
   background: color-mix(in srgb, var(--ssd-bl, #4385be) 92%, #000);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+}
+
+.ssd-dp-mini.is-poster .ssd-dp-mini-badge.co-plus {
+  color: #fff;
+  background: color-mix(in srgb, var(--ssd-tx2, #8f98a3) 55%, #000);
   box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
 }
 
@@ -623,6 +635,7 @@
 
 .ssd-mini-meta-age {
   flex: none;
+  color: var(--ssd-tx);
 }
 
 .ssd-mini-meta-flag {

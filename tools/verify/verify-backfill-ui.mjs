@@ -322,7 +322,7 @@ try {
   );
   await sleep(200);
   const followCheck = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-view-follow');if(!wrap)return null;const all=wrap.querySelector('.ssd-dp-allread');const grps=[...wrap.querySelectorAll('.ssd-dp-fgrp')];const gap=grps.length>1?Math.round(grps[1].getBoundingClientRect().top-grps[0].getBoundingClientRect().bottom):null;const gcs=grps[0]?getComputedStyle(grps[0]):null;const wcs=wrap?getComputedStyle(wrap):null;const unf=grps[0]?.querySelector('.ssd-dp-fgrp-acts .ssd-dp-btn.danger svg');const dot=document.querySelector('.ssd-dp-tab-dot');const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-re)';const re=getComputedStyle(sp).color;sp.remove();return {display:wcs.display,allPaths:all?[...all.querySelectorAll('svg path')].map(p=>p.getAttribute('d')||''):[],allTitle:all?.title||'',groupCount:grps.length,gap,groupMargin:gcs?.marginBottom||'',unfollowPaths:unf?[...unf.querySelectorAll('path')].map(p=>p.getAttribute('d')||''):[],dotBg:dot?getComputedStyle(dot).backgroundColor:'',dotDisplay:dot?getComputedStyle(dot).display:'',re};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-view-follow');if(!wrap)return null;const all=wrap.querySelector('.ssd-dp-allread');const grps=[...wrap.querySelectorAll('.ssd-dp-fgrp')];const gap=grps.length>1?Math.round(grps[1].getBoundingClientRect().top-grps[0].getBoundingClientRect().bottom):null;const gcs=grps[0]?getComputedStyle(grps[0]):null;const wcs=wrap?getComputedStyle(wrap):null;const unf=grps[0]?.querySelector('.ssd-dp-fgrp-acts .ssd-dp-btn.danger svg');const dot=document.querySelector('.ssd-dp-tab-dot');const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-re)';const re=getComputedStyle(sp).color;sp.remove();const avas=grps.map(g=>{const a=g.querySelector('.ssd-dp-fgrp-ava');const img=a?.querySelector('img');return {src:img?.getAttribute('src')||'',letter:img?'':(a?.textContent||'').trim()};});return {display:wcs.display,allPaths:all?[...all.querySelectorAll('svg path')].map(p=>p.getAttribute('d')||''):[],allTitle:all?.title||'',groupCount:grps.length,gap,groupMargin:gcs?.marginBottom||'',unfollowPaths:unf?[...unf.querySelectorAll('path')].map(p=>p.getAttribute('d')||''):[],avatars:avas,avatarLocal:avas.filter(a=>a.src.includes('/performer/')).length,dotBg:dot?getComputedStyle(dot).backgroundColor:'',dotDisplay:dot?getComputedStyle(dot).display:'',re};})()`,
   );
   assert(
     "follow view uses original double-check all-read icon and block flow with 12px performer group spacing",
@@ -335,6 +335,9 @@ try {
       followCheck.unfollowPaths.some((d) => d.includes("M78 62L434 450")) &&
       followCheck.groupMargin === "12px" &&
       (followCheck.groupCount < 2 || followCheck.gap === 12) &&
+      followCheck.avatars.length === followCheck.groupCount &&
+      followCheck.avatars.every((a) => a.src !== "" || a.letter !== "") &&
+      followCheck.avatarLocal >= 1 &&
       (followCheck.dotDisplay === "none" || followCheck.dotBg === followCheck.re),
     JSON.stringify(followCheck),
   );
@@ -3030,7 +3033,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     `(()=>{const line=document.querySelector('.ssd-dp-performer-drill .ssd-dp-pfgender');if(!line)return null;const parts=[...line.querySelectorAll('.ssd-dp-pfpart, .ssd-dp-pfsep')];const ys=parts.map(p=>{const r=p.getBoundingClientRect();return r.top+r.height/2;});return {display:getComputedStyle(line).display,n:parts.length,spread:ys.length?Math.max(...ys)-Math.min(...ys):999,texts:parts.map(p=>p.textContent.trim())};})()`,
   );
   assert(
-    "reopening performer drill hydrates cached local details immediately and gender meta line is vertically centered",
+    "reopening performer drill reads local library details directly and gender meta line is vertically centered",
     drillSecond &&
       drillSecond.drill &&
       drillSecond.alias !== "" &&
@@ -3555,7 +3558,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
 
   // 演员卡三档：2 大档（原生最小档 225，桌面临界 225）/ 1 中档（大档再缩小一档，桌面 180、窄屏两列）/ 0 小档（现有小卡）
-  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');const ar=ageEl?.getBoundingClientRect();const fr=flagEl?.getBoundingClientRect();const pirc=pic?.getBoundingClientRect();return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),flagPos:flagEl?getComputedStyle(flagEl).position:'',ageRect:ar?{l:ar.left,r:ar.right,t:ar.top,b:ar.bottom}:null,flagRect:fr?{l:fr.left,r:fr.right,t:fr.top,b:fr.bottom}:null,picRect:pirc?{l:pirc.left,r:pirc.right,t:pirc.top,b:pirc.bottom}:null,genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
+  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');const ar=ageEl?.getBoundingClientRect();const fr=flagEl?.getBoundingClientRect();const pirc=pic?.getBoundingClientRect();return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',nameColor:nameEl?getComputedStyle(nameEl).color:'',ageColor:ageEl?getComputedStyle(ageEl).color:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),flagPos:flagEl?getComputedStyle(flagEl).position:'',ageRect:ar?{l:ar.left,r:ar.right,t:ar.top,b:ar.bottom}:null,flagRect:fr?{l:fr.left,r:fr.right,t:fr.top,b:fr.bottom}:null,picRect:pirc?{l:pirc.left,r:pirc.right,t:pirc.top,b:pirc.bottom}:null,genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
   const setPerfCsize = async (size) => {
     await ev(
       `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='${size}';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
@@ -3619,6 +3622,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMedium.genderAttr !== "" &&
       perfMedium.metaAge.includes("岁") &&
       perfMedium.metaAgeCls.includes("performer-card__age") &&
+      perfMedium.ageColor === perfMedium.nameColor &&
       perfMedium.metaFlagCls.includes("performer-card__country-flag") &&
       perfMedium.metaFlagCls.includes("fi-") &&
       !perfMedium.metaFlagImg &&
@@ -3659,6 +3663,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.genderAttr !== "" &&
       perfLarge.metaAge.includes("岁") &&
       perfLarge.metaAgeCls.includes("performer-card__age") &&
+      perfLarge.ageColor === perfLarge.nameColor &&
       perfLarge.metaFlagCls.includes("performer-card__country-flag") &&
       perfLarge.metaFlagCls.includes("fi-") &&
       !perfLarge.metaFlagImg &&
@@ -4774,7 +4779,29 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify(perfCoSort),
   );
   const coBadgeOldText = await ev(
-    `[...document.querySelectorAll('.ssd-dp-mini-badge.co')].filter(b=>/共同出演|补充共演/.test(b.textContent||'')).length`,
+    `[...document.querySelectorAll('.ssd-dp-mini-badge.co, .ssd-dp-mini-badge.co-plus')].filter(b=>/共同出演|补充共演/.test(b.textContent||'')).length`,
+  );
+  const coPlusInfo = await ev(
+    `(()=>{const b=document.querySelector('.ssd-dp-mini-badge.co-plus');if(!b)return null;const card=b.closest('.ssd-dp-mini');const svg=b.querySelector('.ssd-dp-mini-badge-svg');const cs=getComputedStyle(b);return {text:b.textContent.trim(),hasIco:b.classList.contains('has-ico'),svg:!!svg,circles:b.querySelectorAll('svg circle').length,title:b.title||'',bg:cs.backgroundColor,color:cs.color,poster:!!card?.classList.contains('is-poster'),svgStroke:svg?svg.getAttribute('stroke-width')||'':''};})()`,
+  );
+  const neutralColor = (value) => {
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(value || "");
+    if (!m) return false;
+    const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    return Math.max(r, g, b) - Math.min(r, g, b) <= 14;
+  };
+  assert(
+    "co-plus fallback badge uses neutral intersecting-circles icon + count",
+    coPlusInfo === null ||
+      (/^\d+$/.test(coPlusInfo.text) &&
+        coPlusInfo.hasIco &&
+        coPlusInfo.svg &&
+        coPlusInfo.circles === 2 &&
+        coPlusInfo.title.includes("补充共演") &&
+        coPlusInfo.svgStroke === "2.2" &&
+        neutralColor(coPlusInfo.bg) &&
+        (!coPlusInfo.poster || coPlusInfo.color === "rgb(255, 255, 255)")),
+    JSON.stringify(coPlusInfo),
   );
   assert(
     "co-star poster badge uses intersecting-circles icon + count and old text badge has no call site",

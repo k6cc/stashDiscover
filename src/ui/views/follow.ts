@@ -23,18 +23,35 @@ function initial(name: string): string {
   return text === "" ? "?" : text.slice(0, 1).toUpperCase();
 }
 
-function avatarNode(group: FollowGroup): HTMLElement {
+function avatarNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-dp-fgrp-ava");
-  const src = group.performer.image ?? "";
-  if (src === "") {
+  const localId =
+    group.performer.localId ?? ctx.libLocalIds?.get(group.performer.stashId.toLowerCase()) ?? "";
+  const candidates: string[] = [];
+  if (localId !== "") {
+    candidates.push(appUrl("/performer/" + encodeURIComponent(localId) + "/image"));
+  }
+  const raw = group.performer.image ?? "";
+  if (raw !== "") {
+    const src = raw.startsWith("/") ? appUrl(raw) : raw;
+    if (!candidates.includes(src)) candidates.push(src);
+  }
+  if (candidates.length === 0) {
     wrap.textContent = initial(group.performer.name);
     return wrap;
   }
   const img = document.createElement("img");
   img.loading = "lazy";
   img.alt = group.performer.name;
-  img.src = src.startsWith("/") ? appUrl(src) : src;
+  img.src = candidates[0] ?? "";
+  let nextCandidate = 1;
   img.addEventListener("error", () => {
+    const next = candidates[nextCandidate];
+    if (next !== undefined) {
+      nextCandidate += 1;
+      img.src = next;
+      return;
+    }
     img.remove();
     wrap.textContent = initial(group.performer.name);
   });
@@ -153,7 +170,7 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
   wrap.classList.toggle("has-unread", group.unread > 0);
 
   const head = el("div", "ssd-dp-fgrp-head");
-  head.appendChild(avatarNode(group));
+  head.appendChild(avatarNode(group, ctx));
 
   const info = el("div", "ssd-dp-fgrp-info");
   const name = el("div", "ssd-dp-mini-name");

@@ -26,7 +26,7 @@ import {
   type RefreshOutcome,
 } from "../../api/mirror-data";
 import { runPluginOp } from "../../api/plugin-op";
-import { favoriteStudioRows, findPerformerById, localPerformerRows } from "../../api/stash";
+import { favoriteStudioRows, localPerformerRows } from "../../api/stash";
 import { capabilitiesOf } from "../../core/capabilities";
 import { AppError } from "../../core/errors";
 import { discoveryTimeout } from "../../core/timeouts";
@@ -137,11 +137,6 @@ export interface ViewData {
   performerSideInfo(host: string | null, ids: readonly string[]): Promise<PerformerPortraitLookup>;
   /** 源站演员全字段：详情弹窗补全与「加入库」预览共用（TPDB 暂不支持 → null） */
   performerDetail(host: string | null, stashId: string): Promise<SourcePerformerDetail | null>;
-  /**
-   * 演员钻取头用的本地档案：按当前源的 stash_id 找库内演员 id，再读性别 / 生日 /
-   * 国籍 / 别名。库里没有这条关联时返回 null（只显示源站给的名字与部数）。
-   */
-  performerLocal(host: string | null, stashId: string): Promise<PerformerLocalInfo | null>;
 }
 
 /** 库内关联演员：锚点集合 + 本地条数（原版 linkedCount 口径） */
@@ -517,29 +512,6 @@ export function createViewData(): ViewData {
     async performerDetail(host, stashId) {
       const box = await boxOf(host);
       return perfDetailCached(`${box.endpoint}|${stashId}`);
-    },
-
-    async performerLocal(host, stashId) {
-      const box = await boxOf(host);
-      const endpoint = box.endpoint.trim().toLowerCase();
-      const rows = await localPerformerRows();
-      const row = rows.find((entry) =>
-        entry.stashIds.some(
-          (link) =>
-            link.stashId.toLowerCase() === stashId.toLowerCase() &&
-            link.endpoint.trim().toLowerCase() === endpoint,
-        ),
-      );
-      if (row === undefined) return null;
-      const detail = await findPerformerById(row.id);
-      if (detail === null) return null;
-      return {
-        localId: detail.id,
-        gender: detail.gender,
-        birthdate: detail.birthdate,
-        country: detail.country,
-        aliases: detail.aliases,
-      };
     },
   };
 }

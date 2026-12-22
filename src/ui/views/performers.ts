@@ -94,14 +94,14 @@ export function coBadgeOptions(group: CoStarGroup): {
   badge: string;
   badgeIcon: string;
   badgeTitle: string;
-  badgeKind: "co";
+  badgeKind: "co" | "co-plus";
 } {
   const prefix = group.fallback ? tc("补充共演", "Co-star+") : tc("共同出演", "Co-starred");
   return {
     badge: String(group.count),
     badgeIcon: CO_BADGE_ICON,
     badgeTitle: prefix + tc(" · 同场 " + group.count + " 部", " · " + group.count + " scenes"),
-    badgeKind: "co",
+    badgeKind: group.fallback ? "co-plus" : "co",
   };
 }
 
@@ -115,7 +115,7 @@ export interface PerformerCardOptions {
   /** 徽章内前置图案（如共同出演的两圆相交） */
   badgeIcon?: string;
   badgeTitle?: string;
-  badgeKind?: "co" | "hot";
+  badgeKind?: "co" | "co-plus" | "hot";
   /** 新作全都读过：角标转中性色 */
   badgeRead?: boolean;
   followed?: boolean;

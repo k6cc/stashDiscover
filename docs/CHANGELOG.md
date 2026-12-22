@@ -1226,6 +1226,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
+### 第 138 轮：本地演员直读库内映射 / 关注页头像 / 补充共演中性角标 / 封面年龄色（2026-12-23）
+
+- 本地档案直读：`shell.ts` 删除 `drillLocalCache` 与 `data.performerLocal()` 调用，新增 `libraryLocalInfo()` 直接由 `state.perfLibLocal / perfLibAliases / perfLibMeta` 拼 `PerformerLocalInfo`；库内映射未就绪时 `ensureDrillLocal()` 触发 `ensurePerformerLibrary()`，加载完成在 `.finally` 重绘演员钻取 / 关注页；场景详情弹窗本地演员 `loadInfo` 的年龄/国家改直读 `state.perfLibMeta`；`view-data.ts` 删除 `performerLocal()` 接口实现与 `findPerformerById` 导入。
+- 关注页头像：`follow.ts::avatarNode(group, ctx)` 优先用 `group.performer.localId` 或 `ctx.libLocalIds` 拼本地 `/performer/<id>/image`，失败回退记录 `image` 再回退首字母；`ensurePerformerLibrary().finally` 为 `view === "follow"` 补重绘。
+- 补充共演角标：`coBadgeOptions()` 对 `fallback` 返回 `badgeKind: "co-plus"`，`views.css` 增加 `.ssd-dp-mini-badge.co-plus` 中性色样式（中/大卡为中性深底白图标，小卡为中性半透明），沿用双圆相交 SVG + 同场数字；旧「共同出演 / 补充共演」文字徽章无调用点。
+- 封面年龄：`.ssd-mini-meta-age` 颜色改为演员名色 `var(--ssd-tx)`。
+- 验证：`verify-backfill-ui.mjs` 增加关注页本地头像、封面年龄色等于名称色、补充共演中性角标（有样本时）及旧文字徽章清零断言；门禁 + 部署后全量回归 180 项 PASS。未改版本号、未发版。
+
 ### 第 137 轮：演员钻取性别行对齐 / 列表关注可点与亮色 / 共演角标与总览统一 / 封面国旗对齐（2026-12-23）
 
 - 演员钻取：`shell.ts::fillGenderLine` 各段改 span（`.ssd-dp-pfpart` / `.ssd-dp-pfsep`），`views.css` `.ssd-dp-pfgender` 改 flex 垂直居中 + 折行，修复「女」后年龄/生日文字偏下。

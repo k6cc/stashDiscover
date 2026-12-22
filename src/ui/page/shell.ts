@@ -1567,8 +1567,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   // ── 发现演员：库内锚点与头像 ─────────────────────────────────────────────
   let perfLibTask: Promise<void> | null = null;
-  /** 演员钻取头的本地档案缓存：`host|stashId` → 档案或 null（库里没这条关联） */
-  const drillLocalCache = new Map<string, PerformerLocalInfo | null>();
 
   /** 当前源上关注的演员（未忽略）：共同出演的「强锚点」 */
   function followedPerformerIds(): Set<string> {
@@ -1620,12 +1618,23 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       })
       .finally(() => {
         perfLibTask = null;
+        // 演员钻取页打开时库内映射刚到：直读新映射重绘本地档案
+        if (state.drill !== null && state.drill.kind === "performer") {
+          renderContent();
+          renderHeaderAndToolbar();
+          return;
+        }
         // 总览的「有新发布的演员」也吃这份锚点；页头「M 位演员」就是它的条数
         if (state.view === "overview" && state.drill === null) {
           renderChrome();
           renderHeaderAndToolbar();
           if (!refreshOverviewModules(["latest", "performers"])) renderContent();
           if (picker.isOn()) renderSelCount();
+          return;
+        }
+        if (state.view === "follow" && state.drill === null) {
+          renderContent();
+          renderHeaderAndToolbar();
           return;
         }
         if (state.view === "performers") renderContent();
@@ -2130,12 +2139,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
                 url: boxPerformerUrl(endpoint, performer.id),
                 loadInfo: async () => {
                   if (localId !== undefined) {
-                    const info = await data
-                      .performerLocal(state.host, performer.id)
-                      .catch(() => null);
+                    const meta = state.perfLibMeta.get(performer.id.toLowerCase());
                     return {
-                      age: info === null ? "" : ageText(info.birthdate),
-                      country: info?.country ?? "",
+                      age: meta === undefined ? "" : ageText(meta.birthdate),
+                      country: meta?.country ?? "",
                       image: "",
                     };
                   }
@@ -3927,24 +3934,38 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return back;
   }
 
-  /** 演员钻取头的本地档案：按 stashId 查一次库内关联，回来后原地重绘 */
+  /** 从已加载的库内关联演员表直读本地档案；undefined = 库内映射尚未就绪 */
+  function libraryLocalInfo(stashId: string): PerformerLocalInfo | null | undefined {
+    const key = stashId.toLowerCase();
+    const meta = state.perfLibMeta.get(key);
+    if (meta !== undefined) {
+      return {
+        localId: state.perfLibLocal.get(key) ?? "",
+        gender: meta.gender,
+        birthdate: meta.birthdate,
+        country: meta.country,
+        aliases: state.perfLibAliases.get(key) ?? [],
+      };
+    }
+    const endpoint = state.host === null ? "" : endpointFor(state.host).trim().toLowerCase();
+    if (
+      state.perfLibIds !== null &&
+      (state.perfLibEndpoint === endpoint || state.perfLibEndpoint === "")
+    ) {
+      return null;
+    }
+    return undefined;
+  }
+
+  /** 演员钻取头的本地档案：直读库内映射；尚未加载时才触发库内演员表加载 */
   function ensureDrillLocal(drill: Extract<Drill, { kind: "performer" }>): void {
     if (drill.local !== undefined) return;
-    const key = (state.host ?? "") + "|" + drill.id;
-    if (drillLocalCache.has(key)) {
-      drill.local = drillLocalCache.get(key) ?? null;
+    const info = libraryLocalInfo(drill.id);
+    if (info !== undefined) {
+      drill.local = info;
       return;
     }
-    drill.local = null;
-    void data
-      .performerLocal(state.host, drill.id)
-      .then((info) => {
-        if (info !== null) drillLocalCache.set(key, info);
-        if (state.drill !== drill) return;
-        drill.local = info;
-        renderContent();
-      })
-      .catch(() => {});
+    ensurePerformerLibrary();
   }
 
   /** 统计行：`N 部新作品 · M 部预告 · 最新 YYYY-MM-DD`（预告口径跟设置走） */
