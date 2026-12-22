@@ -567,15 +567,9 @@ button.ssd-perf-row-follow:hover {
   fill: currentcolor;
 }
 
-.ssd-perf-row-follow.is-on,
-.ssd-perf-row-follow.is-on.favorite {
-  color: #e5484d !important;
+.ssd-perf-row-follow.is-on {
+  color: #e5484d;
   filter: drop-shadow(0 0 2px rgb(229 72 77 / 35%));
-}
-
-.ssd-perf-row-follow.is-on svg,
-.ssd-perf-row-follow.is-on.favorite svg {
-  fill: currentColor !important;
 }
 
 .ssd-perf-row-follow.is-off {

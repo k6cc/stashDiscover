@@ -1226,19 +1226,26 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
-### 第 139 轮：中/大卡封面年龄跨主题与演员名同色 / 当前主题兼容（2026-12-23）
+### 第 140 轮：关注组展开避让顶栏 / 仅本地演员可关注核实 / 颜色全面交主题（2026-12-23）
 
-- 封面年龄 / 演员名：中/大卡名称与封面年龄统一 `var(--ssd-hi)`，并用 `.ssd-dp-mini.is-poster .ssd-mini-meta-age.performer-card__age` 压过原生 `.performer-card__age` 的灰色弱化文字色，切换主题后年龄与近白演员名保持一致；列表已关注红心补 `!important` 压过主题 `.favorite` 粉色覆盖。
-- 回归脚本：`verify-backfill-ui.mjs` 校验年龄色 = 演员名色 = `--ssd-hi` 计算色；兼容当前主题重写 FontAwesome `data-fx-vb` 及隐藏原生计数徽章时的合成 hover 验证。
-- 验证：门禁通过；部署后演员卡三档、列表关注列等断言通过，全量回归在分页居中检查处因当前主题滚动条宽度偏移（8px）提前中止，未改版本号、未发版。
+- 关注页组头贴顶：`shell.ts::stickGroupTop` 复刻原版偏移计算，`--ssd-stick-top`（固定顶栏高度）叠加吸顶工具栏 / 原生 toolbar 的 bottom，再留 8px 后滚动；折叠不滚动，展开手风琴单开时组头不被顶栏压住。
+- 仅本地演员可关注：删除 `src/domain/follow-batch.ts` 与单测及未使用的 `context.onToggleFollow` / `togglePerformerFollow`（场景批量关注旧路径）；`batchFollowSelected` 只处理有 `perfLibLocal` 映射的本地演员并写入 `localId`；`togglePerformerFollowCard` 在本地映射缺失时拒绝写入。确认卡片快捷关注、列表关注列、演员钻取关注、收藏导入均只作用于本地演员，外部演员只有入库路径。
+- 颜色全交主题：回退第 139 轮封面年龄 / 演员名 `--ssd-hi` 强制色与列表 favorite 红心 `!important`，恢复原生 `performer-card__age` / `performer-name` / `favorite` / `not-favorite` 类名由当前主题上色（主题把 favorite 红心覆盖成粉色即按主题走）。
+- 文档：`docs/BEHAVIOR.md` / `CHANGELOG.md` 统一关注资格口径：只有本地演员可关注、外部演员只有入库一个路径。
+- 验证：门禁 + 部署后关注组展开贴顶 / 本地关注 / 主题颜色定向核对，回归脚本不再断言年龄色等于名称色或固定红心颜色；未改版本号、未发版。
+
+### 第 139 轮：中/大卡封面年龄跨主题与演员名同色 / 当前主题兼容（2026-12-23，颜色修复已由第 140 轮全部回退）
+
+- 封面年龄 / 演员名：曾统一 `var(--ssd-hi)` 并压过原生 `.performer-card__age`、列表红心补 `!important` 压过主题 `.favorite`；已全部回退，颜色交给原生类名与主题。
+- 回归脚本：保留兼容当前主题重写 FontAwesome `data-fx-vb` 及隐藏原生计数徽章时的合成 hover 验证；年龄色 / 红心颜色精确断言已回退。
 
 ### 第 138 轮：本地演员直读库内映射 / 关注页头像 / 补充共演中性角标 / 封面年龄色（2026-12-23）
 
 - 本地档案直读：`shell.ts` 删除 `drillLocalCache` 与 `data.performerLocal()` 调用，新增 `libraryLocalInfo()` 直接由 `state.perfLibLocal / perfLibAliases / perfLibMeta` 拼 `PerformerLocalInfo`；库内映射未就绪时 `ensureDrillLocal()` 触发 `ensurePerformerLibrary()`，加载完成在 `.finally` 重绘演员钻取 / 关注页；场景详情弹窗本地演员 `loadInfo` 的年龄/国家改直读 `state.perfLibMeta`；`view-data.ts` 删除 `performerLocal()` 接口实现与 `findPerformerById` 导入。
-- 关注页头像：`follow.ts::avatarNode(group, ctx)` 优先用 `group.performer.localId` 或 `ctx.libLocalIds` 拼本地 `/performer/<id>/image`，失败回退记录 `image` 再回退首字母；`ensurePerformerLibrary().finally` 为 `view === "follow"` 补重绘。
+- 关注页头像：`follow.ts::avatarNode(group, ctx)` 优先用 `group.performer.localId` 或 `ctx.libLocalIds` 拼本地 `/performer/<id>/image`，失败最终回退首字母；`ensurePerformerLibrary().finally` 为 `view === "follow"` 补重绘。
 - 补充共演角标：`coBadgeOptions()` 对 `fallback` 返回 `badgeKind: "co-plus"`，`views.css` 增加 `.ssd-dp-mini-badge.co-plus` 中性色样式（中/大卡为中性深底白图标，小卡为中性半透明），沿用双圆相交 SVG + 同场数字；旧「共同出演 / 补充共演」文字徽章无调用点。
 - 封面年龄：`.ssd-mini-meta-age` 颜色改为演员名色 `var(--ssd-tx)`。
-- 验证：`verify-backfill-ui.mjs` 增加关注页本地头像、封面年龄色等于名称色、补充共演中性角标（有样本时）及旧文字徽章清零断言；门禁 + 部署后全量回归 180 项 PASS。未改版本号、未发版。
+- 验证：`verify-backfill-ui.mjs` 增加关注页本地头像、补充共演中性角标（有样本时）及旧文字徽章清零断言；门禁 + 部署后全量回归 180 项 PASS。未改版本号、未发版。
 
 ### 第 137 轮：演员钻取性别行对齐 / 列表关注可点与亮色 / 共演角标与总览统一 / 封面国旗对齐（2026-12-23）
 

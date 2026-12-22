@@ -560,13 +560,6 @@
   white-space: normal;
 }
 
-/* 中/大卡演员名与封面年龄统一用主题亮色 --ssd-hi，避免原生 .performer-name / .card-section-title
-   在不同主题下把演员名覆盖成近白、年龄仍吃 --ssd-tx 变灰导致两边分叉。 */
-.ssd-dp-mini.is-poster .ssd-dp-mini-name,
-.ssd-dp-mini.is-poster .ssd-dp-mini-name-text {
-  color: var(--ssd-hi);
-}
-
 .ssd-dp-mini.is-poster .ssd-dp-mini-name .ssd-dp-gm {
   flex: none;
   font-size: 13px;
@@ -640,12 +633,9 @@
     visibility 0.12s;
 }
 
-/* 复用原生 .performer-card__age 会被原生主题样式按弱化文字色覆盖（灰），
-   这里用中/大卡作用域 + 原生类名的更高优先级压回去，确保与演员名同色。 */
-.ssd-dp-mini.is-poster .ssd-mini-meta-age,
-.ssd-dp-mini.is-poster .ssd-mini-meta-age.performer-card__age {
+.ssd-mini-meta-age {
   flex: none;
-  color: var(--ssd-hi);
+  color: var(--ssd-tx);
 }
 
 .ssd-mini-meta-flag {

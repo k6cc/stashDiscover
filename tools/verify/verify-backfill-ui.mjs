@@ -3577,7 +3577,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
 
   // 演员卡三档：2 大档（原生最小档 225，桌面临界 225）/ 1 中档（大档再缩小一档，桌面 180、窄屏两列）/ 0 小档（现有小卡）
-  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');const ar=ageEl?.getBoundingClientRect();const fr=flagEl?.getBoundingClientRect();const pirc=pic?.getBoundingClientRect();const probe=document.createElement('span');probe.style.color='var(--ssd-hi)';document.body.appendChild(probe);const hiColor=getComputedStyle(probe).color;probe.remove();return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',nameColor:nameEl?getComputedStyle(nameEl).color:'',nameTextColor:nameText?getComputedStyle(nameText).color:'',hiColor,ageColor:ageEl?getComputedStyle(ageEl).color:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),flagPos:flagEl?getComputedStyle(flagEl).position:'',ageRect:ar?{l:ar.left,r:ar.right,t:ar.top,b:ar.bottom}:null,flagRect:fr?{l:fr.left,r:fr.right,t:fr.top,b:fr.bottom}:null,picRect:pirc?{l:pirc.left,r:pirc.right,t:pirc.top,b:pirc.bottom}:null,genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
+  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');const ar=ageEl?.getBoundingClientRect();const fr=flagEl?.getBoundingClientRect();const pirc=pic?.getBoundingClientRect();return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',nameColor:nameEl?getComputedStyle(nameEl).color:'',nameTextColor:nameText?getComputedStyle(nameText).color:'',ageColor:ageEl?getComputedStyle(ageEl).color:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),flagPos:flagEl?getComputedStyle(flagEl).position:'',ageRect:ar?{l:ar.left,r:ar.right,t:ar.top,b:ar.bottom}:null,flagRect:fr?{l:fr.left,r:fr.right,t:fr.top,b:fr.bottom}:null,picRect:pirc?{l:pirc.left,r:pirc.right,t:pirc.top,b:pirc.bottom}:null,genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
   const setPerfCsize = async (size) => {
     await ev(
       `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='${size}';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
@@ -3641,9 +3641,6 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMedium.genderAttr !== "" &&
       perfMedium.metaAge.includes("岁") &&
       perfMedium.metaAgeCls.includes("performer-card__age") &&
-      perfMedium.ageColor === perfMedium.nameColor &&
-      perfMedium.ageColor === perfMedium.hiColor &&
-      perfMedium.nameTextColor === perfMedium.hiColor &&
       perfMedium.metaFlagCls.includes("performer-card__country-flag") &&
       perfMedium.metaFlagCls.includes("fi-") &&
       !perfMedium.metaFlagImg &&
@@ -3684,9 +3681,6 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.genderAttr !== "" &&
       perfLarge.metaAge.includes("岁") &&
       perfLarge.metaAgeCls.includes("performer-card__age") &&
-      perfLarge.ageColor === perfLarge.nameColor &&
-      perfLarge.ageColor === perfLarge.hiColor &&
-      perfLarge.nameTextColor === perfLarge.hiColor &&
       perfLarge.metaFlagCls.includes("performer-card__country-flag") &&
       perfLarge.metaFlagCls.includes("fi-") &&
       !perfLarge.metaFlagImg &&
@@ -3753,11 +3747,10 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
           f.svg &&
           ((f.cls.includes("is-on") &&
             f.cls.includes("favorite") &&
-            !f.cls.includes("not-favorite") &&
-            f.color === "rgb(229, 72, 77)") ||
+            !f.cls.includes("not-favorite")) ||
             (f.cls.includes("is-off") &&
               f.cls.includes("not-favorite") &&
-              f.color === "rgb(255, 255, 255)")),
+              !f.cls.includes("favorite"))),
       ) &&
       !perfList.nameHeart &&
       perfList.countWeight === "700" &&

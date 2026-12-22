@@ -44,7 +44,6 @@ import {
   type OverviewModule,
 } from "../../domain/datasets";
 import { ageFromBirth, countryIso } from "../../domain/format";
-import { sceneFollowCandidates } from "../../domain/follow-batch";
 import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../domain/gender";
 import {
   type CardSize,
@@ -1196,38 +1195,42 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   /**
-   * 批量关注：演员卡直接用卡片信息；场景视图则关注选中场景里的全部演员（去重、跳过已关注）。
+   * 批量关注：只对选中的本地演员生效（外部演员只有入库一个路径），写入时带本地档案 id。
    * 串行写服务器（避免并发各带旧 rev 撞 stale）。
    */
   async function batchFollowSelected(): Promise<void> {
     if (currentEndpoint() === "") return;
     const followed = new Set(Object.keys(state.follow?.store.performers ?? {}));
-    const targets: { id: string; name: string; endpoint: string; image: string }[] = [];
+    const targets: {
+      id: string;
+      name: string;
+      endpoint: string;
+      image: string;
+      localId: string;
+    }[] = [];
     const seen = new Set<string>();
     for (const item of selectedPerfs.values()) {
       const id = item.id;
-      if (id === "" || seen.has(id.toLowerCase())) continue;
-      seen.add(id.toLowerCase());
-      targets.push({ id, name: item.name, endpoint: currentEndpoint(), image: item.image });
-    }
-    for (const scene of selectedScenes.values()) {
-      for (const candidate of sceneFollowCandidates(
-        [scene],
-        (host) => endpointFor(host),
-        followed,
-      )) {
-        if (seen.has(candidate.id.toLowerCase())) continue;
-        seen.add(candidate.id.toLowerCase());
-        targets.push({ ...candidate, image: "" });
-      }
+      const key = id.toLowerCase();
+      if (id === "" || seen.has(key)) continue;
+      const localId = state.perfLibLocal.get(key);
+      if (localId === undefined || localId === "") continue;
+      seen.add(key);
+      targets.push({
+        id,
+        name: item.name,
+        endpoint: currentEndpoint(),
+        image: item.image,
+        localId,
+      });
     }
     const pending = targets.filter((item) => !followed.has(item.id));
     if (pending.length === 0) {
       showToast({
         text:
-          selectedPerfs.size > 0
-            ? tc("选中的演员都已关注", "All selected performers are already followed")
-            : tc("选中场景里的演员都已关注", "All performers in the selected scenes are followed"),
+          targets.length === 0
+            ? tc("只有本地演员才能关注", "Only local performers can be followed")
+            : tc("选中的演员都已关注", "All selected performers are already followed"),
       });
       picker.setOn(false);
       return;
@@ -1240,7 +1243,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         endpoint: item.endpoint,
         name: item.name,
         image: item.image === "" ? null : item.image,
-        localId: null,
+        localId: item.localId,
       });
       if (on) ok += 1;
       else fail += 1;
@@ -2288,7 +2291,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         void loadDataset("popular", true);
         render();
       },
-      onToggleFollow: (item, performer) => togglePerformerFollow(item, performer),
       onToggleFollowPerformer: (performer) => togglePerformerFollowCard(performer),
       onFollowToggleGroup: (stashId) => {
         state.followOpenKey = state.followOpenKey === stashId ? null : stashId;
@@ -2666,24 +2668,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }, 2600);
   }
 
-  async function togglePerformerFollow(item: SceneItem, performer: PerformerRef): Promise<boolean> {
-    return setFollowFor({
-      stashId: performer.id,
-      endpoint: endpointFor(item.host),
-      name: performer.name,
-      image: null,
-      localId: performer.localId ?? null,
-    });
-  }
-
-  function togglePerformerFollowCard(performer: PerformerItem): Promise<boolean> {
+  async function togglePerformerFollowCard(performer: PerformerItem): Promise<boolean> {
     const key = performer.id.toLowerCase();
+    const localId = state.perfLibLocal.get(key);
+    // 只有本地演员才能关注；外部演员只有入库一个路径
+    if (localId === undefined || localId === "") return false;
     return setFollowFor({
       stashId: performer.id,
       endpoint: endpointFor(state.host),
       name: performer.name,
       image: performer.image === "" ? null : performer.image,
-      localId: state.perfLibLocal.get(key) ?? null,
+      localId,
     });
   }
 
@@ -3237,8 +3232,33 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (node === null) return;
     const head = node.querySelector<HTMLElement>(".ssd-dp-fgrp-head") ?? node;
     const rect = head.getBoundingClientRect();
-    const y = Math.max(0, (window.scrollY || 0) + rect.top - 8);
-    window.scrollTo(0, y);
+    // 顶栏是 fixed；多选态下工具栏也吸顶，两者都不能把分组头压在下面（原版 stickGroupTop 同口径）
+    let off = 0;
+    try {
+      off =
+        parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--ssd-stick-top"),
+        ) || 0;
+    } catch {
+      off = 0;
+    }
+    const bars = document.querySelectorAll<HTMLElement>(
+      ".ssd-dp-toolbar, .ssd-tab-pane .filtered-list-toolbar",
+    );
+    for (const bar of bars) {
+      const cs = getComputedStyle(bar);
+      if (cs.position !== "sticky" && cs.position !== "fixed") continue;
+      const br = bar.getBoundingClientRect();
+      if (br.height && br.top <= off + 4) off = Math.max(off, br.bottom);
+    }
+    const delta = rect.top - off - 8;
+    if (Math.abs(delta) < 8) return; // 已经贴顶，别为几像素抖一下
+    const y = Math.max(0, (window.scrollY || 0) + delta);
+    try {
+      window.scrollTo({ top: y, behavior: "auto" });
+    } catch {
+      window.scrollTo(0, y);
+    }
   }
 
   // ── 数据加载：每个数据集独立成功/失败 ──────────────────────────────────
