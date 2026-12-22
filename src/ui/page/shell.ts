@@ -1052,11 +1052,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return endpointFor(state.host) || state.sources[0]?.endpoint || "";
   }
 
-  /** 本页演员小卡（发现演员视图与总览模块）：按 DOM 上的 data-* 回读，尊重搜索与分页 */
+  /** 本页演员卡 / 列表行（发现演员视图与总览模块）：按 DOM 上的 data-* 回读，尊重搜索与分页 */
   function pagePerformerItems(): PerformerItem[] {
     const items: PerformerItem[] = [];
     for (const card of document.querySelectorAll<HTMLElement>(
-      ".ssd-dp-content .ssd-perf-grid .ssd-dp-mini[data-perf-id]",
+      ".ssd-dp-content .ssd-perf-grid .ssd-dp-mini[data-perf-id]," +
+        " .ssd-dp-content .ssd-perf-table .ssd-perf-row[data-perf-id]",
     )) {
       const id = card.dataset.perfId ?? "";
       if (id === "") continue;
@@ -1066,7 +1067,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         name: card.dataset.perfName ?? "",
         gender: card.dataset.perfGender ?? "",
         sceneCount: Number.parseInt(card.dataset.perfCount ?? "0", 10) || 0,
-        image: card.querySelector<HTMLImageElement>(".ssd-dp-mini-ava img")?.src ?? "",
+        image: card.querySelector<HTMLImageElement>("img")?.src ?? "",
         ...(Number.isFinite(rank) ? { rank } : {}),
       });
     }

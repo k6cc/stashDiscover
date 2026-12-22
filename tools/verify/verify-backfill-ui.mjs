@@ -3205,6 +3205,146 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify(localTabAvatars),
   );
 
+  // 演员卡三档：1 中档（小卡放大，对齐原生最小档）/ 2 大档（原生演员卡布局）/ 0 小档（现有小卡）
+  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||''};})()`;
+  const setPerfCsize = async (size) => {
+    await ev(
+      `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='${size}';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
+    );
+    await waitFor(
+      () =>
+        ev(
+          `document.querySelector('.ssd-view-performers .ssd-perf-grid')?.dataset.csize==='${size}'`,
+        ),
+      6000,
+    );
+    await waitFor(
+      () =>
+        ev(
+          `document.querySelectorAll('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini img').length>0`,
+        ),
+      6000,
+    );
+    await sleep(220);
+  };
+  await setPerfCsize(1);
+  const perfMedium = await ev(perfTierExpr);
+  await setPerfCsize(2);
+  const perfLarge = await ev(perfTierExpr);
+  await setPerfCsize(0);
+  const perfSmall = await ev(perfTierExpr);
+  await setPerfCsize(1);
+  const isLocalImg = (tier) => typeof tier?.img === "string" && tier.img.includes("/performer/");
+  assert(
+    "performer cards follow 3 toolbar sizes: medium=md mini card, large=native poster card (2:3) with library avatar, small=compact mini card; checkbox sizes match tiers",
+    perfMedium &&
+      perfLarge &&
+      perfSmall &&
+      perfMedium.csize === "1" &&
+      perfMedium.cls.includes("is-md") &&
+      !perfMedium.poster &&
+      perfMedium.check === "22px" &&
+      isLocalImg(perfMedium) &&
+      perfLarge.csize === "2" &&
+      perfLarge.cls.includes("is-poster") &&
+      perfLarge.poster &&
+      perfLarge.picRatio >= 0.65 &&
+      perfLarge.picRatio <= 0.69 &&
+      perfLarge.check === "22px" &&
+      isLocalImg(perfLarge) &&
+      perfLarge.badge !== "" &&
+      perfLarge.name !== "" &&
+      perfLarge.sub.startsWith("最新") &&
+      perfLarge.w > perfMedium.w &&
+      perfMedium.w > perfSmall.w &&
+      perfSmall.csize === "0" &&
+      !perfSmall.cls.includes("is-md") &&
+      !perfSmall.cls.includes("is-poster") &&
+      perfSmall.check === "18px" &&
+      isLocalImg(perfSmall),
+    JSON.stringify({ perfMedium, perfLarge, perfSmall }),
+  );
+
+  // 演员列表模式：复刻原生 performer-table，字段按我们的关注点（图片/名称/性别/新作/最新）
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-perf-row').length > 0`),
+    8000,
+  );
+  await sleep(240);
+  const perfList = await ev(
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const rows=[...document.querySelectorAll('.ssd-view-performers .ssd-perf-row')];const first=rows[0];const det=wrap?.querySelector('.ssd-list-cols');const ths=[...(wrap?.querySelectorAll('thead th')||[])].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim());const inputs=[...(det?.querySelectorAll('input[data-column]')||[])];const nameInput=det?.querySelector('input[data-column="name"]');const nameRow=nameInput?.closest('.ssd-list-cols-item');const img=first?.querySelector('.ssd-perf-row-pic img');const chk=first?.querySelector('.ssd-scene-card-check');if(!wrap||!first||!det)return {wrap:!!wrap,first:!!first,det:!!det};return {rows:rows.length,ths,fieldCols:inputs.map(i=>i.dataset.column),nameDisabled:!!nameInput?.disabled,nameChecked:!!nameInput?.checked,nameOpacity:Number(getComputedStyle(nameRow).opacity||1),img:img?.getAttribute('src')||'',checkW:chk?getComputedStyle(chk).width:'',perfId:first.dataset.perfId||'',name:first.querySelector('.ssd-perf-row-namelink')?.textContent.trim()||'',count:first.querySelector('.count-data')?.textContent.trim()||'',cls:document.querySelector('.ssd-view-performers .ssd-dp-rows')?.className||''};})()`,
+  );
+  const perfListCols = await ev(
+    `(()=>{const det=document.querySelector('.ssd-view-performers .ssd-perf-table .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const latest=det.querySelector('input[data-column="latest"]');latest?.click();const hidden=wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??false;const storedAfter=localStorage.getItem('ssd3:perfListColumns')||'';latest?.click();const restored=!(wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??true);const storedRestored=localStorage.getItem('ssd3:perfListColumns')||'';const name=det.querySelector('input[data-column="name"]');name?.click();return {det:true,hidden,storedAfter,restored,storedRestored,nameStillVisible:!(wrap?.querySelector('thead th.name-head')?.classList.contains('ssd-col-hidden')??true),nameDisabled:!!name?.disabled};})()`,
+  );
+  assert(
+    "performers list mode mirrors native table with our fields; columns toggle persists and name column stays locked",
+    perfList.rows > 0 &&
+      perfList.cls.includes("ssd-dp-rows") &&
+      perfList.cls.includes("perf") &&
+      perfList.ths.join("|") === "图片|名称|性别|新作|最新" &&
+      perfList.fieldCols.join("|") === "image|name|gender|count|latest" &&
+      perfList.nameDisabled &&
+      perfList.nameChecked &&
+      perfList.nameOpacity < 0.8 &&
+      isLocalImg(perfList) &&
+      perfList.checkW === "20px" &&
+      perfList.perfId !== "" &&
+      perfList.name !== "" &&
+      perfList.count !== "" &&
+      perfListCols.det &&
+      perfListCols.hidden &&
+      !perfListCols.storedAfter.includes('"latest"') &&
+      perfListCols.restored &&
+      perfListCols.storedRestored.includes('"latest"') &&
+      perfListCols.nameStillVisible &&
+      perfListCols.nameDisabled,
+    JSON.stringify({ perfList, perfListCols }),
+  );
+
+  // 演员列表多选：勾选第一行写入选中态
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelector('.ssd-view-performers .ssd-perf-row.is-selecting') !== null`),
+    5000,
+  );
+  await ev(
+    `document.querySelector('.ssd-view-performers .ssd-perf-row .ssd-scene-card-check')?.click()`,
+  );
+  await sleep(260);
+  const perfListSel = await ev(
+    `(()=>{const tr=document.querySelector('.ssd-view-performers .ssd-perf-row.is-selected');const c=tr?.querySelector('.ssd-scene-card-check');return {selected:document.querySelectorAll('.ssd-view-performers .ssd-perf-row.is-selected').length,row:!!tr,bg:c?getComputedStyle(c).backgroundColor:'',after:c?getComputedStyle(c,'::after').opacity:'',cursor:tr?getComputedStyle(tr).cursor:''};})()`,
+  );
+  assert(
+    "performers list rows support multi-select checkbox and selecting state",
+    perfListSel.selected === 1 &&
+      perfListSel.row &&
+      perfListSel.bg !== "rgba(0, 0, 0, 0)" &&
+      perfListSel.after === "1" &&
+      perfListSel.cursor === "pointer",
+    JSON.stringify(perfListSel),
+  );
+  await ev(
+    `document.querySelector('.ssd-view-performers .ssd-perf-row.is-selected .ssd-scene-card-check')?.click()`,
+  );
+  await sleep(220);
+  await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(180);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini').length > 0`,
+      ),
+    8000,
+  );
+  await sleep(220);
+
   // 列表模式：多选复选框显示选中态（底色 + 对勾）
   await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
   await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 12000);
@@ -3480,6 +3620,47 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await ev(`document.querySelector('.ssd-scene-dialog > .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-scene-dialog')`), 5000);
+
+  // 移动端演员卡大档：原生布局一张演员一行（2:3 封面 + 26px 复选框）
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="performers"]')?.click()`);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini').length > 0`,
+      ),
+    12000,
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-view-performers .ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('本地有更新'))?.click()`,
+  );
+  await sleep(260);
+  await ev(
+    `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='2';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelector('.ssd-view-performers .ssd-perf-grid')?.dataset.csize==='2'`),
+    6000,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-dp-mini-pic img').length>0`),
+    6000,
+  );
+  await sleep(220);
+  const perfMobileLarge = await ev(
+    `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const cards=[...grid.children];const card=cards[0];const r=card.getBoundingClientRect();const pic=card.querySelector('.ssd-dp-mini-pic')?.getBoundingClientRect();const chk=card.querySelector('.ssd-mini-check');const gs=getComputedStyle(grid);return {csize:grid.dataset.csize,cols:gs.gridTemplateColumns.split(' ').filter(Boolean).length,cards:cards.length,rows:new Set(cards.map(c=>Math.round(c.getBoundingClientRect().top))).size,cardW:Math.round(r.width),gridW:Math.round(grid.getBoundingClientRect().width),picRatio:pic&&pic.height>0?+(pic.width/pic.height).toFixed(3):0,check:chk?getComputedStyle(chk).width:'',cls:card.className};})()`,
+  );
+  assert(
+    "mobile large performer tier uses native poster card one performer per row",
+    perfMobileLarge.csize === "2" &&
+      perfMobileLarge.cls.includes("is-poster") &&
+      perfMobileLarge.cols === 1 &&
+      perfMobileLarge.rows === perfMobileLarge.cards &&
+      perfMobileLarge.cardW >= perfMobileLarge.gridW - 2 &&
+      perfMobileLarge.picRatio >= 0.65 &&
+      perfMobileLarge.picRatio <= 0.69 &&
+      perfMobileLarge.check === "26px",
+    JSON.stringify(perfMobileLarge),
+  );
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
   console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));

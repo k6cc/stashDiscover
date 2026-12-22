@@ -99,19 +99,32 @@ export function cardGrid(
 }
 
 /** 原版表头（`stashDiscover.js` 列表模式 8 列，顺序即 DOM 顺序） */
-const LIST_COLUMNS: readonly [string, string, string][] = [
-  ["cover_image", "封面图片", "Cover image"],
-  ["title", "标题", "Title"],
-  ["date", "日期", "Date"],
-  ["scene_code", "工作室代码", "Studio code"],
-  ["duration", "时长", "Duration"],
-  ["studio", "工作室", "Studio"],
-  ["performers", "演员", "Performers"],
-  ["tags", "标签", "Tags"],
+const LIST_COLUMNS: readonly ListColumnDef[] = [
+  { name: "cover_image", zh: "封面图片", en: "Cover image" },
+  { name: "title", zh: "标题", en: "Title", locked: true },
+  { name: "date", zh: "日期", en: "Date" },
+  { name: "scene_code", zh: "工作室代码", en: "Studio code" },
+  { name: "duration", zh: "时长", en: "Duration" },
+  { name: "studio", zh: "工作室", en: "Studio" },
+  { name: "performers", zh: "演员", en: "Performers" },
+  { name: "tags", zh: "标签", en: "Tags" },
 ];
 
 const LIST_COLUMNS_KEY = "ssd3:listColumns";
 let colsOutsideBound = false;
+
+export interface ListColumnDef {
+  name: string;
+  zh: string;
+  en: string;
+  /** 始终显示且不可取消（如标题 / 名称列） */
+  locked?: boolean;
+}
+
+export interface ListColumnsHandle {
+  visible: ReadonlySet<string>;
+  details: HTMLDetailsElement;
+}
 
 function bindColsOutsideClose(): void {
   if (colsOutsideBound) return;
@@ -128,36 +141,94 @@ function bindColsOutsideClose(): void {
   );
 }
 
-/** 标题列锁定：始终显示，不随持久化配置或菜单取消 */
-const LOCKED_LIST_COLUMN = "title";
-
-/** 读浏览器持久化的字段开关；未设置/损坏时全部显示（默认 = Stash v0.32 原生列表 + 当前已有字段） */
-function readListColumns(): Set<string> {
-  const all = LIST_COLUMNS.map(([name]) => name);
+/** 读浏览器持久化的字段开关；未设置/损坏时全部显示；锁定列始终补回 */
+function readStoredColumns(key: string, columns: readonly ListColumnDef[]): Set<string> {
+  const all = columns.map((col) => col.name);
+  const locked = columns.find((col) => col.locked === true)?.name;
   try {
-    const raw = localStorage.getItem(LIST_COLUMNS_KEY);
+    const raw = localStorage.getItem(key);
     if (raw === null) return new Set(all);
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return new Set(all);
     const picked = parsed.filter(
       (name): name is string => typeof name === "string" && all.includes(name),
     );
-    const columns = new Set(picked.length > 0 ? picked : all);
-    columns.add(LOCKED_LIST_COLUMN);
-    return columns;
+    const visible = new Set(picked.length > 0 ? picked : all);
+    if (locked !== undefined) visible.add(locked);
+    return visible;
   } catch {
     return new Set(all);
   }
 }
 
-function writeListColumns(columns: ReadonlySet<string>): void {
+function writeStoredColumns(
+  key: string,
+  columns: ReadonlySet<string>,
+  locked: string | undefined,
+): void {
   try {
-    const locked = new Set(columns);
-    locked.add(LOCKED_LIST_COLUMN);
-    localStorage.setItem(LIST_COLUMNS_KEY, JSON.stringify([...locked]));
+    const saved = new Set(columns);
+    if (locked !== undefined) saved.add(locked);
+    localStorage.setItem(key, JSON.stringify([...saved]));
   } catch {
     // 隐私模式等写失败：本次仍生效
   }
+}
+
+/**
+ * 列表字段开关（表头最左列 `details`，沿用场景列表的 `.ssd-list-cols` 样式与持久化口径）。
+ * 返回的 `details` 需由调用方放进 `th.select-col`；切换时同步给 `wrap` 内 `name-*` 单元格加隐藏类。
+ */
+export function createListColumnsMenu(options: {
+  storageKey: string;
+  columns: readonly ListColumnDef[];
+  wrap: HTMLElement;
+}): ListColumnsHandle {
+  const { storageKey, columns, wrap } = options;
+  bindColsOutsideClose();
+  const visible = readStoredColumns(storageKey, columns);
+  const locked = columns.find((col) => col.locked === true)?.name;
+  const details = document.createElement("details");
+  details.className = "ssd-list-cols";
+  const summary = document.createElement("summary");
+  summary.className = "ssd-dp-btn ghost sm ssd-list-cols-btn";
+  summary.title = tc("字段", "Columns");
+  summary.setAttribute("aria-label", tc("字段", "Columns"));
+  const icon = el("span", "ssd-list-cols-ico");
+  icon.innerHTML = ICONS.columns;
+  summary.appendChild(icon);
+  const menu = el("div", "ssd-list-cols-menu");
+  for (const col of columns) {
+    const isLocked = col.name === locked;
+    const row = el("label", "ssd-list-cols-item" + (isLocked ? " is-locked" : ""));
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = isLocked || visible.has(col.name);
+    input.disabled = isLocked;
+    input.dataset.column = col.name;
+    const text = el("span");
+    text.textContent = tc(col.zh, col.en);
+    input.addEventListener("change", () => {
+      if (isLocked) {
+        input.checked = true;
+        return;
+      }
+      if (input.checked) visible.add(col.name);
+      else visible.delete(col.name);
+      if (visible.size === 0) {
+        if (locked !== undefined) visible.add(locked);
+        input.checked = true;
+      }
+      writeStoredColumns(storageKey, visible, locked);
+      for (const cell of wrap.querySelectorAll<HTMLElement>(`[class*="${col.name}-"]`)) {
+        cell.classList.toggle("ssd-col-hidden", !visible.has(col.name));
+      }
+    });
+    row.append(input, text);
+    menu.appendChild(row);
+  }
+  details.append(summary, menu);
+  return { visible, details };
 }
 
 function listCell(name: string, text: string): HTMLElement {
@@ -203,66 +274,29 @@ export function sceneRows(
 ): HTMLElement {
   const rows = el("div", "ssd-dp-rows is-list");
   rows.dataset.csize = String(ctx.csize);
-  const visibleCols = readListColumns();
-  bindColsOutsideClose();
   const wrap = el("div", "table-list scene-table ssd-scene-table");
+  // 列表字段开关（表头最左列，对齐 Stash 原生 `th.select-col`，浏览器持久化）：
+  // 只开关列，不改当前排序/分页
+  const colHandle = createListColumnsMenu({
+    storageKey: LIST_COLUMNS_KEY,
+    columns: LIST_COLUMNS,
+    wrap,
+  });
+  const visibleCols = colHandle.visible;
   const table = el("table", "table table-striped table-bordered");
   const markUnread = unreadMarker(ctx, options.unread);
   const onOpen = openHandler(ctx, options.readable);
-
-  // 列表字段开关（表头最左列，对齐 Stash 原生 `th.select-col`，浏览器持久化）：
-  // 只开关列，不改当前排序/分页
-  const colDetails = document.createElement("details");
-  colDetails.className = "ssd-list-cols";
-  const colSummary = document.createElement("summary");
-  colSummary.className = "ssd-dp-btn ghost sm ssd-list-cols-btn";
-  colSummary.title = tc("字段", "Columns");
-  colSummary.setAttribute("aria-label", tc("字段", "Columns"));
-  const colIcon = el("span", "ssd-list-cols-ico");
-  colIcon.innerHTML = ICONS.columns;
-  colSummary.appendChild(colIcon);
-  const colMenu = el("div", "ssd-list-cols-menu");
-  for (const [name, zh, en] of LIST_COLUMNS) {
-    const locked = name === LOCKED_LIST_COLUMN;
-    const row = el("label", "ssd-list-cols-item" + (locked ? " is-locked" : ""));
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = locked || visibleCols.has(name);
-    input.disabled = locked;
-    input.dataset.column = name;
-    const text = el("span");
-    text.textContent = tc(zh, en);
-    input.addEventListener("change", () => {
-      if (locked) {
-        input.checked = true;
-        return;
-      }
-      if (input.checked) visibleCols.add(name);
-      else visibleCols.delete(name);
-      if (visibleCols.size === 0) {
-        visibleCols.add(LOCKED_LIST_COLUMN);
-        input.checked = true;
-      }
-      writeListColumns(visibleCols);
-      for (const cell of wrap.querySelectorAll<HTMLElement>(`[class*="${name}-"]`)) {
-        cell.classList.toggle("ssd-col-hidden", !visibleCols.has(name));
-      }
-    });
-    row.append(input, text);
-    colMenu.appendChild(row);
-  }
-  colDetails.append(colSummary, colMenu);
 
   const thead = el("thead");
   const headRow = el("tr");
   // 原生列表首列：select-col（字段开关 / 行多选框所在列），紧贴封面图片左侧
   const selectTh = el("th", "select-col ssd-list-cols-head");
-  selectTh.appendChild(colDetails);
+  selectTh.appendChild(colHandle.details);
   headRow.appendChild(selectTh);
-  for (const [name, zh, en] of LIST_COLUMNS) {
-    const th = el("th", `${name}-head`);
-    th.textContent = tc(zh, en);
-    if (!visibleCols.has(name)) th.classList.add("ssd-col-hidden");
+  for (const col of LIST_COLUMNS) {
+    const th = el("th", `${col.name}-head`);
+    th.textContent = tc(col.zh, col.en);
+    if (!visibleCols.has(col.name)) th.classList.add("ssd-col-hidden");
     headRow.appendChild(th);
   }
   const borderRow = el("tr");
@@ -359,9 +393,9 @@ export function sceneRows(
       ),
     );
     row.appendChild(commaCell("tags", item.tags));
-    for (const [name] of LIST_COLUMNS) {
-      if (visibleCols.has(name)) continue;
-      row.querySelector<HTMLElement>(`.${name}-data`)?.classList.add("ssd-col-hidden");
+    for (const col of LIST_COLUMNS) {
+      if (visibleCols.has(col.name)) continue;
+      row.querySelector<HTMLElement>(`.${col.name}-data`)?.classList.add("ssd-col-hidden");
     }
 
     // 原版点击热区：非多选时只有封面打开详情弹窗；标题只新标签打开源站；

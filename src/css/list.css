@@ -339,3 +339,135 @@
 .ssd-dp-rows.is-list .comma-list li:not(:last-child)::after {
   content: ", ";
 }
+
+/* ─── 演员列表模式：复刻原生 `.table-list.performer-table`，列按我们的关注点调整 ── */
+
+.ssd-dp-rows.is-list .ssd-perf-table {
+  max-height: calc(100dvh - 210px);
+  overflow-x: auto;
+}
+
+.ssd-dp-rows.is-list.perf table.table {
+  min-width: 760px;
+}
+
+.ssd-dp-rows.is-list.perf th.image-head,
+.ssd-dp-rows.is-list.perf td.image-data {
+  box-sizing: border-box;
+  width: 110px;
+  min-width: 110px;
+  max-width: 110px;
+  padding: 0;
+  text-align: center;
+}
+
+.ssd-perf-row-imagelink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100px;
+  line-height: 0;
+}
+
+.ssd-perf-row-pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100px;
+  overflow: hidden;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ssd-tx2);
+  background: var(--ssd-ui2);
+  border-radius: 4px;
+}
+
+.ssd-perf-row-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.ssd-dp-rows.is-list.perf td.name-data {
+  min-width: 220px;
+}
+
+.ssd-perf-row-namelink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--ssd-fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ssd-perf-row-namelink .ellips-data {
+  max-width: 260px;
+}
+
+.ssd-perf-row-namelink:hover .ellips-data {
+  color: var(--ssd-accent);
+  text-decoration: underline;
+}
+
+.ssd-perf-row-heart {
+  display: inline-flex;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--ssd-ma);
+}
+
+.ssd-perf-row-heart svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ssd-perf-gender {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ssd-dp-rows.is-list.perf td.name-data,
+.ssd-dp-rows.is-list.perf td.gender-data,
+.ssd-dp-rows.is-list.perf td.count-data,
+.ssd-dp-rows.is-list.perf td.latest-data,
+.ssd-dp-rows.is-list.perf td.co-data,
+.ssd-dp-rows.is-list.perf td.rank-data {
+  white-space: nowrap;
+}
+
+.ssd-dp-rows.is-list.perf th.count-data,
+.ssd-dp-rows.is-list.perf td.count-data,
+.ssd-dp-rows.is-list.perf th.latest-data,
+.ssd-dp-rows.is-list.perf td.latest-data,
+.ssd-dp-rows.is-list.perf th.rank-data,
+.ssd-dp-rows.is-list.perf td.rank-data {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-dp-rows.is-list.perf th.latest-data,
+.ssd-dp-rows.is-list.perf td.latest-data {
+  width: 110px;
+}
+
+.ssd-dp-rows.is-list.perf th.rank-data,
+.ssd-dp-rows.is-list.perf td.rank-data {
+  width: 96px;
+}
+
+.ssd-dp-rows.is-list.perf td.co-data {
+  min-width: 220px;
+}
+
+.ssd-dp-rows.is-list.perf td.name-data .ellips-data,
+.ssd-dp-rows.is-list.perf td.co-data .ellips-data {
+  max-width: 260px;
+}

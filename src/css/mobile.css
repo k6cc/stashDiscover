@@ -244,6 +244,22 @@
     gap: 10px;
   }
 
+  /* 演员卡三档：小档保持两列；中档（小卡放大）窄屏仍可两列；大档（原生布局）一张演员一行 */
+  .ssd-perf-grid[data-csize="0"] {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  .ssd-perf-grid[data-csize="1"] {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+  }
+
+  .ssd-perf-grid[data-csize="2"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
   /* 发现演员：窄屏在子 tab 右侧补一套顶部分页（宽屏只留底部） */
   .ssd-dp-headrow-pager.is-narrow-only {
     display: flex;
@@ -270,11 +286,43 @@
   }
 
   /* 副文案窄屏允许两行（原版卡高 70） */
-  .ssd-dp-mini-sub {
+  .ssd-dp-mini:not(.is-poster):not(.is-md) .ssd-dp-mini-sub {
     display: -webkit-box;
     white-space: normal;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+  }
+
+  /* 中档（小卡放大）窄屏略收一档，保持两列 */
+  .ssd-dp-mini.is-md {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .ssd-dp-mini.is-md .ssd-dp-mini-ava {
+    width: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .ssd-dp-mini.is-md .ssd-dp-mini-name {
+    font-size: 13.5px;
+  }
+
+  .ssd-dp-mini.is-md .ssd-dp-mini-sub {
+    font-size: 11.5px;
+  }
+
+  /* 中档 / 大档复选框与场景卡同大（窄屏 26） */
+  .ssd-dp-mini.is-md .ssd-mini-check,
+  .ssd-dp-mini.is-poster .ssd-mini-check {
+    width: 26px;
+    height: 26px;
+  }
+
+  /* 大档封面保持满宽 2:3；多选角标下移到 26px 复选框下方 */
+  .ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
+    top: 44px;
   }
 }
 

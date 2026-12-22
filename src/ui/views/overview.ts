@@ -166,6 +166,7 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
   }
 
   const grid = el("div", "ssd-perf-grid mini");
+  grid.dataset.csize = String(ctx.csize);
   const cards = new Map<string, HTMLElement>();
   for (const group of groups.slice(0, ctx.overview.rows.actors * ROW_CAP)) {
     const performer: PerformerItem = {
@@ -175,18 +176,14 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
       sceneCount: group.count,
       image: "",
     };
-    let card: HTMLElement;
-    card = performerCard(performer, ctx, {
+    const card = performerCard(performer, ctx, {
       selectable: true,
       sub: latestSub(group.newest),
       badge: tc("新作 " + group.count, group.count + " new"),
       badgeTitle: tc(group.count + " 部新作品", group.count + " new"),
       badgeRead: group.scenes.every((scene) => ctx.isReadScene(scene)),
       followed: ctx.isFollowed({ id: group.id, name: group.name, gender: group.gender }),
-      onOpen: () => {
-        const img = card.querySelector<HTMLImageElement>(".ssd-dp-mini-ava img");
-        ctx.onOpenPerformerScenes({ ...performer, image: img?.src ?? "" }, group.scenes.slice());
-      },
+      onOpen: (item) => ctx.onOpenPerformerScenes(item, group.scenes.slice()),
     });
     cards.set(group.id, card);
     grid.appendChild(card);
@@ -384,6 +381,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     );
   else {
     const grid = el("div", "ssd-perf-grid mini");
+    grid.dataset.csize = String(ctx.csize);
     const cards = new Map<string, HTMLElement>();
     for (const group of chosenCo) {
       const performer: PerformerItem = {
@@ -403,7 +401,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
         sub: coSub(group),
         badge: group.fallback ? tc("补充共演", "Co-star+") : tc("共同出演", "Co-star"),
         badgeKind: "co",
-        onOpen: () => ctx.onOpenPerformerModal(performer, group.scenes.slice()),
+        onOpen: (item) => ctx.onOpenPerformerModal(item, group.scenes.slice()),
       });
       cards.set(group.id, card);
       grid.appendChild(card);
@@ -421,7 +419,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
             "Trending #" + (performer.rank ?? "?"),
           ),
           // 发现演员模块列的是榜单演员（不在库）：开演员详情弹窗
-          onOpen: () => ctx.onOpenPerformerModal(performer, null),
+          onOpen: (item) => ctx.onOpenPerformerModal(item, null),
         }),
       );
     }

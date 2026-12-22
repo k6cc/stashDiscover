@@ -1135,6 +1135,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - `pager.css` 给 `.ssd-pager.is-dock .ssd-pager-group` 单一实心底 `var(--ssd-ui)` + 1px `var(--ssd-line2)` 外框 + 9px 圆角 + 阴影；组内 `.ssd-pagebtn` 统一 34px 高、`border:0; border-radius:0; background:transparent`（当前页保留 24% 主题色高亮）；`.ssd-pg-div` 1×16px，`.ssd-pg-sep` 2×18px `var(--ssd-edge)`。
 - `verify-backfill-ui.mjs` 更新总览断言为“网格常亮 / 列表禁用带 title / 点击不写偏好 / 多选隐藏”，底部分页断言覆盖 group 实心底与圆角、按钮无边框、div / sep 数量及 2px 末页分隔线，桌面与移动端均通过。
 
+### 第 119 轮补丁 14：演员卡片跟随工具栏三档 + 演员列表模式（2026-12-22）
+
+- `performers.ts` / `overview.ts`：所有 `.ssd-perf-grid` 写入 `data-csize`，工具栏滑块提示改为「卡片大小」。小档（0）保持现有演员小卡（168px / 移动 140px）；中档（1）沿用演员小卡设计但放大头像 52 / 内边距 12 / 名称 14 / 副文案 12（窄屏收至头像 44），桌面最小列宽 216px 对齐原生最小档；大档（2）改为原生 Stash 演员卡布局 `.is-poster`（2:3 封面 `.ssd-dp-mini-pic` + 底部信息区，圆角 4px，桌面最小列宽 260px，窄屏 `grid-template-columns: 1fr` 一张演员一行）。中档 / 大档复选框 22px（窄屏 26px）与场景卡同大，小档保留 18px。
+- 大档卡片元素按我们的关注点重排：封面叠性别图标 + 姓名（最多两行）、副文案（本地 `最新 <日期>` / 共演 `与 某某 +N` / 热门 `N 部作品`）、封面左上角新作 / 共同出演 / 热门榜角标（多选态下移避让复选框）、右上角已关注心标；本地有更新仍直接读库内 `/performer/<id>/image`，共演 / 热门沿用头像补取；`applyCardImage` 兼容小卡头像、大档封面与列表缩略图，点击回传携带当前头像的条目。
+- 演员列表模式：发现演员三个子 tab 在 `mode === "list"` 时渲染复刻原生 `.table-list.performer-table` 的 `.ssd-dp-rows.is-list.perf` 表格，首列 select-col 放字段开关与 20px 多选复选框，数据列按子 tab 动态为 图片 / 名称（锁定）/ 性别 / 新作·同场·作品 / 最新 / 共演 / 热门榜；字段开关复用场景列表 `.ssd-list-cols` 与持久化 `ssd3:perfListColumns`；非多选态仅图片 / 名称打开（沿用本地钻取 / 演员弹窗），多选态整行 / 复选框切换，`shell.ts` 的 `pagePerformerItems` 兼容卡片与列表行回读。
+- 抽出 `createListColumnsMenu` 共享场景 / 演员列表字段开关逻辑；`verify-backfill-ui.mjs` 新增三档宽度 / 样式 / 复选框 / 封面比例 / 本地头像、演员列表结构 / 字段开关 / 多选、移动端大档单列断言全部通过。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

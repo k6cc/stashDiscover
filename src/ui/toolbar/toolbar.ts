@@ -469,8 +469,8 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       if (option) option.textContent = String(value) + tc(" / 页", " / page");
     });
     syncModeTips();
-    csize.title = tc("场景卡大小", "Scene card size");
-    csize.setAttribute("aria-label", tc("场景卡大小", "Scene card size"));
+    csize.title = tc("卡片大小", "Card size");
+    csize.setAttribute("aria-label", tc("卡片大小", "Card size"));
     more.title = tc("更多筛选", "More filters");
     more.setAttribute("aria-label", tc("更多筛选", "More filters"));
     selectButton.innerHTML = ICONS.edit;
