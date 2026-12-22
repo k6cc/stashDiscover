@@ -53,6 +53,7 @@ import {
   normalizePerPage,
   normalizeSort,
   pageCount,
+  SORT_KEYS,
   sortItems,
   type SortKey,
   type ViewMode,
@@ -154,7 +155,7 @@ import { readWhisparrProfile } from "../settings/push-profile";
 import { renderSettingsView } from "../settings/sections";
 import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
-import { mountToolbar } from "../toolbar/toolbar";
+import { mountToolbar, sceneSortOptions, type ToolbarSortOption } from "../toolbar/toolbar";
 import type {
   DegradedFlags,
   IgnoredRow,
@@ -254,7 +255,7 @@ function sessionStore(): StorageLike | null {
 
 function defaultSort(view: ViewId, persisted: SortKey): SortKey {
   if (view === "trending") return "hot";
-  if (view === "studios") return "date-desc";
+  if (view === "follow" || view === "studios") return "date-desc";
   return persisted;
 }
 
@@ -288,19 +289,68 @@ function performerSortOptions(tab: PerformerTab): { value: PerformerSortKey; lab
   ];
 }
 
-/** 原版 unreadSortAvailable：热门 / 发现演员 tab 没有「未读场景」排序（钻取页有） */
-function sortUnreadAllowed(view: ViewId, drilling: boolean): boolean {
-  return (
-    drilling || view === "overview" || view === "latest" || view === "studios" || view === "follow"
-  );
+/** 原版 unreadSortAvailable：热门 / 发现演员没有「未读场景」排序（钻取页有）；最新-预告需开启预告统计 */
+function sortUnreadAllowed(
+  view: ViewId,
+  drilling: boolean,
+  latestTab: "published" | "preview",
+  previewCounted: boolean,
+): boolean {
+  if (drilling) return true;
+  if (view === "latest") return latestTab === "published" || previewCounted;
+  return view === "overview" || view === "studios" || view === "follow";
 }
 
-/** 原版 effectiveSort：当前值不可用时回退（热门回 hot，其余回 date-desc） */
-function effectiveSortFor(view: ViewId, raw: SortKey, drilling: boolean): SortKey {
-  if (raw === "unread" && !sortUnreadAllowed(view, drilling)) {
-    return view === "trending" ? "hot" : "date-desc";
-  }
-  return raw;
+/** 原榜顺序只有热门 tab 的源站位次有语义 */
+function sortHotAllowed(view: ViewId): boolean {
+  return view === "trending";
+}
+
+/** 关注页只保留「发布日期 ↓ / 未读场景」两项 */
+function followSortOnly(sort: SortKey): boolean {
+  return sort === "date-desc" || sort === "unread";
+}
+
+function sortAvailable(
+  view: ViewId,
+  drilling: boolean,
+  latestTab: "published" | "preview",
+  previewCounted: boolean,
+  sort: SortKey,
+): boolean {
+  if (view === "follow" && !drilling && !followSortOnly(sort)) return false;
+  if (sort === "hot") return sortHotAllowed(view);
+  if (sort === "unread") return sortUnreadAllowed(view, drilling, latestTab, previewCounted);
+  return true;
+}
+
+/** 原版 effectiveSort：当前值不可用时回退（热门回 hot，预告回 date-asc，其余回 date-desc） */
+function effectiveSortFor(
+  view: ViewId,
+  raw: SortKey,
+  drilling: boolean,
+  latestTab: "published" | "preview",
+  previewCounted: boolean,
+): SortKey {
+  if (sortAvailable(view, drilling, latestTab, previewCounted, raw)) return raw;
+  if (view === "trending") return "hot";
+  if (view === "latest" && latestTab === "preview" && !drilling) return "date-asc";
+  return "date-desc";
+}
+
+/** 场景排序下拉选项：关注页两项；热门含原榜顺序但不含未读；其他页面隐藏原榜顺序 */
+function sceneSortOptionKeys(
+  view: ViewId,
+  drilling: boolean,
+  latestTab: "published" | "preview",
+  previewCounted: boolean,
+): SortKey[] {
+  if (view === "follow" && !drilling) return ["date-desc", "unread"];
+  const showHot = sortHotAllowed(view);
+  const showUnread = sortUnreadAllowed(view, drilling, latestTab, previewCounted);
+  return SORT_KEYS.filter((key) =>
+    key === "hot" ? showHot : key === "unread" ? showUnread : true,
+  );
 }
 
 type Drill =
@@ -591,6 +641,30 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   state.sortByView[state.view] = defaultSort(state.view, prefs.sort);
   state.pageByView[state.view] = restored?.page ?? 1;
+  function rawCurrentSort(): SortKey {
+    if (state.drill !== null) {
+      return (
+        state.sortByView.drill ??
+        state.sortByView[state.view] ??
+        defaultSort(state.view, prefs.sort)
+      );
+    }
+    return state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort);
+  }
+  function effectiveCurrentSort(): SortKey {
+    return effectiveSortFor(
+      state.view,
+      rawCurrentSort(),
+      state.drill !== null,
+      state.latestTab,
+      state.previewCounted,
+    );
+  }
+  function currentSceneSortOptions(): ToolbarSortOption[] {
+    return sceneSortOptions(
+      sceneSortOptionKeys(state.view, state.drill !== null, state.latestTab, state.previewCounted),
+    );
+  }
   /** 补档页搜索词（与发现页各视图的 state.search 分开，避免切 tab 串词） */
   let bfSearch = "";
 
@@ -681,12 +755,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         return;
       }
       const sceneSort = sort as SortKey;
-      if (sceneSort === "unread" && !sortUnreadAllowed(state.view, state.drill !== null)) return;
-      state.sortByView[state.view] = sceneSort;
-      state.pageByView[state.view] = 1;
       if (
-        state.view === "overview" ||
-        (state.view === "latest" && state.latestTab === "published")
+        !sortAvailable(
+          state.view,
+          state.drill !== null,
+          state.latestTab,
+          state.previewCounted,
+          sceneSort,
+        )
+      ) {
+        return;
+      }
+      state.sortByView[state.drill !== null ? "drill" : state.view] = sceneSort;
+      state.pageByView[state.view] = 1;
+      // 关注页组内顺序在 rebuildFollow 里按排序键生成；组顺序由 followSeq 冻住
+      if (state.view === "follow" && state.drill === null) rebuildFollow(false);
+      if (
+        state.drill === null &&
+        (state.view === "overview" || (state.view === "latest" && state.latestTab === "published"))
       ) {
         writePagePrefs({ sort: sceneSort });
       }
@@ -1920,11 +2006,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function viewContext(): ViewContext {
     const view = state.view;
-    const sort = effectiveSortFor(
-      view,
-      state.sortByView[view] ?? defaultSort(view, prefs.sort),
-      state.drill !== null,
-    );
+    const sort = effectiveCurrentSort();
     const ignoredKeys = exportIgnoreKeys();
     const today = todayIso();
     const followed = followedPerformerIds();
@@ -2262,7 +2344,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onLatestTab: (tab) => {
         state.latestTab = tab;
         state.pageByView.latest = 1;
-        state.sortByView.latest = tab === "preview" ? "date-asc" : normalizeSort(prefs.sort);
+        state.sortByView.latest = effectiveSortFor(
+          "latest",
+          tab === "preview" ? "date-asc" : normalizeSort(prefs.sort),
+          false,
+          tab,
+          state.previewCounted,
+        );
         render();
       },
       onPopRange: (days) => {
@@ -2627,12 +2715,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const items = latestItems().filter(
       (item) => !isOwnedItem(item) && !isSceneIgnored(endpointFor(item.host), item.id),
     );
-    const groups = groupFollowedScenes(
-      items,
-      followed,
-      options,
-      (state.sortByView.follow ?? defaultSort("follow", prefs.sort)) === "unread",
+    const followSort = effectiveSortFor(
+      "follow",
+      state.sortByView.follow ?? defaultSort("follow", prefs.sort),
+      false,
+      state.latestTab,
+      state.previewCounted,
     );
+    const groups = groupFollowedScenes(items, followed, options, followSort === "unread");
     if (state.followSeq === null) {
       state.followSeq = groups.map((group) => group.performer.stashId);
     } else {
@@ -3814,7 +3904,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.view === "latest" ||
       state.view === "trending" ||
       state.view === "performers" ||
-      state.view === "studios";
+      state.view === "studios" ||
+      state.view === "follow";
     // 原版 TAG_VIEWS（`discover.js:3667`）：关注 / 最新 / 预告 / 热门 / 工作室 / 演员钻取 / 工作室钻取
     // 才挂「标签筛选」按钮；总览与设置页藏起来。规则还生效时不藏，否则找不到取消入口。
     const tagViews =
@@ -3830,14 +3921,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const perfView = state.view === "performers" && state.drill === null;
     toolbar.update({
       search: isBf ? bfSearch : state.search,
-      sort: perfView
-        ? state.perfSortByTab[state.perfSrc]
-        : effectiveSortFor(
-            state.view,
-            state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
-            state.drill !== null,
-          ),
-      ...(perfView ? { sortOptions: performerSortOptions(state.perfSrc) } : {}),
+      sort: perfView ? state.perfSortByTab[state.perfSrc] : effectiveCurrentSort(),
+      sortOptions: perfView ? performerSortOptions(state.perfSrc) : currentSceneSortOptions(),
       perPage: state.perPage,
       mode: state.mode,
       csize: state.csize,
@@ -3858,7 +3943,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       lockPerPage: state.view === "overview",
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
-      sortUnreadDisabled: state.drill === null && state.view === "trending",
       bfIndexer: bfFilters?.indexer ?? "",
       bfResolution: bfFilters?.resolution ?? "",
       bfIndexerOptions: bfFilters?.indexers ?? [],
@@ -5408,6 +5492,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         page: state.pageByView[state.view] ?? 1,
         scrollY: window.scrollY || document.scrollingElement?.scrollTop || 0,
       };
+      // 钻取页排序独立：进入时继承来源页当前排序，离开时清除，不能反向污染关注等页面
+      state.sortByView.drill = effectiveCurrentSort();
     }
     state.drill = drill;
     state.pageByView[state.view] = 1;
@@ -5421,6 +5507,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const back = drillReturn;
     drillReturn = null;
     state.drill = null;
+    delete state.sortByView.drill;
     if (back !== null && back.view === state.view) state.pageByView[state.view] = back.page;
     else state.pageByView[state.view] = 1;
     renderHeaderAndToolbar();
@@ -5473,6 +5560,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.view = view;
     scheduleBackfillCapsulePoll();
     state.drill = null;
+    delete state.sortByView.drill;
     drillReturn = null;
     // 多选不跨 tab：切到任何视图都退出多选，新 tab 只显示自己的动作按钮
     if (picker.isOn()) picker.setOn(false);

@@ -305,6 +305,32 @@ try {
     capTip.opacity === "1" && capTip.vis === "visible" && capTip.content.includes("待推送"),
     JSON.stringify(capTip),
   );
+  // 关注页排序：只保留日期倒序 / 未读场景两项，默认日期倒序，不写全局偏好，刷新回默认
+  const followSortInit = await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(x=>x.title==='排序方式');if(!s)return {exists:false};let prefs={};try{prefs=JSON.parse(localStorage.getItem('SSD:dp:prefs')||'{}')}catch{}return {exists:true,disabled:s.disabled,value:s.value,values:[...s.options].map(o=>o.value),labels:[...s.options].map(o=>o.textContent.trim()),prefsSort:prefs.sort||''};})()`,
+  );
+  assert(
+    "follow page sort is enabled with only date-desc/unread and defaults to date-desc",
+    followSortInit.exists &&
+      !followSortInit.disabled &&
+      followSortInit.value === "date-desc" &&
+      JSON.stringify(followSortInit.values) === JSON.stringify(["date-desc", "unread"]) &&
+      JSON.stringify(followSortInit.labels) === JSON.stringify(["发布日期 ↓", "未读场景"]) &&
+      followSortInit.prefsSort === "",
+    JSON.stringify(followSortInit),
+  );
+  await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(x=>x.title==='排序方式');s.value='unread';s.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+  );
+  await sleep(320);
+  const followSortPicked = await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(x=>x.title==='排序方式');let prefs={};try{prefs=JSON.parse(localStorage.getItem('SSD:dp:prefs')||'{}')}catch{}return {value:s?.value||'',prefsSort:prefs.sort||''};})()`,
+  );
+  assert(
+    "follow unread sort applies in-session without writing page prefs",
+    followSortPicked.value === "unread" && followSortPicked.prefsSort === "",
+    JSON.stringify(followSortPicked),
+  );
   // 关注页：全部已读改为原版双勾；内容区块级流，分组间距恢复原版 12px
   // 临时带 ssdUnread=1 重载：先清本机已读镜像（标 seeded，避免回写服务端），mock 返回空快照让 unread>0
   await ev(
@@ -340,6 +366,17 @@ try {
       followCheck.avatarLocal >= 1 &&
       (followCheck.dotDisplay === "none" || followCheck.dotBg === followCheck.re),
     JSON.stringify(followCheck),
+  );
+  const followSortReload = await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(x=>x.title==='排序方式');return s?{value:s.value,values:[...s.options].map(o=>o.value),labels:[...s.options].map(o=>o.textContent.trim()),disabled:s.disabled}:null;})()`,
+  );
+  assert(
+    "follow sort resets to date-desc after page reload",
+    followSortReload &&
+      !followSortReload.disabled &&
+      followSortReload.value === "date-desc" &&
+      JSON.stringify(followSortReload.values) === JSON.stringify(["date-desc", "unread"]),
+    JSON.stringify(followSortReload),
   );
   // 回到正常已读快照（不写服务端），后续断言用正常状态
   await send("Page.navigate", { url: "http://localhost:9999/plugins/stashDiscover?view=follow" });
@@ -3746,11 +3783,11 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
           f.title !== "" &&
           f.svg &&
           ((f.cls.includes("is-on") &&
-            f.cls.includes("favorite") &&
-            !f.cls.includes("not-favorite")) ||
+            f.cls.split(/\s+/).includes("favorite") &&
+            !f.cls.split(/\s+/).includes("not-favorite")) ||
             (f.cls.includes("is-off") &&
-              f.cls.includes("not-favorite") &&
-              !f.cls.includes("favorite"))),
+              f.cls.split(/\s+/).includes("not-favorite") &&
+              !f.cls.split(/\s+/).includes("favorite"))),
       ) &&
       !perfList.nameHeart &&
       perfList.countWeight === "700" &&
@@ -4515,7 +4552,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`!!document.querySelector('.ssd-dp-studio-drill')`), 8000);
   await sleep(300);
   const studioDrillInit = await ev(
-    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const pic=document.querySelector('.ssd-dp-studio-drill .ssd-dp-studiopic');const pimg=pic?.querySelector('img');const pb=pic?getComputedStyle(pic,'::before'):null;const ps=pimg?getComputedStyle(pimg):null;const back=document.querySelector('.ssd-dp-studio-drill .ssd-dp-extbtn');const bs=back?getComputedStyle(back):null;const home=document.querySelector('.ssd-dp-studio-drill .ssd-dp-pfactions a[href*="/studios/"]');const boxBtn=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-dp-pfactions a.ssd-dp-btn')].find(a=>(a.title||'').includes('stash-box'));const boxText=boxBtn?.querySelector('.ssd-dp-btxt')?.textContent||'';const boxExt=!!boxBtn?.querySelector('.ssd-dp-bico svg');const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {select:!!s,sortDisabled:s?.disabled===true,unreadDisabled:s?.querySelector('option[value=unread]')?.disabled===true,cards:cards.length,titleOrdered:titles.every((d,i)=>d===expected[i]),picImg:pimg?.getAttribute('src')||'',picText:pic?.textContent.trim()||'',picBg:pic?.style.getPropertyValue('--ssd-studio-bg')||'',picIsolation:pic?getComputedStyle(pic).isolation:'',beforePos:pb?.position||'',beforeBg:pb?.backgroundImage||'',beforeSize:pb?.backgroundSize||'',beforeFilter:pb?.filter||'',beforeZ:pb?.zIndex||'',imgFit:ps?.objectFit||'',imgPos:ps?.objectPosition||'',imgW:ps?.width||'',imgH:ps?.height||'',imgRadius:ps?.borderRadius||'',backRect:back?{x:back.getBoundingClientRect().left+back.getBoundingClientRect().width/2,y:back.getBoundingClientRect().top+back.getBoundingClientRect().height/2}:null,backBorderW:bs?.borderTopWidth||'',backBorderColor:bs?.borderTopColor||'',backColor:bs?.color||'',backTransition:bs?.transition||'',homeHref:home?.getAttribute('href')||'',boxHref:boxBtn?.getAttribute('href')||'',boxText,boxTarget:boxBtn?.getAttribute('target')||'',boxRel:boxBtn?.getAttribute('rel')||'',boxExt,boxTitle:boxBtn?.title||''};})()`,
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const pic=document.querySelector('.ssd-dp-studio-drill .ssd-dp-studiopic');const pimg=pic?.querySelector('img');const pb=pic?getComputedStyle(pic,'::before'):null;const ps=pimg?getComputedStyle(pimg):null;const back=document.querySelector('.ssd-dp-studio-drill .ssd-dp-extbtn');const bs=back?getComputedStyle(back):null;const home=document.querySelector('.ssd-dp-studio-drill .ssd-dp-pfactions a[href*="/studios/"]');const boxBtn=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-dp-pfactions a.ssd-dp-btn')].find(a=>(a.title||'').includes('stash-box'));const boxText=boxBtn?.querySelector('.ssd-dp-btxt')?.textContent||'';const boxExt=!!boxBtn?.querySelector('.ssd-dp-bico svg');const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {select:!!s,sortDisabled:s?.disabled===true,unreadExists:!!s?.querySelector('option[value=unread]'),hotExists:!!s?.querySelector('option[value=hot]'),cards:cards.length,titleOrdered:titles.every((d,i)=>d===expected[i]),picImg:pimg?.getAttribute('src')||'',picText:pic?.textContent.trim()||'',picBg:pic?.style.getPropertyValue('--ssd-studio-bg')||'',picIsolation:pic?getComputedStyle(pic).isolation:'',beforePos:pb?.position||'',beforeBg:pb?.backgroundImage||'',beforeSize:pb?.backgroundSize||'',beforeFilter:pb?.filter||'',beforeZ:pb?.zIndex||'',imgFit:ps?.objectFit||'',imgPos:ps?.objectPosition||'',imgW:ps?.width||'',imgH:ps?.height||'',imgRadius:ps?.borderRadius||'',backRect:back?{x:back.getBoundingClientRect().left+back.getBoundingClientRect().width/2,y:back.getBoundingClientRect().top+back.getBoundingClientRect().height/2}:null,backBorderW:bs?.borderTopWidth||'',backBorderColor:bs?.borderTopColor||'',backColor:bs?.color||'',backTransition:bs?.transition||'',homeHref:home?.getAttribute('href')||'',boxHref:boxBtn?.getAttribute('href')||'',boxText,boxTarget:boxBtn?.getAttribute('target')||'',boxRel:boxBtn?.getAttribute('rel')||'',boxExt,boxTitle:boxBtn?.title||''};})()`,
   );
   if (studioDrillInit.backRect) {
     await send("Input.dispatchMouseEvent", {
@@ -4548,7 +4585,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     "studio drill toolbar sort is enabled and reorders scenes; unread cards are marked even without unread sort (after date-asc shows published unread)",
     studioDrillInit.select &&
       !studioDrillInit.sortDisabled &&
-      !studioDrillInit.unreadDisabled &&
+      studioDrillInit.unreadExists &&
+      !studioDrillInit.hotExists &&
       studioDrillInit.cards > 0 &&
       studioDrillInit.titleOrdered &&
       studioDrillInit.boxHref.startsWith("http") &&
@@ -4648,7 +4686,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(300);
   const perfDrillSelect = await ev(
-    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));return s?{exists:true,disabled:s.disabled,unreadDisabled:s.querySelector('option[value=unread]')?.disabled===true}:{exists:false};})()`,
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));return s?{exists:true,disabled:s.disabled,unreadExists:!!s.querySelector('option[value=unread]'),hotExists:!!s.querySelector('option[value=hot]')}:{exists:false};})()`,
   );
   await ev(
     `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));if(!s)return false;s.value='date-asc';s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`,
@@ -4668,7 +4706,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     "performer drill toolbar sort is enabled, sorts scenes, and marks unread cards by default",
     perfDrillSelect.exists &&
       !perfDrillSelect.disabled &&
-      !perfDrillSelect.unreadDisabled &&
+      perfDrillSelect.unreadExists &&
+      !perfDrillSelect.hotExists &&
       perfDrill.cards > 0 &&
       perfDrill.ordered &&
       perfDrill.newCards > 0,
@@ -4678,7 +4717,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 10000);
   await sleep(280);
 
-  // 热门 / 发现演员：排序下拉可用，但「未读场景」选项置灰不可点（原版 unreadSortAvailable）
+  // 热门 / 发现演员：热门保留「原榜顺序」，未读场景选项直接隐藏（不再置灰）
   await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="trending"]')?.click()`);
   await waitFor(
     () => ev(`document.querySelectorAll('.ssd-view-trending .ssd-scene-card').length > 0`),
@@ -4686,17 +4725,15 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(260);
   const trendingSort = await ev(
-    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const u=s?.querySelector('option[value=unread]');const en=s?[...s.options].find(o=>!o.disabled):null;return s?{exists:true,value:s.value,disabled:s.disabled,unreadDisabled:u?.disabled===true,unreadTitle:u?.title||'',unreadColor:u?getComputedStyle(u).color:'',enabledColor:en?getComputedStyle(en).color:''}:{exists:false};})()`,
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));return s?{exists:true,value:s.value,disabled:s.disabled,values:[...s.options].map(o=>o.value),hotExists:!!s.querySelector('option[value=hot]'),unreadExists:!!s.querySelector('option[value=unread]')}:{exists:false};})()`,
   );
   assert(
-    "trending sort select stays usable while unread option is disabled/grayed with tooltip (original)",
+    "trending sort select keeps hot order and hides unread option entirely",
     trendingSort.exists &&
       !trendingSort.disabled &&
-      trendingSort.unreadDisabled &&
-      trendingSort.unreadTitle !== "" &&
-      trendingSort.value !== "unread" &&
-      /^rgb\(/.test(trendingSort.unreadColor) &&
-      trendingSort.unreadColor !== trendingSort.enabledColor,
+      trendingSort.hotExists &&
+      !trendingSort.unreadExists &&
+      trendingSort.value === "hot",
     JSON.stringify(trendingSort),
   );
   await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="performers"]')?.click()`);

@@ -1226,6 +1226,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
+### 第 141 轮：工具栏排序下拉按视图收敛 / 关注页未读排序（2026-12-23）
+
+- 原版核对：`discover.js` 排序下拉始终生成 7 项，`unreadSortAvailable` 对热门、最新-预告且关闭预告统计返回 false；关注页渲染只对 `unread` 执行 `sortItems(list, "unread", "follow")`，其余选项不改组内顺序，行为上只有默认日期倒序和未读场景两种有效；`hot` 是「保持传入顺序」，只有热门榜单有源站位次语义。
+- 排序可用性：`shell.ts` 新增 `sortUnreadAllowed / sortHotAllowed / effectiveSortFor / sceneSortOptionKeys`；热门 tab 仅显示 `hot` 并隐藏 `unread`，其他页面隐藏 `hot`，最新-预告在未开启「预告也计入统计」时隐藏 `unread`；不可用历史值按原版回退（热门 `hot`、预告 `date-asc`、其余 `date-desc`）。`toolbar.ts` 删除 `sortUnreadDisabled` 与禁用 option 逻辑，`sceneSortOptions` 改为按白名单生成。
+- 关注页排序：`sortable` 纳入 `follow`，下拉仅给「发布日期 ↓ / 未读场景」，默认 `date-desc`；`onSort` 切换时调用 `rebuildFollow(false)` 重排组内场景并保留 `followSeq` 组顺序；关注页排序不写入 `SSD:dp:prefs.sort`，刷新回 `date-desc`，不影响其他页面。
+- 钻取排序隔离：`sortByView.drill` 作为钻取页独立排序槽，进入时继承来源页当前排序、离开 / 切 tab 清除，防止关注页钻取改排序串回关注页。
+- 回归脚本：`verify-backfill-ui.mjs` 增加关注页两项排序 / 默认 `date-desc` / 会话内切未读不写偏好 / 刷新回默认断言，更新热门为隐藏 `unread` + 保留 `hot`，钻取断言 `unread` 存在且 `hot` 隐藏；修复 `favorite / not-favorite` 子串判断笔误（`not-favorite` 不会被误判为含 `favorite`）。
+- 验证：`pnpm typecheck / test:unit / build` 通过并部署；无头定向核对通过（关注两项默认 date-desc、刷新回默认、未读切换后组内重排且组顺序冻结、偏好 `sort=title` 时关注仍默认日期倒序、关注钻取排序不串回、热门/其他页/钻取/最新预告隐藏项符合）。全量 `verify-backfill-ui.mjs` 走到了演员列表后既有「底部分页居中 `centerDelta=8`」环境断言阻断，未改版本号、未发版。
+
 ### 第 140 轮：关注组展开避让顶栏 / 仅本地演员可关注核实 / 颜色全面交主题（2026-12-23）
 
 - 关注页组头贴顶：`shell.ts::stickGroupTop` 复刻原版偏移计算，`--ssd-stick-top`（固定顶栏高度）叠加吸顶工具栏 / 原生 toolbar 的 bottom，再留 8px 后滚动；折叠不滚动，展开手风琴单开时组头不被顶栏压住。
