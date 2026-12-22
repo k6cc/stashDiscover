@@ -384,8 +384,8 @@
   font-size: 24px;
   font-weight: 700;
   color: var(--ssd-tx2);
-  background: var(--ssd-ui2);
-  border-radius: 4px;
+  background: transparent;
+  border-radius: 0;
 }
 
 .ssd-perf-row-pic img {
@@ -478,6 +478,11 @@
 .ssd-dp-rows.is-list.perf th.works-data,
 .ssd-dp-rows.is-list.perf td.works-data {
   width: 54px;
+}
+
+.ssd-dp-rows.is-list.perf th.country-data,
+.ssd-dp-rows.is-list.perf td.country-data {
+  text-align: center;
 }
 
 .ssd-dp-rows.is-list.perf th.age-data,

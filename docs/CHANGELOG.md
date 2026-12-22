@@ -1158,6 +1158,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - `list.css` 演员列表缩略图由 `object-fit: cover; object-position: top` 改为 `object-fit: contain; object-position: center`，三个 tab 的列表头像均自适应完整显示、不裁切。
 - 测试：`verify-backfill-ui.mjs` 断言更新为大档 225 档（实测约 235）/ 中档约 194 / 移动端中档 2 列大档 1 列；本地列表表头与字段列表包含 11 列（图片/名称/别名/性别/出生/年龄/国家/身高/新作/作品/最新）、出生/年龄/国家/身高/作品均有值、图片 `contain` 居中且尺寸撑满容器、别名与 latest 开关持久化仍通过。
 
+### 第 119 轮补丁 17：演员列表头像去盒子 + 国家列居中（2026-12-22）
+
+- `list.css` `.ssd-perf-row-pic` 隐藏封面列盒子底色与圆角（`background: transparent; border-radius: 0`），保留 110×100 容器与 `object-fit: contain` 居中不裁切。
+- 演员列表「国家」表头与单元格值水平居中（`th.country-data, td.country-data { text-align: center }`），保留 78px 最大省略宽度。
+- 测试：`verify-backfill-ui.mjs` 本地演员列表断言增加封面容器背景透明与国家列 `text-align: center`。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
