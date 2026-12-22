@@ -37,7 +37,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
 }
 
 .ssd-modal-close {
@@ -307,7 +307,6 @@
 
 .ssd-modal-title {
   margin: 0 0 10px;
-  padding-right: 40px;
   font-size: 17px;
   font-weight: 600;
   line-height: 1.4;
@@ -429,9 +428,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 12px;
-  height: 12px;
-  color: color-mix(in srgb, var(--ssd-accent) 68%, transparent);
+  width: 16px;
+  height: 16px;
+  color: var(--ssd-accent);
   pointer-events: none;
 }
 

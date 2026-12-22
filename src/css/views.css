@@ -709,10 +709,16 @@
 }
 
 .ssd-dp-studiopic {
+  display: flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
   width: 136px;
   height: 136px;
   overflow: hidden;
+  font-size: 48px;
+  font-weight: 700;
+  color: var(--ssd-tx2);
   background: var(--ssd-panel2);
   border-radius: 12px;
 }

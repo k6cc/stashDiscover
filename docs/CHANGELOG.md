@@ -1219,6 +1219,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 129 轮：发现页细节对齐（未读置灰、链接图标、弹窗留白、列表左对齐、工作室封面）（2026-12-22）
+
+- 未读排序置灰：`toolbar.css` 禁用 `option` 改 `color: GrayText; opacity: 1`，对齐全原生 `<option disabled>` 的明显灰态。
+- 本地演员链接图标：`dialog.css` `.ssd-pill-link` 从 12×12 半透明改为 16×16、不透明 `var(--ssd-accent)`，定位保持 `top/left:-2px`。
+- 弹窗右侧留白：删除 `.ssd-modal-title` 的 `padding-right: 40px`；`.ssd-modal-body` `scrollbar-gutter: stable → auto`；核对 sections / 面板左右内边距对称。
+- 列表对齐：`list.css` 表头与单元格默认左对齐，保留选择列、场景封面列 `cover_image-head/data`、演员头像列 `image-head/data` 居中；删除演员 `country / age / height / works / count / latest / rank` 居中覆盖，保留 `tabular-nums`。
+- 工作室钻取封面：`stash.ts` 两处工作室查询补 `image_path`，`LocalStudioRow` 增加 `imagePath`；`view-data.ts` 收藏工作室映射改为 `favoriteStudioMeta`（name / image / localId），`StudioGroup` 增加 `image` / `localId`；`shell.ts` studio `Drill` 带 `image` / `localId`，`renderStudioDrill` 用封面或本地 id 拼图加载并支持名字首字母兜底，「工作室主页」按 `localId` 显示；`views.css` `.ssd-dp-studiopic` 加居中字母兜底样式。
+- 验证：`verify-backfill-ui.mjs` 更新链接图标断言并新增弹窗右留白、场景 / 演员列表左对齐、工作室钻取封面与首页链接、禁用 option 颜色断言；门禁与全量回归 PASS。未改版本号、未发版。
+
 ### 第 128 轮：工作室列表与排序、原版未读样式、钻取页排序与未读（2026-12-22）
 
 - 工作室 tab：`studios.ts` 合并后按当前排序 `sortItems(merged, ctx.sort, unreadSortFor(ctx))`，`ctx.mode === "list"` 渲染 `sceneRows(..., { unread: true })`，网格渲染 `cardGrid(..., { unread: true })`；修复工作室 tab 点击列表模式无效、排序不生效。

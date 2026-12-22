@@ -273,7 +273,14 @@ function effectiveSortFor(view: ViewId, raw: SortKey, drilling: boolean): SortKe
 }
 
 type Drill =
-  | { kind: "studio"; id: string; name: string; items: SceneItem[] }
+  | {
+      kind: "studio";
+      id: string;
+      name: string;
+      image: string;
+      localId: string;
+      items: SceneItem[];
+    }
   | {
       kind: "performer";
       id: string;
@@ -2135,7 +2142,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onOpenStudio: (group) => {
         // 钻取列表照常给全量（含预告）：原版关掉「预告计入统计」时列表也不剔除预告，
         // 只在头部把「N 部新作品 · M 部预告」分开写。
-        openDrill({ kind: "studio", id: group.id, name: group.name, items: group.items });
+        openDrill({
+          kind: "studio",
+          id: group.id,
+          name: group.name,
+          image: group.image,
+          localId: group.localId,
+          items: group.items,
+        });
       },
       onOpenPerformer: (performer) => {
         const drill: Drill = {
@@ -4524,16 +4538,36 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const head = el("div", "ssd-dp-pfhead has-back");
 
     const pic = el("div", "ssd-dp-studiopic");
-    // 只有本地 Stash 的数字 studio id 才有封面 / 站内主页；源站 id（UUID）会 404
-    const local = /^\d+$/.test(drill.id);
-    if (local) {
+    // 分组 id 是源站 studio UUID；只有本地收藏工作室才有数字 id、站内主页与封面
+    const localId = /^\d+$/.test(drill.localId)
+      ? drill.localId
+      : /^\d+$/.test(drill.id)
+        ? drill.id
+        : "";
+    const local = localId !== "";
+    const image =
+      typeof drill.image === "string" && drill.image !== ""
+        ? drill.image
+        : local
+          ? appUrl("/studio/" + localId + "/image")
+          : "";
+    const fallback = (): void => {
+      pic.textContent = (drill.name || "?").slice(0, 1);
+    };
+    if (image !== "") {
       const img = document.createElement("img");
       img.className = "ssd-dp-pfavatar ssd-dp-pfavatar--studio";
       img.loading = "lazy";
+      img.decoding = "async";
       img.alt = drill.name;
-      img.src = appUrl("/studio/" + drill.id + "/image");
-      img.addEventListener("error", () => img.remove());
+      img.src = image;
+      img.addEventListener("error", () => {
+        img.remove();
+        fallback();
+      });
       pic.appendChild(img);
+    } else {
+      fallback();
     }
 
     const info = el("div", "ssd-dp-pfinfo");
@@ -4585,7 +4619,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const acts = el("div", "ssd-dp-pfactions");
     if (local) {
       const home = el("a", "ssd-dp-btn");
-      home.href = appUrl("/studios/" + drill.id);
+      home.href = appUrl("/studios/" + localId);
       home.target = "_blank";
       home.rel = "noreferrer noopener";
       home.textContent = tc("工作室主页", "Studio page");

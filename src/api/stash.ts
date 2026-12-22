@@ -243,6 +243,7 @@ export async function localTagIndex(): Promise<Record<string, string>> {
 export interface LocalStudioRow {
   id: string;
   name: string;
+  imagePath: string;
   stashIds: { endpoint: string; stashId: string }[];
 }
 
@@ -269,6 +270,7 @@ interface StudioRowsQuery {
     studios?: {
       id?: string;
       name?: string;
+      image_path?: string | null;
       stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
     }[];
   };
@@ -276,20 +278,20 @@ interface StudioRowsQuery {
 
 export async function localStudioRows(): Promise<LocalStudioRow[]> {
   const data = await gql<StudioRowsQuery>(
-    "query{findStudios(filter:{per_page:-1}){studios{id name stash_ids{endpoint stash_id}}}}",
+    "query{findStudios(filter:{per_page:-1}){studios{id name image_path stash_ids{endpoint stash_id}}}}",
   );
   return toStudioRows(data);
 }
 
 /**
  * 只取「收藏」工作室（原版 loadFavoriteStudios 同一份查询）：
- * 工作室视图 chip 上的显示名优先用这里的名字，镜像里场景自带的 `studio.name`
- * 大小写经常不同（`PRESTIGE` vs `Prestige`），只作兜底。
+ * 工作室视图 chip 上的显示名、钻取页封面和站内主页都优先取自这里，
+ * 镜像里场景自带的 `studio.name` 大小写经常不同（`PRESTIGE` vs `Prestige`），只作兜底。
  */
 export async function favoriteStudioRows(): Promise<LocalStudioRow[]> {
   const data = await gql<StudioRowsQuery>(
     "query{findStudios(studio_filter:{favorite:true},filter:{per_page:-1})" +
-      "{studios{id name stash_ids{endpoint stash_id}}}}",
+      "{studios{id name image_path stash_ids{endpoint stash_id}}}}",
   );
   return toStudioRows(data);
 }
@@ -302,6 +304,7 @@ function toStudioRows(data: StudioRowsQuery): LocalStudioRow[] {
     .map((row) => ({
       id: row.id,
       name: typeof row.name === "string" ? row.name : "",
+      imagePath: typeof row.image_path === "string" ? row.image_path.trim() : "",
       stashIds: (row.stash_ids ?? [])
         .filter(
           (link): link is { endpoint: string; stash_id: string } =>

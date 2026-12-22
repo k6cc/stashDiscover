@@ -19,7 +19,7 @@
   font-size: 14px;
   font-weight: 700;
   color: var(--ssd-fg);
-  text-align: center;
+  text-align: left;
   white-space: nowrap;
 }
 
@@ -29,8 +29,10 @@
   border: 0;
 }
 
+/* 除选择列、封面列、头像列外，表头与字段值统一左对齐 */
 .ssd-dp-rows.is-list tbody td {
   padding: 3.5px 10.5px;
+  text-align: left;
   vertical-align: middle;
   border: 0;
 }
@@ -44,9 +46,15 @@
 }
 
 /* 封面：列内居中、占满封面列宽度；object-fit:contain 按原比例完整显示不裁切 */
+.ssd-dp-rows.is-list th.cover_image-head,
+.ssd-dp-rows.is-list td.cover_image-data,
+.ssd-dp-rows.is-list.perf th.image-head,
+.ssd-dp-rows.is-list.perf td.image-data {
+  text-align: center;
+}
+
 .ssd-dp-rows.is-list td.cover_image-data {
   padding: 0;
-  text-align: center;
 }
 
 .ssd-dp-rows.is-list td.cover_image-data a {
@@ -482,11 +490,6 @@
   width: 54px;
 }
 
-.ssd-dp-rows.is-list.perf th.country-data,
-.ssd-dp-rows.is-list.perf td.country-data {
-  text-align: center;
-}
-
 .ssd-dp-rows.is-list.perf th.age-data,
 .ssd-dp-rows.is-list.perf td.age-data,
 .ssd-dp-rows.is-list.perf th.height-data,
@@ -499,7 +502,6 @@
 .ssd-dp-rows.is-list.perf td.latest-data,
 .ssd-dp-rows.is-list.perf th.rank-data,
 .ssd-dp-rows.is-list.perf td.rank-data {
-  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 

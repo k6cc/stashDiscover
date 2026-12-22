@@ -78,6 +78,10 @@ export interface StudioGroup {
   /** 分组键：studio id，缺失时退回名字 */
   id: string;
   name: string;
+  /** 本地收藏工作室头像（源站 stash_id → 本地 image_path）；没有收藏 / 无图时为空 */
+  image: string;
+  /** 本地收藏工作室数字 id；有才能打开站内主页、拼默认封面地址 */
+  localId: string;
   items: SceneItem[];
 }
 
@@ -201,19 +205,28 @@ export function shapeSceneDataset(dataset: SceneDataset, options: GenderOptions)
   };
 }
 
+interface FavoriteStudioMeta {
+  name: string;
+  image: string;
+  localId: string;
+}
+
 /**
- * 收藏工作室的显示名（stash_id 小写 → 本地名字）。
- * 原版 `buildStudio` 用 `studioByStashId` 覆盖组名；查不到就用镜像里的名字。
+ * 收藏工作室映射（stash_id 小写 → 本地名字 / 头像 / 本地 id）。
+ * 原版 `buildStudio` 用 `studioByStashId` 覆盖组名并带出 localId/image；查不到就用镜像里的名字、无头像。
  */
-async function favoriteStudioNames(endpoint: string): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+async function favoriteStudioMeta(endpoint: string): Promise<Map<string, FavoriteStudioMeta>> {
+  const out = new Map<string, FavoriteStudioMeta>();
   const target = endpoint.trim().toLowerCase();
   const rows = await favoriteStudioRows();
   for (const row of rows) {
-    if (row.name.trim() === "") continue;
     for (const link of row.stashIds) {
       if (link.endpoint.trim().toLowerCase() !== target) continue;
-      out.set(link.stashId.trim().toLowerCase(), row.name.trim());
+      out.set(link.stashId.trim().toLowerCase(), {
+        name: row.name.trim(),
+        image: row.imagePath,
+        localId: /^\d+$/.test(row.id) ? row.id : "",
+      });
       break;
     }
   }
@@ -408,7 +421,7 @@ export function createViewData(): ViewData {
       const assembled = await assemble(local, box.host, scope);
       // 原版 buildStudio 的组名优先取本地收藏工作室（`Prestige`），
       // 镜像里场景自带的 `studio.name` 大小写常不一样（`PRESTIGE`），只作兜底。
-      const studioNames = await favoriteStudioNames(box.endpoint);
+      const studioMeta = await favoriteStudioMeta(box.endpoint);
       const grouped = new Map<string, StudioGroup>();
       for (const item of hydrateScenes(assembled, box.host, box.name)) {
         // 性别偏好按场景剪（与原版 buildStudio 同一处）：全无演员的条目不拦
@@ -418,6 +431,8 @@ export function createViewData(): ViewData {
         const group = grouped.get(key) ?? {
           id: item.studioId ?? key,
           name: item.studio || "—",
+          image: "",
+          localId: "",
           items: [],
         };
         group.items.push(item);
@@ -426,8 +441,11 @@ export function createViewData(): ViewData {
       const groups = [...grouped.values()];
       for (const group of groups) {
         group.items.sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : -1));
-        const localName = studioNames.get(group.id.trim().toLowerCase()) ?? "";
-        if (localName !== "") group.name = localName;
+        const local = studioMeta.get(group.id.trim().toLowerCase());
+        if (local === undefined) continue;
+        if (local.name !== "") group.name = local.name;
+        group.image = local.image;
+        group.localId = local.localId;
       }
       // 组顺序按最新日期降序；chips 的「按条数降序」在视图层再做一次（原版同处）
       groups.sort((a, b) => {

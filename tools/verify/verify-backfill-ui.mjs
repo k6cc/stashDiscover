@@ -2872,7 +2872,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`!!document.querySelector('.ssd-scene-dialog')`), 6000);
   await sleep(260);
   const sceneDlg = await ev(
-    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const close=d.querySelector('.ssd-modal-close');const cs=getComputedStyle(close);const modal=d.getBoundingClientRect();const navs=[...d.parentElement.querySelectorAll('.ssd-modal-nav')].map(b=>({cls:b.className,disp:getComputedStyle(b).display,dis:b.disabled,rect:b.getBoundingClientRect().toJSON()}));const hint=d.querySelector('.ssd-modal-navhint');const sections=[...d.querySelectorAll('.ssd-modal-section')];const acts=d.querySelector('.ssd-modal-acts');const title=d.querySelector('.ssd-modal-title');const ar=acts?.getBoundingClientRect();const tr=title?.getBoundingClientRect();const panel=d.querySelector('.ssd-dg-panel');const metaItem=d.querySelector('.ssd-meta-item');const pillMap={ 'pf-f':'rgb(255, 105, 180)','pf-m':'rgb(65, 105, 225)','pf-tf':'rgb(221, 160, 221)','pf-tm':'rgb(221, 160, 221)','pf-nb':'rgb(32, 201, 151)','pf-u':'rgb(108, 117, 125)'};const pills=[...d.querySelectorAll('.ssd-pill-performer')].map(p=>{const cls=Object.keys(pillMap).find(k=>p.classList.contains(k))||'';return {cls,bg:getComputedStyle(p).backgroundColor,color:getComputedStyle(p).color,txt:p.textContent.trim(),hasDot:!!p.querySelector('.ssd-pill-dot')};});const probe=d.querySelector('.ssd-pill-row')?d.querySelector('.ssd-pill-row').appendChild(Object.assign(document.createElement('span'),{className:'ssd-pill ssd-pill-performer is-local'})):null;const probeLink=probe?probe.appendChild(Object.assign(document.createElement('span'),{className:'ssd-pill-link'})):null;const pr=probe?.getBoundingClientRect(),lr=probeLink?.getBoundingClientRect(),ls=probeLink?getComputedStyle(probeLink):null;const linkIcon=pr&&lr&&ls?{top:ls.top,left:ls.left,relT:Math.round((lr.top-pr.top)*10)/10,relL:Math.round((lr.left-pr.left)*10)/10,pointer:ls.pointerEvents,color:ls.color}:null;probe?.remove();return {title:d.querySelector('.ssd-modal-title')?.textContent.trim()||'',closeBg:cs.backgroundColor,closeBorder:cs.borderTopColor,closeStroke:getComputedStyle(close.querySelector('svg')).strokeWidth,navs,modal:{left:modal.left,right:modal.right},hint:hint?.textContent||'',pills,pillMap,linkIcon,actsTitleGap:ar&&tr?Math.round((tr.top-ar.bottom)*10)/10:null,sectionBorder:sections[0]?getComputedStyle(sections[0]).borderBottomWidth:'',panelBorder:panel?getComputedStyle(panel).borderTopWidth:'',metaBorder:metaItem?getComputedStyle(metaItem).borderTopWidth:''};})()`,
+    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const close=d.querySelector('.ssd-modal-close');const cs=getComputedStyle(close);const modal=d.getBoundingClientRect();const navs=[...d.parentElement.querySelectorAll('.ssd-modal-nav')].map(b=>({cls:b.className,disp:getComputedStyle(b).display,dis:b.disabled,rect:b.getBoundingClientRect().toJSON()}));const hint=d.querySelector('.ssd-modal-navhint');const sections=[...d.querySelectorAll('.ssd-modal-section')];const acts=d.querySelector('.ssd-modal-acts');const title=d.querySelector('.ssd-modal-title');const ar=acts?.getBoundingClientRect();const tr=title?.getBoundingClientRect();const panel=d.querySelector('.ssd-dg-panel');const metaItem=d.querySelector('.ssd-meta-item');const pillMap={ 'pf-f':'rgb(255, 105, 180)','pf-m':'rgb(65, 105, 225)','pf-tf':'rgb(221, 160, 221)','pf-tm':'rgb(221, 160, 221)','pf-nb':'rgb(32, 201, 151)','pf-u':'rgb(108, 117, 125)'};const pills=[...d.querySelectorAll('.ssd-pill-performer')].map(p=>{const cls=Object.keys(pillMap).find(k=>p.classList.contains(k))||'';return {cls,bg:getComputedStyle(p).backgroundColor,color:getComputedStyle(p).color,txt:p.textContent.trim(),hasDot:!!p.querySelector('.ssd-pill-dot')};});const probe=d.querySelector('.ssd-pill-row')?d.querySelector('.ssd-pill-row').appendChild(Object.assign(document.createElement('span'),{className:'ssd-pill ssd-pill-performer is-local'})):null;const probeLink=probe?probe.appendChild(Object.assign(document.createElement('span'),{className:'ssd-pill-link'})):null;const pr=probe?.getBoundingClientRect(),lr=probeLink?.getBoundingClientRect(),ls=probeLink?getComputedStyle(probeLink):null;const linkIcon=pr&&lr&&ls?{top:ls.top,left:ls.left,relT:Math.round((lr.top-pr.top)*10)/10,relL:Math.round((lr.left-pr.left)*10)/10,pointer:ls.pointerEvents,color:ls.color,w:ls.width,h:ls.height}:null;probe?.remove();const bodyEl=d.querySelector('.ssd-modal-body');return {title:d.querySelector('.ssd-modal-title')?.textContent.trim()||'',titlePadR:title?getComputedStyle(title).paddingRight:'',bodyGutter:bodyEl?getComputedStyle(bodyEl).scrollbarGutter:'',sectionPad:[...sections].map(x=>getComputedStyle(x).paddingLeft+'/'+getComputedStyle(x).paddingRight),panelPad:panel?getComputedStyle(panel).paddingLeft+'/'+getComputedStyle(panel).paddingRight:'',closeBg:cs.backgroundColor,closeBorder:cs.borderTopColor,closeStroke:getComputedStyle(close.querySelector('svg')).strokeWidth,navs,modal:{left:modal.left,right:modal.right},hint:hint?.textContent||'',pills,pillMap,linkIcon,actsTitleGap:ar&&tr?Math.round((tr.top-ar.bottom)*10)/10:null,sectionBorder:sections[0]?getComputedStyle(sections[0]).borderBottomWidth:'',panelBorder:panel?getComputedStyle(panel).borderTopWidth:'',metaBorder:metaItem?getComputedStyle(metaItem).borderTopWidth:''};})()`,
   );
   const firstDlgTitle = sceneDlg.title;
   assert(
@@ -2921,7 +2921,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify(sceneDlgWeights),
   );
   assert(
-    "scene dialog local performer link icon is inset vertically and shifted left onto the pill's top-left corner",
+    "scene dialog local performer link icon uses opaque theme accent color and enlarged 16px glyph on the pill's top-left corner",
     sceneDlg.linkIcon &&
       sceneDlg.linkIcon.top === "-2px" &&
       sceneDlg.linkIcon.left === "-2px" &&
@@ -2930,8 +2930,24 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       sceneDlg.linkIcon.relL >= -2 &&
       sceneDlg.linkIcon.relL <= 0 &&
       sceneDlg.linkIcon.pointer === "none" &&
-      sceneDlg.linkIcon.color !== "rgba(0, 0, 0, 0)",
+      /^rgb\(/.test(sceneDlg.linkIcon.color) &&
+      sceneDlg.linkIcon.w === "16px" &&
+      sceneDlg.linkIcon.h === "16px",
     JSON.stringify(sceneDlg.linkIcon),
+  );
+  assert(
+    "scene dialog uses full content width on the right: no title right padding, no reserved scrollbar gutter, symmetric section/panel paddings",
+    sceneDlg.titlePadR === "0px" &&
+      sceneDlg.bodyGutter === "auto" &&
+      sceneDlg.sectionPad.length > 0 &&
+      sceneDlg.sectionPad.every((p) => p === "20px/20px") &&
+      sceneDlg.panelPad === "12px/12px",
+    JSON.stringify({
+      titlePadR: sceneDlg.titlePadR,
+      bodyGutter: sceneDlg.bodyGutter,
+      sectionPad: sceneDlg.sectionPad,
+      panelPad: sceneDlg.panelPad,
+    }),
   );
   // 演员名字可点击：原版浮动头像卡（头像框 + 角标），点击外部收起
   await ev(`document.querySelector('.ssd-scene-dialog .ssd-pill-performer')?.click()`);
@@ -3441,7 +3457,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfList.imgBox.w === perfList.imgBox.pw &&
       perfList.imgBox.h === perfList.imgBox.ph &&
       perfList.picBg === "rgba(0, 0, 0, 0)" &&
-      perfList.countryAlign === "center" &&
+      perfList.countryAlign === "left" &&
       perfList.nameDisabled &&
       perfList.nameChecked &&
       perfList.nameOpacity < 0.8 &&
@@ -3462,6 +3478,18 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfListCols.nameStillVisible &&
       perfListCols.nameDisabled,
     JSON.stringify({ perfList, perfListCols }),
+  );
+  const perfListAlign = await ev(
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const ths=[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('ssd-col-hidden')&&!x.classList.contains('select-col'));const tds=[...(wrap.querySelector('tbody tr')?.children||[])].filter(x=>!x.classList.contains('select-col'));const bad=[];ths.forEach(x=>{const ok=x.classList.contains('image-head')?getComputedStyle(x).textAlign==='center':getComputedStyle(x).textAlign==='left';if(!ok)bad.push(x.className+':'+getComputedStyle(x).textAlign);});tds.forEach(x=>{const ok=x.classList.contains('image-data')?getComputedStyle(x).textAlign==='center':getComputedStyle(x).textAlign==='left';if(!ok)bad.push(x.className+':'+getComputedStyle(x).textAlign);});return {thCount:ths.length,tdCount:tds.length,bad,imageTh:wrap.querySelector('thead th.image-head')?getComputedStyle(wrap.querySelector('thead th.image-head')).textAlign:'',imageTd:wrap.querySelector('tbody td.image-data')?getComputedStyle(wrap.querySelector('tbody td.image-data')).textAlign:''};})()`,
+  );
+  assert(
+    "performers list headers and values are left aligned except avatar column (centered)",
+    perfListAlign.thCount > 0 &&
+      perfListAlign.tdCount > 0 &&
+      perfListAlign.bad.length === 0 &&
+      perfListAlign.imageTh === "center" &&
+      perfListAlign.imageTd === "center",
+    JSON.stringify(perfListAlign),
   );
 
   // 演员列表多选：勾选第一行写入选中态
@@ -4084,6 +4112,18 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       studioList.coverOffset === "-2px",
     JSON.stringify(studioList),
   );
+  const studioListAlign = await ev(
+    `(()=>{const wrap=document.querySelector('.ssd-view-studios .ssd-scene-table');const ths=[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('ssd-col-hidden')&&!x.classList.contains('select-col')&&!x.classList.contains('border-row'));const tds=[...(wrap.querySelector('tbody tr')?.children||[])].filter(x=>!x.classList.contains('select-col'));const bad=[];ths.forEach(x=>{const ok=x.classList.contains('cover_image-head')?getComputedStyle(x).textAlign==='center':getComputedStyle(x).textAlign==='left';if(!ok)bad.push(x.className+':'+getComputedStyle(x).textAlign);});tds.forEach(x=>{const ok=x.classList.contains('cover_image-data')?getComputedStyle(x).textAlign==='center':getComputedStyle(x).textAlign==='left';if(!ok)bad.push(x.className+':'+getComputedStyle(x).textAlign);});return {thCount:ths.length,tdCount:tds.length,bad,coverTh:wrap.querySelector('thead th.cover_image-head')?getComputedStyle(wrap.querySelector('thead th.cover_image-head')).textAlign:'',coverTd:wrap.querySelector('tbody td.cover_image-data')?getComputedStyle(wrap.querySelector('tbody td.cover_image-data')).textAlign:''};})()`,
+  );
+  assert(
+    "scene list headers and values are left aligned except cover column (centered)",
+    studioListAlign.thCount > 0 &&
+      studioListAlign.tdCount > 0 &&
+      studioListAlign.bad.length === 0 &&
+      studioListAlign.coverTh === "center" &&
+      studioListAlign.coverTd === "center",
+    JSON.stringify(studioListAlign),
+  );
 
   // 工作室 tab 排序（列表）：按标题升序后列表行顺序与 localeCompare 结果一致
   await ev(
@@ -4129,7 +4169,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`!!document.querySelector('.ssd-dp-studio-drill')`), 8000);
   await sleep(300);
   const studioDrillInit = await ev(
-    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {select:!!s,sortDisabled:s?.disabled===true,unreadDisabled:s?.querySelector('option[value=unread]')?.disabled===true,cards:cards.length,titleOrdered:titles.every((d,i)=>d===expected[i])};})()`,
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const pic=document.querySelector('.ssd-dp-studio-drill .ssd-dp-studiopic');const pimg=pic?.querySelector('img');const home=document.querySelector('.ssd-dp-studio-drill .ssd-dp-pfactions a[href*="/studios/"]');const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {select:!!s,sortDisabled:s?.disabled===true,unreadDisabled:s?.querySelector('option[value=unread]')?.disabled===true,cards:cards.length,titleOrdered:titles.every((d,i)=>d===expected[i]),picImg:pimg?.getAttribute('src')||'',picText:pic?.textContent.trim()||'',homeHref:home?.getAttribute('href')||''};})()`,
   );
   await ev(
     `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));if(!s)return false;s.value='date-asc';s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`,
@@ -4152,6 +4192,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       !studioDrillInit.unreadDisabled &&
       studioDrillInit.cards > 0 &&
       studioDrillInit.titleOrdered &&
+      (studioDrillInit.picImg.includes("/studio/") || studioDrillInit.picText !== "") &&
       studioDrill.cards > 0 &&
       studioDrill.newCards > 0 &&
       studioDrill.ordered,
@@ -4226,7 +4267,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(260);
   const trendingSort = await ev(
-    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const u=s?.querySelector('option[value=unread]');return s?{exists:true,value:s.value,disabled:s.disabled,unreadDisabled:u?.disabled===true,unreadTitle:u?.title||''}:{exists:false};})()`,
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const u=s?.querySelector('option[value=unread]');const en=s?[...s.options].find(o=>!o.disabled):null;return s?{exists:true,value:s.value,disabled:s.disabled,unreadDisabled:u?.disabled===true,unreadTitle:u?.title||'',unreadColor:u?getComputedStyle(u).color:'',enabledColor:en?getComputedStyle(en).color:''}:{exists:false};})()`,
   );
   assert(
     "trending sort select stays usable while unread option is disabled/grayed with tooltip (original)",
@@ -4234,7 +4275,9 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       !trendingSort.disabled &&
       trendingSort.unreadDisabled &&
       trendingSort.unreadTitle !== "" &&
-      trendingSort.value !== "unread",
+      trendingSort.value !== "unread" &&
+      /^rgb\(/.test(trendingSort.unreadColor) &&
+      trendingSort.unreadColor !== trendingSort.enabledColor,
     JSON.stringify(trendingSort),
   );
   await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="performers"]')?.click()`);
@@ -4247,7 +4290,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(260);
   const perfSort = await ev(
-    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const u=s?.querySelector('option[value=unread]');return s?{exists:true,value:s.value,disabled:s.disabled,unreadDisabled:u?.disabled===true,unreadTitle:u?.title||''}:{exists:false};})()`,
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const u=s?.querySelector('option[value=unread]');const en=s?[...s.options].find(o=>!o.disabled):null;return s?{exists:true,value:s.value,disabled:s.disabled,unreadDisabled:u?.disabled===true,unreadTitle:u?.title||'',unreadColor:u?getComputedStyle(u).color:'',enabledColor:en?getComputedStyle(en).color:''}:{exists:false};})()`,
   );
   assert(
     "performers tab sort select stays usable while unread option is disabled/grayed with tooltip (original)",
@@ -4255,7 +4298,9 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       !perfSort.disabled &&
       perfSort.unreadDisabled &&
       perfSort.unreadTitle !== "" &&
-      perfSort.value !== "unread",
+      perfSort.value !== "unread" &&
+      /^rgb\(/.test(perfSort.unreadColor) &&
+      perfSort.unreadColor !== perfSort.enabledColor,
     JSON.stringify(perfSort),
   );
 
