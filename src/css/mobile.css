@@ -244,13 +244,17 @@
     gap: 10px;
   }
 
-  /* 演员卡三档：小档保持两列；中档 / 大档（原生布局）一张演员一行 */
+  /* 演员卡三档：小档两列；中档（原生布局缩小版）窄屏两列；大档（原生最小档 225）一张演员一行 */
   .ssd-perf-grid[data-csize="0"] {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: 10px;
   }
 
-  .ssd-perf-grid[data-csize="1"],
+  .ssd-perf-grid[data-csize="1"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
   .ssd-perf-grid[data-csize="2"] {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
@@ -297,11 +301,11 @@
 
   /* 中档 / 大档封面保持满宽 2:3；多选角标下移到 26px 复选框下方 */
   .ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
-    top: 44px;
+    top: 37px;
   }
 
   .ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badge {
-    top: 40px;
+    top: 36px;
   }
 }
 

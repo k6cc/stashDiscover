@@ -15,7 +15,12 @@ import type {
 } from "../../domain/settings-prefs";
 import type { TagRules } from "../../domain/tags";
 import type { FollowGroup } from "../../domain/unread";
-import type { PerformerItem, PerformerSideInfo, StudioGroup } from "../page/view-data";
+import type {
+  LocalPerformerMeta,
+  PerformerItem,
+  PerformerSideInfo,
+  StudioGroup,
+} from "../page/view-data";
 import type { ViewId } from "../page/views";
 
 export interface SettingsSource {
@@ -218,6 +223,8 @@ export interface ViewContext {
   libLocalIds: ReadonlyMap<string, string> | null;
   /** 源站演员 id（小写）→ 本地库别名（演员列表别名列复用本地库读取结果） */
   libAliases: ReadonlyMap<string, readonly string[]> | null;
+  /** 源站演员 id（小写）→ 本地演员详情（列表更多字段复用本地库读取结果） */
+  libMeta: ReadonlyMap<string, LocalPerformerMeta> | null;
   caps: Caps;
   /** 总览模块顺序 + 开关 */
   overview: OverviewLayout;

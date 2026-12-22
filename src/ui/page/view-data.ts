@@ -53,6 +53,12 @@ export interface PerformerItem {
   name: string;
   /** 源站 / 本地库别名；列表模式「别名」列使用 */
   aliases?: readonly string[];
+  /** 本地演员详情（本地有更新 tab 的列表列使用；随本地库同一次请求取回） */
+  birthdate?: string;
+  country?: string;
+  heightCm?: number | null;
+  /** 本地库内参演作品总数（区别于「新作」） */
+  sceneTotal?: number;
   gender: string;
   sceneCount: number;
   image: string;
@@ -129,6 +135,15 @@ export interface ViewData {
 }
 
 /** 库内关联演员：锚点集合 + 本地条数（原版 linkedCount 口径） */
+/** 本地演员库随 `findPerformers` 同一次请求取回的展示字段 */
+export interface LocalPerformerMeta {
+  gender: string;
+  birthdate: string;
+  country: string;
+  heightCm: number | null;
+  sceneTotal: number;
+}
+
 export interface LibraryPerformers {
   ids: Set<string>;
   total: number;
@@ -136,6 +151,8 @@ export interface LibraryPerformers {
   localIds: Map<string, string>;
   /** 源站 stashId（小写）→ 本地演员别名列表：演员列表别名列直接用，不额外查 */
   aliases: Map<string, string[]>;
+  /** 源站 stashId（小写）→ 本地演员详情字段：本地列表列直接用，不额外查 */
+  meta: Map<string, LocalPerformerMeta>;
 }
 
 /** 批量补图 / 补别名返回的一项（源站 findPerformer 同一次查询） */
@@ -422,19 +439,28 @@ export function createViewData(): ViewData {
       const ids = new Set<string>();
       const localIds = new Map<string, string>();
       const aliases = new Map<string, string[]>();
+      const meta = new Map<string, LocalPerformerMeta>();
       let total = 0;
       for (const row of rows) {
         for (const link of row.stashIds) {
           if (link.endpoint.trim().toLowerCase() === endpoint) {
+            const key = link.stashId.toLowerCase();
             ids.add(link.stashId);
-            localIds.set(link.stashId.toLowerCase(), row.id);
-            aliases.set(link.stashId.toLowerCase(), row.aliases);
+            localIds.set(key, row.id);
+            aliases.set(key, row.aliases);
+            meta.set(key, {
+              gender: row.gender,
+              birthdate: row.birthdate,
+              country: row.country,
+              heightCm: row.heightCm,
+              sceneTotal: row.sceneTotal,
+            });
             total += 1;
             break;
           }
         }
       }
-      return { ids, total, localIds, aliases };
+      return { ids, total, localIds, aliases, meta };
     },
 
     async performerSideInfo(host, ids) {

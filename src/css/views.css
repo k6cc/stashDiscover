@@ -225,20 +225,21 @@
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
 }
 
-/* 演员卡三档：0 小档（现有小卡，168）/ 1 中档（小卡放大，原生最小档 225）/ 2 大档（原生演员卡 272） */
+/* 演员卡三档：0 小档（现有小卡，168）/ 1 中档（原生布局再缩小 / 桌面临界 180，窄屏两列）/ 2 大档（原生最小档 225） */
 .ssd-perf-grid[data-csize="0"] {
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 10px;
 }
 
 .ssd-perf-grid[data-csize="1"] {
-  /* 中档 = 原生演员卡最小档（z0）：桌面约 225px 宽，小屏一列 */
-  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  /* 中档 = 大档再缩小一档；窄屏两列见 mobile.css */
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 12px;
 }
 
 .ssd-perf-grid[data-csize="2"] {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  /* 大档 = Stash 原生演员卡最小档（z0）：桌面约 225px 宽 */
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
   gap: 12px;
 }
 
@@ -456,10 +457,10 @@
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-  padding: 0 0 14px;
+  padding: 0 0 11px;
   border-radius: 4px;
   overflow: hidden;
-  /* 与原生 Stash 演员卡一致：白底卡 + 2:3 封面 + 底部信息区 */
+  /* 与原生 Stash 演员卡一致：白底卡 + 2:3 封面 + 底部信息区（大档 = 原生最小档 225px） */
   background: var(--ssd-ui);
   border: 1px solid var(--ssd-ui3);
 }
@@ -484,7 +485,7 @@
   width: 100%;
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  font-size: 42px;
+  font-size: 32px;
   font-weight: 700;
   color: var(--ssd-tx2);
   background: var(--ssd-ui2);
@@ -499,16 +500,16 @@
 }
 
 .ssd-dp-mini.is-poster .ssd-dp-mini-body {
-  padding: 7px 14px 0;
+  padding: 6px 11px 0;
 }
 
 .ssd-dp-mini.is-poster .ssd-dp-mini-name {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 4px;
+  gap: 6px;
+  margin-bottom: 3px;
   overflow: visible;
-  font-size: 17.5px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 1.4;
   white-space: normal;
@@ -516,7 +517,7 @@
 
 .ssd-dp-mini.is-poster .ssd-dp-mini-name .ssd-dp-gm {
   flex: none;
-  font-size: 15px;
+  font-size: 13px;
 }
 
 .ssd-dp-mini-name-text {
@@ -530,102 +531,103 @@
   display: -webkit-box;
   margin-top: 0;
   overflow: hidden;
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.4;
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
 .ssd-dp-mini.is-poster .ssd-mini-check {
-  top: 10px;
-  left: 10px;
+  top: 7px;
+  left: 7px;
 }
 
 /* 大档：已关注心标叠在封面右上角，角标在封面左上角（多选态下移避让复选框） */
 .ssd-dp-mini.is-poster .ssd-mini-heart {
-  top: 10px;
-  right: 10px;
+  top: 7px;
+  right: 7px;
   bottom: auto;
   left: auto;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   background: rgb(0 0 0 / 45%);
   box-shadow: none;
 }
 
 .ssd-dp-mini.is-poster .ssd-mini-heart svg {
-  width: 14px;
-  height: 14px;
-}
-
-.ssd-dp-mini.is-poster .ssd-dp-mini-badge {
-  top: 10px;
-  right: auto;
-  left: 10px;
-  padding: 2px 8px;
-  font-size: 11.5px;
-  transform: none;
-}
-
-.ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
-  top: 42px;
-}
-
-/* 中档缩小版：沿用大档原生布局，封面 / 圆角 / 信息层级同比收小（原生最小档尺寸） */
-.ssd-dp-mini.is-poster.is-sm {
-  padding-bottom: 11px;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-pic {
-  font-size: 32px;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-body {
-  padding: 6px 11px 0;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-name {
-  gap: 6px;
-  margin-bottom: 3px;
-  font-size: 15px;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-name .ssd-dp-gm {
-  font-size: 13px;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-sub {
-  font-size: 12.5px;
-  line-height: 1.4;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-mini-check {
-  top: 7px;
-  left: 7px;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-mini-heart {
-  top: 7px;
-  right: 7px;
-  width: 22px;
-  height: 22px;
-}
-
-.ssd-dp-mini.is-poster.is-sm .ssd-mini-heart svg {
   width: 12px;
   height: 12px;
 }
 
-.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-badge {
+.ssd-dp-mini.is-poster .ssd-dp-mini-badge {
   top: 7px;
+  right: auto;
   left: 7px;
   padding: 1px 6px;
   font-size: 10.5px;
+  transform: none;
+}
+
+.ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
+  top: 35px;
+}
+
+/* 中档：大档（原生最小档）再缩小一档；窄屏两列 */
+.ssd-dp-mini.is-poster.is-sm {
+  padding-bottom: 8px;
+  border-radius: 3px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-pic {
+  font-size: 26px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-body {
+  padding: 5px 9px 0;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-name {
+  gap: 5px;
+  margin-bottom: 2px;
+  font-size: 13.5px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-name .ssd-dp-gm {
+  font-size: 12px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-check {
+  top: 6px;
+  left: 6px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-heart {
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-heart svg {
+  width: 11px;
+  height: 11px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-badge {
+  top: 6px;
+  left: 6px;
+  padding: 1px 5px;
+  font-size: 9.5px;
 }
 
 .ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badge {
-  top: 35px;
+  top: 32px;
 }
 
 /* ─── 工作室筛选 chip 条（原版 .ssd-dp-grpstrip / .ssd-dp-grpchip） ─────── */

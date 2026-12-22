@@ -195,6 +195,7 @@ import {
   type PerformerDataset,
   type PerformerItem,
   type PerformerLocalInfo,
+  type LocalPerformerMeta,
   type PerformerSideInfo,
   popularDateAfter,
   popularSinceDateAfter,
@@ -302,6 +303,8 @@ interface ShellState {
   perfLibLocal: Map<string, string>;
   /** 源站演员 id（小写）→ 本地库别名（演员列表别名列） */
   perfLibAliases: Map<string, string[]>;
+  /** 源站演员 id（小写）→ 本地演员详情（本地列表更多字段） */
+  perfLibMeta: Map<string, LocalPerformerMeta>;
   /** 同一批关联演员的本地条数（页头「M 位演员」，原版 linkedCount）；null = 还没读到 */
   perfLibTotal: number | null;
   perfLibEndpoint: string;
@@ -469,6 +472,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     perfLibIds: null,
     perfLibLocal: new Map(),
     perfLibAliases: new Map(),
+    perfLibMeta: new Map(),
     perfLibTotal: null,
     perfLibEndpoint: "",
     lookbackDays: prefs.lookbackDays,
@@ -1236,6 +1240,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.perfLibIds = null;
     state.perfLibLocal = new Map();
     state.perfLibAliases = new Map();
+    state.perfLibMeta = new Map();
     ensurePerformerLibrary();
     const parts = [tc("入库 " + ok + " 位", ok + " added")];
     if (exist > 0) parts.push(tc("跳过 " + exist + " 位已在库", exist + " already linked"));
@@ -1514,6 +1519,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.perfLibIds = lib.ids;
         state.perfLibLocal = lib.localIds;
         state.perfLibAliases = lib.aliases;
+        state.perfLibMeta = lib.meta;
         state.perfLibTotal = lib.total;
         state.perfLibEndpoint = endpoint;
         void getViewCache().then((cache) =>
@@ -1521,6 +1527,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             ids: [...lib.ids],
             localIds: [...lib.localIds.entries()],
             aliases: [...lib.aliases.entries()],
+            meta: [...lib.meta.entries()],
             total: lib.total,
           }),
         );
@@ -1530,6 +1537,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.perfLibIds = new Set();
         state.perfLibLocal = new Map();
         state.perfLibAliases = new Map();
+        state.perfLibMeta = new Map();
         state.perfLibTotal = 0;
         state.perfLibEndpoint = endpoint;
       })
@@ -1858,6 +1866,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       libIds: state.perfLibIds,
       libLocalIds: state.perfLibLocal,
       libAliases: state.perfLibAliases,
+      libMeta: state.perfLibMeta,
       previewCounted: state.previewCounted,
       overview: state.overview,
       settings: {
@@ -2146,6 +2155,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.perfLibIds = null;
     state.perfLibLocal = new Map();
     state.perfLibAliases = new Map();
+    state.perfLibMeta = new Map();
     state.perfLibEndpoint = "";
     const source = state.sources.find((item) => item.host === nextHost);
     if (source !== undefined) writePagePrefs({ source: source.endpoint });
@@ -3226,9 +3236,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           return hit === null ? null : { key, ck, hit };
         }),
       ),
-      cache.read<{ ids?: unknown; localIds?: unknown; aliases?: unknown; total?: unknown }>(
-        `ssd3:${hint.host}:perfLib`,
-      ),
+      cache.read<{
+        ids?: unknown;
+        localIds?: unknown;
+        aliases?: unknown;
+        meta?: unknown;
+        total?: unknown;
+      }>(`ssd3:${hint.host}:perfLib`),
     ]);
     let applied = 0;
     for (const entry of entries) {
@@ -3270,6 +3284,29 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
       }
       state.perfLibAliases = aliasMap;
+      const metaRaw = libHit?.value.meta;
+      const metaMap = new Map<string, LocalPerformerMeta>();
+      if (Array.isArray(metaRaw)) {
+        for (const pair of metaRaw) {
+          if (!Array.isArray(pair) || typeof pair[0] !== "string") continue;
+          const raw = pair[1] as Partial<LocalPerformerMeta> | null | undefined;
+          if (raw === null || typeof raw !== "object") continue;
+          metaMap.set(pair[0].toLowerCase(), {
+            gender: typeof raw.gender === "string" ? raw.gender : "",
+            birthdate: typeof raw.birthdate === "string" ? raw.birthdate : "",
+            country: typeof raw.country === "string" ? raw.country : "",
+            heightCm:
+              typeof raw.heightCm === "number" && Number.isFinite(raw.heightCm) && raw.heightCm > 0
+                ? raw.heightCm
+                : null,
+            sceneTotal:
+              typeof raw.sceneTotal === "number" && Number.isFinite(raw.sceneTotal)
+                ? raw.sceneTotal
+                : 0,
+          });
+        }
+      }
+      state.perfLibMeta = metaMap;
       state.perfLibTotal =
         typeof libHit?.value.total === "number" && Number.isFinite(libHit.value.total)
           ? libHit.value.total
@@ -4929,6 +4966,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.perfLibIds = null;
         state.perfLibLocal = new Map();
         state.perfLibAliases = new Map();
+        state.perfLibMeta = new Map();
         state.perfLibTotal = null;
         state.perfLibEndpoint = "";
         state.errors = {};

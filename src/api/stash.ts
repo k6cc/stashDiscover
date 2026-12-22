@@ -164,6 +164,11 @@ export interface LocalPerformerRow {
   id: string;
   name: string;
   aliases: string[];
+  gender: string;
+  birthdate: string;
+  country: string;
+  heightCm: number | null;
+  sceneTotal: number;
   stashIds: { endpoint: string; stashId: string }[];
 }
 
@@ -173,6 +178,11 @@ interface LocalPerformersQuery {
       id?: string;
       name?: string;
       alias_list?: string[] | null;
+      gender?: string | null;
+      birthdate?: string | null;
+      country?: string | null;
+      height_cm?: number | null;
+      scene_count?: number | null;
       stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
     }[];
   };
@@ -181,7 +191,7 @@ interface LocalPerformersQuery {
 export async function localPerformerRows(): Promise<LocalPerformerRow[]> {
   const data = await gql<LocalPerformersQuery>(
     "query{findPerformers(filter:{per_page:-1})" +
-      "{performers{id name alias_list stash_ids{endpoint stash_id}}}}",
+      "{performers{id name alias_list gender birthdate country height_cm scene_count stash_ids{endpoint stash_id}}}}",
   );
   return (data.findPerformers?.performers ?? [])
     .filter(
@@ -191,6 +201,17 @@ export async function localPerformerRows(): Promise<LocalPerformerRow[]> {
       id: row.id,
       name: typeof row.name === "string" ? row.name : "",
       aliases: Array.isArray(row.alias_list) ? row.alias_list : [],
+      gender: typeof row.gender === "string" ? row.gender : "",
+      birthdate: typeof row.birthdate === "string" ? row.birthdate : "",
+      country: typeof row.country === "string" ? row.country : "",
+      heightCm:
+        typeof row.height_cm === "number" && Number.isFinite(row.height_cm) && row.height_cm > 0
+          ? row.height_cm
+          : null,
+      sceneTotal:
+        typeof row.scene_count === "number" && Number.isFinite(row.scene_count)
+          ? row.scene_count
+          : 0,
       stashIds: (row.stash_ids ?? [])
         .filter(
           (link): link is { endpoint: string; stash_id: string } =>

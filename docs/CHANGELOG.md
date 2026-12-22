@@ -1150,6 +1150,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 别名数据零新增请求：`box.ts` 的 `PERFORMER_FIELDS` 追加 `aliases`，热门演员榜首屏原有 `queryPerformers` 一次取回；`SourcePerformer` / `normalizePerformer` / TPDB 转换补 `aliases`；`performerPortraits` 原 `findPerformer` 批查改取 `{images{url} aliases}` 并返回 `{ image, aliases }`，共演列表的补图与别名共用这一条请求；本地库复用已有 `localPerformerRows()` 的 `aliases`，随 `perfLib` 写 IndexedDB；`shell.ts` 新增 `performerAliases` 缓存与 `performerSideInfoFor`（原 `performerImagesFor`），`view-data.ts` / `context.ts` 改为 `performerSideInfo` 并给 `PerformerItem` 加 `aliases`。
 - 测试：`source-layer.test.mjs` 断言热门演员仅 1 次请求且 query 含 `aliases`、`performerPortraits` 单请求同时返回头像与别名、TPDB 零请求；`verify-backfill-ui.mjs` 更新演员中档断言（`is-poster is-sm` / 2:3 / 宽度介于小档与大档 / 桌面约最小档）、移动端中档单列、演员列表表头与字段含「别名」、别名单元格非空 / 列宽 / 开关持久化，全部通过。
 
+### 第 119 轮补丁 16：三档尺寸再校准 + 本地演员列表更多详情列（2026-12-22）
+
+- 三档层级重新校准：大档（2）`.is-poster` 采用原生演员卡最小档规模（桌面 `minmax(225px, 1fr)`，实测约 235px；名称 15 / 副文案 12.5 / 信息区 `6px 11px 0` / 控件内距 7px；窄屏单列一张演员一行）；中档（1）`.is-poster.is-sm` 在大档基础上再缩小一档（桌面 `minmax(180px, 1fr)`，实测约 194px；名称 13.5 / 副文案 11.5 / 信息区 `5px 9px 0` / 控件内距 6px；窄屏 `repeat(2, minmax(0, 1fr))` 两列）；小档（0）不变；中 / 大档复选框仍 22px（窄屏 26px），移动端多选角标按 26px 复选框顺延。
+- `stash.ts` `localPerformerRows()` 在同一次 `findPerformers(filter:{per_page:-1})` 请求的选择集追加 `gender birthdate country height_cm scene_count`，不新增请求；`LocalPerformerRow` 与 `view-data.ts` 的 `LibraryPerformers.meta`、`LocalPerformerMeta`、`PerformerItem` 字段同步扩展；`shell.ts` 新增 `perfLibMeta` 状态与 `perfLib.meta` 读写（旧缓存无 meta 时回退空并重新校验本地库），`context.ts` 增加 `libMeta`。
+- 本地有更新列表新增 出生 / 年龄 / 国家 / 身高 / 作品 五列（国家两位代码本地化显示、年龄按本地出生日期计算周岁、作品取本地库 `scene_count` 区别于「新作」；空值 `—`；全部可由 `ssd3:perfListColumns` 字段开关控制）；`performerTable` 加 `is-local-rich` 类以便本地宽表单独设定 `min-width: 1180px`，并压缩名称 / 别名 / 共演列宽与新增列宽 / 省略 / 居中规则。
+- `list.css` 演员列表缩略图由 `object-fit: cover; object-position: top` 改为 `object-fit: contain; object-position: center`，三个 tab 的列表头像均自适应完整显示、不裁切。
+- 测试：`verify-backfill-ui.mjs` 断言更新为大档 225 档（实测约 235）/ 中档约 194 / 移动端中档 2 列大档 1 列；本地列表表头与字段列表包含 11 列（图片/名称/别名/性别/出生/年龄/国家/身高/新作/作品/最新）、出生/年龄/国家/身高/作品均有值、图片 `contain` 居中且尺寸撑满容器、别名与 latest 开关持久化仍通过。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

@@ -345,9 +345,47 @@ const PERF_COL_IMAGE: ListColumnDef = { name: "image", zh: "图片", en: "Image"
 const PERF_COL_NAME: ListColumnDef = { name: "name", zh: "名称", en: "Name", locked: true };
 const PERF_COL_ALIASES: ListColumnDef = { name: "aliases", zh: "别名", en: "Aliases" };
 const PERF_COL_GENDER: ListColumnDef = { name: "gender", zh: "性别", en: "Gender" };
+const PERF_COL_BIRTH: ListColumnDef = { name: "birth", zh: "出生", en: "Birth" };
+const PERF_COL_AGE: ListColumnDef = { name: "age", zh: "年龄", en: "Age" };
+const PERF_COL_COUNTRY: ListColumnDef = { name: "country", zh: "国家", en: "Country" };
+const PERF_COL_HEIGHT: ListColumnDef = { name: "height", zh: "身高", en: "Height" };
+const PERF_COL_WORKS: ListColumnDef = { name: "works", zh: "作品", en: "Scenes" };
 const PERF_COL_LATEST: ListColumnDef = { name: "latest", zh: "最新", en: "Newest" };
 const PERF_COL_CO: ListColumnDef = { name: "co", zh: "共演", en: "Co-starred" };
 const PERF_COL_RANK: ListColumnDef = { name: "rank", zh: "热门榜", en: "Rank" };
+
+/** 由本地库出生日期计算周岁；缺失或非法返回 null（纯本地计算，不发请求） */
+function ageFromBirthdate(raw: string | undefined): number | null {
+  const matched = /^(\d{4})-(\d{2})-(\d{2})/.exec((raw ?? "").trim());
+  if (matched === null) return null;
+  const year = Number(matched[1]);
+  const month = Number(matched[2]);
+  const day = Number(matched[3]);
+  const birth = new Date(year, month - 1, day);
+  if (Number.isNaN(birth.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  if (
+    now.getMonth() < birth.getMonth() ||
+    (now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate())
+  ) {
+    age -= 1;
+  }
+  return age >= 0 && age < 130 ? age : null;
+}
+
+function perfDisplayCountry(raw: string | undefined): string {
+  const value = (raw ?? "").trim();
+  if (!/^[a-z]{2}$/i.test(value)) return value;
+  const code = value.toUpperCase();
+  try {
+    const zh = new Intl.DisplayNames(["zh-Hans"], { type: "region" }).of(code) ?? code;
+    const en = new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+    return tc(zh, en);
+  } catch {
+    return code;
+  }
+}
 
 function perfListColumns(tab: PerformerTab): ListColumnDef[] {
   const count: ListColumnDef =
@@ -356,9 +394,22 @@ function perfListColumns(tab: PerformerTab): ListColumnDef[] {
       : tab === "co"
         ? { name: "count", zh: "同场", en: "Together" }
         : { name: "count", zh: "作品", en: "Scenes" };
-  const cols = [PERF_COL_IMAGE, PERF_COL_NAME, PERF_COL_ALIASES, PERF_COL_GENDER, count];
-  if (tab === "hot") cols.push(PERF_COL_RANK);
-  else cols.push(...(tab === "co" ? [PERF_COL_CO] : []), PERF_COL_LATEST);
+  const cols = [PERF_COL_IMAGE, PERF_COL_NAME, PERF_COL_ALIASES, PERF_COL_GENDER];
+  if (tab === "local") {
+    cols.push(
+      PERF_COL_BIRTH,
+      PERF_COL_AGE,
+      PERF_COL_COUNTRY,
+      PERF_COL_HEIGHT,
+      count,
+      PERF_COL_WORKS,
+      PERF_COL_LATEST,
+    );
+  } else if (tab === "hot") {
+    cols.push(count, PERF_COL_RANK);
+  } else {
+    cols.push(count, PERF_COL_CO, PERF_COL_LATEST);
+  }
   return cols;
 }
 
@@ -372,7 +423,7 @@ export function performerTable(
   ctx: ViewContext,
   tab: PerformerTab,
 ): { el: HTMLElement; nodes: Map<string, HTMLElement> } {
-  const rows = el("div", "ssd-dp-rows is-list perf");
+  const rows = el("div", "ssd-dp-rows is-list perf" + (tab === "local" ? " is-local-rich" : ""));
   rows.dataset.csize = String(ctx.csize);
   const wrap = el("div", "table-list performer-table ssd-perf-table");
   const cols = perfListColumns(tab);
@@ -475,6 +526,34 @@ export function performerTable(
     genderWrap.appendChild(genderText);
     genderCell.appendChild(genderWrap);
 
+    const birthValue = (performer.birthdate ?? "").trim();
+    const birthCell = el("td", "birth-data");
+    const birthText = el("span", "ellips-data");
+    birthText.textContent = birthValue || "—";
+    birthText.title = birthValue;
+    birthCell.appendChild(birthText);
+
+    const age = ageFromBirthdate(performer.birthdate);
+    const ageCell = el("td", "age-data");
+    ageCell.textContent = age !== null ? String(age) : "—";
+    ageCell.title = birthValue ? tc("周岁 " + (age ?? "—"), "Age " + (age ?? "—")) : "";
+
+    const countryValue = perfDisplayCountry(performer.country);
+    const countryCell = el("td", "country-data");
+    const countryText = el("span", "ellips-data");
+    countryText.textContent = countryValue || "—";
+    countryText.title = countryValue;
+    countryCell.appendChild(countryText);
+
+    const heightCell = el("td", "height-data");
+    heightCell.textContent =
+      performer.heightCm !== undefined && performer.heightCm !== null && performer.heightCm > 0
+        ? performer.heightCm + " cm"
+        : "—";
+
+    const worksCell = el("td", "works-data");
+    worksCell.textContent = performer.sceneTotal !== undefined ? String(performer.sceneTotal) : "—";
+
     const countCell = el("td", "count-data");
     countCell.textContent = String(entry.count);
 
@@ -498,7 +577,12 @@ export function performerTable(
       name: nameCell,
       aliases: aliasesCell,
       gender: genderCell,
+      birth: birthCell,
+      age: ageCell,
+      country: countryCell,
+      height: heightCell,
       count: countCell,
+      works: worksCell,
       latest: latestCell,
       co: coCell,
       rank: rankCell,
@@ -623,16 +707,27 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
 
   const cards = new Map<string, HTMLElement>();
   const models = shown.map((group) => {
+    const meta = local ? ctx.libMeta?.get(group.id.toLowerCase()) : undefined;
+    const localGender =
+      meta?.gender !== undefined && meta.gender !== "" ? meta.gender : group.gender;
     const performer: PerformerItem = {
       id: group.id,
       name: group.name,
       aliases: local ? (ctx.libAliases?.get(group.id.toLowerCase()) ?? []) : [],
-      gender: group.gender,
+      gender: localGender,
       sceneCount: group.count,
       image: "",
+      ...(local && meta !== undefined
+        ? {
+            birthdate: meta.birthdate,
+            country: meta.country,
+            heightCm: meta.heightCm,
+            sceneTotal: meta.sceneTotal,
+          }
+        : {}),
       ...(local ? {} : { coWith: (group as CoStarGroup).coWith }),
     };
-    const followed = ctx.isFollowed({ id: group.id, name: group.name, gender: group.gender });
+    const followed = ctx.isFollowed({ id: group.id, name: group.name, gender: localGender });
     const open = (item: PerformerItem): void => {
       // 本地有更新有库内档案 → 钻取页；共同出演不在库 → 演员详情弹窗
       if (local) ctx.onOpenPerformerScenes(item, group.scenes.slice());
