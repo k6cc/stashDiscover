@@ -329,7 +329,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   }
 
   /**
-   * 多选态横向空间不足时的两级退让：先隐藏右侧视图切换（.is-select-tight），
+   * 多选态横向空间不足时的两级退让：先隐藏动作组右侧的视图切换（.is-select-tight），
    * 仍不够再把多选条整体挪到第二行（.is-select-wrap）。
    * ≤560 的移动布局由 CSS 的「更多」布局接管，不在这里重复判。
    */
@@ -347,13 +347,17 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       const computed = getComputedStyle(bar);
       let gap = Number.parseFloat(computed.columnGap);
       if (Number.isNaN(gap)) gap = 0;
+      const padX =
+        (Number.parseFloat(computed.paddingLeft) || 0) +
+        (Number.parseFloat(computed.paddingRight) || 0);
       const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
       const selWidth = selbarNaturalWidth();
       const reserveView = state?.lockMode !== true;
-      // 基础左右 padding 20；带视图时额外为右侧绝对定位的视图切换预留 80（90 vs 10）。
-      // 带视图按搜索框原宽 240 算：否则 search 与 selbar 同时 flex-shrink，多选条会先内部换行。
-      const withoutView = 20 + 120 + gap + tagWidth + selWidth;
-      const withView = 20 + 80 + 240 + gap + tagWidth + selWidth;
+      const viewWidth = reserveView ? viewToggle.getBoundingClientRect().width || 70 : 0;
+      // 视图切换已并入动作组右侧，与搜索 / 标签 / 多选条一起按自然宽度计算；
+      // 退让后搜索框可缩到 120，带视图时按搜索框原宽 240 算，避免同时 flex-shrink 把多选条挤换行。
+      const withoutView = padX + 120 + gap + tagWidth + selWidth;
+      const withView = padX + 240 + gap + tagWidth + selWidth + gap + viewWidth;
       if (reserveView && withView > client + 0.5) {
         tight = true;
         if (withoutView > client + 0.5) wrap = true;

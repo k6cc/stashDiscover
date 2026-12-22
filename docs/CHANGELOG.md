@@ -1186,6 +1186,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 演员入库预览三围：源站 `band_size / waist_size / hip_size` 是数值字段（已用 javstash 实测返回 Int，`cup_size` 为 String），旧 `text()` 只认字符串导致仅剩 `F`。`box.ts` 新增 `scalarText` 用于三围解析（数字 / 字符串都转文本），`measurementsOf` 拼接口径不变，修复后如 `90F-56-88`。
 - 测试：`source-layer.test.mjs` 覆盖 `performerPortraits` 新返回结构、失败分块 `failed`、TPDB 零请求、数字三围解析；`rank.test.mjs` 覆盖同一原榜不同性别偏好/番号去重本地裁剪与名次跳号；`view-cache.test.mjs` 覆盖 `delete`。门禁 format/typecheck/lint/unit/build 全过；部署后 `verify-backfill-ui.mjs` 全量 PASS；无头 Chrome 实测 IDB 已生成 `ssd3:<endpoint>:coAvatar`、`ssd3:<endpoint>:performerAliases` 与 `ssd3:javstash.org:trending`（100 条、未排名原始榜）。
 
+### 第 119 轮补丁 21：加载中状态背景补齐 + 宽屏工具栏底框收紧 + 多选视图切换并入居中（2026-12-22）
+
+- 加载态：`shared.ts` `loadingBox()` 默认文案由「正在取数…」统一改为「加载中…」（全仓已无「正在取数」）；`shell.css` `.ssd-dp-state` 恢复原版底框（flex 纵向居中、gap 0.7rem、圆角 12、`--ssd-bg2` 底、`--ssd-line2` 1px 边框、13px 字），热门演员榜 / 共演弹窗 `.ssd-dp-modal-scenes .ssd-dp-state` 补回原版 `padding: 18px 0`，加载三点脉冲动画现在带背景与边框。
+- 宽屏布局：`shell.css` `.ssd-dp-page.is-wide .ssd-dp-toolbar` 改为 `align-self: center; width: fit-content; max-width: 100%`，底框紧贴工具内容不再横向铺满；补 `.ssd-dp-searchwrap` 宽度（常态 280px / 多选态 240px）避免 `fit-content` 把搜索框按原生输入宽缩到 193px；保留 `border-bottom-color: transparent`。实测 1440 宽屏下工具栏宽约 741、内容居中 delta 0。
+- 多选工具栏：`toolbar.css` 取消 ≥561px 下 `.ssd-dp-tools` 绝对定位靠右与 `padding-right: 90px` 预留，视图切换「网格 / 列表」回到 flex 文档流紧跟动作按钮右侧，整组统一居中；`toolbar.ts` `syncSelectFit` 改为按内联 viewtoggle 宽度 + 左右 padding 计算，空间不足仍先 `.is-select-tight` 隐藏视图切换、再 `.is-select-wrap` 换行；总览 `.is-no-mode` 保持隐藏 tools。
+- 测试：`verify-backfill-ui.mjs` 更新 iPad mini 多选断言（viewtoggle 紧邻删除按钮右侧 gap 8、整组居中 delta 0、`position: static`、`padding-right: 10px`），680 隐藏视图切换与更窄换行断言保持 PASS，全量回归 PASS；无头 Chrome 实测宽屏工具栏底框 741px 与内容贴合居中、注入 `.ssd-dp-modal-scenes .ssd-dp-state.is-loading` 计算样式为背景 `rgb(40, 54, 64)`、1px 边框、flex 纵向、18px 0 内边距、三点 `ssd-dp-pulse`。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

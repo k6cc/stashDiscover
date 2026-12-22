@@ -507,7 +507,7 @@ export function stateBox(text: string): HTMLElement {
   return box;
 }
 
-export function loadingBox(text = tc("正在取数…", "Loading…")): HTMLElement {
+export function loadingBox(text = tc("加载中…", "Loading…")): HTMLElement {
   const box = el("div", "ssd-dp-state is-loading");
   const dots = el("span", "ssd-dp-loading-dots");
   dots.append(el("i"), el("i"), el("i"));

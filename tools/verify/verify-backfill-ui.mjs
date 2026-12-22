@@ -1265,18 +1265,20 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(180);
   const ipadSel = await ev(
-    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const vt=document.querySelector('.ssd-dp-viewtoggle');const acts=[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')];const del=acts.find(b=>b.textContent.trim()==='删除');const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb),vr=r(vt),dr=r(del);const leftCenter=(tr.left+10+tr.right-90)/2;const groupCenter=(sr.left+br.right)/2;return {viewDisp:getComputedStyle(vt).display,viewW:Math.round(vr.width),delRight:Math.round(dr.right),viewLeft:Math.round(vr.left),gap:Math.round(vr.left-dr.right),overlap:dr.right>vr.left-2,insideLeft:br.right<=vr.left-8,groupCenterDelta:Math.round(Math.abs(groupCenter-leftCenter)),overflow:document.documentElement.scrollWidth-innerWidth,padRight:getComputedStyle(tb).paddingRight};})()`,
+    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const tools=tb.querySelector('.ssd-dp-tools');const vt=tb.querySelector('.ssd-dp-viewtoggle');const acts=[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')];const del=acts.find(b=>b.textContent.trim()==='删除');const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb),vr=r(vt),dr=r(del);const kids=[...tb.children].filter(e=>!e.hidden&&getComputedStyle(e).display!=='none'&&r(e).width>0);const gl=Math.min(...kids.map(k=>r(k).left)),gr=Math.max(...kids.map(k=>r(k).right));return {viewDisp:getComputedStyle(vt).display,viewW:Math.round(vr.width),delRight:Math.round(dr.right),viewLeft:Math.round(vr.left),gap:Math.round(vr.left-dr.right),overlap:dr.right>vr.left-2,afterSel:vr.left>=br.right-1,groupCenterDelta:Math.round(Math.abs((gl+gr)/2-(tr.left+tr.right)/2)),rightInset:Math.round(tr.right-vr.right),overflow:document.documentElement.scrollWidth-innerWidth,padRight:getComputedStyle(tb).paddingRight,toolsPos:getComputedStyle(tools).position};})()`,
   );
   assert(
-    "iPad mini selection toolbar keeps view toggle, avoids overlap, and centers controls in the left region",
+    "iPad mini selection toolbar keeps view toggle inline right of actions and centers the whole group",
     ipadSel.viewDisp !== "none" &&
       ipadSel.viewW > 0 &&
       !ipadSel.overlap &&
+      ipadSel.afterSel &&
       ipadSel.gap >= 6 &&
-      ipadSel.insideLeft &&
+      ipadSel.gap <= 16 &&
       ipadSel.groupCenterDelta <= 4 &&
       ipadSel.overflow <= 0 &&
-      ipadSel.padRight === "90px",
+      ipadSel.padRight === "10px" &&
+      ipadSel.toolsPos === "static",
     JSON.stringify(ipadSel),
   );
   // 2h-2) 略窄时先隐藏右侧视图切换，搜索与多选条保持单行不内部换行

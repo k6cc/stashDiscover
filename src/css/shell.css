@@ -33,7 +33,19 @@
 }
 
 .ssd-dp-page.is-wide .ssd-dp-toolbar {
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
   border-bottom-color: transparent;
+}
+
+/* width:fit-content 按内容固有宽度算，搜索框会被缩到输入框默认宽度；保持常态 / 多选态原宽 */
+.ssd-dp-page.is-wide .ssd-dp-toolbar .ssd-dp-searchwrap {
+  width: 280px;
+}
+
+.ssd-dp-page.is-wide .ssd-dp-toolbar.is-selecting > .ssd-dp-searchwrap {
+  width: 240px;
 }
 
 /* ─── 一级 tab 条：分段胶囊，底条 --ssd-bar，选中片是主色 26% + --ssd-ui2 ─── */
@@ -283,9 +295,17 @@
 }
 
 .ssd-dp-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
   padding: 2.5rem 1rem;
-  text-align: center;
+  border-radius: 12px;
+  background: var(--ssd-bg2);
+  border: 1px solid var(--ssd-line2);
   color: var(--ssd-tx2);
+  font-size: 13px;
+  text-align: center;
 }
 
 /* 原版页面纵向间距三档：桌面 1.1rem / ≤768 10px / ≤720 8px */

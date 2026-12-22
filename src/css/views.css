@@ -1462,6 +1462,10 @@
   color: var(--ssd-tx2);
 }
 
+.ssd-dp-modal-scenes .ssd-dp-state {
+  padding: 18px 0;
+}
+
 .ssd-dp-modal-scenes .ssd-card-grid {
   gap: 10px;
 }
