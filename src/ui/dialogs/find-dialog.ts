@@ -115,6 +115,9 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
   function setBusy(next: boolean): void {
     busy = next;
     searchBtn.disabled = next;
+    if (searchText !== null) {
+      searchText.textContent = next ? tc("搜索中", "Searching") : tc("搜索", "Search");
+    }
     options.onBusy?.(next);
   }
 

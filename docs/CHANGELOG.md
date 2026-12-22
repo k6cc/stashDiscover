@@ -1105,6 +1105,11 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 修复点击「找资源」仍瞬时跳底：`mountFindSection()` 挂载与重复点击分支的 `input.focus()` 改为 `input.focus({ preventScroll: true })`，不再打断 `revealNode` / `scrollResultsToTop` 的 `behavior:"smooth"` 滚动。
 - `verify-backfill-ui.mjs` 新增断言采样弹窗滚动容器 `scrollTop` 帧序列，确认自动聚焦不抢滚动且存在平滑过渡中间帧；全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 9：找资源搜索按钮搜索中状态文案（2026-12-22）
+
+- `find-dialog.ts` 的 `setBusy(next)` 同步切换搜索栏右侧「搜索」按钮文案：搜索中（点击「找资源」自动搜索与手动点击搜索 / 回车）显示「搜索中」，成功 / 空结果 / 失败结束后恢复「搜索」。
+- `verify-backfill-ui.mjs` 新增 mock `search` 响应并断言自动与手动搜索的按钮文案切换和恢复，全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

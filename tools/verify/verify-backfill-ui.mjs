@@ -136,6 +136,11 @@ const mockScript = `(() => {
     try { payload = JSON.parse(String(init?.body || "")); } catch {}
     const a = payload?.variables?.a;
     const mode = a && typeof a.mode === "string" ? a.mode : "";
+    if (mode === "search") {
+      window.__bfOps.push({ mode, a });
+      await new Promise((r) => setTimeout(r, 160));
+      return new Response(JSON.stringify({ data: { runPluginOperation: { ok: true, count: 0, results: [], truncated: false } } }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
     if (mode.startsWith("backfill_")) {
       const reply = (obj) => new Response(JSON.stringify({ data: { runPluginOperation: obj } }), { status: 200, headers: { "Content-Type": "application/json" } });
       const statusObj = { ok: true, counts, capsule: { sub: 2, dl: 1, warn: false }, control, pipeline: "self" };
@@ -2899,7 +2904,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   // 找资源：挂载搜索区自动聚焦不抢滚动（preventScroll），滚动容器平滑滚到搜索状态
   const findScroll = await ev(
-    `(async()=>{const d=document.querySelector('.ssd-scene-dialog');const body=d.querySelector('.ssd-modal-body');const btn=[...d.querySelectorAll('.ssd-modal-acts button')].find(b=>b.textContent.includes('找资源'));if(!btn||!body)return null;body.scrollTop=0;const samples=[];btn.click();const immediate=Math.round(body.scrollTop);for(let i=0;i<45;i++){await new Promise(r=>requestAnimationFrame(r));samples.push(Math.round(body.scrollTop));}return {immediate,samples,focused:document.activeElement?.classList.contains('ssd-search-input')||false,mounted:!!d.querySelector('.ssd-search-bar'),max:body.scrollHeight-body.clientHeight};})()`,
+    `(async()=>{const d=document.querySelector('.ssd-scene-dialog');const body=d.querySelector('.ssd-modal-body');const btn=[...d.querySelectorAll('.ssd-modal-acts button')].find(b=>b.textContent.includes('找资源'));if(!btn||!body)return null;body.scrollTop=0;const samples=[];btn.click();const immediate=Math.round(body.scrollTop);const sbtn=d.querySelector('.ssd-search-bar .ssd-dp-btn');const input=d.querySelector('.ssd-search-input');if(!sbtn||!input)return null;const autoSearching=sbtn.textContent.trim();for(let i=0;i<45;i++){await new Promise(r=>requestAnimationFrame(r));samples.push(Math.round(body.scrollTop));}for(let i=0;i<100&&sbtn.disabled;i++)await new Promise(r=>setTimeout(r,30));const autoAfter=sbtn.textContent.trim();input.value='XYZ-123';sbtn.click();const manualSearching=sbtn.textContent.trim();for(let i=0;i<100&&sbtn.disabled;i++)await new Promise(r=>setTimeout(r,30));const manualAfter=sbtn.textContent.trim();return {immediate,samples,focused:document.activeElement?.classList.contains('ssd-search-input')||false,mounted:!!d.querySelector('.ssd-search-bar'),max:body.scrollHeight-body.clientHeight,autoSearching,autoAfter,manualSearching,manualAfter};})()`,
   );
   const findMid = findScroll
     ? findScroll.samples.filter((v) => v > 0 && v < Math.max(...findScroll.samples)).length
@@ -2913,6 +2918,20 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       Math.max(...findScroll.samples) > 20 &&
       findMid >= 3,
     JSON.stringify({ ...findScroll, findMid }),
+  );
+  assert(
+    "find sources search button says 搜索中 while searching (auto and manual) and restores 搜索 after",
+    findScroll &&
+      findScroll.autoSearching === "搜索中" &&
+      findScroll.autoAfter === "搜索" &&
+      findScroll.manualSearching === "搜索中" &&
+      findScroll.manualAfter === "搜索",
+    JSON.stringify({
+      autoSearching: findScroll?.autoSearching,
+      autoAfter: findScroll?.autoAfter,
+      manualSearching: findScroll?.manualSearching,
+      manualAfter: findScroll?.manualAfter,
+    }),
   );
   // 多选全选按钮：未全选空框，全选后框 + 勾，再点取消恢复空框
   await ev(`document.querySelector('.ssd-scene-dialog > .ssd-modal-close')?.click()`);
