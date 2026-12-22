@@ -1083,6 +1083,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 封面图从列内居中改为左对齐 + 左 padding 6px（封面列仍锁定 160px）；复选框右边缘到封面图左侧总间距 21.5px → 8px，切换字段时封面几何仍不变。
 - `verify-backfill-ui.mjs` 同步断言（select-col=30、复选框左 8 / 右 2、封面间距 8px、切换字段封面几何不变），全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 5：列表封面列恢复居中并自适应完整显示（2026-12-22）
+
+- 封面缩略图恢复在封面列内居中（移除上一版左对齐 + 左 padding）；`td.cover_image-data` padding 0、`text-align:center`，封面 `a` 宽 100%。
+- 封面列 160px 宽度全部交给缩略图：列表 `.image-thumbnail` 改为 `width:100%; max-width:100%; height:100px; object-fit:contain; object-position:center`，16:9 / 3:2 原图按比例完整显示不裁切，框内水平垂直居中。
+- 仅保留「复选框 / 字段开关」列收窄（`select-col` 30px，左 8 / 右 2）；封面列仍锁定 160px，切换字段时封面几何不变。
+- `verify-backfill-ui.mjs` 断言同步为：封面图宽=封面列宽 160、左右边界与列一致、`object-fit:contain`、居中、复选框右到图框 2px；全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

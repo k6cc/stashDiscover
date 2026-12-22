@@ -1,6 +1,6 @@
 /* 列表视图：向原版对齐，用 Stash 原生表格（`table.table.table-striped.table-bordered`）。
    8 列 = 封面图片 / 标题 / 日期 / 工作室代码 / 时长 / 工作室 / 演员 / 标签；
-   行高 100px（封面 133×100）、奇偶条纹、无内部分隔线；未读行 `tr.ssd-row-new` 淡红底 + 封面描边。
+   行高 100px（封面占满封面列宽度 × 100 高，object-fit:contain 居中完整显示）、奇偶条纹、无内部分隔线；未读行 `tr.ssd-row-new` 淡红底 + 封面描边。
    卡片大小滑块只改标题字号。规则按「基础 → 列宽 → 字号档位 → 行状态」排，避免特异性倒挂。 */
 
 .ssd-dp-rows.is-list .ssd-scene-table {
@@ -43,21 +43,25 @@
   white-space: nowrap;
 }
 
-/* 封面：缩略图 133×100（原版实测同尺寸）；左对齐贴首列，不再列内居中留白 */
+/* 封面：列内居中、占满封面列宽度；object-fit:contain 按原比例完整显示不裁切 */
 .ssd-dp-rows.is-list td.cover_image-data {
-  padding: 0 0 0 6px;
-  text-align: left;
+  padding: 0;
+  text-align: center;
 }
 
 .ssd-dp-rows.is-list td.cover_image-data a {
   display: block;
+  width: 100%;
   line-height: 0;
 }
 
 .ssd-dp-rows.is-list .image-thumbnail {
-  width: 133px;
+  display: block;
+  width: 100%;
+  max-width: 100%;
   height: 100px;
-  object-fit: cover;
+  object-fit: contain;
+  object-position: center;
   border-radius: 4px;
 }
 
