@@ -4552,9 +4552,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ? appUrl("/studio/" + localId + "/image")
           : "";
     const fallback = (): void => {
+      pic.style.removeProperty("--ssd-studio-bg");
       pic.textContent = (drill.name || "?").slice(0, 1);
     };
     if (image !== "") {
+      // 铺底走 CSS 变量：模糊层是伪元素，容器本身不能自带 background-image，
+      // 否则图片 contain 区域之外会露出一份未模糊的原图
+      pic.style.setProperty("--ssd-studio-bg", 'url("' + String(image).replace(/"/g, "%22") + '")');
       const img = document.createElement("img");
       img.className = "ssd-dp-pfavatar ssd-dp-pfavatar--studio";
       img.loading = "lazy";

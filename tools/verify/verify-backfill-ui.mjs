@@ -2804,7 +2804,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(320);
   await hoverCardBadge("performer");
   const perfPop = await ev(
-    `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();const rem=[...p.querySelectorAll(':scope > .tag-item')];const rr=rem[0]?.getBoundingClientRect();const rr2=rem[1]?.getBoundingClientRect();const pb=p.getBoundingClientRect();const cs=getComputedStyle(p);return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),display:cs.display,rowDisplay:row?getComputedStyle(row).display:'',localW:nr?Math.round(nr.width):0,remoteW:rr?Math.round(rr.width):0,remoteGap:rr&&rr2?Math.round(rr2.left-rr.right):-1,gapBelow:nr?Math.round(pb.bottom-nr.bottom):999,imgH:pr?Math.round(pr.height):0,vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();const rem=[...p.querySelectorAll(':scope > .tag-item')];const rr=rem[0]?.getBoundingClientRect();const rr2=rem[1]?.getBoundingClientRect();const pb=p.getBoundingClientRect();const cs=getComputedStyle(p);const contentBottom=Math.max(nr?.bottom??pb.top,...[...p.querySelectorAll('.tag-item')].map(x=>x.getBoundingClientRect().bottom));return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),display:cs.display,rowDisplay:row?getComputedStyle(row).display:'',localW:nr?Math.round(nr.width):0,remoteW:rr?Math.round(rr.width):0,remoteGap:rr&&rr2?Math.round(rr2.left-rr.right):-1,gapBelow:nr?Math.round(pb.bottom-contentBottom):999,imgH:pr?Math.round(pr.height):0,vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
   );
   await ev(`document.querySelector('.popover.hover-popover-content')?.click()`);
   await sleep(150);
@@ -2950,7 +2950,9 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     }),
   );
   // 演员名字可点击：原版浮动头像卡（头像框 + 角标），点击外部收起
-  await ev(`document.querySelector('.ssd-scene-dialog .ssd-pill-performer')?.click()`);
+  await ev(
+    `(()=>{const pills=[...document.querySelectorAll('.ssd-scene-dialog .ssd-pill-performer')];const local=pills.find(p=>p.querySelector('.ssd-pill-link'));(local||pills[0])?.click();})()`,
+  );
   await waitFor(() => ev(`!!document.querySelector('.ssd-performer-card')`), 3000);
   await waitFor(() => ev(`!!document.querySelector('.ssd-performer-card .ssd-perf-avatar')`), 5000);
   const floatingPerf = await ev(
@@ -4169,8 +4171,21 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`!!document.querySelector('.ssd-dp-studio-drill')`), 8000);
   await sleep(300);
   const studioDrillInit = await ev(
-    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const pic=document.querySelector('.ssd-dp-studio-drill .ssd-dp-studiopic');const pimg=pic?.querySelector('img');const home=document.querySelector('.ssd-dp-studio-drill .ssd-dp-pfactions a[href*="/studios/"]');const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {select:!!s,sortDisabled:s?.disabled===true,unreadDisabled:s?.querySelector('option[value=unread]')?.disabled===true,cards:cards.length,titleOrdered:titles.every((d,i)=>d===expected[i]),picImg:pimg?.getAttribute('src')||'',picText:pic?.textContent.trim()||'',homeHref:home?.getAttribute('href')||''};})()`,
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const pic=document.querySelector('.ssd-dp-studio-drill .ssd-dp-studiopic');const pimg=pic?.querySelector('img');const pb=pic?getComputedStyle(pic,'::before'):null;const ps=pimg?getComputedStyle(pimg):null;const back=document.querySelector('.ssd-dp-studio-drill .ssd-dp-extbtn');const bs=back?getComputedStyle(back):null;const home=document.querySelector('.ssd-dp-studio-drill .ssd-dp-pfactions a[href*="/studios/"]');const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {select:!!s,sortDisabled:s?.disabled===true,unreadDisabled:s?.querySelector('option[value=unread]')?.disabled===true,cards:cards.length,titleOrdered:titles.every((d,i)=>d===expected[i]),picImg:pimg?.getAttribute('src')||'',picText:pic?.textContent.trim()||'',picBg:pic?.style.getPropertyValue('--ssd-studio-bg')||'',picIsolation:pic?getComputedStyle(pic).isolation:'',beforePos:pb?.position||'',beforeBg:pb?.backgroundImage||'',beforeSize:pb?.backgroundSize||'',beforeFilter:pb?.filter||'',beforeZ:pb?.zIndex||'',imgFit:ps?.objectFit||'',imgPos:ps?.objectPosition||'',imgW:ps?.width||'',imgH:ps?.height||'',imgRadius:ps?.borderRadius||'',backRect:back?{x:back.getBoundingClientRect().left+back.getBoundingClientRect().width/2,y:back.getBoundingClientRect().top+back.getBoundingClientRect().height/2}:null,backBorderW:bs?.borderTopWidth||'',backBorderColor:bs?.borderTopColor||'',backColor:bs?.color||'',backTransition:bs?.transition||'',homeHref:home?.getAttribute('href')||''};})()`,
   );
+  if (studioDrillInit.backRect) {
+    await send("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: studioDrillInit.backRect.x,
+      y: studioDrillInit.backRect.y,
+    });
+    await sleep(260);
+  }
+  const studioBackHover = await ev(
+    `(()=>{const b=document.querySelector('.ssd-dp-studio-drill .ssd-dp-extbtn');const p=document.createElement('span');p.style.cssText='position:absolute;visibility:hidden;color:var(--ssd-accent-text);border-color:var(--ssd-accent-text)';document.body.appendChild(p);const accent=getComputedStyle(p).color;const accentBorder=getComputedStyle(p).borderTopColor;p.remove();const cs=b?getComputedStyle(b):null;return {color:cs?.color||'',borderColor:cs?.borderTopColor||'',accent,accentBorder,transition:cs?.transition||'',cursor:cs?.cursor||''};})()`,
+  );
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
+  await sleep(160);
   await ev(
     `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));if(!s)return false;s.value='date-asc';s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`,
   );
@@ -4197,6 +4212,58 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       studioDrill.newCards > 0 &&
       studioDrill.ordered,
     JSON.stringify({ studioDrillInit, studioDrill }),
+  );
+  assert(
+    "studio drill cover fits contain over darkened blurred same-image backdrop",
+    studioDrillInit.picBg.includes("url(") &&
+      studioDrillInit.picBg.includes("/studio/") &&
+      studioDrillInit.picIsolation === "isolate" &&
+      studioDrillInit.beforePos === "absolute" &&
+      studioDrillInit.beforeBg.includes("/studio/") &&
+      studioDrillInit.beforeSize === "cover" &&
+      studioDrillInit.beforeFilter.includes("blur(18px)") &&
+      studioDrillInit.beforeFilter.includes("brightness(0.46)") &&
+      studioDrillInit.beforeZ === "-1" &&
+      studioDrillInit.imgFit === "contain" &&
+      studioDrillInit.imgPos === "50% 50%" &&
+      studioDrillInit.imgW === "136px" &&
+      studioDrillInit.imgH === "136px" &&
+      studioDrillInit.imgRadius === "0px",
+    JSON.stringify({
+      picBg: studioDrillInit.picBg,
+      picIsolation: studioDrillInit.picIsolation,
+      beforePos: studioDrillInit.beforePos,
+      beforeBg: studioDrillInit.beforeBg,
+      beforeSize: studioDrillInit.beforeSize,
+      beforeFilter: studioDrillInit.beforeFilter,
+      beforeZ: studioDrillInit.beforeZ,
+      imgFit: studioDrillInit.imgFit,
+      imgPos: studioDrillInit.imgPos,
+      imgW: studioDrillInit.imgW,
+      imgH: studioDrillInit.imgH,
+      imgRadius: studioDrillInit.imgRadius,
+    }),
+  );
+  assert(
+    "drill back button mirrors original hover: bordered button transitioning color & border to theme accent",
+    studioDrillInit.backBorderW === "1px" &&
+      studioDrillInit.backBorderColor !== studioBackHover.accentBorder &&
+      studioDrillInit.backTransition.includes("color 0.15s") &&
+      studioDrillInit.backTransition.includes("border-color 0.15s") &&
+      studioBackHover.color === studioBackHover.accent &&
+      studioBackHover.borderColor === studioBackHover.accentBorder &&
+      studioBackHover.transition.includes("color 0.15s") &&
+      studioBackHover.transition.includes("border-color 0.15s") &&
+      studioBackHover.cursor === "pointer",
+    JSON.stringify({
+      base: {
+        borderW: studioDrillInit.backBorderW,
+        borderColor: studioDrillInit.backBorderColor,
+        color: studioDrillInit.backColor,
+        transition: studioDrillInit.backTransition,
+      },
+      hover: studioBackHover,
+    }),
   );
   await ev(`document.querySelector('.ssd-dp-studio-drill .ssd-dp-extbtn')?.click()`);
   await waitFor(

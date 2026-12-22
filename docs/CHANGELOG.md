@@ -1219,6 +1219,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 130 轮：工作室钻取封面模糊铺底 + 钻取返回按钮悬停（2026-12-22）
+
+- 工作室封面：`views.css` `.ssd-dp-studiopic` 增加 `position: relative; isolation: isolate` 与 `::before` 同图铺底（`inset:-14%`、`cover`、`blur(18px) saturate(1.2) brightness(0.46)`、`z-index:-1`）；新增 `.ssd-dp-studiopic .ssd-dp-pfavatar--studio` 100% 尺寸、`object-fit: contain`、无圆角背景，避免横版 logo 被裁切；`shell.ts` 渲染时写 `--ssd-studio-bg`，回退首字母时清除。
+- 返回按钮悬停：`views.css` `.ssd-dp-extbtn` 加 `border: 1px solid var(--ssd-ui3)` 与 `transition: color 0.15s, border-color 0.15s`，`:hover` 文字与边框同步变为 `--ssd-accent-text`，演员 / 工作室钻取共用。
+- 验证：`verify-backfill-ui.mjs` 新增工作室封面 contain + 模糊变量 / 滤镜断言与返回按钮 hover 样式断言；顺带修正两处依赖实时源数据的既有浮窗测试（浮窗底部间距按实际内容底边计算、演员浮窗优先选本地演员）。门禁与全量回归 PASS。未改版本号、未发版。
+
 ### 第 129 轮：发现页细节对齐（未读置灰、链接图标、弹窗留白、列表左对齐、工作室封面）（2026-12-22）
 
 - 未读排序置灰：`toolbar.css` 禁用 `option` 改 `color: GrayText; opacity: 1`，对齐全原生 `<option disabled>` 的明显灰态。

@@ -709,6 +709,7 @@
 }
 
 .ssd-dp-studiopic {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -716,11 +717,36 @@
   width: 136px;
   height: 136px;
   overflow: hidden;
+  isolation: isolate;
   font-size: 48px;
   font-weight: 700;
   color: var(--ssd-tx2);
   background: var(--ssd-panel2);
   border-radius: 12px;
+}
+
+/* 钻取头封面铺底：同一张图放大模糊铺满方框，主体图 contain 不裁切；
+   原版 brightness(0.62) 偏亮，这里压到 0.46 让横版 logo 更突出。 */
+.ssd-dp-studiopic::before {
+  content: "";
+  position: absolute;
+  inset: -14%;
+  z-index: -1;
+  background-image: var(--ssd-studio-bg, none);
+  background-position: center;
+  background-size: cover;
+  filter: blur(18px) saturate(1.2) brightness(0.46);
+}
+
+.ssd-dp-studiopic .ssd-dp-pfavatar--studio {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: none;
+  border-radius: 0;
+  object-fit: contain;
+  object-position: center;
 }
 
 .ssd-dp-pfavatar {
@@ -1007,13 +1033,17 @@
   font-family: inherit;
   color: var(--ssd-tx2);
   background: var(--ssd-panel2);
-  border: 0;
+  border: 1px solid var(--ssd-ui3);
   border-radius: 8px;
   cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
 }
 
 .ssd-dp-extbtn:hover {
-  color: var(--ssd-hi);
+  color: var(--ssd-accent-text);
+  border-color: var(--ssd-accent-text);
 }
 
 .ssd-dp-extbtn svg {
