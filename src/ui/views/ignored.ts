@@ -546,6 +546,7 @@ export function renderIgnoredView(ctx: ViewContext): HTMLElement {
         page: state.page,
         pages,
         count: false,
+        dock: true,
         onGo: (next) => ctx.onIgnoredPage(next),
       }),
     );

@@ -3025,9 +3025,15 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     20000,
   );
   await sleep(300);
+  const ovModeIdle = await ev(
+    `(()=>{const vt=document.querySelector('.ssd-dp-viewtoggle');const tb=document.querySelector('.ssd-dp-toolbar');return {hidden:vt?.hidden===true,disp:vt?getComputedStyle(vt).display:'',cards:document.querySelectorAll('.ssd-overview .ssd-scene-card').length||document.querySelectorAll('.ssd-scene-card').length,listRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row').length,tbCls:tb?.className||''};})()`,
+  );
   const ovActsExpr = `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selact')].filter(b=>!b.hidden&&getComputedStyle(b).display!=='none');const out={};for(const b of acts) out[b.textContent.trim()]={disabled:b.disabled};return out;})()`;
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(200);
+  const ovModeSel = await ev(
+    `(()=>{const vt=document.querySelector('.ssd-dp-viewtoggle');const tb=document.querySelector('.ssd-dp-toolbar');return {hidden:vt?.hidden===true,disp:vt?getComputedStyle(vt).display:'',tbCls:tb?.className||'',padRight:tb?getComputedStyle(tb).paddingRight:''};})()`,
+  );
   const ovDefault = await ev(ovActsExpr);
   await ev(
     `[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selicon')].find(b=>b.title.includes('全选'))?.click()`,
@@ -3069,6 +3075,20 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
     await sleep(180);
   }
+  assert(
+    "overview hides grid/list toggle in idle and selecting mode and stays on grid",
+    ovModeIdle &&
+      ovModeIdle.hidden === true &&
+      ovModeIdle.disp === "none" &&
+      ovModeIdle.cards > 0 &&
+      ovModeIdle.listRows === 0 &&
+      ovModeSel &&
+      ovModeSel.hidden === true &&
+      ovModeSel.disp === "none" &&
+      ovModeSel.tbCls.includes("is-no-mode") &&
+      ovModeSel.padRight === "10px",
+    JSON.stringify({ ovModeIdle, ovModeSel }),
+  );
   assert(
     "overview selection actions follow original type rules and select-all selects actors+scenes with only Ignore",
     Object.keys(ovDefault).length === 2 &&
@@ -3169,6 +3189,10 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
   await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 12000);
   await sleep(250);
+  await ev(`window.scrollTo(0, 0)`);
+  await sleep(80);
+  const pagerDockExpr = `(()=>{const view=document.querySelector('.ssd-view-list');const p=document.querySelector('.ssd-view-list > .ssd-pager.is-dock');const top=document.querySelector('.ssd-dp-headrow .ssd-pager');if(!view||!p||!top)return null;const r=e=>e.getBoundingClientRect();const pr=r(p),vr=r(view),tr=r(top);const bars=[...document.querySelectorAll('nav,.navbar')].filter(x=>getComputedStyle(x).position==='fixed'&&r(x).height>=20&&r(x).bottom>=innerHeight-2);const barH=Math.round(Math.max(0,...bars.map(x=>r(x).height)));const btn=p.querySelector('.ssd-pagebtn');return {pos:getComputedStyle(p).position,deltaBottom:getComputedStyle(p).bottom,offset:getComputedStyle(document.documentElement).getPropertyValue('--ssd-pager-offset').trim(),barH,bottomGap:Math.round(innerHeight-pr.bottom),centerDelta:Math.round(Math.abs((pr.left+pr.right)/2-innerWidth/2)),pe:getComputedStyle(p).pointerEvents,btnPe:btn?getComputedStyle(btn).pointerEvents:'',topPos:getComputedStyle(top).position,topDock:top.classList.contains('is-dock'),topRightGap:Math.round(vr.right-tr.right),scrollY};})()`;
+  const latestDockGrid = await ev(pagerDockExpr);
   await ev(
     `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
   );
@@ -3177,8 +3201,29 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     12000,
   );
   await sleep(250);
+  await ev(`window.scrollTo(0, 0)`);
+  await sleep(80);
+  const latestDockList = await ev(pagerDockExpr);
   const listCursorIdle = await ev(
     `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.ssd-dp-row');if(!tr)return null;const cs=(e)=>e?getComputedStyle(e).cursor:'';const cover=tr.querySelector('td.cover_image-data a');const title=tr.querySelector('td.title-data a');return {row:cs(tr),selectCell:cs(tr.querySelector('td.select-col')),textCell:cs(tr.querySelector('td.date-data')),coverLink:cs(cover),titleLink:title?cs(title):'none'};})()`,
+  );
+  assert(
+    "bottom pager docks centered at viewport bottom in desktop grid and list modes; top pager stays static right-aligned",
+    latestDockGrid &&
+      latestDockList &&
+      [latestDockGrid, latestDockList].every(
+        (d) =>
+          d.pos === "sticky" &&
+          d.pe === "none" &&
+          d.btnPe === "auto" &&
+          d.centerDelta <= 1 &&
+          Math.abs(d.bottomGap - d.barH) <= 2 &&
+          d.offset === `${d.barH}px` &&
+          d.topPos === "static" &&
+          !d.topDock &&
+          d.topRightGap <= 1,
+      ),
+    JSON.stringify({ latestDockGrid, latestDockList }),
   );
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(220);
@@ -3278,8 +3323,40 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     mobile: true,
   });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await sleep(260);
+  await ev(`window.scrollTo(0, 0)`);
+  await sleep(80);
+  const mobileDockGrid = await ev(pagerDockExpr);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row').length > 0`),
+    12000,
+  );
+  await sleep(240);
+  await ev(`window.scrollTo(0, 0)`);
+  await sleep(80);
+  const mobileDockList = await ev(pagerDockExpr);
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 12000);
   await sleep(220);
   await ev(`window.scrollTo(0, 0)`);
+  assert(
+    "mobile bottom pager docks centered above fixed bottom nav in grid and list modes",
+    mobileDockGrid &&
+      mobileDockList &&
+      [mobileDockGrid, mobileDockList].every(
+        (d) =>
+          d.pos === "sticky" &&
+          d.centerDelta <= 1 &&
+          Math.abs(d.bottomGap - d.barH) <= 2 &&
+          d.offset === `${d.barH}px`,
+      ),
+    JSON.stringify({ mobileDockGrid, mobileDockList }),
+  );
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(260);
   await ev(`window.scrollTo(0, 520)`);

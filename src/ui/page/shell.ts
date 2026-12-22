@@ -150,6 +150,7 @@ import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
 import { readWhisparrProfile } from "../settings/push-profile";
 import { renderSettingsView } from "../settings/sections";
+import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
 import { mountToolbar } from "../toolbar/toolbar";
 import type {
@@ -410,27 +411,9 @@ function prefsNow(): {
 export function mountShell(host: HTMLElement, options: ShellOptions = {}): ShellHandle {
   clear(host);
   setDiscoverActive(true);
-  // 多选工具条吸顶：与原版 syncStickyEnv 一致 —— 只认顶部固定的 Stash 顶栏
-  // `nav.top-nav`（移动端底部导航也是 fixed，按 rect.top <= 8 排除，不能把它的高度当吸顶偏移）
-  const syncStickTop = (): void => {
-    const nav = document.querySelector<HTMLElement>("nav.top-nav");
-    if (nav === null) {
-      document.documentElement.style.setProperty("--ssd-stick-top", "0px");
-      return;
-    }
-    const rect = nav.getBoundingClientRect();
-    if (rect.height <= 0) {
-      document.documentElement.style.setProperty("--ssd-stick-top", "0px");
-      return;
-    }
-    const pinnedTop = getComputedStyle(nav).position !== "static" && rect.top <= 8;
-    document.documentElement.style.setProperty(
-      "--ssd-stick-top",
-      `${pinnedTop ? Math.round(rect.height) : 0}px`,
-    );
-  };
-  syncStickTop();
-  window.addEventListener("resize", syncStickTop);
+  // 吸顶 / 吸底分页避让：统一走 sticky-env（只认顶部固定的 Stash 顶栏；移动端底部导航写 --ssd-pager-offset）
+  syncStickyEnv();
+  window.addEventListener("resize", syncStickyEnv);
   // 总览：窗口宽度变化时按新列数重排卡片行数（原版 bindResize 同口径，仅宽度变化触发；
   // 高度变化如移动端地址栏收起不重绘，避免滚动位置被重置）。
   let lastWinWidth = window.innerWidth;
@@ -3521,6 +3504,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       showPerPage: !isBf,
       showSelect: !isBf || backfillCanSelect(),
       showSource: !isBf,
+      showMode: state.view !== "overview",
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
       bfIndexer: bfFilters?.indexer ?? "",
@@ -4282,7 +4266,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           : cardGrid(pageItems, ctx),
     );
     if (pages > 1) {
-      wrap.appendChild(buildPager({ page, pages, count: false, onGo: (next) => ctx.onPage(next) }));
+      wrap.appendChild(
+        buildPager({ page, pages, count: false, dock: true, onGo: (next) => ctx.onPage(next) }),
+      );
     }
     return wrap;
   }
@@ -4371,7 +4357,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           : cardGrid(pageItems, ctx),
     );
     if (pages > 1) {
-      wrap.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+      wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
     }
     return wrap;
   }
@@ -5209,7 +5195,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearTimeout(overviewResizeTimer);
       stopBackfillCapsulePoll();
       window.removeEventListener("resize", onOverviewResize);
-      window.removeEventListener("resize", syncStickTop);
+      window.removeEventListener("resize", syncStickyEnv);
       window.removeEventListener("resize", onCapsuleResize);
       window.removeEventListener("ssd:locale-changed", syncLabels);
       window.removeEventListener("ssd:backfill-changed", onBackfillChanged);

@@ -33,6 +33,7 @@ import { openDialog } from "../dialogs/base";
 import { mountFindSection } from "../dialogs/find-dialog";
 import { openSceneDialog, type SceneDialogActions } from "../dialogs/scene-dialog";
 import { ICONS } from "../icons";
+import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
 import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
@@ -579,7 +580,11 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const cols = cardColumns(grid.clientWidth, zoom, window.innerWidth);
     grid.style.setProperty("--ssd-panel-cols", String(cols));
   }
-  const onResize = (): void => layoutGrid();
+  const onResize = (): void => {
+    layoutGrid();
+    syncStickyEnv();
+  };
+  syncStickyEnv();
   window.addEventListener("resize", onResize);
   const onTabKey = (event: KeyboardEvent): void => {
     if (event.key !== "Escape" || !tabSelOn) return;
@@ -1002,7 +1007,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
   /** 底部翻页：上一页 / 页号窗口 / 下一页（原版 .pagination 同结构） */
   function panelPager(pages: number): HTMLElement {
-    const wrap = el("div", "ssd-pager ssd-panel-pager");
+    const wrap = el("div", "ssd-pager ssd-panel-pager is-dock");
     const prev = el("button", "ssd-pagebtn", "‹");
     prev.type = "button";
     prev.title = tc("上一页", "Previous");

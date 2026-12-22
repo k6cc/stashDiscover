@@ -460,9 +460,9 @@ export function pagedScenes(
         })
       : cardGrid(pageItems, ctx, gridOptions),
   );
-  // 原版网格下方还有一条不带计数的分页
+  // 原版网格下方还有一条不带计数的分页；底部翻页吸底居中
   if (pages > 1) {
-    wrap.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+    wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
   }
   return wrap;
 }

@@ -484,10 +484,9 @@
   margin-top: 14px;
 }
 
-/* 分页条：原版 { plain: true } 只留按钮、靠右收尾（不重复计数） */
+/* 分页条：底部 `.ssd-pager.is-dock` 自己悬停居中，这里只做全宽容器 */
 .ssd-ignored-pager {
-  display: flex;
-  justify-content: flex-end;
+  display: block;
 }
 
 /* 窄屏：原版 .ssd-dp-tabs 铺满一行，场景/演员两段等分占满（不留在内容宽的小胶囊） */

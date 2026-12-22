@@ -11,6 +11,26 @@
   margin: 12px 0;
 }
 
+/* 底部分页：悬停页面底部居中（复刻 V2 吸底条思路；移动端避让底部导航）。
+   外层透明放行点击，只按钮接事件，避免整条遮挡卡片。 */
+.ssd-pager.is-dock {
+  position: sticky;
+  bottom: var(--ssd-pager-offset, 0px);
+  z-index: 45;
+  justify-content: center;
+  margin: 12px 0 0;
+  padding: 8px 8px 12px;
+  pointer-events: none;
+}
+
+.ssd-pager.is-dock > * {
+  pointer-events: auto;
+}
+
+.ssd-pager.is-dock > .ssd-pg-sep {
+  pointer-events: none;
+}
+
 .ssd-pagebtn {
   display: inline-flex;
   align-items: center;

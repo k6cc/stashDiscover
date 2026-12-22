@@ -424,7 +424,7 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
     );
   }
   if (paged && pages > 1) {
-    wrap.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+    wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
   }
   return wrap;
 }

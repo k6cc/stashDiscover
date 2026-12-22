@@ -1121,6 +1121,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - `list.css` 删除 `tbody tr` 全局 `cursor:pointer`，仅保留 `tr.is-selecting` 多选态行手型；非多选态空白处恢复默认箭头，文字处沿用浏览器文本光标，封面与标题链接仍为手型。
 - `verify-backfill-ui.mjs` 补充断言（非多选行 / 选择列 / 文本单元格非 `pointer`、封面与标题链接 `pointer`、多选态行 `pointer`），全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 12：总览固定网格与底部分页吸底居中（2026-12-22）
+
+- `toolbar.ts` 新增 `showMode` 能力开关，总览传 `false`：常态与多选态都隐藏「网格 / 列表」切换；`toolbar.css` 在 `.is-no-mode` 下隐藏多选工具栏组并取消 90px 右侧预留，`syncSelectFit` 不再为视图切换计算宽度。
+- `pager.ts` 新增 `dock` 选项 → `.ssd-pager.is-dock`；`shared.ts` 场景列表、`performers.ts`、`shell.ts` 演员 / 工作室钻取、`ignored.ts` 与 `panel/view.ts` 详情「发现」tab 的底部分页全部开启；顶部标题行分页保持普通右对齐。
+- `pager.css` 复刻吸底条：`position:sticky; bottom:var(--ssd-pager-offset,0px); justify-content:center`，外层 `pointer-events:none`、按钮恢复可点；移动端底部导航高度由新抽出的 `src/ui/sticky-env.ts` 统一写入 `--ssd-pager-offset`（发现页壳与详情「发现」tab 共用；`--ssd-stick-top` 同步迁移）。
+- 实测：桌面 / 390 移动端的网格与列表底部分页均居中贴底（移动端位于 49px 底部导航上方），顶部 pager 不动；演员详情「发现」tab 在内容进入视口后同样吸底。`verify-backfill-ui.mjs` 补充对应断言（总览视图切换隐藏 + 桌面/移动网格列表 pager 几何）全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

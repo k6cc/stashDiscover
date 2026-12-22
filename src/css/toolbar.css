@@ -408,6 +408,15 @@
   gap: 6px;
 }
 
+/* 总览固定网格：没有视图切换，多选态也不保留右侧 90px 预留 / 空控件组 */
+.ssd-dp-toolbar.is-selecting.is-no-mode {
+  padding-right: 10px;
+}
+
+.ssd-dp-toolbar.is-selecting.is-no-mode .ssd-dp-tools {
+  display: none;
+}
+
 .ssd-dp-selcount {
   display: inline-flex;
   align-items: baseline;

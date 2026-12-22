@@ -51,6 +51,8 @@ export interface ToolbarState {
   showPerPage?: boolean;
   showSelect?: boolean;
   showSource?: boolean;
+  /** 能力开关：总览固定网格，隐藏「网格 / 列表」切换（多选态也不显示） */
+  showMode?: boolean;
   /** 搜索框占位文案（补档页可覆盖） */
   searchPlaceholder?: string;
   /** 补档订阅页「索引器 / 分辨率」视图筛选（空数组 = 不显示） */
@@ -341,13 +343,16 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       if (Number.isNaN(gap)) gap = 0;
       const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
       const selWidth = selbarNaturalWidth();
+      const showMode = state?.showMode !== false;
       // 基础左右 padding 20；带视图时额外为右侧绝对定位的视图切换预留 80（90 vs 10）。
       // 带视图按搜索框原宽 240 算：否则 search 与 selbar 同时 flex-shrink，多选条会先内部换行。
       const withoutView = 20 + 120 + gap + tagWidth + selWidth;
       const withView = 20 + 80 + 240 + gap + tagWidth + selWidth;
-      if (withView > client + 0.5) {
+      if (showMode && withView > client + 0.5) {
         tight = true;
         if (withoutView > client + 0.5) wrap = true;
+      } else if (!showMode && withoutView > client + 0.5) {
+        wrap = true;
       }
     }
     bar.classList.toggle("is-select-tight", tight);
@@ -510,6 +515,9 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       sort.hidden = next.showSort === false;
       perPage.hidden = next.showPerPage === false;
       selectButton.hidden = next.showSelect === false;
+      const showMode = next.showMode !== false;
+      viewToggle.hidden = !showMode;
+      bar.classList.toggle("is-no-mode", !showMode);
       sort.value = next.sort || DEFAULT_SORT;
       perPage.value = String(next.perPage || DEFAULT_PER_PAGE);
       const mode: ViewMode = next.mode || DEFAULT_MODE;
