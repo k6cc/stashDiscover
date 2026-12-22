@@ -22,6 +22,9 @@ describe("关注角标状态", () => {
         host: "stashdb.org",
         endpoint: "https://stashdb.org/graphql",
         updatedAt: 99,
+        lastMs: "1234.6",
+        lastOk: true,
+        lastPollAt: 1700000000000,
         ok: true,
       }),
     ).toEqual({
@@ -32,6 +35,9 @@ describe("关注角标状态", () => {
       host: "stashdb.org",
       endpoint: "https://stashdb.org/graphql",
       updatedAt: 99,
+      lastMs: 1235,
+      lastOk: true,
+      lastPollAt: 1700000000000,
     });
     expect(normalizeBackendBadge(null)).toEqual({
       unread: 0,
@@ -41,6 +47,9 @@ describe("关注角标状态", () => {
       host: "",
       endpoint: "",
       updatedAt: 0,
+      lastMs: 0,
+      lastOk: false,
+      lastPollAt: 0,
     });
   });
 

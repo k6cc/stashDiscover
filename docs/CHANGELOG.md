@@ -1172,6 +1172,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 前端 `follow-poll.ts` 移除浏览器本地镜像拉取与 6h 节流，改为 `follow_badge_get` + 应用后端快照；入口任意页面（含发现页）打开都同步一次；`mirror-data.ts` / `doRefresh` 透传并应用 `sync_fetch` 返回的 `badge`；删除 `setDiscoverActive` 与 `pollDue/nextPollState`。
 - 测试：新增 `tests/python/test_follow_badge.py` 14 项（未读口径、共享快照、meta 变化即时重算、切源清计时、`sync_fetch` 重置计时并返回 badge、手动刷新顺延 nextAt、worker 6h due 判定、无关注写 0、单实例锁、按需拉起、worker once）；`tests/unit/core/poll.test.mjs` 改为状态/后端快照归一化测试。
 
+### 第 119 轮补丁 19：设置页网络状态「关注轮询」显示真实轮询耗时（2026-12-22）
+
+- 后端 `follow-badge.json` 增加 `lastMs / lastOk / lastPollAt`；worker 的 `_follow_poll_now` 对无关注、无源失败、拉源站失败 / 成功均计时并写入共享角标，`follow_badge_get` 透传给前端；`_follow_recompute` 保留已有计时字段。
+- 前端 `BackendBadge` 归一化新增三字段；`applyBackendBadge` 调用 `recordNetworkSide("followPoll", lastMs, lastOk, lastPollAt)`，`at` 使用后端轮询时间而非本机读取时间。
+- 设置页「网络状态」关注轮询侧项：无真实记录显示 `—` 且不标失败；有记录显示耗时，悬停 `title` 提示「上次轮询：N 分钟/小时前 · 成功/失败」或「尚未轮询」。
+- 测试：Python 补 2 项（成功/失败计时与共享返回，总 120）；前端 `poll` 归一化与 `network-stats` 侧项时间戳断言（总 384）；更新 `docs/BEHAVIOR.md`。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

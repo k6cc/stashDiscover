@@ -1749,6 +1749,9 @@ def follow_empty_badge():
         "source": "",
         "signature": "",
         "updatedAt": 0,
+        "lastMs": 0,
+        "lastOk": False,
+        "lastPollAt": 0,
     }
 
 
@@ -1756,12 +1759,13 @@ def follow_normalize_badge(raw):
     out = follow_empty_badge()
     if not isinstance(raw, dict):
         return out
-    for key in ("unread", "lastAt", "nextAt", "genAt", "updatedAt"):
+    for key in ("unread", "lastAt", "nextAt", "genAt", "updatedAt", "lastMs", "lastPollAt"):
         try:
             value = int(raw.get(key) or 0)
         except (TypeError, ValueError):
             value = 0
         out[key] = max(0, value)
+    out["lastOk"] = bool(raw.get("lastOk"))
     for key in ("host", "endpoint", "source", "signature"):
         value = raw.get(key)
         out[key] = value if isinstance(value, str) else ""
@@ -1786,6 +1790,9 @@ def _follow_public_badge(state):
         "host": out["host"],
         "endpoint": out["endpoint"],
         "updatedAt": out["updatedAt"],
+        "lastMs": out["lastMs"],
+        "lastOk": out["lastOk"],
+        "lastPollAt": out["lastPollAt"],
     }
 
 
@@ -1798,6 +1805,16 @@ def _follow_badge_save(state, root=None):
         _canonical(out),
     )
     return out
+
+
+@_serialized(_FOLLOW_LOCK, "follow")
+def _follow_record_poll_timing(ms, ok, root=None, at=None):
+    """把 worker 最近一轮真实轮询耗时写进共享角标，供设置页网络状态读取。"""
+    state = follow_badge_load(root)
+    state["lastMs"] = max(0, int(round(ms)))
+    state["lastOk"] = bool(ok)
+    state["lastPollAt"] = int(_follow_now_ms() if at is None else at)
+    return _follow_badge_save(state, root)
 
 
 def _follow_owned_load(root=None):
@@ -2040,6 +2057,9 @@ def _follow_recompute(box, docs, root=None, owned_keys=None, reset_timer=False,
         "source": source,
         "signature": _follow_signature(box, docs, root),
         "updatedAt": now,
+        "lastMs": int(prev.get("lastMs") or 0),
+        "lastOk": bool(prev.get("lastOk")),
+        "lastPollAt": int(prev.get("lastPollAt") or 0),
     }
     return _follow_badge_save(state, root)
 
@@ -2224,12 +2244,19 @@ def _follow_worker_log(message, root=None):
 def _follow_poll_now(gql, root=None, now_ms=None):
     """worker 到点的一轮：必要时向源站补一轮 sync_fetch（内部会写角标并重置计时）。"""
     now = _follow_now_ms() if now_ms is None else int(now_ms)
+    started = time.perf_counter()
+
+    def elapsed_ms():
+        return max(1, int(round((time.perf_counter() - started) * 1000)))
+
     docs = _follow_docs(root)
     prefs = _follow_prefs(docs)
     boxes = _follow_query_boxes(gql)
     box = _follow_pick_box(boxes, prefs["source"])
     if box is None:
-        return {"ok": False, "polled": False, "error": "no-source"}
+        saved = _follow_record_poll_timing(elapsed_ms(), False, root, at=now)
+        return {"ok": False, "polled": False, "error": "no-source",
+                "badge": _follow_public_badge(saved)}
     follow_data = docs["follow"].get("data")
     follow_rows = follow_data.get("performers") if isinstance(follow_data, dict) else {}
     if not isinstance(follow_rows, dict) or not follow_rows:
@@ -2239,6 +2266,8 @@ def _follow_poll_now(gql, root=None, now_ms=None):
             box, docs, root, owned_keys=owned, reset_timer=True,
             source="poll", now_ms=now,
         )
+        state = _follow_record_poll_timing(elapsed_ms(), True, root, at=now)
+        state["lastAt"] = state.get("lastAt") or now
         return {"ok": True, "polled": True, "badge": _follow_public_badge(state)}
     host = box["host"]
     cat = _load_catalog(_scope_dir(host, "perf", root))
@@ -2250,21 +2279,28 @@ def _follow_poll_now(gql, root=None, now_ms=None):
         or (wanted > 0 and cached_days > 0 and wanted > cached_days)
         or (wanted > 0 and cached_days == 0)
     )
-    out = do_sync_fetch(
-        {
-            "syncMode": "full" if need_full else "incr",
-            "windowDays": wanted or SYNC_WINDOW_DEFAULT,
-            "scope": "perf",
-            "host": host,
-        },
-        gql=gql,
-        root=root,
-    )
+    try:
+        out = do_sync_fetch(
+            {
+                "syncMode": "full" if need_full else "incr",
+                "windowDays": wanted or SYNC_WINDOW_DEFAULT,
+                "scope": "perf",
+                "host": host,
+            },
+            gql=gql,
+            root=root,
+        )
+    except Exception:
+        _follow_record_poll_timing(elapsed_ms(), False, root, at=now)
+        raise
     rows = out.get("sources") or []
     ok = any(isinstance(r, dict) and r.get("ok") for r in rows)
     if not ok:
-        return {"ok": False, "polled": False, "error": "source-fetch-failed", "result": out}
-    return {"ok": True, "polled": True, "badge": out.get("badge")}
+        saved = _follow_record_poll_timing(elapsed_ms(), False, root, at=now)
+        return {"ok": False, "polled": False, "error": "source-fetch-failed",
+                "result": out, "badge": _follow_public_badge(saved)}
+    saved = _follow_record_poll_timing(elapsed_ms(), True, root, at=now)
+    return {"ok": True, "polled": True, "badge": _follow_public_badge(saved)}
 
 
 def follow_worker_step(gql, root=None, now_ms=None):

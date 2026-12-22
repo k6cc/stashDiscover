@@ -313,10 +313,15 @@ export function recordNetworkModule(key: DatasetKey, ms: number, ok: boolean): v
 const activeRounds = new Set<NetworkRoundToken>();
 
 /** 记录「服务端」/「关注轮询」最近一次耗时（不参与模块占比分母） */
-export function recordNetworkSide(key: NetworkSideKey, ms: number, ok: boolean): void {
+export function recordNetworkSide(
+  key: NetworkSideKey,
+  ms: number,
+  ok: boolean,
+  at: number = Date.now(),
+): void {
   const stats = readNetworkStats();
   const side = { ...(stats.side ?? {}) };
-  side[key] = { ms: cleanMs(ms), ok, at: Date.now() };
+  side[key] = { ms: cleanMs(ms), ok, at: cleanMs(at) };
   persistStats({ ...stats, side });
 }
 

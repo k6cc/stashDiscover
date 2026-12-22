@@ -85,6 +85,16 @@ function fmtClock(at: number): string {
   return `${hh}:${mm}`;
 }
 
+function fmtAgo(at: number, now: number = Date.now()): string {
+  if (!Number.isFinite(at) || at <= 0) return "—";
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  if (minutes < 1) return tc("刚刚", "just now");
+  if (minutes < 60) return tc(`${minutes} 分钟前`, `${minutes} min ago`);
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return tc(`${hours} 小时前`, `${hours} h ago`);
+  return tc(`${Math.floor(hours / 24)} 天前`, `${Math.floor(hours / 24)} d ago`);
+}
+
 function niceMax(value: number): number {
   if (!Number.isFinite(value) || value <= 0) return 10;
   const exp = 10 ** Math.floor(Math.log10(value));
@@ -163,16 +173,26 @@ function renderBar(
       if (timing === undefined) continue;
       const meta = SIDE_META[key];
       const label = tc(meta.zh, meta.en);
-      const row = el("div", "ssd-net-legend-item is-side" + (timing.ok ? "" : " is-bad"));
+      const recorded = timing.at > 0;
+      const failed = recorded && !timing.ok;
+      const row = el("div", "ssd-net-legend-item is-side" + (failed ? " is-bad" : ""));
       row.dataset.key = key;
       const icon = el("span", "ssd-net-sideico");
       icon.innerHTML = SIDE_ICON[key];
       const name = el("span", "ssd-net-legend-name");
       name.textContent = label;
       const value = el("span", "ssd-net-legend-val");
-      value.textContent = fmtMs(timing.ms);
+      value.textContent = key === "followPoll" && !recorded ? "—" : fmtMs(timing.ms);
+      if (key === "followPoll") {
+        row.title = recorded
+          ? tc(
+              `上次轮询：${fmtAgo(timing.at)} · ${timing.ok ? "成功" : "失败"}`,
+              `Last poll: ${fmtAgo(timing.at)} · ${timing.ok ? "OK" : "failed"}`,
+            )
+          : tc("尚未轮询", "Not polled yet");
+      }
       row.append(icon, name, value);
-      if (!timing.ok) {
+      if (failed) {
         const fail = el("span", "ssd-net-fail", tc("失败", "failed"));
         row.appendChild(fail);
       }

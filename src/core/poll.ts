@@ -24,6 +24,9 @@ export interface BackendBadge {
   host: string;
   endpoint: string;
   updatedAt: number;
+  lastMs: number;
+  lastOk: boolean;
+  lastPollAt: number;
 }
 
 export const EMPTY_POLL: PollState = { lastAt: 0, genAt: 0, host: "" };
@@ -49,6 +52,7 @@ export function normalizeBackendBadge(raw: unknown): BackendBadge {
     const value = Number(row[key] ?? 0);
     return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
   };
+  const lastMs = Number(row.lastMs ?? 0);
   return {
     unread: num("unread"),
     lastAt: num("lastAt"),
@@ -57,5 +61,8 @@ export function normalizeBackendBadge(raw: unknown): BackendBadge {
     host: typeof row.host === "string" ? row.host : "",
     endpoint: typeof row.endpoint === "string" ? row.endpoint : "",
     updatedAt: num("updatedAt"),
+    lastMs: Number.isFinite(lastMs) && lastMs > 0 ? Math.round(lastMs) : 0,
+    lastOk: row.lastOk === true,
+    lastPollAt: num("lastPollAt"),
   };
 }

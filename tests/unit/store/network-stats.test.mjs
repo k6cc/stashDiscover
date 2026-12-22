@@ -188,9 +188,9 @@ describe("刷新轮次采样", () => {
 
   it("关注轮询耗时单独记录，可归一化读回", () => {
     withMemoryStorage(() => {
-      recordNetworkSide("followPoll", 321.6, true);
+      recordNetworkSide("followPoll", 321.6, true, 1700000000000);
       const stats = readNetworkStats();
-      expect(stats.side.followPoll).toMatchObject({ ms: 322, ok: true });
+      expect(stats.side.followPoll).toEqual({ ms: 322, ok: true, at: 1700000000000 });
       const normalized = normalizeNetworkStats({
         side: { followPoll: { ms: 99, ok: false, at: 5 }, nope: { ms: 1 } },
       });

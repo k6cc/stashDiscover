@@ -6,6 +6,7 @@
 import { runPluginOp } from "../api/plugin-op";
 import { warn } from "../core/log";
 import { normalizeBackendBadge, normalizePollState } from "../core/poll";
+import { recordNetworkSide } from "../store/network-stats";
 import { writePollState } from "../store/poll";
 import { publishUnread, readCachedUnread } from "./nav-badge";
 
@@ -19,6 +20,9 @@ interface BadgeResponse {
   host?: unknown;
   endpoint?: unknown;
   updatedAt?: unknown;
+  lastMs?: unknown;
+  lastOk?: unknown;
+  lastPollAt?: unknown;
 }
 
 let running: Promise<number> | null = null;
@@ -30,6 +34,7 @@ export function applyBackendBadge(raw: unknown): number {
   writePollState(
     normalizePollState({ lastAt: badge.lastAt, genAt: badge.genAt, host: badge.host }),
   );
+  recordNetworkSide("followPoll", badge.lastMs, badge.lastOk, badge.lastPollAt);
   publishUnread(badge.unread);
   return badge.unread;
 }

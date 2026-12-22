@@ -262,6 +262,57 @@ class FollowWorkerTests(FollowBadgeBase):
         self.assertEqual(saved["unread"], 0)
         self.assertEqual(saved["lastAt"], now)
         self.assertEqual(saved["nextAt"], now + SD.FOLLOW_POLL_MS)
+        self.assertEqual(saved["lastPollAt"], now)
+        self.assertTrue(saved["lastOk"])
+        self.assertGreaterEqual(saved["lastMs"], 1)
+        shared = SD.do_follow_badge_get({}, gql=g, now_ms=now + 100)
+        self.assertEqual(shared["lastPollAt"], now)
+        self.assertTrue(shared["lastOk"])
+        self.assertGreaterEqual(shared["lastMs"], 1)
+
+    def test_worker_poll_source_success_records_elapsed(self):
+        self.seed()
+        g = self.gql()
+        now = 1_800_000_000_000
+        SD._follow_recompute(
+            {"host": HOST, "endpoint": EP}, SD._follow_docs(), owned_keys=[],
+            reset_timer=True, source="refresh", now_ms=now - SD.FOLLOW_POLL_MS,
+        )
+        fake_sync = {"sources": [{"host": HOST, "scope": "perf", "ok": True}]}
+        with (
+            mock.patch.object(SD, "do_sync_fetch", return_value=fake_sync),
+            mock.patch.object(SD.time, "perf_counter", side_effect=[10.0, 10.236]),
+        ):
+            out = SD._follow_poll_now(g, now_ms=now)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["polled"])
+        self.assertTrue(out["badge"]["lastOk"])
+        self.assertEqual(out["badge"]["lastPollAt"], now)
+        self.assertEqual(out["badge"]["lastMs"], 236)
+        saved = SD.follow_badge_load()
+        self.assertEqual(saved["lastMs"], 236)
+        self.assertEqual(saved["lastPollAt"], now)
+        self.assertTrue(saved["lastOk"])
+
+    def test_worker_poll_source_failure_records_failed_elapsed(self):
+        self.seed()
+        g = self.gql()
+        now = 1_800_000_000_000
+        fake_sync = {"sources": [{"host": HOST, "scope": "perf", "ok": False}]}
+        with (
+            mock.patch.object(SD, "do_sync_fetch", return_value=fake_sync),
+            mock.patch.object(SD.time, "perf_counter", side_effect=[20.0, 20.512]),
+        ):
+            out = SD._follow_poll_now(g, now_ms=now)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "source-fetch-failed")
+        self.assertFalse(out["badge"]["lastOk"])
+        self.assertEqual(out["badge"]["lastPollAt"], now)
+        self.assertEqual(out["badge"]["lastMs"], 512)
+        shared = SD.do_follow_badge_get({}, gql=g, now_ms=now + 100)
+        self.assertFalse(shared["lastOk"])
+        self.assertEqual(shared["lastPollAt"], now)
+        self.assertEqual(shared["lastMs"], 512)
 
     def test_worker_single_instance_lock_and_script_present(self):
         script = Path(SD.__file__).parent / "follow_worker.py"

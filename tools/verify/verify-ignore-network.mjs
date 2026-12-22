@@ -587,6 +587,8 @@ try {
             {
               viewBox: svg?.getAttribute('viewBox') || '',
               d: svg?.querySelector('path')?.getAttribute('d') || '',
+              value: node.querySelector('.ssd-net-legend-val')?.textContent || '',
+              title: node.getAttribute('title') || '',
             },
           ];
         }),
@@ -638,6 +640,13 @@ try {
     net?.sideIcons?.followPoll?.viewBox === "0 0 24 24" &&
       net.sideIcons.followPoll.d.startsWith("M12 20s-7-4.5-9-9c-1.5-3.5"),
     JSON.stringify(net?.sideIcons),
+  );
+  assert(
+    "关注轮询侧项带上次轮询悬停提示且未轮询时显示占位/耗时",
+    /^(上次轮询：.+ · (成功|失败)|尚未轮询|Last poll: .+ · (OK|failed)|Not polled yet)$/.test(
+      net?.sideIcons?.followPoll?.title || "",
+    ) && (net?.sideIcons?.followPoll?.value || "").length > 0,
+    JSON.stringify(net?.sideIcons?.followPoll),
   );
   assert("网络状态 hint 不再写近 7 次口径", net?.hint?.includes("失败率=失败请求占比"), net?.hint);
   assert(
