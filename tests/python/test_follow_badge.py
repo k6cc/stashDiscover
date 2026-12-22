@@ -1,0 +1,296 @@
+# -*- coding: utf-8 -*-
+"""关注轮询后端化：共享角标计算、计时重置、跨设备一致性与 worker due 判定。"""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import load_backend, manifest_version  # noqa: E402
+
+SD = load_backend(manifest_version())
+SD.set_today("2026-12-13")
+
+HOST = "stashdb.org"
+EP = "https://stashdb.org/graphql"
+EP2 = "https://femdb.example/graphql"
+
+
+def scene(sid, date, performers=("p1",)):
+    return {
+        "id": sid,
+        "title": "T-" + sid,
+        "release_date": date,
+        "performers": [
+            {"performer": {"id": pid, "name": "Perf " + pid, "gender": "FEMALE"}}
+            for pid in performers
+        ],
+    }
+
+
+def box_row(ep=EP, name="stashdb"):
+    return {"name": name, "endpoint": ep, "api_key": "k"}
+
+
+class FollowBadgeBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        SD.set_data_root(self.tmp.name)
+        SD.set_today("2026-12-13")
+
+    def tearDown(self):
+        SD.set_data_root(None)
+
+    def meta(self, name, data, rev=1):
+        SD.meta_save(name, rev, data)
+
+    def seed(self, scenes=None, follow=("p1", "p2"), prefs=None):
+        scenes = scenes if scenes is not None else [
+            scene("s1", "2026-12-10", ("p1",)),
+            scene("s2", "2026-12-09", ("p1", "p2")),
+            scene("s-read", "2026-12-08", ("p1",)),
+            scene("s-ign", "2026-12-07", ("p1",)),
+            scene("s-owned", "2026-12-11", ("p1",)),
+            scene("s-old", "2026-10-01", ("p1",)),
+            scene("s-prev", "2026-12-20", ("p1",)),
+            scene("s-prev2", "2026-12-15", ("p1", "p2")),
+        ]
+        SD.ingest(HOST, scenes, mode="full", window=30, scope="perf")
+        follows = {}
+        for pid in follow:
+            follows[pid] = {"stashId": pid, "endpoint": EP, "name": "Perf " + pid}
+        self.meta("follow", {"performers": follows})
+        self.meta("read", {"marks": {
+            (EP + ":s-read").lower(): 1000,
+        }})
+        self.meta("ignore", {
+            "performers": {},
+            "scenes": {(EP + ":s-ign").lower(): {"at": 1000}},
+        })
+        self.meta("prefs", {
+            "prefs": {"source": prefs or EP, "recentDays": 30,
+                      "notifyPreviewScenes": False},
+            "import": {"scene": {}, "performer": {}},
+            "notify": True,
+        })
+
+    def gql(self, boxes=None, owned=()):
+        boxes = [box_row()] if boxes is None else boxes
+        owned_rows = [
+            {"stash_ids": [{"endpoint": EP, "stash_id": sid}]} for sid in owned
+        ]
+
+        def run(query):
+            if "stashBoxes" in query:
+                return {"configuration": {"general": {"stashBoxes": boxes}}}
+            if "findScenes" in query:
+                return {"findScenes": {"scenes": owned_rows}}
+            if "findPerformers" in query:
+                return {"findPerformers": {"performers": [
+                    {"id": "1", "stash_ids": [{"endpoint": EP, "stash_id": "pb1"}]}
+                ]}}
+            if "findStudios" in query:
+                return {"findStudios": {"studios": []}}
+            return {}
+
+        return run
+
+
+class FollowBadgeComputeTests(FollowBadgeBase):
+    def test_unread_matches_frontend_rules(self):
+        self.seed()
+        docs = SD._follow_docs()
+        box = {"host": HOST, "endpoint": EP}
+        owned = [(EP + ":s-owned").lower()]
+        unread, gen_at = SD._follow_compute_unread(box, docs, owned_keys=owned)
+        # p1: s1,s2,s-prev2(预告不计) = 2；p2: s2 = 1；已读/忽略/已入库/超窗/预告全部排除
+        self.assertEqual(unread, 3)
+        self.assertGreater(gen_at, 0)
+
+    def test_preview_counted_adds_preview_scenes(self):
+        self.seed()
+        self.meta("prefs", {
+            "prefs": {"source": EP, "recentDays": 30, "notifyPreviewScenes": True},
+            "import": {"scene": {}, "performer": {}},
+            "notify": True,
+        })
+        docs = SD._follow_docs()
+        box = {"host": HOST, "endpoint": EP}
+        unread, _ = SD._follow_compute_unread(box, docs, owned_keys=[])
+        # p1: s1,s2,s-owned,s-prev,s-prev2=5；p2: s2,s-prev2=2 → 7
+        self.assertEqual(unread, 7)
+
+    def test_ignored_performer_group_excluded(self):
+        self.seed()
+        self.meta("ignore", {
+            "performers": {(EP + ":p2").lower(): {"at": 1000}},
+            "scenes": {(EP + ":s-ign").lower(): {"at": 1000}},
+        })
+        docs = SD._follow_docs()
+        unread, _ = SD._follow_compute_unread(
+            {"host": HOST, "endpoint": EP}, docs, owned_keys=[]
+        )
+        # p1: s1,s2,s-owned = 3；p2 被忽略
+        self.assertEqual(unread, 3)
+
+    def test_no_follow_zero(self):
+        self.seed(follow=())
+        docs = SD._follow_docs()
+        unread, _ = SD._follow_compute_unread(
+            {"host": HOST, "endpoint": EP}, docs, owned_keys=[]
+        )
+        self.assertEqual(unread, 0)
+
+
+class FollowBadgeSharedTests(FollowBadgeBase):
+    def test_badge_get_shared_snapshot_immediate_across_clients(self):
+        self.seed()
+        g = self.gql(owned=("s-owned",))
+        now = 1_800_000_000_000
+        first = SD.do_follow_badge_get({}, gql=g, now_ms=now)
+        second = SD.do_follow_badge_get({}, gql=g, now_ms=now + 1234)
+        self.assertEqual(first["unread"], 3)
+        self.assertEqual(second["unread"], first["unread"])
+        self.assertEqual(second["host"], HOST)
+        self.assertEqual(second["updatedAt"], now)
+        on_disk = SD.follow_badge_load()
+        self.assertEqual(on_disk["unread"], 3)
+        self.assertEqual(on_disk["signature"], first and SD._follow_signature(
+            {"host": HOST, "endpoint": EP}, SD._follow_docs()
+        ))
+
+    def test_badge_get_recomputes_when_server_meta_changes(self):
+        self.seed()
+        g = self.gql()
+        now = 1_800_000_000_000
+        first = SD.do_follow_badge_get({}, gql=g, now_ms=now)
+        self.assertEqual(first["unread"], 4)  # p1 s1,s2,s-owned + p2 s2
+        SD.meta_save("read", 2, {"marks": {
+            (EP + ":s1").lower(): 2000,
+            (EP + ":s2").lower(): 2000,
+            (EP + ":s-owned").lower(): 2000,
+            (EP + ":s-read").lower(): 2000,
+        }})
+        second = SD.do_follow_badge_get({}, gql=g, now_ms=now + 10)
+        self.assertEqual(second["unread"], 0)
+        self.assertEqual(second["lastAt"], first["lastAt"])
+
+    def test_source_switch_clears_timer_for_new_source(self):
+        self.seed()
+        g = self.gql()
+        now = 1_800_000_000_000
+        first = SD.do_follow_badge_get({}, gql=g, now_ms=now)
+        self.assertEqual(first["lastAt"], 0)
+        SD._follow_badge_save({
+            **SD.follow_badge_load(), "lastAt": now, "nextAt": now + SD.FOLLOW_POLL_MS,
+        })
+        self.meta("prefs", {
+            "prefs": {"source": EP2, "recentDays": 30},
+            "import": {"scene": {}, "performer": {}},
+            "notify": True,
+        }, rev=2)
+        g2 = self.gql(boxes=[box_row(EP, "stashdb"), box_row(EP2, "femdb")])
+        out = SD.do_follow_badge_get({}, gql=g2, now_ms=now + 5000)
+        self.assertEqual(out["endpoint"], EP2)
+        self.assertEqual(out["lastAt"], 0)
+        self.assertEqual(out["unread"], 0)
+
+    def test_sync_fetch_resets_timer_and_returns_badge(self):
+        self.seed()
+        g = self.gql(owned=("s-owned",))
+
+        def http(url, method, headers, body, timeout_ms):
+            return {"data": {"queryScenes": {"count": 2, "scenes": [
+                scene("s1", "2026-12-10", ("p1",)),
+                scene("s2", "2026-12-09", ("p1", "p2")),
+            ]}}}
+
+        out = SD.do_sync_fetch({"syncMode": "full", "windowDays": 30}, gql=g, http=http)
+        self.assertTrue(out["sources"][0]["ok"])
+        badge = out.get("badge")
+        self.assertIsNotNone(badge)
+        self.assertEqual(badge["unread"], 3)
+        self.assertGreater(badge["lastAt"], 0)
+        self.assertEqual(badge["nextAt"], badge["lastAt"] + SD.FOLLOW_POLL_MS)
+        saved = SD.follow_badge_load()
+        self.assertEqual(saved["lastAt"], badge["lastAt"])
+        self.assertEqual(saved["nextAt"], saved["lastAt"] + SD.FOLLOW_POLL_MS)
+
+    def test_manual_refresh_resets_six_hour_timer_forward(self):
+        self.seed()
+        docs = SD._follow_docs()
+        box = {"host": HOST, "endpoint": EP}
+        old = 1_800_000_000_000
+        SD._follow_recompute(box, docs, owned_keys=[], reset_timer=True,
+                             source="refresh", now_ms=old)
+        self.assertEqual(SD.follow_badge_load()["nextAt"], old + SD.FOLLOW_POLL_MS)
+        later = old + 2 * 3600 * 1000
+        SD._follow_recompute(box, docs, owned_keys=[], reset_timer=True,
+                             source="refresh", now_ms=later)
+        saved = SD.follow_badge_load()
+        self.assertEqual(saved["lastAt"], later)
+        self.assertEqual(saved["nextAt"], later + SD.FOLLOW_POLL_MS)
+
+
+class FollowWorkerTests(FollowBadgeBase):
+    def test_worker_waits_until_six_hours_due(self):
+        self.seed()
+        now = 1_800_000_000_000
+        SD._follow_recompute(
+            {"host": HOST, "endpoint": EP}, SD._follow_docs(), owned_keys=[],
+            reset_timer=True, source="refresh", now_ms=now,
+        )
+        g = self.gql()
+        with mock.patch.object(SD, "_follow_poll_now") as poll:
+            out = SD.follow_worker_step(g, now_ms=now + SD.FOLLOW_POLL_MS - 1)
+            self.assertFalse(out["polled"])
+            poll.assert_not_called()
+            out2 = SD.follow_worker_step(g, now_ms=now + SD.FOLLOW_POLL_MS)
+            poll.assert_called_once()
+            self.assertTrue(out2.get("ok"))
+
+    def test_worker_poll_without_follow_writes_zero_and_timer(self):
+        self.seed(follow=())
+        g = self.gql()
+        now = 1_800_000_000_000
+        out = SD.follow_worker_step(g, now_ms=now)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["polled"])
+        saved = SD.follow_badge_load()
+        self.assertEqual(saved["unread"], 0)
+        self.assertEqual(saved["lastAt"], now)
+        self.assertEqual(saved["nextAt"], now + SD.FOLLOW_POLL_MS)
+
+    def test_worker_single_instance_lock_and_script_present(self):
+        script = Path(SD.__file__).parent / "follow_worker.py"
+        self.assertTrue(script.is_file())
+        self.assertFalse(SD._follow_worker_active())
+        with SD._cross_lock(SD.FOLLOW_WORKER_LOCK, timeout=0):
+            self.assertTrue(SD._follow_worker_active())
+        self.assertFalse(SD._follow_worker_active())
+
+    def test_ensure_worker_spawns_detached_once(self):
+        with (
+            mock.patch.object(SD, "_follow_worker_active", return_value=False),
+            mock.patch.object(SD.subprocess, "Popen") as popen,
+        ):
+            out = SD._follow_ensure_worker({"server_connection": {"Dir": self.tmp.name}})
+        self.assertTrue(out["started"])
+        self.assertTrue(out["alive"])
+        args = popen.call_args.args[0]
+        self.assertTrue(str(args[0]).lower().endswith("python.exe") or "python" in str(args[0]).lower())
+        self.assertTrue(str(args[1]).endswith("follow_worker.py"))
+
+    def test_worker_run_once_without_follow_returns_result(self):
+        self.seed(follow=())
+        g = self.gql()
+        with mock.patch.object(SD, "_server_gql", return_value=g):
+            out = SD.run_follow_worker({"Dir": self.tmp.name}, once=True)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["polled"])
+
+
+if __name__ == "__main__":
+    unittest.main()

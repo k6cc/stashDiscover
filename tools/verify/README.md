@@ -19,6 +19,7 @@
 - Chrome 默认 `C:/Program Files/Google/Chrome/Application/chrome.exe`，可用环境变量 `CHROME` 覆盖。
 - 端口可用 `SSD_CDP_PORT` 覆盖（默认：UI 回归 9406、截图 9407、守护 9397、胶囊轮询 9408）。
 - 无头 profile 建在系统 temp 目录并在 `finally` 清理；截图默认写系统 temp，不落在仓库或 `E:/Temp` 根目录。
+- 关注轮询 / 共享角标（第 119 轮补丁 18）：后端单测 `python -m unittest tests/python/test_follow_badge.py`（14 项）；真实链路可调 `runPluginOperation(plugin_id:"stashDiscover", args:{mode:"follow_badge_get"})` 并核对 `plugin-data/stashDiscover/follow-badge.json`、`follow-owned.json`、`follow-worker.log`，再开两个浏览器 profile 比较导航角标是否同值。
 
 ## 新增验证脚本时
 

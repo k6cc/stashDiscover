@@ -15,7 +15,7 @@
 | tab 预告窗口默认 | 7 天（-1 隐藏，0 全部未来） | 同上 |
 | 发现页回看窗口默认 | 30 天（0 = 不限） | `domain/settings-prefs.ts` |
 | 镜像新鲜期 | 12 小时 | `api/mirror-data.ts` |
-| 角标轮询间隔 | 6 小时 | `core/poll.ts` |
+| 角标轮询间隔 | 6 小时（后端 worker；手动刷新 / 静默后台更新重置计时） | `backend/stashDiscover.py` |
 | 已读 TTL | max(7 天, 窗口 + 7 天)；窗口 0 → 10 年 | `store/read.ts` |
 | 已读本机合并写 | 300 ms | 同上 |
 | 已读服务端合并提交 | 1500 ms | 同上 |
@@ -182,7 +182,7 @@ needsFullRefetch = !windowCovers
 | 重建镜像 | `maintenance_reset` + full |
 | 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态 |
 | 性别 / 番号去重 / 累计热度条件变化 | 缓存键变化，按新键未命中重取（旧键保留供切回命中） |
-| 角标口径变化 | `UNREAD_VERSION` 变化 → 跳过 6h 节流立刻重算 |
+| 角标元数据/镜像变化 | 服务端 `follow_badge_get` 按 signature（meta rev + catalog rev + owned 缓存）即时重算 |
 | 初始化插件 | 清本机 `SSD:*`、两个 IDB 库、服务端五份 meta 与 sync 目录 |
 
 ### 4.5 后端写入的并发与删除保护（3.0 加固，原版没有）
@@ -264,34 +264,26 @@ needsFullRefetch = !windowCovers
 
 - 缓存 `SSD:dp:unread.v1` = `{ n, at, v }`；`v !== UNREAD_VERSION` 时读出 0 并视为过期。
 - `> 99` 显示 `99+`。
-- 「关注新作提醒」关闭（`SSD:dp:notify = "0"`）：角标隐藏、轮询停用，**但已读照写**。
+- 「关注新作提醒」关闭（`SSD:dp:notify = "0"`）：角标本机隐藏，**但后台仍按 6 小时维护共享快照**，已读照写。
 - 角标位置：默认主题左上（`left/top: 2px`）；Sticky 主题由主题规则接管到右上，
   组件只负责打 `data-nav="tab|more|nav"` 标记，不硬编码主题判断。
 
-## 7. 轮询（6 小时）
+## 7. 关注轮询（后台驱动，每 6 小时）
 
-入口 `startFollowPoll()`，任意页面挂载时调用一次；并发共享同一轮。
+轮询已从浏览器迁到后端，所有设备 / 浏览器共用同一份共享快照：
 
-执行顺序与短路条件：
+- **共享状态**：`plugin-data/stashDiscover/follow-badge.json`（`unread / lastAt / nextAt / genAt / host / endpoint / source / signature / updatedAt`），写入统一走 `follow` 跨进程锁；`follow-owned.json` 缓存最近一次从本地 Stash 读到的已入库键集合（仅首读/刷新时查一次 `findScenes`）。
+- **后端计算口径**：与前端 `groupFollowedScenes` / `totalUnread` 完全一致——回看窗口、预告是否计入、已读、忽略演员 / 忽略场景、已入库排除，同一部片有两位关注演员按组累加两次。
+- **页面读取**：任意页面（包括发现页）打开时，入口调用 `startFollowPoll()` → `follow_badge_get`。后端在 meta rev / catalog rev / owned 缓存变化时即时重算（不拉源站），否则直接返回缓存快照；前端写 `poll.v1` 并 `publishUnread`，所以不同设备打开就是同一个数字。首次无 owned 缓存时后端顺带查一次本地库（正常情况后续走缓存）。`follow_badge_get` 还会按需非阻塞拉起 worker（文件锁单实例）。
+- **后台 worker**：`backend/follow_worker.py` → `run_follow_worker`，持有 `follow-worker` 跨进程锁常驻，每 60 秒醒来检查计时：
+  - `now - lastAt < 6h` → 不拉源站（`FOLLOW_POLL_MS = 6h`）；
+  - 到点：选源（偏好 `prefs.source` 为空取第一个，指定但匹配不上则跳过）→ 按窗口决定 `sync_fetch full/incr` → 成功由 `sync_fetch` 内部写新角标并重置计时；
+  - 无关注：不拉源站，写 `unread=0` 并记 `lastAt=now`，下一次 6 小时后再检查；
+  - 网络/源站失败：不写 `lastAt`，5 分钟后重试（`FOLLOW_RETRY_MS`）。
+- **计时重置**：任何 `sync_fetch`（手动刷新、手动重建、静默后台更新）在 perf 选中源成功后，后端 `_follow_handle_sync` 重算未读并写 `lastAt=now`（`nextAt = lastAt + 6h`），同时把 `badge` 放进返回值；发现页 `doRefresh` 用后端快照校正角标并写回本机缓存。切换源会清空旧源的 `lastAt`（`0`），worker 尽快为新源轮询。
+- **失败降级**：`follow_badge_get` 失败只 `warn`，保留本机缓存角标；worker 异常只落日志并退出，下次任意页面打开会被重新拉起。
 
-1. `notifyMuted()` → 返回缓存角标，不轮询、不改缓存。
-2. 发现页正在打开（`pageActive`）→ 返回缓存，页面自己算。
-3. 节流判定：`pollDue(state, now, force || outdated)`；`outdated = cachedUnreadVersion() !== UNREAD_VERSION`。未到点直接返回缓存，连 prefs / follow 都不读。
-4. 到点后并行 `loadFollow()` + `syncSharedPrefs()`（6 小时至多各一次）；关注名单为空 → 若缓存非 0 则发布 0。
-5. 读源列表；失败或为空 → 返回缓存。
-6. 选源：设备偏好 `source` 为空取 `sources[0]`；指定了却匹配不上 → **整轮不发请求、不写 poll、角标保持**
-   （回退到别的源会把角标算成另一个源的未读，还会锁 6 小时）。
-7. `bootstrapRead(windowDays)` → 读镜像；镜像不存在或超过 6 小时 → `refresh(host, { windowDays })`。
-8. 过滤：
-   - 关注记录必须属于当前源，且演员未被忽略；
-   - 场景不能已入库（`ownedSceneKeys` 读不到就按「都不在库」降级）；
-   - 场景不能被忽略。
-9. `groupFollowedScenes` → `totalUnread`；只有真拿到数据才 `writePollState`。
-10. 计算期间若发现页挂上（`pageActive`），不用本轮结果覆盖页面发布的值。
-
-失败：只 `warn`，不写状态、不覆盖角标，下次打开自然重试。
-
-`poll.genAt` 与角标数字是两个口径：前者给页头时间，后者给数字，不互相顶替。
+`poll.genAt` 与角标数字仍是两个口径：前者给页头时间，后者给数字，不互相顶替。
 
 ## 8. 列表、排序与分页
 
@@ -495,7 +487,7 @@ items
 | 恢复全部 | 本地一次删完 + 服务端一次批量删（不逐条 unignore） |
 | 忽略图标 / 管理页 | 忽略图标沿用 V2 的 512 实心禁止符，按钮图标槽 `.ssd-dp-banico`（场景弹窗 / 演员动作）与设置页「已忽略管理」`.ssd-set-ignbtn` 均固定深红 `var(--ssd-re-d, #af3029)`（不随 hover 才变色）；已忽略管理「场景 / 演员」为分段胶囊（`.ssd-dp-tabs.ssd-dp-subtabs.ssd-dp-igntabs`：高度 30、`margin-bottom:0`、`display:flex`、桌面 `width:fit-content`，窄屏 ≤760px 铺满一行且两段等分）；卡片令牌对齐原版：场景 / 演员卡背景 `--ssd-bg2`，缩略图 / 头像 / 国旗 / 封面占位 `--ssd-ui2`，卡片保持定宽 170 / 236（窄屏不拉伸成 50%），「恢复显示」小按钮按原版 `.ssd-dp-btn.sm`（4px 9px、无固定高，约 28px；`find.css` 的 5px 10px 只作用于 `.ssd-search-results`）；淘汰提示条用主题黄令牌（`--ssd-ye-tx` / `--ssd-ye`）；演员卡副标 `--ssd-tx2`；底部分页按原版 `plain` 口径靠右、不重复显示总数；已忽略场景卡片弹窗 `.ssd-dp-modal.ssd-dp-igmodal` 对齐原版：overlay `backdrop-filter: blur(2px)`，弹窗 `--ssd-sheet` 底、1px `--ssd-ui3` 边框、宽 `min(760px,100%)`、高 `min(86vh/min(86dvh), 900px)`，关闭钮 30×30、`top:10px; right:12px; z-index:20`、默认底 `rgb(20 20 20 / 70%)` + 1px `rgb(255 255 255 / 15%)` 边框、hover 底 `--ssd-ui3`；全站弹窗关闭叉统一 `MODAL_X_ICON`（14 视口、`stroke-width="1.9"`，复刻原版粗度）。按钮族 hover / disabled 对齐 V2：普通与 ghost hover 换 `--ssd-ui2` 底；primary hover 用 `--ssd-acc-d` 底/边（无 brightness）；solid / solid.danger / solid.gr 各自保持底色并加 brightness（1.16 / 1.16 / 1.08）；tonal hover 22% 主色底，ghost.danger / tonal.danger 有对应红字 hover；`:disabled` opacity 0.38，`.loading` opacity 0.6 且不可点 |
 
-- 首屏 `bootstrap_get` 只在发现页路径（含 SPA 切入发现页时）预热；普通 Stash 页面不预热、不读五份 meta，只在 6 小时轮询到点时才同步 prefs / follow / read。演员 / 工作室详情页仅首拉 prefs / gender；打开「发现」tab 时才对忽略名单做节流对齐。
+- 首屏 `bootstrap_get` 只在发现页路径（含 SPA 切入发现页时）预热；普通 Stash 页面不预热、不读五份 meta，只调一次 `follow_badge_get` 读后端共享角标（元数据或镜像有变化时后端才自行重算）。演员 / 工作室详情页仅首拉 prefs / gender；打开「发现」tab 时才对忽略名单做节流对齐。
 - `bootstrap_get` 支持 `revs`（本机已知版本表）：服务端 `meta_peek_rev` 与客户端 rev 一致时只回 `{rev, unchanged:true}`，不 `meta_load` 整份也不回 `data / ids`；`skip` 列表中的名字本轮直接不读取、不回传。
 
 ## 14. 找资源与推送
@@ -688,7 +680,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 | `SSD:dp:read.v1` | 已读时间戳 |
 | `SSD:dp:read.seeded.v1` | 已做过一次旧记录迁移 |
 | `SSD:dp:ignore.v3` | 忽略 id 集 + 本地 rev |
-| `SSD:dp:poll.v1` | 轮询状态 |
+| `SSD:dp:poll.v1` | 后端共享角标同步到本机的状态（页头时间） |
 | `SSD:dp:unread.v1` | 角标缓存（含口径版本） |
 | `SSD:dp:notify` | 提醒开关（`"0"` = 关） |
 | `SSD:dp:import.v1` | 入库默认字段，**原版结构** `{scene:{…}, performer:{…}}`；读到 3.0 开发版的平铺数据时折叠进 `scene`，下一次写入收敛 |
@@ -840,7 +832,7 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 
 - 发现页采用手写 DOM keep-alive：`entry/index.ts` 持有模块级会话，React 路由卸载只暂停并从 DOM 摘出 `.ssd-dp-page`，不销毁状态、数据集或 DOM；返回发现页直接挂回并恢复轮询/巡检，不重新 `boot()`。关闭发现页总闸（`ssd:discover-disabled`）时才销毁会话。
 - 首屏持久化状态（prefs / gender / follow / read / ignore id 集）由一次 `bootstrap_get` 预热，`src/api/bootstrap.ts` 按 name 一次性消费；未预热或已消费后回退 `meta_get`/`meta_query`，写冲突/重试不读快照。
-- 镜像按口径由 `mirror_get` 一次取 catalog + 变化块（`store/mirror.ts::pullScopes`），首屏 `load` 结果在 10 秒内供 `studios` 复用；补档胶囊由 `backfill_capsule` 一次返回 `status + history + progress`（同时触发自动关联并减少 Python 进程启动）；当前已在发现页时入口不启动关注轮询。
+- 镜像按口径由 `mirror_get` 一次取 catalog + 变化块（`store/mirror.ts::pullScopes`），首屏 `load` 结果在 10 秒内供 `studios` 复用；补档胶囊由 `backfill_capsule` 一次返回 `status + history + progress`（同时触发自动关联并减少 Python 进程启动）；入口在任意页面（含发现页）都调用 `follow_badge_get` 读取后端共享角标。
 
 ### 22.7 与 SB 原版的已知有意差异
 
@@ -896,4 +888,5 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - **演员卡三档与演员列表（第 119 轮补丁 14 / 15）**：演员网格（总览「有新发布的演员 / 发现演员」模块与发现演员三个子 tab）跟随工具栏「卡片大小」三档：小档（0）现有演员小卡（44 头像，桌面最小卡宽 168 / 窄屏 140）；中档（1）`.is-poster.is-sm` 为大档原生卡布局再缩小一档（桌面最小列宽 180px、名称 13.5 / 副文案 11.5，窄屏两列）；大档（2）`.is-poster` 采用 Stash 原生演员卡最小档布局（2:3 封面 + 底部信息区、桌面最小列宽 225px、名称 15 / 副文案 12.5，窄屏一张演员一行）；中档 / 大档卡片元素均为我们关注的信息（性别图标 + 姓名、最新 / 与谁 / 作品数副文案、新作 / 共演 / 热门榜角标、已关注封面心标），本地有更新三档仍直接读库内 `/performer/<id>/image`。中档 / 大档多选复选框 22px（窄屏 26px）与场景卡同大，小档保持 18px。发现演员视图支持列表模式：`.ssd-dp-rows.is-list.perf` 复刻原生 `performer-table`（select-col 字段开关 + 20px 多选复选框、图片缩略图 100px 高），列按子 tab 为 图片 / 名称（锁定不可取消） / 别名 / 性别 / 新作·同场·作品 / 最新 / 共演 / 热门榜，字段持久化键 `ssd3:perfListColumns`；别名多个以 `, ` 拼接、超长省略并 `title` 全量、无别名显示 `—`；本地别名复用 `localPerformerRows`（同时持久化进 `perfLib.aliases`），热门演员榜在原有 `queryPerformers` 选择集追加 `aliases`，共演在原有 `findPerformer{images aliases}` 批查顺带别名并缓存，三者都不新增请求次数。非多选态仅图片 / 名称打开，多选态整行 / 复选框切换。
 - **演员卡三档再校准与本地列表详情（第 119 轮补丁 16）**：工具栏三档改为——大档（2）`.is-poster` 采用 Stash 原生演员卡最小档规模（2:3 封面、名称 15 / 副文案 12.5、桌面最小列宽 225px、窄屏一张演员一行）；中档（1）`.is-poster.is-sm` 为大档再缩小一档（名称 13.5 / 副文案 11.5、桌面最小列宽 180px、窄屏两列）；小档（0）保持现有演员小卡；中档 / 大档复选框仍 22px（窄屏 26px）。演员列表的头像缩略图统一 `object-fit: contain; object-position: center` 自适应完整显示不裁切。本地有更新列表复用原有 `findPerformers` 同一次请求追加取 `gender / birthdate / country / height_cm / scene_count`（不增加请求），新增 `出生 / 年龄（本地按出生日期算周岁） / 国家（两位代码转本地化名称） / 身高 / 作品（本地库内参演总数，区别于新作）` 列，空值显示 `—`，随 `ssd3:perfListColumns` 字段开关控制；本地详情随 `perfLib.meta` 持久化缓存，旧缓存无 `meta` 时回退空并重新向本地库校验。
 - **演员列表头像去盒子与国家列居中（第 119 轮补丁 17）**：演员列表 `.ssd-perf-row-pic` 容器不再显示底色盒子与圆角（透明背景，保留 110×100 容器与 `object-fit: contain; object-position: center` 完整居中显示不裁切）；「国家」表头与单元格值水平居中显示（保留 78px 省略宽度）。
+- **关注轮询后台驱动与跨设备共享角标（第 119 轮补丁 18）**：关注轮询迁到后端，`follow-badge.json` 为唯一共享权威，`follow_badge_get` 按签名（meta rev / catalog rev / owned 缓存）即时重算并返回同一快照；`backend/follow_worker.py` 由后端按需非阻塞拉起、文件锁单实例常驻，每 6 小时到点刷新一轮；任何手动刷新 / 静默后台更新（`sync_fetch` perf 成功）都会重算角标并把 `lastAt` 重置为当前时刻（`nextAt = lastAt + 6h`），返回值携带 `badge` 供发现页立即应用；任意设备 / 浏览器打开任意 Stash 页面只调用一次 `follow_badge_get` 即可立即看到相同且准确的导航角标；无关注时 worker 写 0 并记计时，失败 5 分钟后重试；前端删除 6h 本地节流与 `pageActive`，`core/poll.ts` 仅保留状态归一化与后端快照归一化。
 - **说明**：本节覆盖 22.10 中演员浮窗 58×58 / 名字列等宽、列表复选框叠封面 / 字段开关独立条与 `z-index:10`、本地演员内描边、原生日期控件相关旧口径；发现页 / 演员工作室详情「发现」tab 本轮未动，另开任务按假数据截图逐项复刻。

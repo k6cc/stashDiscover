@@ -90,9 +90,8 @@ function start(pluginApi: PluginApi): void {
 
   if (state.discoverEnabled) {
     registerDiscoverEntry(pluginApi);
-    // 任意页面打开都检查关注；节流 6 小时，失败静默
-    // 当前已在发现页时不跑入口轮询：发现页自己会算未读并同步角标，避免并发重复拉取
-    if (!onDiscoverPath()) void startFollowPoll();
+    // 任意页面（含发现页）打开都读一次后端共享角标；后台 worker 每 6 小时轮询
+    void startFollowPoll();
   }
   startSharedPrefs(discoverPath || detailPath);
   refreshSettings(pluginApi);
@@ -471,7 +470,7 @@ function refreshSettings(pluginApi: PluginApi): void {
       state.discoverEnabled = on;
       if (on) {
         registerDiscoverEntry(pluginApi);
-        if (!onDiscoverPath()) void startFollowPoll();
+        void startFollowPoll();
         return;
       }
       // 关总闸：导航项自己监听这个事件后会返回 null。设置可能在导航项挂载前就回来

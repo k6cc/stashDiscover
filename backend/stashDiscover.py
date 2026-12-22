@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -1693,8 +1694,625 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             row["truncated"] = truncated
         results.append(row)
 
-    return {"scope": scope, "syncMode": mode, "windowDays": window, "spillDays": spill,
-            "sources": results, "skipped": skipped_boxes}
+    out = {"scope": scope, "syncMode": mode, "windowDays": window, "spillDays": spill,
+           "sources": results, "skipped": skipped_boxes}
+    if scope == "perf":
+        try:
+            badge = _follow_handle_sync(boxes, results, gql, root)
+            if badge is not None:
+                out["badge"] = badge
+        except Exception as error:  # noqa: BLE001 - 角标失败不能拖垮整轮刷新
+            _log("warn", "关注角标刷新失败: %s" % error)
+    return out
+
+
+# ─── 关注轮询：后台驱动 + 跨设备共享角标 ────────────────────────────────────
+# 浏览器不再各自轮询/各算一份。后端 worker 每 6 小时到点补一轮源站数据；
+# 任意一次手动刷新 / 静默后台更新（sync_fetch，perf）都会重置计时并落盘最新角标。
+# 所有设备打开页面只读同一份 follow-badge.json，因此数字一致且无需等待浏览器节流。
+FOLLOW_POLL_MS = 6 * 3600 * 1000
+FOLLOW_RETRY_MS = 5 * 60 * 1000
+FOLLOW_BADGE_FILE = "follow-badge.json"
+FOLLOW_OWNED_FILE = "follow-owned.json"
+FOLLOW_WORKER_LOCK = "follow-worker"
+FOLLOW_IDLE_SLEEP_S = 60
+_FOLLOW_LOCK = threading.RLock()
+
+
+def _follow_now_ms():
+    return int(time.time() * 1000)
+
+
+def _follow_data_file(name, root=None):
+    d = plugin_data_dir(root)
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, name)
+
+
+def _follow_read_json(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def follow_empty_badge():
+    return {
+        "version": 1,
+        "unread": 0,
+        "lastAt": 0,
+        "nextAt": 0,
+        "genAt": 0,
+        "host": "",
+        "endpoint": "",
+        "source": "",
+        "signature": "",
+        "updatedAt": 0,
+    }
+
+
+def follow_normalize_badge(raw):
+    out = follow_empty_badge()
+    if not isinstance(raw, dict):
+        return out
+    for key in ("unread", "lastAt", "nextAt", "genAt", "updatedAt"):
+        try:
+            value = int(raw.get(key) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        out[key] = max(0, value)
+    for key in ("host", "endpoint", "source", "signature"):
+        value = raw.get(key)
+        out[key] = value if isinstance(value, str) else ""
+    return out
+
+
+def follow_badge_load(root=None):
+    return follow_normalize_badge(
+        _follow_read_json(_follow_data_file(FOLLOW_BADGE_FILE, root))
+    )
+
+
+def _follow_public_badge(state):
+    out = follow_normalize_badge(state)
+    last_at = out["lastAt"]
+    out["nextAt"] = last_at + FOLLOW_POLL_MS if last_at > 0 else 0
+    return {
+        "unread": out["unread"],
+        "lastAt": out["lastAt"],
+        "nextAt": out["nextAt"],
+        "genAt": out["genAt"],
+        "host": out["host"],
+        "endpoint": out["endpoint"],
+        "updatedAt": out["updatedAt"],
+    }
+
+
+def _follow_badge_save(state, root=None):
+    out = follow_normalize_badge(state)
+    if out["lastAt"] > 0:
+        out["nextAt"] = out["lastAt"] + FOLLOW_POLL_MS
+    _write_atomic(
+        _follow_data_file(FOLLOW_BADGE_FILE, root),
+        _canonical(out),
+    )
+    return out
+
+
+def _follow_owned_load(root=None):
+    raw = _follow_read_json(_follow_data_file(FOLLOW_OWNED_FILE, root))
+    if not isinstance(raw, dict):
+        return {"host": "", "endpoint": "", "keys": [], "at": 0}
+    keys = raw.get("keys")
+    keys = [str(x).lower() for x in keys] if isinstance(keys, list) else []
+    try:
+        at = int(raw.get("at") or 0)
+    except (TypeError, ValueError):
+        at = 0
+    return {
+        "host": str(raw.get("host") or ""),
+        "endpoint": str(raw.get("endpoint") or ""),
+        "keys": keys,
+        "at": at,
+    }
+
+
+@_serialized(_FOLLOW_LOCK, "follow")
+def _follow_owned_save(host, endpoint, keys, root=None, now_ms=None):
+    row = {
+        "host": str(host or ""),
+        "endpoint": str(endpoint or "").lower(),
+        "keys": sorted({str(k).lower() for k in keys if str(k)}),
+        "at": _follow_now_ms() if now_ms is None else int(now_ms),
+    }
+    _write_atomic(
+        _follow_data_file(FOLLOW_OWNED_FILE, root),
+        _canonical(row),
+    )
+    return row
+
+
+def _follow_owned_from_gql(gql):
+    """从本地 Stash 读已入库键；读不到返回 None（调用方保留旧缓存）。"""
+    if gql is None:
+        return None
+    try:
+        data = gql(
+            "query{findScenes(scene_filter:{stash_id_endpoint:{modifier:NOT_NULL}},"
+            "filter:{per_page:-1}){scenes{stash_ids{endpoint stash_id}}}}"
+        )
+    except Exception:  # noqa: BLE001 - 查询失败按降级处理
+        return None
+    rows = ((data or {}).get("findScenes") or {}).get("scenes") or []
+    keys = []
+    for scene in rows:
+        for link in (scene or {}).get("stash_ids") or []:
+            ep = str((link or {}).get("endpoint") or "").strip()
+            sid = str((link or {}).get("stash_id") or "").strip()
+            if ep and sid:
+                keys.append(("%s:%s" % (ep.lower(), sid.lower())))
+    return keys
+
+
+def _follow_docs(root=None):
+    return {name: meta_load(name, root) for name in ("follow", "ignore", "read", "prefs")}
+
+
+def _follow_prefs(docs):
+    raw = docs["prefs"].get("data")
+    fields = raw.get("prefs") if isinstance(raw, dict) and isinstance(raw.get("prefs"), dict) else raw
+    if not isinstance(fields, dict):
+        fields = {}
+    source = str(fields.get("source") or "").strip()
+    days_raw = fields.get("recentDays", fields.get("lookbackDays"))
+    if days_raw is None or days_raw == "":
+        days = SYNC_WINDOW_DEFAULT
+    else:
+        try:
+            days = int(float(days_raw))
+        except (TypeError, ValueError):
+            days = SYNC_WINDOW_DEFAULT
+        if days <= 0:
+            days = 0
+        else:
+            days = min(3650, max(1, days))
+    return {
+        "source": source,
+        "windowDays": days,
+        "previewCounted": fields.get("notifyPreviewScenes") is True,
+    }
+
+
+def _follow_boxes(raw_boxes):
+    out = []
+    for raw in raw_boxes or []:
+        endpoint = str((raw or {}).get("endpoint") or "").strip()
+        if not endpoint:
+            continue
+        host = host_of_endpoint(endpoint.lower())
+        out.append({
+            "host": host,
+            "endpoint": endpoint,
+            "name": str((raw or {}).get("name") or host),
+        })
+    return out
+
+
+def _follow_query_boxes(gql):
+    if gql is None:
+        return []
+    data = gql("{configuration{general{stashBoxes{name endpoint api_key}}}}")
+    rows = ((data or {}).get("configuration") or {}).get("general", {}).get("stashBoxes") or []
+    return _follow_boxes(rows)
+
+
+def _follow_pick_box(boxes, wanted):
+    wanted = str(wanted or "").strip().lower()
+    if not boxes:
+        return None
+    if not wanted:
+        return boxes[0]
+    for box in boxes:
+        if box["endpoint"].lower() == wanted:
+            return box
+    return None
+
+
+def _follow_signature(box, docs, root=None):
+    host = box["host"]
+    cat = _load_catalog(_scope_dir(host, "perf", root))
+    owned = _follow_owned_load(root)
+    body = {
+        "host": host,
+        "endpoint": box["endpoint"].lower(),
+        "follow": docs["follow"].get("rev"),
+        "ignore": docs["ignore"].get("rev"),
+        "read": docs["read"].get("rev"),
+        "prefs": docs["prefs"].get("rev"),
+        "catalog": [cat.get("rev"), cat.get("generatedAt")],
+        "owned": [owned.get("at"), owned.get("host"), len(owned.get("keys") or [])],
+    }
+    return hashlib.sha1(_canonical(body).encode("utf-8")).hexdigest()
+
+
+def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None, now_ms=None):
+    """按前端 groupFollowedScenes / totalUnread 同口径计算共享角标。"""
+    endpoint = box["endpoint"].lower()
+    host = box["host"]
+    prefs = _follow_prefs(docs)
+    follow_data = docs["follow"].get("data")
+    follow_rows = follow_data.get("performers") if isinstance(follow_data, dict) else {}
+    if not isinstance(follow_rows, dict):
+        follow_rows = {}
+    ignore_data = docs["ignore"].get("data")
+    ignore_data = ignore_data if isinstance(ignore_data, dict) else {}
+    ignored_perf = {str(k).lower() for k in (ignore_data.get("performers") or {})}
+    ignored_scene = {str(k).lower() for k in (ignore_data.get("scenes") or {})}
+    followed = []
+    for rec in follow_rows.values():
+        if not isinstance(rec, dict):
+            continue
+        rec_ep = str(rec.get("endpoint") or "").lower()
+        stash_id = str(rec.get("stashId") or rec.get("stash_id") or "")
+        if rec_ep != endpoint or not stash_id:
+            continue
+        if ("%s:%s" % (rec_ep, stash_id.lower())) in ignored_perf:
+            continue
+        followed.append(stash_id.lower())
+
+    cat = _load_catalog(_scope_dir(host, "perf", root))
+    gen_at = int(cat.get("generatedAt") or 0) * 1000
+    if not followed or not cat.get("chunks"):
+        return 0, gen_at
+
+    read_marks, _ = _split_read_data(docs["read"].get("data"))
+    read_keys = {str(k).lower() for k in read_marks}
+    owned = {str(k).lower() for k in (owned_keys or [])}
+    day = today_iso or today().isoformat()
+    window_days = prefs["windowDays"]
+    start = None
+    if window_days > 0:
+        try:
+            d = datetime.date.fromisoformat(day)
+            start = (d - datetime.timedelta(days=window_days)).isoformat()
+        except ValueError:
+            start = None
+
+    scenes = []
+    seen = set()
+    scope_dir = _scope_dir(host, "perf", root)
+    for meta in cat.get("chunks") or []:
+        key = (meta or {}).get("key")
+        if not key:
+            continue
+        ch = _read_chunk(scope_dir, key) or {}
+        for sc in ch.get("scenes") or []:
+            sid = str((sc or {}).get("id") or "")
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            scene_key = ("%s:%s" % (endpoint, sid.lower()))
+            if scene_key in ignored_scene or scene_key in owned:
+                continue
+            release_date = str((sc or {}).get("release_date") or "")
+            if release_date:
+                if release_date > day and not prefs["previewCounted"]:
+                    continue
+                if start is not None and release_date < start:
+                    continue
+            perfs = {str(p).lower() for p in ((sc or {}).get("performers") or []) if str(p)}
+            scenes.append((sid.lower(), perfs))
+
+    unread = 0
+    for stash_id in followed:
+        for sid, perfs in scenes:
+            if stash_id not in perfs:
+                continue
+            if ("%s:%s" % (endpoint, sid)) in read_keys:
+                continue
+            unread += 1
+    return unread, gen_at
+
+
+@_serialized(_FOLLOW_LOCK, "follow")
+def _follow_recompute(box, docs, root=None, owned_keys=None, reset_timer=False,
+                      source="", now_ms=None):
+    now = _follow_now_ms() if now_ms is None else int(now_ms)
+    prev = follow_badge_load(root)
+    unread, gen_at = _follow_compute_unread(box, docs, root, owned_keys, now_ms=now)
+    same_source = (
+        str(prev.get("host") or "").lower() == str(box["host"]).lower()
+        and str(prev.get("endpoint") or "").lower() == str(box["endpoint"]).lower()
+    )
+    last_at = prev.get("lastAt") or 0
+    if reset_timer:
+        last_at = now
+    elif not same_source:
+        last_at = 0
+    state = {
+        "version": 1,
+        "unread": unread,
+        "lastAt": int(last_at),
+        "genAt": gen_at if gen_at > 0 else int(prev.get("genAt") or 0),
+        "host": box["host"],
+        "endpoint": box["endpoint"],
+        "source": source,
+        "signature": _follow_signature(box, docs, root),
+        "updatedAt": now,
+    }
+    return _follow_badge_save(state, root)
+
+
+def _follow_handle_sync(raw_boxes, results, gql, root=None):
+    """sync_fetch（perf）成功：选中源刷新成功就重算并重置 6 小时计时。"""
+    boxes = _follow_boxes(raw_boxes)
+    if not boxes:
+        return None
+    docs = _follow_docs(root)
+    box = _follow_pick_box(boxes, _follow_prefs(docs)["source"])
+    if box is None:
+        return None
+    ok_host = any(
+        isinstance(r, dict) and r.get("ok") and r.get("host") == box["host"]
+        and r.get("scope") == "perf"
+        for r in (results or [])
+    )
+    if not ok_host:
+        return None
+    now = _follow_now_ms()
+    owned_keys = _follow_owned_from_gql(gql)
+    if owned_keys is not None:
+        _follow_owned_save(box["host"], box["endpoint"], owned_keys, root, now)
+    else:
+        cached = _follow_owned_load(root)
+        owned_keys = cached["keys"] if (
+            cached.get("host") == box["host"]
+            and cached.get("endpoint", "").lower() == box["endpoint"].lower()
+        ) else []
+    state = _follow_recompute(
+        box, docs, root, owned_keys=owned_keys, reset_timer=True,
+        source="refresh", now_ms=now,
+    )
+    return _follow_public_badge(state)
+
+
+def do_follow_badge_get(args, root=None, gql=None, now_ms=None):
+    """跨设备共享角标：返回后端唯一快照；元数据/镜像变化时即时重算（不拉源站）。"""
+    now = _follow_now_ms() if now_ms is None else int(now_ms)
+    docs = _follow_docs(root)
+    existing = follow_badge_load(root)
+    box = None
+    try:
+        boxes = _follow_query_boxes(gql)
+        box = _follow_pick_box(boxes, _follow_prefs(docs)["source"])
+    except Exception as error:  # noqa: BLE001 - 读不到源列表就沿用已有状态
+        _log("warn", "关注角标读源列表失败: %s" % error)
+    if box is None and existing.get("host") and existing.get("endpoint"):
+        box = {"host": existing["host"], "endpoint": existing["endpoint"]}
+    if box is None:
+        return _follow_public_badge(follow_empty_badge())
+
+    cached = _follow_owned_load(root)
+    owned_ok = (
+        cached.get("host") == box["host"]
+        and cached.get("endpoint", "").lower() == box["endpoint"].lower()
+        and int(cached.get("at") or 0) > 0
+    )
+    if not owned_ok and gql is not None:
+        owned_fresh = _follow_owned_from_gql(gql)
+        if owned_fresh is not None:
+            _follow_owned_save(
+                box["host"], box["endpoint"], owned_fresh, root,
+                _follow_now_ms() if now_ms is None else now,
+            )
+            cached = _follow_owned_load(root)
+            owned_ok = True
+    owned_keys = cached["keys"] if owned_ok else []
+
+    sig = _follow_signature(box, docs, root)
+    same_box = (
+        str(existing.get("host") or "").lower() == str(box["host"]).lower()
+        and str(existing.get("endpoint") or "").lower() == str(box["endpoint"]).lower()
+    )
+    if existing.get("signature") == sig and same_box:
+        return _follow_public_badge(existing)
+
+    state = _follow_recompute(
+        box, docs, root, owned_keys=owned_keys, reset_timer=False,
+        source=str(existing.get("source") or "badge"), now_ms=now,
+    )
+    return _follow_public_badge(state)
+
+
+def _follow_resolve_apikey(conn, root=None):
+    api_key = str(conn.get("ApiKey") or conn.get("apikey") or "").strip()
+    if api_key:
+        return api_key
+    base = root or config_dir()
+    if not base:
+        return ""
+    for name in ("config.yml", "config.yaml"):
+        path = os.path.join(str(base), name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        matched = re.search(r"(?m)^\s{0,4}api_?key\s*:\s*[\"']?([^\"'\s#]+)", text)
+        if matched:
+            return matched.group(1)
+    return ""
+
+
+def _follow_worker_script():
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (
+        os.path.join(here, "follow_worker.py"),
+        os.path.join(here, "backend", "follow_worker.py"),
+    ):
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
+def _follow_worker_active(root=None):
+    try:
+        with _cross_lock(FOLLOW_WORKER_LOCK, root, timeout=0):
+            return False
+    except ValueError:
+        return True
+
+
+def _follow_ensure_worker(payload=None):
+    """按需异步拉起后台关注轮询 worker（非阻塞、单实例由 worker 文件锁保证）。"""
+    root = _DATA_ROOT
+    if _follow_worker_active(root):
+        return {"started": False, "alive": True}
+    script = _follow_worker_script()
+    if not script:
+        return {"started": False, "alive": False, "error": "missing worker script"}
+    conn = dict((payload or {}).get("server_connection") or {})
+    scheme = conn.get("Scheme") or conn.get("scheme") or "http"
+    host = conn.get("Host") or conn.get("host") or "127.0.0.1"
+    if host in ("0.0.0.0", "::", "[::]", ""):
+        host = "127.0.0.1"
+    port = conn.get("Port") or conn.get("port") or 9999
+    outgoing = {
+        "Scheme": scheme,
+        "Host": host,
+        "Port": port,
+        "Dir": root or conn.get("Dir") or conn.get("dir") or "",
+        "ApiKey": _follow_resolve_apikey(conn, root),
+    }
+    cookie = conn.get("SessionCookie") or conn.get("sessionCookie") or {}
+    if cookie:
+        outgoing["SessionCookie"] = cookie
+    kwargs = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "cwd": os.path.dirname(script) or None,
+        "close_fds": True,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x00000008 | 0x08000000
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        subprocess.Popen(
+            [sys.executable, script, json.dumps(outgoing, ensure_ascii=False)],
+            **kwargs,
+        )
+    except Exception as error:  # noqa: BLE001 - 拉起失败不影响页面角标
+        _log("warn", "关注轮询 worker 启动失败: %s" % error)
+        return {"started": False, "alive": False, "error": str(error)}
+    return {"started": True, "alive": True}
+
+
+def _follow_worker_log(message, root=None):
+    _log("info", message)
+    try:
+        with open(_follow_data_file("follow-worker.log", root), "a", encoding="utf-8") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), message))
+    except OSError:
+        pass
+
+
+def _follow_poll_now(gql, root=None, now_ms=None):
+    """worker 到点的一轮：必要时向源站补一轮 sync_fetch（内部会写角标并重置计时）。"""
+    now = _follow_now_ms() if now_ms is None else int(now_ms)
+    docs = _follow_docs(root)
+    prefs = _follow_prefs(docs)
+    boxes = _follow_query_boxes(gql)
+    box = _follow_pick_box(boxes, prefs["source"])
+    if box is None:
+        return {"ok": False, "polled": False, "error": "no-source"}
+    follow_data = docs["follow"].get("data")
+    follow_rows = follow_data.get("performers") if isinstance(follow_data, dict) else {}
+    if not isinstance(follow_rows, dict) or not follow_rows:
+        cached = _follow_owned_load(root)
+        owned = cached["keys"] if cached.get("host") == box["host"] else []
+        state = _follow_recompute(
+            box, docs, root, owned_keys=owned, reset_timer=True,
+            source="poll", now_ms=now,
+        )
+        return {"ok": True, "polled": True, "badge": _follow_public_badge(state)}
+    host = box["host"]
+    cat = _load_catalog(_scope_dir(host, "perf", root))
+    cached_days = int(cat.get("windowDays") or 0)
+    wanted = prefs["windowDays"]
+    need_full = (
+        not cat.get("chunks")
+        or (wanted == 0 and cached_days != 0)
+        or (wanted > 0 and cached_days > 0 and wanted > cached_days)
+        or (wanted > 0 and cached_days == 0)
+    )
+    out = do_sync_fetch(
+        {
+            "syncMode": "full" if need_full else "incr",
+            "windowDays": wanted or SYNC_WINDOW_DEFAULT,
+            "scope": "perf",
+            "host": host,
+        },
+        gql=gql,
+        root=root,
+    )
+    rows = out.get("sources") or []
+    ok = any(isinstance(r, dict) and r.get("ok") for r in rows)
+    if not ok:
+        return {"ok": False, "polled": False, "error": "source-fetch-failed", "result": out}
+    return {"ok": True, "polled": True, "badge": out.get("badge")}
+
+
+def follow_worker_step(gql, root=None, now_ms=None):
+    now = _follow_now_ms() if now_ms is None else int(now_ms)
+    state = follow_badge_load(root)
+    last_at = state["lastAt"]
+    if last_at > 0 and now - last_at < FOLLOW_POLL_MS:
+        return {"ok": True, "polled": False, "nextAt": last_at + FOLLOW_POLL_MS}
+    try:
+        return _follow_poll_now(gql, root=root, now_ms=now)
+    except Exception as error:  # noqa: BLE001 - worker 不能因一轮失败退出
+        _follow_worker_log("关注轮询失败: %s" % error, root)
+        return {"ok": False, "polled": False, "error": str(error)}
+
+
+def run_follow_worker(conn, once=False):
+    """后台 worker 主循环：持有跨进程锁单实例运行，每 6 小时轮询一次。"""
+    conn = conn if isinstance(conn, dict) else {}
+    root = conn.get("Dir") or conn.get("dir") or None
+    if root:
+        set_data_root(root)
+    lock = _cross_lock(FOLLOW_WORKER_LOCK, root, timeout=0)
+    try:
+        lock.__enter__()
+    except ValueError:
+        return 0
+    try:
+        gql = _server_gql({"server_connection": conn})
+        _follow_worker_log("worker 启动 root=%s" % (root or ""), root)
+        while True:
+            result = follow_worker_step(gql, root=root)
+            if once:
+                return result
+            if not result.get("ok"):
+                time.sleep(FOLLOW_RETRY_MS / 1000.0)
+                continue
+            if result.get("polled"):
+                state = follow_badge_load(root)
+                next_at = state["nextAt"] or (_follow_now_ms() + FOLLOW_POLL_MS)
+            else:
+                next_at = int(result.get("nextAt") or (_follow_now_ms() + FOLLOW_POLL_MS))
+            wait_ms = min(FOLLOW_IDLE_SLEEP_S * 1000, max(1000, next_at - _follow_now_ms()))
+            time.sleep(wait_ms / 1000.0)
+    except Exception as error:  # noqa: BLE001 - 守护进程异常落日志后退出，等下次页面拉起
+        _follow_worker_log("worker 退出: %s" % error, root)
+        return 0
+    finally:
+        lock.__exit__(None, None, None)
 
 
 def run_plugin_operation(payload):
@@ -1710,6 +2328,11 @@ def run_plugin_operation(payload):
             # 唯一需要 Stash 连接上下文的操作；其余只吃 args。
             result = dict(base)
             result.update(do_sync_fetch(args, gql=_server_gql(payload)) or {})
+            return result
+        if mode == "follow_badge_get":
+            result = dict(base)
+            result.update(do_follow_badge_get(args, gql=_server_gql(payload)) or {})
+            result["worker"] = _follow_ensure_worker(payload)
             return result
         if mode.startswith("backfill_") or mode == "task":
             # 补档引擎懒加载：没装/没启用补档功能的实例不付 import 代价。

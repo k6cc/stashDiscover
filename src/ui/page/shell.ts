@@ -144,7 +144,7 @@ import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { openPerformerImport } from "../dialogs/performer-import";
 import { openSceneDialog } from "../dialogs/scene-dialog";
 import { clear, el } from "../dom";
-import { setDiscoverActive } from "../follow-poll";
+import { applyBackendBadge } from "../follow-poll";
 import { ICONS, MODAL_X_ICON } from "../icons";
 import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
@@ -416,7 +416,6 @@ function prefsNow(): {
 
 export function mountShell(host: HTMLElement, options: ShellOptions = {}): ShellHandle {
   clear(host);
-  setDiscoverActive(true);
   // 吸顶 / 吸底分页避让：统一走 sticky-env（只认顶部固定的 Stash 顶栏；移动端底部导航写 --ssd-pager-offset）
   syncStickyEnv();
   window.addEventListener("resize", syncStickyEnv);
@@ -4854,6 +4853,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.host = state.host ?? outcome.host;
       if (outcome.generatedAt > 0) state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
       rebuildFollow(true);
+      // 手动刷新与静默后台更新都走后端 sync_fetch：计时已在服务端重置，角标用共享快照校正
+      applyBackendBadge(outcome.badge);
       state.note = {
         text: outcome.added > 0 ? "+" + outcome.added : tc("无新增", "no new"),
         until: Date.now() + REFRESH_NOTE_MS,
@@ -5288,7 +5289,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     setActive: (next: boolean) => {
       if (active === next) return;
       active = next;
-      setDiscoverActive(active);
       if (!active) {
         stopBackfillCapsulePoll();
         return;
@@ -5326,7 +5326,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       toolbar.destroy();
       header.destroy();
       clear(host);
-      setDiscoverActive(false);
     },
   };
 }

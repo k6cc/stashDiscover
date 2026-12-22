@@ -7,6 +7,7 @@
  */
 import { hostOf } from "../core/endpoints";
 import { AppError } from "../core/errors";
+import { type BackendBadge, normalizeBackendBadge } from "../core/poll";
 import type { Assembled, Scope } from "../store/mirror";
 import {
   assemble,
@@ -50,6 +51,8 @@ export interface Dataset {
 export interface RefreshOutcome extends Dataset {
   added: number;
   changed: number;
+  /** sync_fetch 成功后后端重算并重置 6 小时计时后的共享角标快照 */
+  badge?: BackendBadge;
 }
 
 export interface DiscoverData {
@@ -82,6 +85,7 @@ interface BoxesQuery {
 interface SyncFetchResult {
   sources?: { ok?: boolean; error?: string; rows?: number; written?: string[] }[];
   skipped?: { host?: string; reason?: string }[];
+  badge?: unknown;
 }
 
 function classifySourceError(text: string): AppError {
@@ -321,6 +325,9 @@ export function createMirrorData(): DiscoverData {
       stale: false,
       added: Math.max(0, items.length - beforeRows),
       changed: info.changed.length,
+      ...(result.badge === undefined || result.badge === null
+        ? {}
+        : { badge: normalizeBackendBadge(result.badge) }),
     };
   }
 }

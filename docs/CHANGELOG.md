@@ -1164,6 +1164,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 演员列表「国家」表头与单元格值水平居中（`th.country-data, td.country-data { text-align: center }`），保留 78px 最大省略宽度。
 - 测试：`verify-backfill-ui.mjs` 本地演员列表断言增加封面容器背景透明与国家列 `text-align: center`。
 
+### 第 119 轮补丁 18：关注轮询后台驱动 + 跨设备共享角标（2026-12-22）
+
+- 后端新增共享状态 `follow-badge.json` / `follow-owned.json` 与 `follow_badge_get` 操作：按前端同口径（窗口 / 预告 / 已读 / 忽略 / 已入库 / 多关注累加）计算未读；meta rev、catalog rev 或 owned 缓存变化时即时重算，所有设备 / 浏览器打开页面读到同一份快照。
+- 后端新增 `backend/follow_worker.py`（`run_follow_worker`）：跨进程文件锁单实例、按需非阻塞拉起、每 6 小时到点执行源刷新，无关注时写 0 并记计时，失败 5 分钟重试。
+- `sync_fetch`（perf 选中源成功）成功后调用 `_follow_handle_sync` 重算并写入 `lastAt=now` / `nextAt=lastAt+6h`，同时返回 `badge`；手动刷新、手动重建、静默后台更新都会重置 6 小时计时。
+- 前端 `follow-poll.ts` 移除浏览器本地镜像拉取与 6h 节流，改为 `follow_badge_get` + 应用后端快照；入口任意页面（含发现页）打开都同步一次；`mirror-data.ts` / `doRefresh` 透传并应用 `sync_fetch` 返回的 `badge`；删除 `setDiscoverActive` 与 `pollDue/nextPollState`。
+- 测试：新增 `tests/python/test_follow_badge.py` 14 项（未读口径、共享快照、meta 变化即时重算、切源清计时、`sync_fetch` 重置计时并返回 badge、手动刷新顺延 nextAt、worker 6h due 判定、无关注写 0、单实例锁、按需拉起、worker once）；`tests/unit/core/poll.test.mjs` 改为状态/后端快照归一化测试。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
