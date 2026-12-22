@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """关注轮询后端化：共享角标计算、计时重置、跨设备一致性与 worker due 判定。"""
+import json
 import sys
 import tempfile
 import unittest
@@ -341,6 +342,70 @@ class FollowWorkerTests(FollowBadgeBase):
             out = SD.run_follow_worker({"Dir": self.tmp.name}, once=True)
         self.assertTrue(out["ok"])
         self.assertTrue(out["polled"])
+
+    def test_follow_poll_queries_only_followed_and_backfills_shared_mirror(self):
+        self.seed(scenes=[scene("s-old", "2026-12-10", ("p1",))], follow=("p1",))
+        now = 1_800_000_000_000
+        SD._follow_poll_state_save(HOST, EP, "2026-12-11", now - 1000, now_ms=now)
+        d = SD._scope_dir(HOST, "perf")
+        cat_before = SD._load_catalog(d)
+        seen = []
+
+        def http(url, method, headers, body, timeout_ms):
+            inp = json.loads(body)["variables"]["input"]
+            seen.append(inp)
+            return {"data": {"queryScenes": {"count": 2, "scenes": [
+                scene("s-new", "2026-12-12", ("p1",)),
+                scene("s-old", "2026-12-10", ("p1",)),
+            ]}}}
+
+        with mock.patch.object(SD, "_http_json", side_effect=http):
+            out = SD._follow_poll_now(self.gql(), now_ms=now)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["polled"])
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["performers"]["value"], ["p1"])
+        self.assertEqual(seen[0]["date"]["value"], "2026-12-10")
+        self.assertEqual(out["badge"]["unread"], 2)
+        cat_after = SD._load_catalog(d)
+        self.assertEqual(cat_after["generatedAt"], cat_before["generatedAt"])
+        self.assertGreater(cat_after["rev"], cat_before["rev"])
+        ids = set()
+        for meta in cat_after["chunks"]:
+            ch = SD._read_chunk(d, meta["key"]) or {}
+            ids.update(str(sc.get("id")) for sc in ch.get("scenes") or [])
+        self.assertTrue({"s-old", "s-new"}.issubset(ids))
+        poll_state = SD._follow_poll_state_load()
+        self.assertEqual(poll_state["watermark"], "2026-12-12")
+        self.assertEqual(poll_state["fullAt"], now - 1000)
+        self.assertEqual(poll_state["at"], now)
+
+    def test_follow_poll_first_run_and_seven_day_reconcile_use_full_window(self):
+        self.seed(scenes=[scene("s-old", "2026-12-10", ("p1",))], follow=("p1",))
+        now = 1_800_000_000_000
+        seen = []
+
+        def http(url, method, headers, body, timeout_ms):
+            inp = json.loads(body)["variables"]["input"]
+            seen.append(inp)
+            return {"data": {"queryScenes": {"count": 1, "scenes": [
+                scene("s-new", "2026-12-11", ("p1",))]}}}
+
+        with mock.patch.object(SD, "_http_json", side_effect=http):
+            out = SD._follow_poll_now(self.gql(), now_ms=now)
+        self.assertTrue(out["ok"])
+        self.assertEqual(seen[0]["date"]["value"], "2026-11-13")
+        self.assertEqual(SD._follow_poll_state_load()["fullAt"], now)
+
+        later = now + SD.FOLLOW_POLL_MS
+        SD._follow_poll_state_save(
+            HOST, EP, "2026-12-11", later - SD.FOLLOW_RECONCILE_MS - 1, now_ms=later)
+        seen.clear()
+        with mock.patch.object(SD, "_http_json", side_effect=http):
+            out2 = SD._follow_poll_now(self.gql(), now_ms=later)
+        self.assertTrue(out2["ok"])
+        self.assertEqual(seen[0]["date"]["value"], "2026-11-13")
+        self.assertEqual(SD._follow_poll_state_load()["fullAt"], later)
 
 
 if __name__ == "__main__":

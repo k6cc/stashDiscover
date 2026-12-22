@@ -206,6 +206,8 @@ needsFullRefetch = !windowCovers
 
 - 为什么要文件锁：Stash 每个插件操作都可能起一个新进程，进程内线程锁跨不过去；两个进程同时通过 rev 校验会互相覆盖。
 - `full` 的语义是「这一次就是该窗口的全貌」，所以没出现的块会被整块删掉（= 源站已删）。**例外**：本轮条数 `rows < 上一轮 rows × 0.5` 且上一轮 `rows ≥ 20` 时判为截断（TPDB 深度翻页上限、反代 body 上限），保留旧块：返回值 `truncationSuspected: true` + `keptStale: [keys]`，catalog 打 `truncated: true`。下一轮条数恢复后照常清理。
+- **局部回填（`ingest(partial=true)`）**：关注轮询只查关注演员时使用；保留现有 `windowDays / spillDays / generatedAt / fullAt`（空库 `generatedAt=0` 让发现页立即触发全量刷新），把新场景合并进同周块、不删未出现块、不裁剪窗口，仅递增 `rev` 并写 `partialAt`。
+- **增量早停与 7 天对账**：`incr` 取数若整页（stash-box 500 条 / TPDB 每页条数）场景 id 都已在共享镜像中则停止翻页；共享镜像 `fullAt` 超过 7 天（或旧 catalog 无 `fullAt`）时，下一轮非局部 `incr` 自动升级为 `full` 全窗口对账并刷新 `fullAt`；`full` 不使用早停。
 - `dropped` 只记真正删掉的键；`keptStale` 是「本该删、因为疑似截断而留着」的键，两者不重叠。
 
 ## 5. 已读
@@ -284,12 +286,12 @@ needsFullRefetch = !windowCovers
 
 轮询已从浏览器迁到后端，所有设备 / 浏览器共用同一份共享快照：
 
-- **共享状态**：`plugin-data/stashDiscover/follow-badge.json`（`unread / lastAt / nextAt / genAt / host / endpoint / source / signature / updatedAt / lastMs / lastOk / lastPollAt`），写入统一走 `follow` 跨进程锁；`lastMs / lastOk / lastPollAt` 记录 worker 最近一轮真实轮询耗时、成败与时间（无关注 / 无源失败 / 拉源站失败 / 成功均计时，失败不重置 `lastAt`），`follow_badge_get` 原样返回给设置页网络状态；`follow-owned.json` 缓存最近一次从本地 Stash 读到的已入库键集合（仅首读/刷新时查一次 `findScenes`）。
+- **共享状态**：`plugin-data/stashDiscover/follow-badge.json`（`unread / lastAt / nextAt / genAt / host / endpoint / source / signature / updatedAt / lastMs / lastOk / lastPollAt`），写入统一走 `follow` 跨进程锁；`lastMs / lastOk / lastPollAt` 记录 worker 最近一轮真实轮询耗时、成败与时间（无关注 / 无源失败 / 拉源站失败 / 成功均计时，失败不重置 `lastAt`），`follow_badge_get` 原样返回给设置页网络状态；`follow-owned.json` 缓存最近一次从本地 Stash 读到的已入库键集合（仅首读/刷新时查一次 `findScenes`）；`follow-poll.json` 保存关注轮询独立的 `{host, endpoint, watermark, fullAt, at}`。
 - **后端计算口径**：与前端 `groupFollowedScenes` / `totalUnread` 完全一致——回看窗口、预告是否计入、已读、忽略演员 / 忽略场景、已入库排除，同一部片有两位关注演员按组累加两次。
 - **页面读取**：任意页面（包括发现页）打开时，入口调用 `startFollowPoll()` → `follow_badge_get`。后端在 meta rev / catalog rev / owned 缓存变化时即时重算（不拉源站），否则直接返回缓存快照；前端写 `poll.v1` 并 `publishUnread`，所以不同设备打开就是同一个数字。首次无 owned 缓存时后端顺带查一次本地库（正常情况后续走缓存）。`follow_badge_get` 还会按需非阻塞拉起 worker（文件锁单实例）。
 - **后台 worker**：`backend/follow_worker.py` → `run_follow_worker`，持有 `follow-worker` 跨进程锁常驻，每 60 秒醒来检查计时：
   - `now - lastAt < 6h` → 不拉源站（`FOLLOW_POLL_MS = 6h`）；
-  - 到点：选源（偏好 `prefs.source` 为空取第一个，指定但匹配不上则跳过）→ 按窗口决定 `sync_fetch full/incr` → 成功由 `sync_fetch` 内部写新角标并重置计时；
+  - 到点：选源（偏好 `prefs.source` 为空取第一个，指定但匹配不上则跳过）→ 只取该源未忽略的关注演员 `performerIds` 调用局部 `sync_fetch`（`partial=true`，不查全部关联演员）→ 增量按 `follow-poll.json` 水位（`watermark - 1 天`）并启用 knownSet 整页早停；首次 / 水位为空 / 窗口扩大 / 距 `poll.fullAt` 满 7 天走全窗口查询；查到的新作合并回填共享镜像周块 → 成功由 `sync_fetch` 内部写新角标并重置计时；发现页后台 / 手动全量刷新仍按全部已关联演员 / 收藏工作室的 `incr`（knownSet 早停）或 7 天到期自动 `full` 执行；
   - 无关注：不拉源站，写 `unread=0` 并记 `lastAt=now`，下一次 6 小时后再检查；
   - 网络/源站失败：不写 `lastAt`，5 分钟后重试（`FOLLOW_RETRY_MS`）。
 - **计时重置**：任何 `sync_fetch`（手动刷新、手动重建、静默后台更新）在 perf 选中源成功后，后端 `_follow_handle_sync` 重算未读并写 `lastAt=now`（`nextAt = lastAt + 6h`），同时把 `badge` 放进返回值；发现页 `doRefresh` 用后端快照校正角标并写回本机缓存。切换源会清空旧源的 `lastAt`（`0`），worker 尽快为新源轮询。

@@ -386,6 +386,125 @@ class SyncFetchTest(unittest.TestCase):
         self.assertEqual(out["sources"], [])
         self.assertEqual(out["skipped"][0]["reason"], "no-linked-performers")
 
+    # ── 轻量关注查询 / knownSet 早停 / 7 天对账 / partial 回填 ─────────────
+    def test_partial_ingest_merges_keeps_other_actors_and_metadata(self):
+        SD.ingest(HOST, [
+            scene("a1", "2026-12-10", ("p1",)),
+            scene("b1", "2026-12-03", ("p2",)),
+        ], mode="full", window=30)
+        d = SD._scope_dir(HOST, "perf")
+        cat = SD._load_catalog(d)
+        cat["generatedAt"] = 111
+        cat["fullAt"] = 222
+        SD._write_atomic(SD._catalog_path(d), SD._canonical(cat))
+
+        out = SD.ingest(HOST, [scene("a2", "2026-12-11", ("p1",))],
+                        mode="full", partial=True, root=self.tmp.name)
+        self.assertTrue(out["partial"])
+        self.assertEqual(out["dropped"], [])
+        after = SD._load_catalog(d)
+        self.assertEqual(after["generatedAt"], 111)
+        self.assertEqual(after["fullAt"], 222)
+        self.assertEqual(after["windowDays"], 30)
+        self.assertIn("partialAt", after)
+        self.assertEqual(sorted(m["key"] for m in after["chunks"]), ["2026-W49", "2026-W50"])
+        ch = SD._read_chunk(d, "2026-W50")
+        self.assertEqual(sorted(sc["id"] for sc in ch["scenes"]), ["a1", "a2"])
+
+    def test_box_scenes_known_page_stops_immediately(self):
+        known = {"k%d" % i for i in range(500)}
+        calls = []
+
+        def http(url, method, headers, body, timeout_ms):
+            inp = json.loads(body)["variables"]["input"]
+            calls.append(inp["page"])
+            return {"data": {"queryScenes": {"count": 2000, "scenes": [
+                {"id": "k%d" % i} for i in range(500)]}}}
+
+        out = SD._box_scenes("https://stashdb.org/graphql", "k", ["p1"], "2026-12-01", 20,
+                             http=http, known_ids=known)
+        self.assertEqual(calls, [1])
+        self.assertEqual(len(out), 500)
+
+    def test_box_scenes_known_page_continues_when_new_scene_present(self):
+        known = {"k%d" % i for i in range(1, 1000)}
+        calls = []
+
+        def http(url, method, headers, body, timeout_ms):
+            page = json.loads(body)["variables"]["input"]["page"]
+            calls.append(page)
+            if page == 1:
+                rows = [{"id": "new"}] + [{"id": "k%d" % i} for i in range(1, 500)]
+            else:
+                rows = [{"id": "k%d" % i} for i in range(500, 1000)]
+            return {"data": {"queryScenes": {"count": 2000, "scenes": rows}}}
+
+        out = SD._box_scenes("https://stashdb.org/graphql", "k", ["p1"], "2026-12-01", 20,
+                             http=http, known_ids=known)
+        self.assertEqual(calls, [1, 2])
+        self.assertEqual(len(out), 1000)
+
+    def test_sync_fetch_incr_known_set_avoids_extra_page(self):
+        known_scenes = [scene("k%03d" % i, "2026-12-10", ("pb1",)) for i in range(500)]
+        SD.ingest(HOST, known_scenes, mode="full", window=30)
+        d = SD._scope_dir(HOST, "perf")
+        cat = SD._load_catalog(d)
+        cat["fullAt"] = int(__import__("time").time())
+        SD._write_atomic(SD._catalog_path(d), SD._canonical(cat))
+        calls = []
+
+        def http(url, method, headers, body, timeout_ms):
+            inp = json.loads(body)["variables"]["input"]
+            calls.append(inp["page"])
+            return {"data": {"queryScenes": {"count": 2000, "scenes": [
+                {"id": "k%03d" % i, "release_date": "2026-12-10", "performers": [], "tags": []}
+                for i in range(500)]}}}
+
+        out = SD.do_sync_fetch({"syncMode": "incr", "windowDays": 30}, gql=self.fake_gql(),
+                               http=http)
+        self.assertTrue(out["sources"][0]["ok"])
+        self.assertEqual(calls, [1])
+
+    def test_sync_fetch_incr_triggers_full_after_seven_days(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full", window=30)
+        d = SD._scope_dir(HOST, "perf")
+        cat = SD._load_catalog(d)
+        cat["fullAt"] = 1
+        SD._write_atomic(SD._catalog_path(d), SD._canonical(cat))
+        seen_dates = []
+
+        def http(url, method, headers, body, timeout_ms):
+            inp = json.loads(body)["variables"]["input"]
+            seen_dates.append((inp.get("date") or {}).get("value"))
+            return {"data": {"queryScenes": {"count": 1, "scenes": [
+                scene("a1", "2026-12-10", ("pb1",))]}}}
+
+        out = SD.do_sync_fetch({"syncMode": "incr", "windowDays": 30}, gql=self.fake_gql(),
+                               http=http)
+        row = out["sources"][0]
+        self.assertEqual(row["syncMode"], "full")
+        self.assertEqual(seen_dates, ["2026-11-13"])
+        self.assertGreater(SD._load_catalog(d)["fullAt"], 1)
+
+    def test_sync_fetch_incr_stays_incremental_within_seven_days(self):
+        SD.ingest(HOST, [scene("a1", "2026-12-10")], mode="full", window=30)
+        d = SD._scope_dir(HOST, "perf")
+        cat = SD._load_catalog(d)
+        cat["fullAt"] = int(__import__("time").time())
+        SD._write_atomic(SD._catalog_path(d), SD._canonical(cat))
+        seen_dates = []
+
+        def http(url, method, headers, body, timeout_ms):
+            inp = json.loads(body)["variables"]["input"]
+            seen_dates.append((inp.get("date") or {}).get("value"))
+            return {"data": {"queryScenes": {"count": 1, "scenes": [
+                scene("a1", "2026-12-10", ("pb1",))]}}}
+
+        out = SD.do_sync_fetch({"syncMode": "incr", "windowDays": 30}, gql=self.fake_gql(),
+                               http=http)
+        self.assertEqual(out["sources"][0]["syncMode"], "incr")
+        self.assertEqual(seen_dates, ["2026-12-09"])
+
 
 class DispatchTest(unittest.TestCase):
     """run_plugin_operation 收的是 Stash 的完整 fragment，不是纯 args。

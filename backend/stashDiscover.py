@@ -185,6 +185,7 @@ SYNC_SCOPES = ("perf", "studios")
 # full 模式不再把「没出现的块」当「源站已删」。
 SYNC_TRUNC_RATIO = 0.5
 SYNC_TRUNC_MIN_ROWS = 20
+SYNC_RECONCILE_SEC = 7 * 24 * 3600
 
 
 # 同一份文件的读改写要串行：meta_put / meta_patch / meta_merge 都是
@@ -547,17 +548,23 @@ def _parts_for(base, raw_scenes):
 
 @_serialized(_SYNC_LOCK, "sync")
 def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
-           scope="perf", extra=None, root=None):
+           scope="perf", extra=None, root=None, partial=False):
     """把一批原始场景写进某个源（某个口径）的块目录。sync_put 与 sync_fetch 共用。"""
-    window = int(window or SYNC_WINDOW_DEFAULT)
-    window = max(1, min(window, 3650))
     spill = SYNC_SPILL_DAYS if spill is None else max(0, min(int(spill), 365))
 
     d = _scope_dir(host, scope, root)
     cat = _load_catalog(d)
-    # 窗口标记只跟着「这轮真的覆盖了整个窗口」的轮次走
-    if mode != "full" and int(cat.get("windowDays") or 0):
-        window = min(int(cat["windowDays"]), window)
+    now = int(time.time())
+    if partial:
+        # 关注轮询这类「只查部分演员」的回填：沿用现有窗口，不裁剪、不删块、不改完整刷新时间
+        window = max(1, min(int(cat.get("windowDays") or SYNC_WINDOW_DEFAULT), 3650))
+        if cat.get("spillDays") is not None:
+            spill = max(0, min(int(cat.get("spillDays")), 365))
+    else:
+        window = max(1, min(int(window or SYNC_WINDOW_DEFAULT), 3650))
+        # 窗口标记只跟着「这轮真的覆盖了整个窗口」的轮次走
+        if mode != "full" and int(cat.get("windowDays") or 0):
+            window = min(int(cat["windowDays"]), window)
     old_meta = {m.get("key"): m for m in (cat.get("chunks") or []) if m.get("key")}
 
     # 源站可能把一批查询结果截断（TPDB 深度翻页上限、反代 body 上限）：条数突然
@@ -565,7 +572,8 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
     prev_rows = sum(int(m.get("rows") or 0) for m in old_meta.values())
     rows_now = len(scenes)
     truncated = (
-        mode != "incr"
+        not partial
+        and mode != "incr"
         and prev_rows >= SYNC_TRUNC_MIN_ROWS
         and rows_now < prev_rows * SYNC_TRUNC_RATIO
     )
@@ -584,7 +592,8 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
     for base, group in groups.items():
         fam = family_old.get(base) or {}
         # 预告整块重取：未来日期会被改期/删条目，合并会留下幽灵
-        rebuild = bool(fam) and mode == "incr" and not (sweep and base == SYNC_PREVIEW_KEY)
+        rebuild = bool(fam) and (mode == "incr" or partial) \
+            and not (sweep and base == SYNC_PREVIEW_KEY)
         raw = list(group)
         if rebuild:
             by_id = {}
@@ -631,7 +640,7 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
     # full 的语义是「这一次就是该窗口的全貌」：没出现的块属于源站已删。
     # 例外：本轮像是被截断时，保留旧块（宁可多留一轮，也不误删整片镜像）。
     kept_stale = []
-    if mode != "incr":
+    if not partial and mode != "incr":
         for key in list(old_meta):
             if _base_of(key) in groups or key in dropped:
                 continue
@@ -643,7 +652,7 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
                 os.remove(_chunk_path(d, key))
             except OSError:
                 pass
-    elif sweep and SYNC_PREVIEW_KEY not in groups:
+    elif not partial and sweep and SYNC_PREVIEW_KEY not in groups:
         for k in [x for x in old_meta if _base_of(x) == SYNC_PREVIEW_KEY and x not in dropped]:
             dropped.append(k)
             try:
@@ -651,7 +660,7 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
             except OSError:
                 pass
 
-    # 窗口外（窗口 + 余量）的块整块丢掉，文件一起删
+    # 窗口外（窗口 + 余量）的块整块丢掉，文件一起删；局部回填不裁剪共享镜像
     cutoff = (today() - datetime.timedelta(days=window + spill)).isoformat()
     metas = dict(old_meta)
     metas.update(new_meta)
@@ -659,7 +668,8 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
     for key, m in metas.items():
         if key in dropped:
             continue
-        if key != SYNC_PREVIEW_KEY and (m.get("maxDate") or "") and m["maxDate"] < cutoff:
+        if not partial and key != SYNC_PREVIEW_KEY \
+                and (m.get("maxDate") or "") and m["maxDate"] < cutoff:
             pruned.append(key)
             try:
                 os.remove(_chunk_path(d, key))
@@ -669,16 +679,24 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
         kept.append(m)
     kept.sort(key=lambda m: (m.get("key") == SYNC_PREVIEW_KEY, str(m.get("key") or "")))
 
+    full_at = int(cat.get("fullAt") or 0)
+    if not partial and mode == "full":
+        full_at = now
+    gen_at = int(cat.get("generatedAt") or 0) if partial else now
     cat = {
         "fm": SYNC_FMT,
         "host": host,
         "scope": scope,
         "windowDays": window,
         "spillDays": spill,
-        "generatedAt": int(time.time()),
+        "generatedAt": gen_at,
         "rev": int(cat.get("rev") or 0) + 1,
         "chunks": kept,
     }
+    if full_at > 0:
+        cat["fullAt"] = full_at
+    if partial:
+        cat["partialAt"] = now
     if truncated:
         cat["truncated"] = True
     for k, v in (extra or {}).items():
@@ -688,9 +706,11 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
         "host": host,
         "scope": scope,
         "syncMode": mode,
+        "partial": bool(partial),
         "rev": cat["rev"],
         "windowDays": window,
         "spillDays": spill,
+        "fullAt": int(cat.get("fullAt") or 0),
         "written": written,
         "skipped": skipped,
         "dropped": dropped,
@@ -708,6 +728,34 @@ def _watermark(d):
     days = [m.get("maxDate") for m in (cat.get("chunks") or [])
             if m.get("key") != SYNC_PREVIEW_KEY and m.get("maxDate")]
     return max(days) if days else ""
+
+
+def _known_scene_ids(d):
+    """共享镜像里已经存在的场景 id 集合，供增量翻页命中已知页时早停。"""
+    cat = _load_catalog(d)
+    known = set()
+    for meta in cat.get("chunks") or []:
+        key = (meta or {}).get("key")
+        if not key:
+            continue
+        ch = _read_chunk(d, key) or {}
+        for sc in ch.get("scenes") or []:
+            sid = str((sc or {}).get("id") or "").strip()
+            if sid:
+                known.add(sid)
+    return known
+
+
+def _reconcile_due(d, now_sec=None):
+    """共享镜像满 7 天（或首次升级后还没有 fullAt）时，下一轮增量升级为全窗口对账。"""
+    cat = _load_catalog(d)
+    if not (cat.get("chunks") or []):
+        return False
+    full_at = int(cat.get("fullAt") or 0)
+    if full_at <= 0:
+        return True
+    now = int(time.time()) if now_sec is None else int(now_sec)
+    return now - full_at >= SYNC_RECONCILE_SEC
 
 
 # ─── 共享 meta（关注 / 忽略 / 性别偏好 / 已读 / 页面偏好）────────────────────
@@ -1417,7 +1465,8 @@ def _box_api(endpoint, api_key, variables, timeout, tries=3, http=None):
     raise last if last else RuntimeError("stash-box request failed")
 
 
-def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers", http=None):
+def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers",
+                http=None, known_ids=None):
     out = []
     for page in range(1, SYNC_BOX_MAX_PAGES + 1):
         inp = {"per_page": SYNC_BOX_PAGE_SIZE, "page": page, "sort": "DATE", "direction": "DESC"}
@@ -1428,6 +1477,10 @@ def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers", h
         res = _box_api(endpoint, api_key, {"input": inp}, timeout, http=http)
         rows = res.get("scenes") or []
         out.extend(rows)
+        if known_ids and len(rows) >= SYNC_BOX_PAGE_SIZE:
+            page_ids = [str((r or {}).get("id") or "").strip() for r in rows]
+            if page_ids and all(pid and pid in known_ids for pid in page_ids):
+                break
         if not rows or len(rows) < SYNC_BOX_PAGE_SIZE:
             break
         if page * SYNC_BOX_PAGE_SIZE >= int(res.get("count") or 0):
@@ -1536,7 +1589,7 @@ def _tpdb_scene(raw):
     }
 
 
-def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None):
+def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None, known_ids=None):
     scenes, seen, skipped = [], set(), []
     pairs = []
     for uid in uuid_ids:
@@ -1564,6 +1617,11 @@ def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None):
             rows = ((body or {}).get("data") or []) if isinstance(body, dict) else []
             if not rows:
                 break
+            page_ids = [str((raw or {}).get("id") or "").strip() for raw in rows]
+            page_all_known = (
+                bool(known_ids) and len(rows) >= TPDB_PER_PAGE
+                and bool(page_ids) and all(rid and rid in known_ids for rid in page_ids)
+            )
             for raw in rows:
                 sc = _tpdb_scene(raw)
                 if not sc["id"] or sc["id"] in seen:
@@ -1575,6 +1633,8 @@ def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None):
                 got += 1
                 if got >= TPDB_MAX_ROWS:
                     break
+            if page_all_known:
+                break
             last_page = int(((body or {}).get("meta") or {}).get("last_page") or 1)
             if page >= last_page:
                 break
@@ -1614,11 +1674,21 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
     timeout = _arg_int(args, "timeoutSec", SYNC_BOX_TIMEOUT_HEAVY, 5, 120)
     scope = _norm_scope(_arg(args, "scope", "perf"))
     only = str(_arg(args, "host", "") or "").strip().lower()
+    only_ep = str(_arg(args, "endpoint", "") or "").strip().lower()
+    wm_override = str(_arg(args, "watermark", "") or "").strip()
     kind = "studios" if scope == "studios" else "performers"
+    raw_ids = _arg(args, "performerIds", None)
+    target_ids = []
+    if scope == "perf" and isinstance(raw_ids, list):
+        for item in raw_ids:
+            sid = str(item or "").strip()
+            if sid and sid not in target_ids:
+                target_ids.append(sid)
+    partial = bool(target_ids)
 
     data = gql("{configuration{general{stashBoxes{name endpoint api_key}}}}")
     boxes = ((data.get("configuration") or {}).get("general") or {}).get("stashBoxes") or []
-    linked = _linked_ids(gql, scope)
+    linked = {} if partial else _linked_ids(gql, scope)
     floor = (today() - datetime.timedelta(days=window)).isoformat()
 
     results, skipped_boxes = [], []
@@ -1627,7 +1697,9 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
         host = host_of_endpoint(ep)
         if only and host != only:
             continue
-        box_ids = linked.get(ep) or []
+        if only_ep and ep != only_ep:
+            continue
+        box_ids = list(target_ids) if target_ids else (linked.get(ep) or [])
         api_key = (box.get("api_key") or "").strip()
         is_tpdb = "theporndb" in host
         if not box_ids or not api_key:
@@ -1637,22 +1709,27 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             continue
 
         d = _scope_dir(host, scope, root)
+        box_mode = mode
+        if not partial and box_mode == "incr" and _reconcile_due(d):
+            box_mode = "full"
         since = floor
-        if mode == "incr":
-            wm = _watermark(d)
+        if box_mode == "incr":
+            wm = wm_override if wm_override else _watermark(d)
             if wm:
                 try:
                     wm_day = min(datetime.date.fromisoformat(wm[:10]), today())
                     since = max(floor, (wm_day - datetime.timedelta(days=SYNC_BOX_OVERLAP_DAYS)).isoformat())
                 except ValueError:
                     since = floor
+        known_ids = _known_scene_ids(d) if box_mode == "incr" else set()
 
         scenes, seen, batches, failed = [], set(), 0, None
         skipped_ids, truncated = [], False
         if is_tpdb:
             batches = 1
             try:
-                scenes, skipped_ids, truncated = _tpdb_scenes(api_key, kind, box_ids, since, http=http)
+                scenes, skipped_ids, truncated = _tpdb_scenes(
+                    api_key, kind, box_ids, since, http=http, known_ids=known_ids)
             except Exception as error:  # noqa: BLE001 - 整轮失败要回报，不吞
                 failed = str(error)
         else:
@@ -1660,7 +1737,7 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
                 batches += 1
                 try:
                     rows = _box_scenes(ep, api_key, box_ids[i:i + SYNC_PERF_BATCH], since,
-                                       timeout, kind=kind, http=http)
+                                       timeout, kind=kind, http=http, known_ids=known_ids)
                 except Exception as error:  # noqa: BLE001
                     failed = str(error)
                     break
@@ -1672,19 +1749,24 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
         if failed:
             # 一批失败就整轮作废：宁可这一轮空转，也不写半份数据（水位不动，不会丢）
             results.append({"host": host, "scope": scope, "ok": False, "since": since,
-                            "batches": batches, "rows": len(scenes), "error": failed})
+                            "batches": batches, "rows": len(scenes), "error": failed,
+                            "syncMode": box_mode})
             continue
 
+        today_iso = today().isoformat()
+        release_days = [str((sc or {}).get("release_date") or "")[:10] for sc in scenes]
+        max_date = max((day for day in release_days if day and day <= today_iso), default="")
         extra = {}
         if scope == "studios":
             extra["favSig"] = _fav_sig(box_ids)
             extra["favCount"] = len(box_ids)
         if is_tpdb and truncated:
             extra["truncated"] = True
-        out = ingest(host, scenes, mode=mode, window=window, spill=spill, sweep=True,
-                     scope=scope, extra=extra, root=root)
+        out = ingest(host, scenes, mode=box_mode, window=window, spill=spill,
+                     sweep=not partial, scope=scope, extra=extra, root=root, partial=partial)
         row = {"host": host, "scope": scope, "ok": True, "since": since, "batches": batches,
-               "rows": len(scenes), "rev": out["rev"], "written": out["written"],
+               "rows": len(scenes), "maxDate": max_date, "syncMode": box_mode,
+               "partial": partial, "rev": out["rev"], "written": out["written"],
                "skipped": out["skipped"], "dropped": out["dropped"], "pruned": out["pruned"],
                "oversized": out["oversized"],
                "totalRows": sum(c.get("rows") or 0 for c in out["chunks"])}
@@ -1711,8 +1793,10 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
 # 任意一次手动刷新 / 静默后台更新（sync_fetch，perf）都会重置计时并落盘最新角标。
 # 所有设备打开页面只读同一份 follow-badge.json，因此数字一致且无需等待浏览器节流。
 FOLLOW_POLL_MS = 6 * 3600 * 1000
+FOLLOW_RECONCILE_MS = 7 * 24 * 3600 * 1000
 FOLLOW_RETRY_MS = 5 * 60 * 1000
 FOLLOW_BADGE_FILE = "follow-badge.json"
+FOLLOW_POLL_STATE_FILE = "follow-poll.json"
 FOLLOW_OWNED_FILE = "follow-owned.json"
 FOLLOW_WORKER_LOCK = "follow-worker"
 FOLLOW_IDLE_SLEEP_S = 60
@@ -1872,6 +1956,40 @@ def _follow_owned_from_gql(gql):
     return keys
 
 
+def _follow_poll_state_load(root=None):
+    raw = _follow_read_json(_follow_data_file(FOLLOW_POLL_STATE_FILE, root))
+    if not isinstance(raw, dict):
+        return {"host": "", "endpoint": "", "watermark": "", "fullAt": 0, "at": 0}
+    try:
+        full_at = int(raw.get("fullAt") or 0)
+    except (TypeError, ValueError):
+        full_at = 0
+    try:
+        at = int(raw.get("at") or 0)
+    except (TypeError, ValueError):
+        at = 0
+    return {
+        "host": str(raw.get("host") or ""),
+        "endpoint": str(raw.get("endpoint") or "").lower(),
+        "watermark": str(raw.get("watermark") or ""),
+        "fullAt": max(0, full_at),
+        "at": max(0, at),
+    }
+
+
+@_serialized(_FOLLOW_LOCK, "follow")
+def _follow_poll_state_save(host, endpoint, watermark, full_at, root=None, now_ms=None):
+    row = {
+        "host": str(host or ""),
+        "endpoint": str(endpoint or "").lower(),
+        "watermark": str(watermark or ""),
+        "fullAt": max(0, int(full_at or 0)),
+        "at": int(_follow_now_ms() if now_ms is None else now_ms),
+    }
+    _write_atomic(_follow_data_file(FOLLOW_POLL_STATE_FILE, root), _canonical(row))
+    return row
+
+
 def _follow_docs(root=None):
     return {name: meta_load(name, root) for name in ("follow", "ignore", "read", "prefs")}
 
@@ -1953,30 +2071,40 @@ def _follow_signature(box, docs, root=None):
     return hashlib.sha1(_canonical(body).encode("utf-8")).hexdigest()
 
 
+def _follow_target_ids(docs, endpoint):
+    """选中源下需要查询源站的关注演员 id（已排除忽略演员组）。"""
+    endpoint = str(endpoint or "").lower()
+    follow_data = docs["follow"].get("data")
+    follow_rows = follow_data.get("performers") if isinstance(follow_data, dict) else {}
+    if not isinstance(follow_rows, dict):
+        return []
+    ignore_data = docs["ignore"].get("data")
+    ignore_data = ignore_data if isinstance(ignore_data, dict) else {}
+    ignored_perf = {str(k).lower() for k in (ignore_data.get("performers") or {})}
+    out = []
+    for rec in follow_rows.values():
+        if not isinstance(rec, dict):
+            continue
+        rec_ep = str(rec.get("endpoint") or "").lower()
+        stash_id = str(rec.get("stashId") or rec.get("stash_id") or "").strip()
+        if rec_ep != endpoint or not stash_id:
+            continue
+        if ("%s:%s" % (rec_ep, stash_id.lower())) in ignored_perf:
+            continue
+        if stash_id not in out:
+            out.append(stash_id)
+    return out
+
+
 def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None, now_ms=None):
     """按前端 groupFollowedScenes / totalUnread 同口径计算共享角标。"""
     endpoint = box["endpoint"].lower()
     host = box["host"]
     prefs = _follow_prefs(docs)
-    follow_data = docs["follow"].get("data")
-    follow_rows = follow_data.get("performers") if isinstance(follow_data, dict) else {}
-    if not isinstance(follow_rows, dict):
-        follow_rows = {}
+    followed = [sid.lower() for sid in _follow_target_ids(docs, endpoint)]
     ignore_data = docs["ignore"].get("data")
     ignore_data = ignore_data if isinstance(ignore_data, dict) else {}
-    ignored_perf = {str(k).lower() for k in (ignore_data.get("performers") or {})}
     ignored_scene = {str(k).lower() for k in (ignore_data.get("scenes") or {})}
-    followed = []
-    for rec in follow_rows.values():
-        if not isinstance(rec, dict):
-            continue
-        rec_ep = str(rec.get("endpoint") or "").lower()
-        stash_id = str(rec.get("stashId") or rec.get("stash_id") or "")
-        if rec_ep != endpoint or not stash_id:
-            continue
-        if ("%s:%s" % (rec_ep, stash_id.lower())) in ignored_perf:
-            continue
-        followed.append(stash_id.lower())
 
     cat = _load_catalog(_scope_dir(host, "perf", root))
     gen_at = int(cat.get("generatedAt") or 0) * 1000
@@ -2257,9 +2385,8 @@ def _follow_poll_now(gql, root=None, now_ms=None):
         saved = _follow_record_poll_timing(elapsed_ms(), False, root, at=now)
         return {"ok": False, "polled": False, "error": "no-source",
                 "badge": _follow_public_badge(saved)}
-    follow_data = docs["follow"].get("data")
-    follow_rows = follow_data.get("performers") if isinstance(follow_data, dict) else {}
-    if not isinstance(follow_rows, dict) or not follow_rows:
+    follow_ids = _follow_target_ids(docs, box["endpoint"])
+    if not follow_ids:
         cached = _follow_owned_load(root)
         owned = cached["keys"] if cached.get("host") == box["host"] else []
         state = _follow_recompute(
@@ -2279,13 +2406,26 @@ def _follow_poll_now(gql, root=None, now_ms=None):
         or (wanted > 0 and cached_days > 0 and wanted > cached_days)
         or (wanted > 0 and cached_days == 0)
     )
+    poll_state = _follow_poll_state_load(root)
+    same_state = (
+        str(poll_state.get("host") or "").lower() == host.lower()
+        and str(poll_state.get("endpoint") or "").lower() == box["endpoint"].lower()
+    )
+    poll_wm = str(poll_state.get("watermark") or "") if same_state else ""
+    poll_full_at = int(poll_state.get("fullAt") or 0) if same_state else 0
+    reconcile_due = poll_full_at <= 0 or (now - poll_full_at >= FOLLOW_RECONCILE_MS)
+    full_mode = need_full or reconcile_due or not poll_wm
+    mode = "full" if full_mode else "incr"
     try:
         out = do_sync_fetch(
             {
-                "syncMode": "full" if need_full else "incr",
+                "syncMode": mode,
                 "windowDays": wanted or SYNC_WINDOW_DEFAULT,
                 "scope": "perf",
                 "host": host,
+                "endpoint": box["endpoint"],
+                "performerIds": follow_ids,
+                "watermark": poll_wm,
             },
             gql=gql,
             root=root,
@@ -2299,6 +2439,14 @@ def _follow_poll_now(gql, root=None, now_ms=None):
         saved = _follow_record_poll_timing(elapsed_ms(), False, root, at=now)
         return {"ok": False, "polled": False, "error": "source-fetch-failed",
                 "result": out, "badge": _follow_public_badge(saved)}
+    row = next((r for r in rows if isinstance(r, dict) and r.get("ok")), {})
+    used_mode = str(row.get("syncMode") or mode)
+    max_date = str(row.get("maxDate") or "")
+    new_wm = max((day for day in (poll_wm, max_date) if day), default="")
+    _follow_poll_state_save(
+        host, box["endpoint"], new_wm,
+        now if used_mode == "full" else poll_full_at, root, now,
+    )
     saved = _follow_record_poll_timing(elapsed_ms(), True, root, at=now)
     return {"ok": True, "polled": True, "badge": _follow_public_badge(saved)}
 

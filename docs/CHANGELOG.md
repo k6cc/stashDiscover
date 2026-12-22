@@ -1226,6 +1226,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
+### 第 133 轮：关注轮询轻量查询 + knownSet 早停 + 7 天全窗口对账（2026-12-23）
+
+- 关注轮询范围：`_follow_poll_now` 只把选中源未忽略的关注演员 id（`_follow_target_ids`）传给 `sync_fetch`，不再查全部本地关联演员；`do_sync_fetch` 支持 `performerIds + endpoint` 精确限定，带目标 id 时不查 `_linked_ids`、按 `partial=true` 局部回填共享镜像。
+- 新作回填：`ingest(partial=true)` 合并同周已有场景（保留其他演员）、不删未出现块、不裁剪窗口、不改 `windowDays/spillDays/generatedAt/fullAt`（空库 `generatedAt=0` 触发发现页全量刷新），仅递增 `rev` 并写 `partialAt`；catalog 新增 `fullAt`。
+- 省查询：新增 `_known_scene_ids`；stash-box 与 TPDB 增量翻页整页 id 都在共享镜像已知集合时停止翻页（`full` 不使用）；关注轮询新增 `follow-poll.json` 独立水位（`watermark`）按 `wm - 1 天` 增量。
+- 7 天对账：非局部 `incr` 且目录 `fullAt` 超过 7 天（或旧 catalog 无 `fullAt`）自动升级 `full` 全窗口对账并刷新 `fullAt`；关注轮询首次 / 无水位 / 窗口扩大 / 距 `follow-poll.fullAt` 满 7 天走全窗口局部回填，独立更新关注 `fullAt`，不覆盖全镜像 `fullAt`。
+- 测试：新增后端单测覆盖 partial 合并与元信息保留、knownSet 整页早停（全已知 1 页停 / 混合页继续到已知页停 / sync_fetch 集成仅 1 次请求）、7 天到期自动 full 与 7 天内保持 incr、关注轮询仅查关注演员并回填共享镜像 / 首次与 7 天全窗口；全量 Python 单测 128 项 PASS。
+
 ### 第 131 轮：发现页对齐（工作室源站按钮、总览每页锁定、订书针图标、演员专属排序）（2026-12-22）
 
 - 工作室钻取：`core/endpoints.ts` 新增 `boxStudioUrl(endpoint, studioId)`；`shell.ts` `renderStudioDrill` 动作区补「源站打开」外链按钮（品牌名 + 外链图标、`target="_blank"`、`rel="noopener noreferrer"`、title「在 stash-box 打开」），与本地收藏工作室的「工作室主页」并存。
