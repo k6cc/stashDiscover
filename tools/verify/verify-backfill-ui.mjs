@@ -2815,14 +2815,14 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     }),
   );
   assert(
-    "scene dialog local performer link icon is inset onto the pill's top-left corner",
+    "scene dialog local performer link icon is inset vertically and shifted left onto the pill's top-left corner",
     sceneDlg.linkIcon &&
       sceneDlg.linkIcon.top === "-2px" &&
-      sceneDlg.linkIcon.left === "2px" &&
+      sceneDlg.linkIcon.left === "-2px" &&
       sceneDlg.linkIcon.relT >= -2 &&
       sceneDlg.linkIcon.relT <= 0 &&
-      sceneDlg.linkIcon.relL >= 2 &&
-      sceneDlg.linkIcon.relL <= 4 &&
+      sceneDlg.linkIcon.relL >= -2 &&
+      sceneDlg.linkIcon.relL <= 0 &&
       sceneDlg.linkIcon.pointer === "none" &&
       sceneDlg.linkIcon.color !== "rgba(0, 0, 0, 0)",
     JSON.stringify(sceneDlg.linkIcon),

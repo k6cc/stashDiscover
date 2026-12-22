@@ -1095,6 +1095,11 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - `.ssd-pill-link` 定位由 `top:-6px; left:-5px` 改为 `top:-2px; left:2px`，12×12 半透明主题色小关联图标从徽章外移至左上角圆角边框上并向内收（实测相对徽章外框 relL 3px / relT -1px），不再悬在徽章外上方，也不遮挡演员名字。
 - `verify-backfill-ui.mjs` 新增场景详情本地演员关联图标探针断言（top/left、相对位置、pointer-events、主题色），全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 7：场景详情本地演员关联图标保持高度左移 4px（2026-12-22）
+
+- 按最新反馈保持 `top:-2px` 高度不变，`.ssd-pill-link` 的 `left:2px` 改为 `left:-2px`（左移 4px）；实测相对徽章外框 `relL -1px / relT -1px`，仍压在左上角圆角边框上。
+- `verify-backfill-ui.mjs` 同步断言（`left === "-2px"`、`relL` 允许 -2..0），全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
