@@ -90,6 +90,30 @@
   gap: 4px;
   max-width: calc(100% - 12px);
   pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+/* 鼠标悬停卡片时与原生工作室/时长角标一起淡出，露出完整封面 */
+@media (hover: hover) {
+  .ssd-scene-card:hover .ssd-badges {
+    opacity: 0;
+  }
+}
+
+/* 列表模式：默认角标统一挂到标题下方，水平一行（原版 .ssd-row-badges 同口径） */
+.ssd-badges.ssd-list-badges {
+  position: static;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: none;
+  margin-top: 4px;
+}
+
+.ssd-badges.ssd-list-badges > * {
+  padding: 0 5px;
+  line-height: 15px;
+  border-radius: 4px;
 }
 
 .ssd-badges > * {

@@ -66,7 +66,16 @@ function buildCover(item: SceneItem): HTMLElement {
   return preview;
 }
 
-function buildBadges(options: SceneCardOptions): HTMLElement {
+export interface SceneBadgeOptions {
+  item: SceneItem;
+  showRank?: boolean;
+  today?: string;
+  previewDays?: boolean;
+  boxName?: string;
+}
+
+/** 默认角标：网格卡片放封面左上/左下，列表模式复用挂到标题下方 */
+export function buildBadges(options: SceneBadgeOptions): HTMLElement {
   const { item } = options;
   const stack = el("div", "ssd-badges");
   // 角标优先级：多选复选框最高（CSS 让角标整体避让）> 榜单名次 > 其余按原版顺序

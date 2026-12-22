@@ -365,7 +365,7 @@ items
 | 单元格 | class 与原版同名：`cover_image-data` / `title-data` / `date-data` / `scene_code-data` / `duration-data` / `studio-data` / `performers-data` / `tags-data`；`td` padding `3.5px 10.5px`（封面格 0） |
 | 尺寸 | 封面 133×100、行高 100；列最小宽 160/211/90/95/67/197/211/211，表格 `min-width: 1240px`（窄屏横向滚动） |
 | 链接 | 标题格跳源站场景页（`target=_blank`）；封面格 `javascript:void(0)` |
-| 不画 | 「预告」角标与 `#N` 名次号（原版表格没有这两列）；名次只在卡片角标里出现 |
+| 默认角标 | 列表没有封面角标位，默认角标（榜单名次 / 已忽略 / 在库中 / 预告或 N 天后 / 源名）挂到 `td.title-data` 标题下方 `.ssd-badges.ssd-list-badges`，静态 `row wrap`、`gap:4px`、`margin-top:4px`、徽章 `line-height:15px / padding:0 5px / border-radius:4px`（原版 `.ssd-row-badges` 同口径）；无徽章不建容器 |
 | 多选 | 勾画在封面左上，进多选态才显示；点击行=打开（多选态=切换选中） |
 
 ## 9. 视图口径
@@ -626,7 +626,7 @@ items
 - 样式必须覆盖：默认、Sticky 与其余四套主题、340–480 窄屏。
 - 窄屏（≤760px / ≤480px）布局：页面两侧内边距 6px / `max(4px, env(safe-area-inset-*))`；≤480 卡片档位直接映射列数 3 / 2 / 1（`data-csize=0/1/2`，排除忽略页 `.ssd-dp-iggrid`）；关注分组网格用 `--ssd-grid-pad`（桌面 14 / 窄屏 6）负 margin 贴齐分组卡内沿；外部演员弹窗窄屏（≤760px）按原版 720 档：overlay padding 10 / body padding 14 / head `padding:12px 36px 12px 12px` / close `top:10px; right:12px`，弹窗内网格 `column-gap:6px; row-gap:10px`。
 - 卡片三档（`data-csize`）：小档正文走窄卡压缩（标题 12px/1.3/1 行、简介 11px/1.35/2 行、日期 11px、计数 10px、分隔线 4px、`.card-section` padding `6px 6px 0`）；标准档保持原生；大档封面浮层/徽章放大（工作室 12px、时长 14px、自定义徽章 12px，内缩 8px），正文仍为原生；窄屏封面浮层整体按档位下移为 9 / 9.5 / 10.5px，贴边/gap 3px、徽章 padding `0 4px`。卡片简介统一 `white-space: normal` 折叠源站文本里的 `\n` / `\n\n`，避免 clamp 把空白行算入行数导致省略号独占一行或简介与图标间多出空行。场景网格 `.ssd-card-grid` 使用 `align-items: stretch`，同一行卡片等高；卡片 `hr` 恢复原生 `margin-top: auto`（底边距 5px），桌面标准/大档标题块预留两行（`min-height: 2lh`），使简介到图标间距稳定为 20px、同行日期/简介/图标对齐。
-- 页面纵向间距按原版三档复刻：`.ssd-dp-page` gap 桌面 `1.1rem`（14px 根字号下 15.4px）/ `≤768px` 10px / `≤720px` 8px；`.ssd-dp-headrow` 与独立 `.ssd-dp-subhead` gap + margin 桌面 `12px / 4px 0 12px`、`≤768px` `10px / 2px 0 10px`、`≤720px` `8px / 2px 0 8px`；独立 `.ssd-dp-subtabs` 下边距 14 / 10 / 8px，嵌在 headrow 内归 0；`.ssd-dp-toolbar` gap 桌面 `0.6rem` / `≤720px` 8px。总览模块 flex gap `0.6rem`、模块下边距 `2.1rem`（末块 0），`.ssd-dp-duo` 下边距 `2.1rem`、内部模块 0、`≤900px` 堆叠 row-gap `2.1rem`；最新/热门/演员/工作室视图改回块级流，避免父级 flex gap 与 headrow 下边距叠加；补档 `.ssd-bf` gap 归 0，子 tab 到内容间距统一走 headrow 12/10/8px。
+- 页面纵向间距按原版三档复刻：`.ssd-dp-page` gap 桌面 `1.1rem`（14px 根字号下 15.4px）/ `≤768px` 10px / `≤720px` 8px；`.ssd-dp-headrow` 与独立 `.ssd-dp-subhead` gap + margin 桌面 `12px / 4px 0 12px`、`≤768px` `10px / 2px 0 10px`、`≤720px` `8px / 2px 0 8px`；独立 `.ssd-dp-subtabs` 下边距 14 / 10 / 8px，嵌在 headrow 内归 0；`.ssd-dp-toolbar` gap 桌面 `0.6rem` / `≤720px` 8px。总览模块 flex gap `0.6rem`、模块下边距 `2.1rem`（末块 0），`.ssd-dp-duo` 下边距 `2.1rem`、内部模块 0、`≤900px` 堆叠 row-gap `2.1rem`；最新/热门/演员/工作室/关注视图改回块级流，避免父级 flex gap 与 headrow 下边距叠加（关注页演员分组间距恢复原版 `.ssd-dp-fgrp` 的 12px）；补档 `.ssd-bf` gap 归 0，子 tab 到内容间距统一走 headrow 12/10/8px。
 - `svg { margin: 0 }` 在五个根容器上统一清零，避免 FontAwesome 运行时写内联 `margin`。
 
 ## 17. 双语与文案
@@ -903,4 +903,5 @@ chips `S1 No.1 Style · 75 / 本中 · 17 / Prestige · 14`、钻取 `75 部新�
 - **关注轮询后台驱动与跨设备共享角标（第 119 轮补丁 18）**：关注轮询迁到后端，`follow-badge.json` 为唯一共享权威，`follow_badge_get` 按签名（meta rev / catalog rev / owned 缓存）即时重算并返回同一快照；`backend/follow_worker.py` 由后端按需非阻塞拉起、文件锁单实例常驻，每 6 小时到点刷新一轮；任何手动刷新 / 静默后台更新（`sync_fetch` perf 成功）都会重算角标并把 `lastAt` 重置为当前时刻（`nextAt = lastAt + 6h`），返回值携带 `badge` 供发现页立即应用；任意设备 / 浏览器打开任意 Stash 页面只调用一次 `follow_badge_get` 即可立即看到相同且准确的导航角标；无关注时 worker 写 0 并记计时，失败 5 分钟后重试；前端删除 6h 本地节流与 `pageActive`，`core/poll.ts` 仅保留状态归一化与后端快照归一化。
 - **窄屏宽屏布局回落与热门子 tab 铺满（第 125 轮）**：开启宽屏布局但视口宽度 `<561px` 时，工具栏忽略宽屏差异（不收紧 `fit-content`、不居中、不透明底边），恢复与未开启宽屏一致的整行满宽、可见底边框与默认对齐；`≥561px` 才启用宽屏工具栏收紧样式。热门页 `.ssd-dp-headrow > .ssd-dp-subhead` 在 `≤760px` 下撑满整行（`flex: 1 1 100%; width: 100%; min-width: 0`），「近期热门 / 累计热度」两个子 tab 按整行两等分铺满，累计热度的时间范围 / 更新时间自然换到下一行。
 - **演员卡中档 iPad 列数（第 126 轮）**：`views.css` 在 `761–900px`（iPad mini 竖屏 768 等）把演员卡中档 `.ssd-perf-grid[data-csize="1"]` 最小列宽收紧到 `160px`，大档保持 `225px`；768 宽、网格约 710px 时大档 3 列、中档 4 列（约 168.5px 宽），中档比大档多 1~2 列。桌面（>900px）中档仍为 180px 列宽、390 窄屏中档两列 / 大档一行均不变。
+- **场景详情字重 / 卡片默认角标 / 关注页（第 127 轮）**：场景详情弹窗字重对齐原版 v2.10.1——`.ssd-meta-value` 500、普通 `.ssd-pill` 500、演员 `.ssd-pill-performer` 600（`.ssd-dg-label` 原已 600），简介 `.ssd-synopsis-text` 原版无字重保持常规 400。网格卡片鼠标悬停封面时 `.ssd-badges`（默认角标，含名次 / 在库中 / 预告等）与原生工作室 / 时长角标一起 0.12s 淡出透明，移出恢复（仅 `hover:hover` 设备）；列表模式把同套默认角标复用到标题下方 `.ssd-list-badges` 横向一行。关注页「全部标记为已读」图标改为原版双勾（`M18 6 7 17l-5-5` + `m22 10-7.5 7.5L13 16`），`.ssd-view-follow` 改回块级流，演员分组间距由 `.ssd-dp-fgrp` 单独控制为原版 12px。
 - **说明**：本节覆盖 22.10 中演员浮窗 58×58 / 名字列等宽、列表复选框叠封面 / 字段开关独立条与 `z-index:10`、本地演员内描边、原生日期控件相关旧口径；发现页 / 演员工作室详情「发现」tab 本轮未动，另开任务按假数据截图逐项复刻。

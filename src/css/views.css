@@ -7,13 +7,13 @@
   gap: 1.1rem;
 }
 
-/* 最新 / 热门 / 演员 / 工作室：原版内容区是块级流，子 tab 行自带 12/10/8 下边距；
-   flex gap 会再叠 1.1rem，这里改回块布局避免双倍间距。
-   关注页仍保留 flex gap（它靠 followbar + 演员分组排列）。 */
+/* 最新 / 热门 / 演员 / 工作室 / 关注：原版内容区是块级流，子 tab / 关注栏 / 分组自带
+   下边距；flex gap 会再叠 1.1rem（关注页组距会从原版 12px 变成约 29.6px），这里改回块布局。 */
 .ssd-view-latest,
 .ssd-view-trending,
 .ssd-view-performers,
-.ssd-view-studios {
+.ssd-view-studios,
+.ssd-view-follow {
   display: block;
 }
 

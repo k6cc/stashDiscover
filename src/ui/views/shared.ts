@@ -9,7 +9,7 @@ import { formatDuration } from "../../domain/format";
 import type { SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import { isTagActive, tagMatches } from "../../domain/tags";
-import { buildSceneCard } from "../cards/scene-card";
+import { buildBadges, buildSceneCard } from "../cards/scene-card";
 import { sceneKey } from "../cards/selection";
 import { BF_ICONS } from "../backfill-icons";
 import { buildPager } from "../components/pager";
@@ -269,8 +269,8 @@ function sourceSceneUrl(item: SceneItem): string {
 export function sceneRows(
   items: readonly SceneItem[],
   ctx: ViewContext,
-  _showRank = false,
-  options: Pick<GridOptions, "unread" | "readable"> = {},
+  showRank = false,
+  options: Pick<GridOptions, "unread" | "readable" | "previewDays"> = {},
 ): HTMLElement {
   const rows = el("div", "ssd-dp-rows is-list");
   rows.dataset.csize = String(ctx.csize);
@@ -376,6 +376,17 @@ export function sceneRows(
     }
     titleNode.appendChild(textSpan(title, "ellips-data"));
     titleCell.appendChild(titleNode);
+    // 列表模式没有封面角标位：默认角标统一挂标题下方，水平一行（原版 .ssd-row-badges）
+    const badges = buildBadges({
+      item,
+      today: ctx.today,
+      ...(showRank ? { showRank: true } : {}),
+      ...(options.previewDays === true ? { previewDays: true } : {}),
+    });
+    if (badges.childElementCount > 0) {
+      badges.classList.add("ssd-list-badges");
+      titleCell.appendChild(badges);
+    }
     row.appendChild(titleCell);
 
     row.appendChild(listCell("date", item.releaseDate));
@@ -491,6 +502,7 @@ export function pagedScenes(
       ? sceneRows(pageItems, ctx, options.showRank === true, {
           ...(options.unread === undefined ? {} : { unread: options.unread }),
           ...(options.readable === undefined ? {} : { readable: options.readable }),
+          ...(options.previewDays === true ? { previewDays: true } : {}),
         })
       : cardGrid(pageItems, ctx, gridOptions),
   );

@@ -1211,6 +1211,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 修复：`views.css` 增加 `@media (min-width:761px) and (max-width:900px)` 中档覆盖，最小列宽改为 `160px`（大档不动）；768 实测大档 3 列约 228.7px，中档 4 列约 168.5px，900 下大档 3 列 / 中档 4 列，桌面与 390 窄屏规则不受影响。
 - 测试：`verify-backfill-ui.mjs` 新增 768×1024 大档 3 列、中档列数比大档多 1~2 列断言；全量回归 PASS。
 
+### 第 119 轮补丁 25：场景弹窗字重 / 卡片默认角标悬停与列表 / 关注页双勾与组距（2026-12-22）
+
+- 场景详情弹窗核对原版 2.10.1 后补齐字重：`dialog.css` `.ssd-meta-value 500`、普通 `.ssd-pill 500`、演员 `.ssd-pill-performer 600`；`.ssd-dg-label` 原已 600，简介保持原版常规 400（不是全部加粗）。
+- 卡片悬停隐藏默认角标：`card.css` `.ssd-badges` 加 `opacity .12s` 过渡，`@media (hover:hover)` 下 `.ssd-scene-card:hover .ssd-badges` 淡出，与原生工作室 / 时长角标一致。
+- 列表模式默认角标：`scene-card.ts` 导出 `buildBadges`（`SceneBadgeOptions`）供列表复用；`shared.ts::sceneRows` 把含内容的默认角标挂到标题 `td.title-data` 下方 `.ssd-badges.ssd-list-badges`（热门榜 / 最新预告都传 `showRank` / `previewDays`），`card.css` 覆盖为静态横向 `row wrap`、gap 4、margin-top 4、徽章 line-height 15 / padding 0 5 / radius 4（原版 `.ssd-row-badges` 同口径）。
+- 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
+- 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

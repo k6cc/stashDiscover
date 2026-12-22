@@ -260,7 +260,7 @@ export function renderFollowView(ctx: ViewContext): HTMLElement {
   if (ctx.follow.unread > 0) {
     const all = el("button", "ssd-dp-btn primary icon-only ssd-dp-allread");
     all.type = "button";
-    all.innerHTML = ICONS.check;
+    all.innerHTML = ICONS.checks;
     all.title = tc("全部标记为已读", "Mark all as read");
     all.setAttribute("aria-label", tc("全部标记为已读", "Mark all as read"));
     all.addEventListener("click", () => confirmMarkAll(ctx));

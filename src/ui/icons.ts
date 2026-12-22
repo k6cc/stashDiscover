@@ -83,6 +83,8 @@ export const ICONS = {
   userFilled:
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 448 512" fill="currentColor" aria-hidden="true"><path d="M224 248a120 120 0 1 0 0-240 120 120 0 1 0 0 240zm-29.7 56C95.8 304 16 383.8 16 482.3 16 498.7 29.3 512 45.7 512l356.6 0c16.4 0 29.7-13.3 29.7-29.7 0-98.5-79.8-178.3-178.3-178.3l-59.4 0z"/></svg>',
   check: svg('<path d="M20 6L9 17l-5-5"/>'),
+  /** 双勾：「全部标记为已读」按钮（原版 checks 图标） */
+  checks: svg('<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>'),
   /** 实心五角星：总览「有新发布的演员」模块标题（原版同一颗星） */
   star: svg(
     '<path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2l-6.1 3.4 1.4-6.8L2.2 9.1l6.9-.8z"/>',

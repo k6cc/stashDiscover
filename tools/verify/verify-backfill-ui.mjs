@@ -136,6 +136,26 @@ const mockScript = `(() => {
     try { payload = JSON.parse(String(init?.body || "")); } catch {}
     const a = payload?.variables?.a;
     const mode = a && typeof a.mode === "string" ? a.mode : "";
+    // 仅关注页“双勾全部已读”断言使用：清空服务端已读快照，让本机临时 profile 出现未读（不写回服务端）
+    if (
+      location.search.includes("ssdUnread=1") &&
+      (mode === "bootstrap_get" || (mode === "meta_get" && a?.name === "read"))
+    ) {
+      const res = await realFetch(url, init);
+      try {
+        const j = await res.json();
+        const op = j?.data?.runPluginOperation;
+        if (mode === "bootstrap_get" && op?.meta?.read?.data) op.meta.read.data = { marks: {} };
+        if (mode === "meta_get" && op) op.data = { marks: {} };
+        return new Response(JSON.stringify(j), {
+          status: res.status,
+          statusText: res.statusText,
+          headers: res.headers,
+        });
+      } catch {
+        return res;
+      }
+    }
     if (mode === "search") {
       window.__bfOps.push({ mode, a });
       await new Promise((r) => setTimeout(r, 160));
@@ -281,6 +301,47 @@ try {
     capTip.opacity === "1" && capTip.vis === "visible" && capTip.content.includes("待推送"),
     JSON.stringify(capTip),
   );
+  // 关注页：全部已读改为原版双勾；内容区块级流，分组间距恢复原版 12px
+  // 临时带 ssdUnread=1 重载：先清本机已读镜像（标 seeded，避免回写服务端），mock 返回空快照让 unread>0
+  await ev(
+    `(()=>{localStorage.setItem('SSD:dp:read.v1','{"marks":{}}');localStorage.setItem('SSD:dp:read.seeded.v1','1');})()`,
+  );
+  await send("Page.navigate", {
+    url: "http://localhost:9999/plugins/stashDiscover?view=follow&ssdUnread=1",
+  });
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp').length >= 2 && !!document.querySelector('.ssd-dp-allread')`,
+      ),
+    20000,
+  );
+  await sleep(200);
+  const followCheck = await ev(
+    `(()=>{const wrap=document.querySelector('.ssd-view-follow');if(!wrap)return null;const all=wrap.querySelector('.ssd-dp-allread');const grps=[...wrap.querySelectorAll('.ssd-dp-fgrp')];const gap=grps.length>1?Math.round(grps[1].getBoundingClientRect().top-grps[0].getBoundingClientRect().bottom):null;const gcs=grps[0]?getComputedStyle(grps[0]):null;const wcs=getComputedStyle(wrap);return {display:wcs.display,allPaths:all?[...all.querySelectorAll('svg path')].map(p=>p.getAttribute('d')||''):[],allTitle:all?.title||'',groupCount:grps.length,gap,groupMargin:gcs?.marginBottom||''};})()`,
+  );
+  assert(
+    "follow view uses original double-check all-read icon and block flow with 12px performer group spacing",
+    followCheck &&
+      followCheck.display === "block" &&
+      followCheck.allPaths.length === 2 &&
+      followCheck.allPaths.includes("M18 6 7 17l-5-5") &&
+      followCheck.allPaths.includes("m22 10-7.5 7.5L13 16") &&
+      followCheck.allTitle.includes("全部标记为已读") &&
+      followCheck.groupMargin === "12px" &&
+      (followCheck.groupCount < 2 || followCheck.gap === 12),
+    JSON.stringify(followCheck),
+  );
+  // 回到正常已读快照（不写服务端），后续断言用正常状态
+  await send("Page.navigate", { url: "http://localhost:9999/plugins/stashDiscover?view=follow" });
+  await waitFor(
+    () =>
+      ev(
+        `!!document.querySelector('.ssd-dp-selbtn') && document.querySelectorAll('.ssd-view-follow .ssd-dp-fgrp').length >= 1`,
+      ),
+    20000,
+  );
+  await sleep(200);
 
   // 导航栏卫星图标规格与其它 .nav-menu-icon 一致（不再被内联 1em 锁小）
   const navIcon = await ev(
@@ -2846,6 +2907,19 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       metaBorder: sceneDlg.metaBorder,
     }),
   );
+  // 详情弹窗字重对齐原版：元信息 500 / 普通标签 500 / 演员名 600 / 简介常规 400
+  const sceneDlgWeights = await ev(
+    `(()=>{const d=document.querySelector('.ssd-scene-dialog');if(!d)return null;const row=d.querySelector('.ssd-pill-row');const mk=(cls,parent)=>{const s=document.createElement('span');s.className=cls;parent.appendChild(s);return s;};const meta=mk('ssd-meta-value',d);const tag=mk('ssd-pill',row||d);const perf=mk('ssd-pill ssd-pill-performer',row||d);const syn=mk('ssd-synopsis-text',d);const w={meta:getComputedStyle(meta).fontWeight,tag:getComputedStyle(tag).fontWeight,perf:getComputedStyle(perf).fontWeight,syn:getComputedStyle(syn).fontWeight};meta.remove();tag.remove();perf.remove();syn.remove();return w;})()`,
+  );
+  assert(
+    "scene dialog font weights match original: meta 500, tag pill 500, performer pill 600, synopsis 400",
+    sceneDlgWeights &&
+      sceneDlgWeights.meta === "500" &&
+      sceneDlgWeights.tag === "500" &&
+      sceneDlgWeights.perf === "600" &&
+      sceneDlgWeights.syn === "400",
+    JSON.stringify(sceneDlgWeights),
+  );
   assert(
     "scene dialog local performer link icon is inset vertically and shifted left onto the pill's top-left corner",
     sceneDlg.linkIcon &&
@@ -2964,6 +3038,28 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await ev(`document.querySelector('.ssd-scene-dialog > .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-scene-dialog')`), 5000);
   await sleep(200);
+  // 悬停卡片：默认角标与原生工作室/时长角标一起淡出；移出恢复
+  const badgeHoverSetup = await ev(
+    `(()=>{const card=document.querySelector('.ssd-scene-card');const sec=card?.querySelector('.video-section');if(!card||!sec)return null;let b=sec.querySelector('.ssd-badges');const injected=!b;if(!b){b=document.createElement('div');b.className='ssd-badges';const s=document.createElement('span');s.className='ssd-overlay-owned';s.textContent='在库中';b.appendChild(s);sec.appendChild(b);}b.dataset.ssdProbe=injected?'1':'0';window.__ssdHoverCard=card;return {injected,before:getComputedStyle(b).opacity};})()`,
+  );
+  await hover(".ssd-scene-card .video-section");
+  const badgeHoverOn = await ev(
+    `(()=>{const b=window.__ssdHoverCard?.querySelector('.ssd-badges');return {opacity:b?getComputedStyle(b).opacity:'',transition:b?getComputedStyle(b).transitionDuration:''};})()`,
+  );
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
+  await sleep(320);
+  const badgeHoverOff = await ev(
+    `(()=>{const c=window.__ssdHoverCard;const b=c?.querySelector('.ssd-badges');const opacity=b?getComputedStyle(b).opacity:'';if(b?.dataset.ssdProbe==='1')b.remove();delete window.__ssdHoverCard;return {opacity};})()`,
+  );
+  assert(
+    "card badges (default badges) fade out on cover hover and restore on leave",
+    badgeHoverSetup &&
+      badgeHoverSetup.before === "1" &&
+      badgeHoverOn.opacity === "0" &&
+      badgeHoverOn.transition === "0.12s" &&
+      badgeHoverOff.opacity === "1",
+    JSON.stringify({ badgeHoverSetup, badgeHoverOn, badgeHoverOff }),
+  );
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(200);
   const selBox = await ev(
@@ -3480,6 +3576,45 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     `(()=>{const det=document.querySelector('.ssd-dp-rows.is-list .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const colR=()=>{const td=wrap?.querySelector('tbody td.cover_image-data');const img=td?.querySelector('img');if(!td||!img)return null;const tr=td.getBoundingClientRect();const ir=img.getBoundingClientRect();return {l:Math.round(tr.left),w:Math.round(tr.width),imgL:Math.round(ir.left),imgW:Math.round(ir.width)};};const title=det.querySelector('input[data-column="title"]');const titleRow=title?.closest('.ssd-list-cols-item');const tags=det.querySelector('input[data-column="tags"]');const before=colR();title?.click();const afterTitle=colR();tags?.click();const afterTags=colR();const tagsHidden=wrap?.querySelector('thead th.tags-head')?.classList.contains('ssd-col-hidden')??false;tags?.click();const afterRestore=colR();return {det:true,titleDisabled:!!title?.disabled,titleChecked:!!title?.checked,titleOpacity:Number(getComputedStyle(titleRow).opacity||1),titleHidden:wrap?.querySelector('thead th.title-head')?.classList.contains('ssd-col-hidden')??true,tagsHidden,before,afterTitle,afterTags,afterRestore};})()`,
   );
   await ev(`document.querySelector('.ssd-dp-selbar > .ssd-dp-selicon')?.click()`);
+  await sleep(180);
+  // 列表模式默认角标：热门榜列表行在标题下方横向排一行（原版 .ssd-row-badges）
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="trending"]')?.click()`);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelector('.ssd-dp-tab[data-view="trending"]')?.classList.contains('on') && document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row td.title-data .ssd-list-badges').length > 0`,
+      ),
+    12000,
+  );
+  await sleep(220);
+  const trendListBadges = await ev(
+    `(()=>{const cell=document.querySelector('.ssd-dp-rows.is-list tr.ssd-dp-row td.title-data .ssd-list-badges')?.closest('td.title-data');if(!cell)return {found:false};const title=cell.firstElementChild;const b=cell.querySelector('.ssd-list-badges');const bc=getComputedStyle(b);const child=b.querySelector(':scope > *');const cc=child?getComputedStyle(child):null;const tr=title?.getBoundingClientRect();const br=b.getBoundingClientRect();return {found:true,count:document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row td.title-data .ssd-list-badges').length,pos:bc.position,flexDir:bc.flexDirection,flexWrap:bc.flexWrap,gap:bc.gap,marginTop:bc.marginTop,belowTitle:Math.round(br.top-(tr?.bottom||0)),badgeText:child?.textContent||'',lineHeight:cc?.lineHeight,pad:cc?.padding,radius:cc?.borderTopLeftRadius,pointer:bc.pointerEvents};})()`,
+  );
+  assert(
+    "list-mode default badges render under the scene title as a horizontal row (original row-badges)",
+    trendListBadges.found &&
+      trendListBadges.count > 0 &&
+      trendListBadges.pos === "static" &&
+      trendListBadges.flexDir === "row" &&
+      trendListBadges.flexWrap === "wrap" &&
+      trendListBadges.gap === "4px" &&
+      trendListBadges.marginTop === "4px" &&
+      trendListBadges.belowTitle >= 2 &&
+      trendListBadges.belowTitle <= 8 &&
+      trendListBadges.badgeText !== "" &&
+      trendListBadges.lineHeight === "15px" &&
+      trendListBadges.pad === "0px 5px" &&
+      trendListBadges.radius === "4px",
+    JSON.stringify(trendListBadges),
+  );
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelector('.ssd-dp-tab[data-view="latest"]')?.classList.contains('on') && document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row').length > 0`,
+      ),
+    12000,
+  );
   await sleep(180);
   await ev(
     `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
