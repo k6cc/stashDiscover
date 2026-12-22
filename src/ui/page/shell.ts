@@ -195,6 +195,7 @@ import {
   type PerformerDataset,
   type PerformerItem,
   type PerformerLocalInfo,
+  type PerformerSideInfo,
   popularDateAfter,
   popularSinceDateAfter,
   type SceneDataset,
@@ -299,6 +300,8 @@ interface ShellState {
   perfLibIds: Set<string> | null;
   /** 源站演员 id（小写）→ 本地演员档案 id（卡片演员浮窗） */
   perfLibLocal: Map<string, string>;
+  /** 源站演员 id（小写）→ 本地库别名（演员列表别名列） */
+  perfLibAliases: Map<string, string[]>;
   /** 同一批关联演员的本地条数（页头「M 位演员」，原版 linkedCount）；null = 还没读到 */
   perfLibTotal: number | null;
   perfLibEndpoint: string;
@@ -465,6 +468,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     perfSrc: prefs.perfSrc,
     perfLibIds: null,
     perfLibLocal: new Map(),
+    perfLibAliases: new Map(),
     perfLibTotal: null,
     perfLibEndpoint: "",
     lookbackDays: prefs.lookbackDays,
@@ -1231,6 +1235,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     endImport();
     state.perfLibIds = null;
     state.perfLibLocal = new Map();
+    state.perfLibAliases = new Map();
     ensurePerformerLibrary();
     const parts = [tc("入库 " + ok + " 位", ok + " added")];
     if (exist > 0) parts.push(tc("跳过 " + exist + " 位已在库", exist + " already linked"));
@@ -1508,12 +1513,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         if (state.host !== host) return;
         state.perfLibIds = lib.ids;
         state.perfLibLocal = lib.localIds;
+        state.perfLibAliases = lib.aliases;
         state.perfLibTotal = lib.total;
         state.perfLibEndpoint = endpoint;
         void getViewCache().then((cache) =>
           cache?.write(`ssd3:${host}:perfLib`, host, "perfLib", {
             ids: [...lib.ids],
             localIds: [...lib.localIds.entries()],
+            aliases: [...lib.aliases.entries()],
             total: lib.total,
           }),
         );
@@ -1522,6 +1529,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         if (state.host !== host) return;
         state.perfLibIds = new Set();
         state.perfLibLocal = new Map();
+        state.perfLibAliases = new Map();
         state.perfLibTotal = 0;
         state.perfLibEndpoint = endpoint;
       })
@@ -1541,10 +1549,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   const performerPortraitCache = new Map<string, string>();
+  const performerAliasCache = new Map<string, string[]>();
   const portraitCacheLoaded = new Set<string>();
+  const aliasCacheLoaded = new Set<string>();
 
   function portraitCacheKey(endpoint: string): string {
     return "ssd3:" + endpoint + ":portraits";
+  }
+
+  function aliasCacheKey(endpoint: string): string {
+    return "ssd3:" + endpoint + ":performerAliases";
   }
 
   /** 当前源的头像缓存只读一次：命中后填进内存 Map，后续补图不再等 IDB */
@@ -1562,38 +1576,84 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  /** 卡片头像按需批量补（缓存键带源 endpoint） */
-  async function performerImagesFor(ids: readonly string[]): Promise<Record<string, string>> {
+  /** 当前源的演员别名缓存只读一次（与头像同一批 findPerformer 结果） */
+  async function loadAliasCache(endpoint: string): Promise<void> {
+    if (aliasCacheLoaded.has(endpoint)) return;
+    aliasCacheLoaded.add(endpoint);
+    const cache = await getViewCache();
+    if (cache === null) return;
+    const hit = await cache.read<Record<string, unknown>>(aliasCacheKey(endpoint));
+    if (hit === null) return;
+    for (const [id, raw] of Object.entries(hit.value ?? {})) {
+      if (!Array.isArray(raw)) continue;
+      const key = endpoint + "|" + id;
+      if (!performerAliasCache.has(key)) {
+        performerAliasCache.set(
+          key,
+          raw.filter((entry): entry is string => typeof entry === "string" && entry !== ""),
+        );
+      }
+    }
+  }
+
+  /** 卡片头像 + 别名按需批量补（缓存键带源 endpoint；同一条源站批查，不额外增请求） */
+  async function performerSideInfoFor(
+    ids: readonly string[],
+  ): Promise<Record<string, PerformerSideInfo>> {
     const endpoint = endpointFor(state.host).trim().toLowerCase();
-    await loadPortraitCache(endpoint);
-    const out: Record<string, string> = {};
+    await Promise.all([loadPortraitCache(endpoint), loadAliasCache(endpoint)]);
+    const out: Record<string, PerformerSideInfo> = {};
     const missing: string[] = [];
     for (const id of ids) {
       if (id === "") continue;
-      const hit = performerPortraitCache.get(endpoint + "|" + id);
-      if (hit !== undefined) out[id] = hit;
-      else if (!missing.includes(id)) missing.push(id);
+      const key = endpoint + "|" + id;
+      const image = performerPortraitCache.get(key);
+      const aliases = performerAliasCache.get(key);
+      out[id] = { image: image ?? "", aliases: aliases ?? [] };
+      if ((image === undefined || aliases === undefined) && !missing.includes(id)) {
+        missing.push(id);
+      }
     }
     if (missing.length === 0 || state.host === null) return out;
     try {
-      const fetched = await data.performerImages(state.host, missing);
-      for (const [id, url] of Object.entries(fetched)) {
-        performerPortraitCache.set(endpoint + "|" + id, url);
-        out[id] = url;
+      const fetched = await data.performerSideInfo(state.host, missing);
+      let portraitsChanged = false;
+      let aliasesChanged = false;
+      for (const id of missing) {
+        const key = endpoint + "|" + id;
+        const info = fetched[id];
+        const image = info?.image ?? "";
+        const aliases = info?.aliases ?? [];
+        const target = out[id];
+        if (target !== undefined && image !== "") {
+          performerPortraitCache.set(key, image);
+          target.image = image;
+          portraitsChanged = true;
+        }
+        performerAliasCache.set(key, aliases);
+        if (target !== undefined) target.aliases = aliases;
+        aliasesChanged = true;
       }
-      if (Object.keys(fetched).length > 0) {
-        const cache = await getViewCache();
-        if (cache !== null) {
+      const cache = await getViewCache();
+      if (cache !== null) {
+        const prefix = endpoint + "|";
+        if (portraitsChanged) {
           const map: Record<string, string> = {};
-          const prefix = endpoint + "|";
           for (const [key, url] of performerPortraitCache) {
             if (key.startsWith(prefix)) map[key.slice(prefix.length)] = url;
           }
           void cache.write(portraitCacheKey(endpoint), state.host, "portraits", map);
         }
+        if (aliasesChanged) {
+          const map: Record<string, string[]> = {};
+          for (const [key, aliases] of performerAliasCache) {
+            if (key.startsWith(prefix)) map[key.slice(prefix.length)] = aliases;
+          }
+          void cache.write(aliasCacheKey(endpoint), state.host, "performerAliases", map);
+        }
       }
     } catch {
-      // 头像补不上不影响列表
+      // 头像 / 别名补不上不影响列表
     }
     return out;
   }
@@ -1797,6 +1857,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       // 演员上限只给库内已关联的演员计名额（原版 capByActor 口径）
       libIds: state.perfLibIds,
       libLocalIds: state.perfLibLocal,
+      libAliases: state.perfLibAliases,
       previewCounted: state.previewCounted,
       overview: state.overview,
       settings: {
@@ -1988,7 +2049,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         writePagePrefs({ perfSrc: tab });
         render();
       },
-      performerImages: performerImagesFor,
+      performerSideInfo: performerSideInfoFor,
       onRetry: (key) => void loadDataset(key, true),
       onTrendingTab: (tab) => {
         state.trendingTab = tab;
@@ -2084,6 +2145,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.host = nextHost;
     state.perfLibIds = null;
     state.perfLibLocal = new Map();
+    state.perfLibAliases = new Map();
     state.perfLibEndpoint = "";
     const source = state.sources.find((item) => item.host === nextHost);
     if (source !== undefined) writePagePrefs({ source: source.endpoint });
@@ -3164,7 +3226,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           return hit === null ? null : { key, ck, hit };
         }),
       ),
-      cache.read<{ ids?: unknown; localIds?: unknown; total?: unknown }>(
+      cache.read<{ ids?: unknown; localIds?: unknown; aliases?: unknown; total?: unknown }>(
         `ssd3:${hint.host}:perfLib`,
       ),
     ]);
@@ -3195,6 +3257,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
       }
       state.perfLibLocal = localMap;
+      const aliasRaw = libHit?.value.aliases;
+      const aliasMap = new Map<string, string[]>();
+      if (Array.isArray(aliasRaw)) {
+        for (const pair of aliasRaw) {
+          if (Array.isArray(pair) && typeof pair[0] === "string" && Array.isArray(pair[1])) {
+            aliasMap.set(
+              pair[0].toLowerCase(),
+              pair[1].filter((entry): entry is string => typeof entry === "string" && entry !== ""),
+            );
+          }
+        }
+      }
+      state.perfLibAliases = aliasMap;
       state.perfLibTotal =
         typeof libHit?.value.total === "number" && Number.isFinite(libHit.value.total)
           ? libHit.value.total
@@ -3992,9 +4067,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     // 头像没随卡片带过来（热门榜 / 总览）时按 id 补一张
     if (performer.image === "") {
-      void performerImagesFor([performer.id]).then((map) => {
-        const url = map[performer.id];
-        if (url === undefined || url === "" || !pic.isConnected) return;
+      void performerSideInfoFor([performer.id]).then((map) => {
+        const url = map[performer.id]?.image ?? "";
+        if (url === "" || !pic.isConnected) return;
         if (avatarUrls.length === 0) paintAvatar(url);
       });
     }
@@ -4853,6 +4928,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.studios = null;
         state.perfLibIds = null;
         state.perfLibLocal = new Map();
+        state.perfLibAliases = new Map();
         state.perfLibTotal = null;
         state.perfLibEndpoint = "";
         state.errors = {};

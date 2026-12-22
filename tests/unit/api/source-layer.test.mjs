@@ -4,7 +4,13 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { findPerformer, sceneList, trendingPerformers, trendingScenes } from "../../../src/api/box";
+import {
+  findPerformer,
+  performerPortraits,
+  sceneList,
+  trendingPerformers,
+  trendingScenes,
+} from "../../../src/api/box";
 import { createSourceContext } from "../../../src/api/context";
 import { normalizeTpdbGender } from "../../../src/api/tpdb";
 import { discoveryTimeout, tabPageTimeout } from "../../../src/core/timeouts";
@@ -177,7 +183,7 @@ describe("热门榜", () => {
 
   it("热门演员：按性别偏好过滤并交错", async () => {
     const page = fixture("box-trending-performers.json");
-    const { fetchImpl } = fakeFetch(() => jsonResponse({ data: { queryPerformers: page } }));
+    const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ data: { queryPerformers: page } }));
     const { ctx } = contextFor(fetchImpl);
 
     const result = await trendingPerformers(BOX, { ctx, perPage: 2, genders: ["FEMALE"] });
@@ -185,6 +191,10 @@ describe("热门榜", () => {
     expect(result.degraded).toBe(false);
     expect(result.performers).toHaveLength(2);
     expect(result.performers.every((row) => row.gender === "FEMALE")).toBe(true);
+    expect(result.performers[0].aliases).toEqual(["F1 Alias A", "F1 Alias B"]);
+    const body = JSON.parse(calls[0].init.body);
+    expect(body.query).toContain("aliases");
+    expect(calls).toHaveLength(1);
   });
 
   it("热门演员：性别未知一律剔除，不够也不拿未知补位（原版口径）", async () => {
@@ -235,6 +245,43 @@ describe("热门榜", () => {
       performers: [],
       degraded: true,
     });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("批量补演员头像与别名", () => {
+  it("同一条 findPerformer 批查同时取 images 与 aliases，只发一次请求", async () => {
+    const second = "70000000-0000-4000-8000-000000000002";
+    const { calls, fetchImpl } = fakeFetch(() =>
+      jsonResponse({
+        data: {
+          p0: { images: [{ url: "https://img.example.test/p0.jpg" }], aliases: ["A1", " ", "A2"] },
+          p1: { images: [], aliases: ["B1"] },
+        },
+      }),
+    );
+    const { ctx } = contextFor(fetchImpl);
+
+    const result = await performerPortraits(BOX, [PERF, second], { ctx });
+
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(calls[0].init.body);
+    expect(body.query).toContain("aliases");
+    expect(body.query).toContain("images{url}");
+    expect(result[PERF]).toEqual({
+      image: "https://img.example.test/p0.jpg",
+      aliases: ["A1", "A2"],
+    });
+    expect(result[second]).toEqual({ image: "", aliases: ["B1"] });
+  });
+
+  it("TPDB 没有 findPerformer：空表，一次请求都不发", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => {
+      throw new Error("不该发请求");
+    });
+    const { ctx } = contextFor(fetchImpl);
+
+    await expect(performerPortraits(TPDB, [PERF], { ctx })).resolves.toEqual({});
     expect(calls).toHaveLength(0);
   });
 });

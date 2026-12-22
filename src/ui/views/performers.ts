@@ -127,12 +127,13 @@ export function performerCard(
   ctx: ViewContext,
   options: PerformerCardOptions = {},
 ): HTMLElement {
-  const poster = ctx.csize === 2;
+  // 中档 / 大档共用原生演员卡布局（2:3 封面 + 底部信息区）；中档 `.is-sm` 为缩小版
+  const poster = ctx.csize >= 1;
   const medium = ctx.csize === 1;
   const classes = ["ssd-dp-mini"];
   if (options.module === true) classes.push("is-module");
   if (poster) classes.push("is-poster");
-  else if (medium) classes.push("is-md");
+  if (medium) classes.push("is-sm");
   if (options.followed === true) classes.push("is-followed");
   const selectable = options.selectable === true;
   const selected = selectable && ctx.isSelectedPerformer(performer);
@@ -152,7 +153,7 @@ export function performerCard(
 
   const source = options.image ?? performer.image;
   if (poster) {
-    // 大档：原生 Stash 演员卡（2:3 封面 + 底部信息区）
+    // 中档 / 大档：原生 Stash 演员卡（2:3 封面 + 底部信息区）
     const pic = el("div", "ssd-dp-mini-pic");
     paintImageHost(pic, performer.name, source);
     card.appendChild(pic);
@@ -275,6 +276,24 @@ export function applyCardImage(card: HTMLElement | undefined, name: string, url:
   img.src = url;
 }
 
+/** 别名单元格 / 列表行文本：多个别名逗号拼接，空值显示破折号 */
+function aliasText(aliases: readonly string[] | undefined): string {
+  return (aliases ?? [])
+    .map((alias) => alias.trim())
+    .filter((alias) => alias !== "")
+    .join(", ");
+}
+
+/** 共同出演批量补别名：写入列表行的「别名」单元格（卡片不展示别名） */
+function applyPerformerAliases(node: HTMLElement | undefined, aliases: readonly string[]): void {
+  if (node === undefined) return;
+  const text = node.querySelector<HTMLElement>(".aliases-data .ellips-data");
+  if (text === null) return;
+  const joined = aliasText(aliases);
+  text.textContent = joined || "—";
+  text.title = joined;
+}
+
 export function renderPerformersView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-performers");
   const headrow = el("div", "ssd-dp-headrow");
@@ -324,6 +343,7 @@ interface PerformerRowEntry {
 const PERF_LIST_COLUMNS_KEY = "ssd3:perfListColumns";
 const PERF_COL_IMAGE: ListColumnDef = { name: "image", zh: "图片", en: "Image" };
 const PERF_COL_NAME: ListColumnDef = { name: "name", zh: "名称", en: "Name", locked: true };
+const PERF_COL_ALIASES: ListColumnDef = { name: "aliases", zh: "别名", en: "Aliases" };
 const PERF_COL_GENDER: ListColumnDef = { name: "gender", zh: "性别", en: "Gender" };
 const PERF_COL_LATEST: ListColumnDef = { name: "latest", zh: "最新", en: "Newest" };
 const PERF_COL_CO: ListColumnDef = { name: "co", zh: "共演", en: "Co-starred" };
@@ -336,7 +356,7 @@ function perfListColumns(tab: PerformerTab): ListColumnDef[] {
       : tab === "co"
         ? { name: "count", zh: "同场", en: "Together" }
         : { name: "count", zh: "作品", en: "Scenes" };
-  const cols = [PERF_COL_IMAGE, PERF_COL_NAME, PERF_COL_GENDER, count];
+  const cols = [PERF_COL_IMAGE, PERF_COL_NAME, PERF_COL_ALIASES, PERF_COL_GENDER, count];
   if (tab === "hot") cols.push(PERF_COL_RANK);
   else cols.push(...(tab === "co" ? [PERF_COL_CO] : []), PERF_COL_LATEST);
   return cols;
@@ -439,6 +459,13 @@ export function performerTable(
     nameLink.addEventListener("click", activate);
     nameCell.appendChild(nameLink);
 
+    const aliasesCell = el("td", "aliases-data");
+    const aliasesJoined = aliasText(performer.aliases);
+    const aliasesText = el("span", "ellips-data");
+    aliasesText.textContent = aliasesJoined || "—";
+    aliasesText.title = aliasesJoined;
+    aliasesCell.appendChild(aliasesText);
+
     const genderCell = el("td", "gender-data");
     const genderWrap = el("span", "ssd-perf-gender");
     const icon = genderIcon(performer.gender);
@@ -469,6 +496,7 @@ export function performerTable(
     const cells: Record<string, HTMLElement> = {
       image: imageCell,
       name: nameCell,
+      aliases: aliasesCell,
       gender: genderCell,
       count: countCell,
       latest: latestCell,
@@ -598,6 +626,7 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
     const performer: PerformerItem = {
       id: group.id,
       name: group.name,
+      aliases: local ? (ctx.libAliases?.get(group.id.toLowerCase()) ?? []) : [],
       gender: group.gender,
       sceneCount: group.count,
       image: "",
@@ -671,12 +700,14 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
       );
     }
   } else {
-    // 共同出演是外部演员：镜像只有 id/名字/性别，按需批量补源站头像
+    // 共同出演是外部演员：镜像只有 id/名字/性别，按需批量补源站头像与别名（同一次批查）
     const ids = shown.filter((group) => group.id !== "").map((group) => group.id);
-    void ctx.performerImages(ids).then((map) => {
+    void ctx.performerSideInfo(ids).then((map) => {
       for (const group of shown) {
-        const url = map[group.id];
-        if (url !== undefined && url !== "") applyCardImage(cards.get(group.id), group.name, url);
+        const info = map[group.id];
+        if (info === undefined) continue;
+        if (info.image !== "") applyCardImage(cards.get(group.id), group.name, info.image);
+        if (info.aliases.length > 0) applyPerformerAliases(cards.get(group.id), info.aliases);
       }
     });
   }

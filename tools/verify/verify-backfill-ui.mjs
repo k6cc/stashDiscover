@@ -3170,7 +3170,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
 
   // 总览「有新发布的演员」本地演员头像：挂载前直接写入库内 /performer/<id>/image
   const ovActorAvatars = await ev(
-    `(()=>{const cards=[...document.querySelectorAll('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini')];const imgs=cards.map(c=>c.querySelector('.ssd-dp-mini-ava img')).filter(Boolean);const local=imgs.filter(i=>(i.getAttribute('src')||'').includes('/performer/'));return {cards:cards.length,imgs:imgs.length,local:local.length,letters:cards.filter(c=>!c.querySelector('.ssd-dp-mini-ava img')).length,srcs:local.slice(0,3).map(i=>i.getAttribute('src'))};})()`,
+    `(()=>{const cards=[...document.querySelectorAll('.ssd-overview-module[data-mod="actors"] .ssd-dp-mini')];const imgs=cards.map(c=>c.querySelector('.ssd-dp-mini-pic img, .ssd-dp-mini-ava img')).filter(Boolean);const local=imgs.filter(i=>(i.getAttribute('src')||'').includes('/performer/'));return {cards:cards.length,imgs:imgs.length,local:local.length,letters:cards.filter(c=>!c.querySelector('.ssd-dp-mini-pic img, .ssd-dp-mini-ava img')).length,srcs:local.slice(0,3).map(i=>i.getAttribute('src'))};})()`,
   );
   assert(
     "overview local updated performer cards render library avatar images before mount",
@@ -3190,11 +3190,11 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     `[...document.querySelectorAll('.ssd-view-performers .ssd-dp-subtabs .ssd-dp-tab')].find(b=>b.textContent.includes('本地有更新'))?.click()`,
   );
   await waitFor(
-    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-dp-mini-ava img').length > 0`),
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-dp-mini img').length > 0`),
     10000,
   );
   const localTabAvatars = await ev(
-    `(()=>{const imgs=[...document.querySelectorAll('.ssd-view-performers .ssd-dp-mini-ava img')];const srcs=imgs.map(i=>i.getAttribute('src')||'');return {count:imgs.length,local:srcs.filter(s=>s.includes('/performer/')).length,nonLocal:srcs.filter(s=>s!==''&&!s.includes('/performer/')).slice(0,3)};})()`,
+    `(()=>{const imgs=[...document.querySelectorAll('.ssd-view-performers .ssd-dp-mini img')];const srcs=imgs.map(i=>i.getAttribute('src')||'');return {count:imgs.length,local:srcs.filter(s=>s.includes('/performer/')).length,nonLocal:srcs.filter(s=>s!==''&&!s.includes('/performer/')).slice(0,3)};})()`,
   );
   assert(
     "performers local-updates tab uses library performer avatars only",
@@ -3205,7 +3205,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify(localTabAvatars),
   );
 
-  // 演员卡三档：1 中档（小卡放大，对齐原生最小档）/ 2 大档（原生演员卡布局）/ 0 小档（现有小卡）
+  // 演员卡三档：1 中档（大档原生布局缩小版，对齐原生最小档）/ 2 大档（原生演员卡布局）/ 0 小档（现有小卡）
   const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||''};})()`;
   const setPerfCsize = async (size) => {
     await ev(
@@ -3236,17 +3236,26 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await setPerfCsize(1);
   const isLocalImg = (tier) => typeof tier?.img === "string" && tier.img.includes("/performer/");
   assert(
-    "performer cards follow 3 toolbar sizes: medium=md mini card, large=native poster card (2:3) with library avatar, small=compact mini card; checkbox sizes match tiers",
+    "performer cards follow 3 toolbar sizes: medium=scaled-down native poster card (2:3) near native min tier, large=native poster card with library avatar, small=compact mini card; checkbox sizes match tiers",
     perfMedium &&
       perfLarge &&
       perfSmall &&
       perfMedium.csize === "1" &&
-      perfMedium.cls.includes("is-md") &&
-      !perfMedium.poster &&
+      perfMedium.cls.includes("is-poster") &&
+      perfMedium.cls.includes("is-sm") &&
+      perfMedium.poster &&
+      perfMedium.picRatio >= 0.65 &&
+      perfMedium.picRatio <= 0.69 &&
+      perfMedium.w >= 205 &&
+      perfMedium.w <= 260 &&
       perfMedium.check === "22px" &&
       isLocalImg(perfMedium) &&
+      perfMedium.badge !== "" &&
+      perfMedium.name !== "" &&
+      perfMedium.sub.startsWith("最新") &&
       perfLarge.csize === "2" &&
       perfLarge.cls.includes("is-poster") &&
+      !perfLarge.cls.includes("is-sm") &&
       perfLarge.poster &&
       perfLarge.picRatio >= 0.65 &&
       perfLarge.picRatio <= 0.69 &&
@@ -3258,14 +3267,14 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.w > perfMedium.w &&
       perfMedium.w > perfSmall.w &&
       perfSmall.csize === "0" &&
-      !perfSmall.cls.includes("is-md") &&
       !perfSmall.cls.includes("is-poster") &&
+      !perfSmall.cls.includes("is-sm") &&
       perfSmall.check === "18px" &&
       isLocalImg(perfSmall),
     JSON.stringify({ perfMedium, perfLarge, perfSmall }),
   );
 
-  // 演员列表模式：复刻原生 performer-table，字段按我们的关注点（图片/名称/性别/新作/最新）
+  // 演员列表模式：复刻原生 performer-table，字段按我们的关注点（图片/名称/别名/性别/新作/最新）
   await ev(
     `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
   );
@@ -3275,18 +3284,21 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(240);
   const perfList = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const rows=[...document.querySelectorAll('.ssd-view-performers .ssd-perf-row')];const first=rows[0];const det=wrap?.querySelector('.ssd-list-cols');const ths=[...(wrap?.querySelectorAll('thead th')||[])].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim());const inputs=[...(det?.querySelectorAll('input[data-column]')||[])];const nameInput=det?.querySelector('input[data-column="name"]');const nameRow=nameInput?.closest('.ssd-list-cols-item');const img=first?.querySelector('.ssd-perf-row-pic img');const chk=first?.querySelector('.ssd-scene-card-check');if(!wrap||!first||!det)return {wrap:!!wrap,first:!!first,det:!!det};return {rows:rows.length,ths,fieldCols:inputs.map(i=>i.dataset.column),nameDisabled:!!nameInput?.disabled,nameChecked:!!nameInput?.checked,nameOpacity:Number(getComputedStyle(nameRow).opacity||1),img:img?.getAttribute('src')||'',checkW:chk?getComputedStyle(chk).width:'',perfId:first.dataset.perfId||'',name:first.querySelector('.ssd-perf-row-namelink')?.textContent.trim()||'',count:first.querySelector('.count-data')?.textContent.trim()||'',cls:document.querySelector('.ssd-view-performers .ssd-dp-rows')?.className||''};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const rows=[...document.querySelectorAll('.ssd-view-performers .ssd-perf-row')];const first=rows[0];const det=wrap?.querySelector('.ssd-list-cols');const ths=[...(wrap?.querySelectorAll('thead th')||[])].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim());const inputs=[...(det?.querySelectorAll('input[data-column]')||[])];const nameInput=det?.querySelector('input[data-column="name"]');const nameRow=nameInput?.closest('.ssd-list-cols-item');const img=first?.querySelector('.ssd-perf-row-pic img');const chk=first?.querySelector('.ssd-scene-card-check');const aliasEl=first?.querySelector('.aliases-data .ellips-data');if(!wrap||!first||!det)return {wrap:!!wrap,first:!!first,det:!!det};return {rows:rows.length,ths,fieldCols:inputs.map(i=>i.dataset.column),nameDisabled:!!nameInput?.disabled,nameChecked:!!nameInput?.checked,nameOpacity:Number(getComputedStyle(nameRow).opacity||1),aliasText:aliasEl?.textContent.trim()??'',aliasTitle:aliasEl?.title??'',aliasW:first.querySelector('.aliases-data')?.getBoundingClientRect().width||0,img:img?.getAttribute('src')||'',checkW:chk?getComputedStyle(chk).width:'',perfId:first.dataset.perfId||'',name:first.querySelector('.ssd-perf-row-namelink')?.textContent.trim()||'',count:first.querySelector('.count-data')?.textContent.trim()||'',cls:document.querySelector('.ssd-view-performers .ssd-dp-rows')?.className||''};})()`,
   );
   const perfListCols = await ev(
-    `(()=>{const det=document.querySelector('.ssd-view-performers .ssd-perf-table .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const latest=det.querySelector('input[data-column="latest"]');latest?.click();const hidden=wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??false;const storedAfter=localStorage.getItem('ssd3:perfListColumns')||'';latest?.click();const restored=!(wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??true);const storedRestored=localStorage.getItem('ssd3:perfListColumns')||'';const name=det.querySelector('input[data-column="name"]');name?.click();return {det:true,hidden,storedAfter,restored,storedRestored,nameStillVisible:!(wrap?.querySelector('thead th.name-head')?.classList.contains('ssd-col-hidden')??true),nameDisabled:!!name?.disabled};})()`,
+    `(()=>{const det=document.querySelector('.ssd-view-performers .ssd-perf-table .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const latest=det.querySelector('input[data-column="latest"]');latest?.click();const hidden=wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??false;const storedAfter=localStorage.getItem('ssd3:perfListColumns')||'';latest?.click();const restored=!(wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??true);const aliases=det.querySelector('input[data-column="aliases"]');aliases?.click();const aliasHidden=wrap?.querySelector('thead th.aliases-head')?.classList.contains('ssd-col-hidden')??false;const aliasStored=localStorage.getItem('ssd3:perfListColumns')||'';aliases?.click();const aliasRestored=!(wrap?.querySelector('thead th.aliases-head')?.classList.contains('ssd-col-hidden')??true);const storedRestored=localStorage.getItem('ssd3:perfListColumns')||'';const name=det.querySelector('input[data-column="name"]');name?.click();return {det:true,hidden,storedAfter,restored,aliasHidden,aliasStored,aliasRestored,storedRestored,nameStillVisible:!(wrap?.querySelector('thead th.name-head')?.classList.contains('ssd-col-hidden')??true),nameDisabled:!!name?.disabled};})()`,
   );
   assert(
-    "performers list mode mirrors native table with our fields; columns toggle persists and name column stays locked",
+    "performers list mode mirrors native table with our fields incl. aliases; columns toggle persists and name column stays locked",
     perfList.rows > 0 &&
       perfList.cls.includes("ssd-dp-rows") &&
       perfList.cls.includes("perf") &&
-      perfList.ths.join("|") === "图片|名称|性别|新作|最新" &&
-      perfList.fieldCols.join("|") === "image|name|gender|count|latest" &&
+      perfList.ths.join("|") === "图片|名称|别名|性别|新作|最新" &&
+      perfList.fieldCols.join("|") === "image|name|aliases|gender|count|latest" &&
+      perfList.aliasText !== "" &&
+      perfList.aliasTitle === perfList.aliasText.replace(/^—$/, "") &&
+      perfList.aliasW > 100 &&
       perfList.nameDisabled &&
       perfList.nameChecked &&
       perfList.nameOpacity < 0.8 &&
@@ -3299,7 +3311,11 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfListCols.hidden &&
       !perfListCols.storedAfter.includes('"latest"') &&
       perfListCols.restored &&
+      perfListCols.aliasHidden &&
+      !perfListCols.aliasStored.includes('"aliases"') &&
+      perfListCols.aliasRestored &&
       perfListCols.storedRestored.includes('"latest"') &&
+      perfListCols.storedRestored.includes('"aliases"') &&
       perfListCols.nameStillVisible &&
       perfListCols.nameDisabled,
     JSON.stringify({ perfList, perfListCols }),
@@ -3660,6 +3676,36 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMobileLarge.picRatio <= 0.69 &&
       perfMobileLarge.check === "26px",
     JSON.stringify(perfMobileLarge),
+  );
+
+  // 移动端中档：同样是原生布局缩小版，一张演员一行
+  await ev(
+    `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='1';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelector('.ssd-view-performers .ssd-perf-grid')?.dataset.csize==='1'`),
+    6000,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-dp-mini-pic img').length>0`),
+    6000,
+  );
+  await sleep(220);
+  const perfMobileMedium = await ev(
+    `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const cards=[...grid.children];const card=cards[0];const r=card.getBoundingClientRect();const pic=card.querySelector('.ssd-dp-mini-pic')?.getBoundingClientRect();const chk=card.querySelector('.ssd-mini-check');const gs=getComputedStyle(grid);return {csize:grid.dataset.csize,cols:gs.gridTemplateColumns.split(' ').filter(Boolean).length,cards:cards.length,rows:new Set(cards.map(c=>Math.round(c.getBoundingClientRect().top))).size,cardW:Math.round(r.width),gridW:Math.round(grid.getBoundingClientRect().width),picRatio:pic&&pic.height>0?+(pic.width/pic.height).toFixed(3):0,check:chk?getComputedStyle(chk).width:'',cls:card.className};})()`,
+  );
+  assert(
+    "mobile medium performer tier uses scaled native poster card one performer per row",
+    perfMobileMedium.csize === "1" &&
+      perfMobileMedium.cls.includes("is-poster") &&
+      perfMobileMedium.cls.includes("is-sm") &&
+      perfMobileMedium.cols === 1 &&
+      perfMobileMedium.rows === perfMobileMedium.cards &&
+      perfMobileMedium.cardW >= perfMobileMedium.gridW - 2 &&
+      perfMobileMedium.picRatio >= 0.65 &&
+      perfMobileMedium.picRatio <= 0.69 &&
+      perfMobileMedium.check === "26px",
+    JSON.stringify(perfMobileMedium),
   );
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));

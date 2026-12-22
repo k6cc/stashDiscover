@@ -1142,6 +1142,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 演员列表模式：发现演员三个子 tab 在 `mode === "list"` 时渲染复刻原生 `.table-list.performer-table` 的 `.ssd-dp-rows.is-list.perf` 表格，首列 select-col 放字段开关与 20px 多选复选框，数据列按子 tab 动态为 图片 / 名称（锁定）/ 性别 / 新作·同场·作品 / 最新 / 共演 / 热门榜；字段开关复用场景列表 `.ssd-list-cols` 与持久化 `ssd3:perfListColumns`；非多选态仅图片 / 名称打开（沿用本地钻取 / 演员弹窗），多选态整行 / 复选框切换，`shell.ts` 的 `pagePerformerItems` 兼容卡片与列表行回读。
 - 抽出 `createListColumnsMenu` 共享场景 / 演员列表字段开关逻辑；`verify-backfill-ui.mjs` 新增三档宽度 / 样式 / 复选框 / 封面比例 / 本地头像、演员列表结构 / 字段开关 / 多选、移动端大档单列断言全部通过。
 
+### 第 119 轮补丁 15：演员中档改为大档缩小版 + 演员列表别名（2026-12-22）
+
+- `performers.ts`：中档从 `.ssd-dp-mini.is-md` 改为 `.ssd-dp-mini.is-poster.is-sm`，与 大档共用原生演员卡布局（2:3 封面 `.ssd-dp-mini-pic` + 底部性别图标 / 姓名 / 副文案 + 角标 / 心标 / 复选框），不再渲染旧横排小卡；三档仍按 `ctx.csize`（0 / 1 / 2）切换，本地有更新三档继续读库内 `/performer/<localId>/image`。
+- `views.css` / `mobile.css`：`.ssd-perf-grid[data-csize="1"]` 桌面 `minmax(225px, 1fr)` 对齐原生演员卡最小档；`.is-poster.is-sm` 同比收小 padding / 名称 15px / 副文案 12.5px / 角标 / 心标 / 控件内距；删除全部 `.is-md` 旧样式；≤760 中档与大档同样单列（`minmax(0, 1fr)`），保持 26px 复选框、2:3 封面；小档不受影响。
+- 演员列表模式新增「别名」列（名称之后、可开关、默认显示），字段键 `aliases`，空值显示 `—`，多个别名 `, ` 拼接、`title` 放全量；`list.css` 表体、列宽与省略规则同步补齐。
+- 别名数据零新增请求：`box.ts` 的 `PERFORMER_FIELDS` 追加 `aliases`，热门演员榜首屏原有 `queryPerformers` 一次取回；`SourcePerformer` / `normalizePerformer` / TPDB 转换补 `aliases`；`performerPortraits` 原 `findPerformer` 批查改取 `{images{url} aliases}` 并返回 `{ image, aliases }`，共演列表的补图与别名共用这一条请求；本地库复用已有 `localPerformerRows()` 的 `aliases`，随 `perfLib` 写 IndexedDB；`shell.ts` 新增 `performerAliases` 缓存与 `performerSideInfoFor`（原 `performerImagesFor`），`view-data.ts` / `context.ts` 改为 `performerSideInfo` 并给 `PerformerItem` 加 `aliases`。
+- 测试：`source-layer.test.mjs` 断言热门演员仅 1 次请求且 query 含 `aliases`、`performerPortraits` 单请求同时返回头像与别名、TPDB 零请求；`verify-backfill-ui.mjs` 更新演员中档断言（`is-poster is-sm` / 2:3 / 宽度介于小档与大档 / 桌面约最小档）、移动端中档单列、演员列表表头与字段含「别名」、别名单元格非空 / 列宽 / 开关持久化，全部通过。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

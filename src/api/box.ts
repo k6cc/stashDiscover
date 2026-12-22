@@ -30,7 +30,7 @@ export const BOX_SCENE_FIELDS =
   "tags { id name } " +
   "images { url }";
 
-const PERFORMER_FIELDS = "id name gender birth_date images{url} scene_count";
+const PERFORMER_FIELDS = "id name aliases gender birth_date images{url} scene_count";
 
 export interface SourceScene {
   id: string;
@@ -60,10 +60,16 @@ export interface ScenePage {
 export interface SourcePerformer {
   id: string;
   name: string;
+  aliases: string[];
   gender: string | null;
   birth_date: string | null;
   images: { url: string }[];
   scene_count: number;
+}
+
+export interface PerformerPortraitInfo {
+  image: string;
+  aliases: string[];
 }
 
 export interface SideCallOptions {
@@ -133,6 +139,9 @@ function normalizePerformer(raw: unknown): SourcePerformer | null {
   return {
     id: String(row.id ?? ""),
     name: text(row.name),
+    aliases: list<unknown>(row.aliases)
+      .map((alias) => text(alias).trim())
+      .filter((alias) => alias !== ""),
     gender: typeof row.gender === "string" ? row.gender : null,
     birth_date: typeof row.birth_date === "string" ? row.birth_date : null,
     images: list<{ url?: unknown }>(row.images).map((image) => ({ url: text(image?.url) })),
@@ -514,38 +523,39 @@ export async function trendingPerformers(
 }
 
 /**
- * 批量补演员头像：`findPerformer(id){images{url}}` 别名拼接，一条查询装 96 位。
- * 共同出演 / 本地有更新的镜像里只有 id + 名字 + 性别，头像要按需补；
- * 失败的那一批直接跳过（头像缺失不影响列表），TPDB 没有 findPerformer 也不发。
+ * 批量补演员头像与别名：`findPerformer(id){images{url} aliases}` 别名拼接，一条查询装 96 位。
+ * 共同出演 / 本地有更新的镜像里只有 id + 名字 + 性别，头像和别名都按需补；
+ * 复用同一次批查，不额外增加请求。失败的那一批直接跳过，TPDB 没有 findPerformer 也不发。
  */
 export async function performerPortraits(
   box: SourceBox,
   ids: readonly string[],
   options: SideCallOptions,
-): Promise<Record<string, string>> {
+): Promise<Record<string, PerformerPortraitInfo>> {
   const unique = [...new Set(ids.filter((id) => id !== ""))];
   if (unique.length === 0 || isTpdb(box)) return {};
 
-  const out: Record<string, string> = {};
+  const out: Record<string, PerformerPortraitInfo> = {};
   const chunkSize = 96;
   for (let start = 0; start < unique.length; start += chunkSize) {
     const chunk = unique.slice(start, start + chunkSize);
     const parts = chunk.map(
-      (id, index) => `p${index}:findPerformer(id:${JSON.stringify(id)}){id images{url}}`,
+      (id, index) => `p${index}:findPerformer(id:${JSON.stringify(id)}){id images{url} aliases}`,
     );
     try {
-      const data = await callBoxGql<Record<string, { images?: { url?: string }[] } | null>>(
-        box,
-        `query{${parts.join(" ")}}`,
-        undefined,
-        options,
-      );
+      const data = await callBoxGql<
+        Record<string, { images?: { url?: string }[]; aliases?: unknown } | null>
+      >(box, `query{${parts.join(" ")}}`, undefined, options);
       chunk.forEach((id, index) => {
-        const url = data[`p${index}`]?.images?.[0]?.url ?? "";
-        if (url !== "") out[id] = url;
+        const row = data[`p${index}`];
+        const image = row?.images?.[0]?.url ?? "";
+        const aliases = list<unknown>(row?.aliases)
+          .map((alias) => text(alias).trim())
+          .filter((alias) => alias !== "");
+        if (image !== "" || aliases.length > 0) out[id] = { image, aliases };
       });
     } catch (error) {
-      warn(`补演员头像失败（${chunk.length} 位）:`, error);
+      warn(`补演员头像/别名失败（${chunk.length} 位）:`, error);
     }
   }
   return out;
@@ -673,6 +683,7 @@ function toSourcePerformer(raw: TpdbPerformer): SourcePerformer {
   return {
     id: raw.id,
     name: raw.name,
+    aliases: [],
     gender: raw.gender,
     birth_date: raw.birth_date,
     images: raw.images,

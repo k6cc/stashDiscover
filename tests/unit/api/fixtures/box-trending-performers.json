@@ -4,6 +4,7 @@
     {
       "id": "70000000-0000-4000-8000-000000000001",
       "name": "Performer F1",
+      "aliases": ["F1 Alias A", "F1 Alias B"],
       "gender": "FEMALE",
       "birth_date": "1995-01-01",
       "images": [{ "url": "https://img.example.test/f1.jpg" }],
@@ -12,6 +13,7 @@
     {
       "id": "70000000-0000-4000-8000-000000000002",
       "name": "Performer F2",
+      "aliases": [],
       "gender": "FEMALE",
       "birth_date": null,
       "images": [],

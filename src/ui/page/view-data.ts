@@ -51,6 +51,8 @@ export interface SceneDataset {
 export interface PerformerItem {
   id: string;
   name: string;
+  /** 源站 / 本地库别名；列表模式「别名」列使用 */
+  aliases?: readonly string[];
   gender: string;
   sceneCount: number;
   image: string;
@@ -112,8 +114,11 @@ export interface ViewData {
    *     共用同一个 stash_id 时它是 2，集合大小是 1）。
    */
   libraryPerformers(host: string | null): Promise<LibraryPerformers>;
-  /** 批量补演员头像（镜像里没有头像字段） */
-  performerImages(host: string | null, ids: readonly string[]): Promise<Record<string, string>>;
+  /** 批量补演员头像与别名（镜像里没有头像 / 别名；同一条 findPerformer 批查） */
+  performerSideInfo(
+    host: string | null,
+    ids: readonly string[],
+  ): Promise<Record<string, PerformerSideInfo>>;
   /** 源站演员全字段：详情弹窗补全与「加入库」预览共用（TPDB 暂不支持 → null） */
   performerDetail(host: string | null, stashId: string): Promise<SourcePerformerDetail | null>;
   /**
@@ -129,6 +134,14 @@ export interface LibraryPerformers {
   total: number;
   /** 源站 stashId（小写）→ 本地演员档案 id：卡片演员浮窗头像/跳转用 */
   localIds: Map<string, string>;
+  /** 源站 stashId（小写）→ 本地演员别名列表：演员列表别名列直接用，不额外查 */
+  aliases: Map<string, string[]>;
+}
+
+/** 批量补图 / 补别名返回的一项（源站 findPerformer 同一次查询） */
+export interface PerformerSideInfo {
+  image: string;
+  aliases: string[];
 }
 
 /** 演员钻取头的本地档案（原版 fillPerfDetail 那一份数据） */
@@ -315,6 +328,7 @@ export function createViewData(): ViewData {
         items: result.performers.map((performer, index) => ({
           id: performer.id,
           name: performer.name,
+          aliases: performer.aliases,
           gender: String(performer.gender ?? "").toUpperCase(),
           sceneCount: performer.scene_count,
           image: performer.images[0]?.url ?? "",
@@ -407,21 +421,23 @@ export function createViewData(): ViewData {
       const rows = await localPerformerRows();
       const ids = new Set<string>();
       const localIds = new Map<string, string>();
+      const aliases = new Map<string, string[]>();
       let total = 0;
       for (const row of rows) {
         for (const link of row.stashIds) {
           if (link.endpoint.trim().toLowerCase() === endpoint) {
             ids.add(link.stashId);
             localIds.set(link.stashId.toLowerCase(), row.id);
+            aliases.set(link.stashId.toLowerCase(), row.aliases);
             total += 1;
             break;
           }
         }
       }
-      return { ids, total, localIds };
+      return { ids, total, localIds, aliases };
     },
 
-    async performerImages(host, ids) {
+    async performerSideInfo(host, ids) {
       const box = await boxOf(host);
       return performerPortraits(box, ids, { ctx, timeoutMs: discoveryTimeout(true) });
     },

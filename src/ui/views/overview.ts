@@ -427,10 +427,10 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     queueTrim(grid, ctx.overview.rows.performers);
     const ids = chosenCo.filter((group) => group.id !== "").map((group) => group.id);
     if (ids.length > 0) {
-      void ctx.performerImages(ids).then((map) => {
+      void ctx.performerSideInfo(ids).then((map) => {
         for (const group of chosenCo) {
-          const url = map[group.id];
-          if (url !== undefined && url !== "") {
+          const url = map[group.id]?.image ?? "";
+          if (url !== "") {
             applyCardImage(cards.get(group.id), group.name, url);
           }
         }

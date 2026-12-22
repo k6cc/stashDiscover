@@ -348,7 +348,7 @@
 }
 
 .ssd-dp-rows.is-list.perf table.table {
-  min-width: 760px;
+  min-width: 930px;
 }
 
 .ssd-dp-rows.is-list.perf th.image-head,
@@ -396,6 +396,11 @@
   min-width: 220px;
 }
 
+.ssd-dp-rows.is-list.perf td.aliases-data {
+  min-width: 170px;
+  color: var(--ssd-tx2);
+}
+
 .ssd-perf-row-namelink {
   display: inline-flex;
   align-items: center;
@@ -435,6 +440,7 @@
 }
 
 .ssd-dp-rows.is-list.perf td.name-data,
+.ssd-dp-rows.is-list.perf td.aliases-data,
 .ssd-dp-rows.is-list.perf td.gender-data,
 .ssd-dp-rows.is-list.perf td.count-data,
 .ssd-dp-rows.is-list.perf td.latest-data,
@@ -468,6 +474,11 @@
 }
 
 .ssd-dp-rows.is-list.perf td.name-data .ellips-data,
+.ssd-dp-rows.is-list.perf td.aliases-data .ellips-data,
 .ssd-dp-rows.is-list.perf td.co-data .ellips-data {
   max-width: 260px;
+}
+
+.ssd-dp-rows.is-list.perf td.aliases-data .ellips-data {
+  max-width: 220px;
 }

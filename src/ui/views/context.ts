@@ -15,7 +15,7 @@ import type {
 } from "../../domain/settings-prefs";
 import type { TagRules } from "../../domain/tags";
 import type { FollowGroup } from "../../domain/unread";
-import type { PerformerItem, StudioGroup } from "../page/view-data";
+import type { PerformerItem, PerformerSideInfo, StudioGroup } from "../page/view-data";
 import type { ViewId } from "../page/views";
 
 export interface SettingsSource {
@@ -216,6 +216,8 @@ export interface ViewContext {
   libIds: ReadonlySet<string> | null;
   /** 源站演员 id（小写）→ 本地演员 id（卡片浮窗头像/跳转） */
   libLocalIds: ReadonlyMap<string, string> | null;
+  /** 源站演员 id（小写）→ 本地库别名（演员列表别名列复用本地库读取结果） */
+  libAliases: ReadonlyMap<string, readonly string[]> | null;
   caps: Caps;
   /** 总览模块顺序 + 开关 */
   overview: OverviewLayout;
@@ -238,8 +240,8 @@ export interface ViewContext {
   /** 演员详情弹窗（共同出演 / 热门榜 / 总览发现演员）：items 为空时按 id 问源站 */
   onOpenPerformerModal(performer: PerformerItem, items: SceneItem[] | null): void;
   onPerfSrc(tab: PerformerTab): void;
-  /** 批量补演员头像（源站 findPerformer）；失败返回空表 */
-  performerImages(ids: readonly string[]): Promise<Record<string, string>>;
+  /** 批量补演员头像与别名（同一条源站 findPerformer 批查）；失败返回空表 */
+  performerSideInfo(ids: readonly string[]): Promise<Record<string, PerformerSideInfo>>;
   onRetry(key: DatasetKey): void;
   onTrendingTab(tab: "recent" | "popular"): void;
   onLatestTab(tab: "published" | "preview"): void;

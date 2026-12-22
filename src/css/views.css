@@ -232,7 +232,8 @@
 }
 
 .ssd-perf-grid[data-csize="1"] {
-  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+  /* 中档 = 原生演员卡最小档（z0）：桌面约 225px 宽，小屏一列 */
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
   gap: 12px;
 }
 
@@ -436,42 +437,15 @@
   box-shadow: inset 0 0 0 1px var(--ssd-line2);
 }
 
-/* ─── 演员卡三档：中档放大版小卡（.is-md） / 大档原生 Stash 演员卡（.is-poster） ── */
-
-.ssd-dp-mini.is-md {
-  gap: 12px;
-  padding: 12px;
-}
-
-.ssd-dp-mini.is-md .ssd-dp-mini-ava {
-  width: 52px;
-  height: 52px;
-  font-size: 18px;
-}
-
-.ssd-dp-mini.is-md .ssd-dp-mini-name {
-  font-size: 14px;
-}
-
-.ssd-dp-mini.is-md .ssd-dp-mini-sub {
-  margin-top: 3px;
-  font-size: 12px;
-}
-
-.ssd-dp-mini.is-md .ssd-mini-heart {
-  width: 22px;
-  height: 22px;
-}
+/* ─── 演员卡三档：中档（.is-poster.is-sm 原生卡缩小版） / 大档（.is-poster 原生 Stash 演员卡） ── */
 
 /* 中档 / 大档复选框与场景卡同大（22，窄屏 26 见 mobile.css）；小档保持 18 */
-.ssd-dp-mini.is-md .ssd-mini-check,
 .ssd-dp-mini.is-poster .ssd-mini-check {
   width: 22px;
   height: 22px;
   border-radius: 5px;
 }
 
-.ssd-dp-mini.is-md .ssd-mini-check::after,
 .ssd-dp-mini.is-poster .ssd-mini-check::after {
   width: 11px;
   height: 6px;
@@ -596,6 +570,62 @@
 
 .ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
   top: 42px;
+}
+
+/* 中档缩小版：沿用大档原生布局，封面 / 圆角 / 信息层级同比收小（原生最小档尺寸） */
+.ssd-dp-mini.is-poster.is-sm {
+  padding-bottom: 11px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-pic {
+  font-size: 32px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-body {
+  padding: 6px 11px 0;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-name {
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 15px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-name .ssd-dp-gm {
+  font-size: 13px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-sub {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-check {
+  top: 7px;
+  left: 7px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-heart {
+  top: 7px;
+  right: 7px;
+  width: 22px;
+  height: 22px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-heart svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-badge {
+  top: 7px;
+  left: 7px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badge {
+  top: 35px;
 }
 
 /* ─── 工作室筛选 chip 条（原版 .ssd-dp-grpstrip / .ssd-dp-grpchip） ─────── */
