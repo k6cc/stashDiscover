@@ -81,8 +81,15 @@ export type DateRangePickerOptions = {
 export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement {
   const wrap = mk("div", "ssd-range ssd-range-dp");
   const isSince = opts.range === "since";
+  // 选「自某日起…」时复用当前相对窗口的起始日（7/30/365 天前），窗口不变就不必重查
+  const currentOption = opts.options.find((o) => o.key === opts.range);
+  const windowSince =
+    currentOption !== undefined && currentOption.days > 0 ? cutoffDate(currentOption.days) : "";
   const fallback =
-    (opts.since !== "" && validDate(opts.since) ? opts.since : "") || cutoffDate(30) || todayStr();
+    (opts.since !== "" && validDate(opts.since) ? opts.since : "") ||
+    (windowSince !== "" && validDate(windowSince) ? windowSince : "") ||
+    cutoffDate(30) ||
+    todayStr();
   const initialSince = validDate(opts.since) ? opts.since : fallback;
 
   let menu: HTMLDivElement | null = null;
@@ -485,18 +492,21 @@ export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement 
     closeCal();
     menu = mk("div", "ssd-range-menu");
     menu.setAttribute("role", "menu");
-    for (const o of opts.options) {
-      const item = mk(
-        "button",
-        "ssd-range-item" + (o.key === opts.range ? " on" : ""),
-        tc(o.zh, o.en),
-      );
+    const activeKey = isSince ? "since" : opts.range;
+    const items: { key: string; label: string }[] = opts.options.map((o) => ({
+      key: o.key,
+      label: tc(o.zh, o.en),
+    }));
+    items.push({ key: "since", label: tc("自某日起…", "Since a date…") });
+    for (const o of items) {
+      const on = o.key === activeKey;
+      const item = mk("button", "ssd-range-item" + (on ? " on" : ""), o.label);
       item.type = "button";
       item.setAttribute("role", "menuitemradio");
-      item.setAttribute("aria-checked", o.key === opts.range ? "true" : "false");
+      item.setAttribute("aria-checked", on ? "true" : "false");
       item.addEventListener("click", () => {
         closeMenu(true);
-        if (o.key === opts.range) return;
+        if (o.key === activeKey) return;
         pick(o.key);
       });
       menu.appendChild(item);

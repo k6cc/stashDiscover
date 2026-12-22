@@ -1110,6 +1110,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - `find-dialog.ts` 的 `setBusy(next)` 同步切换搜索栏右侧「搜索」按钮文案：搜索中（点击「找资源」自动搜索与手动点击搜索 / 回车）显示「搜索中」，成功 / 空结果 / 失败结束后恢复「搜索」。
 - `verify-backfill-ui.mjs` 新增 mock `search` 响应并断言自动与手动搜索的按钮文案切换和恢复，全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 10：累计热度「自某日起…」菜单选中与窗口复用（2026-12-22）
+
+- `date-range.ts`：since 模式下 `openMenu()` 选项补回「自某日起…」，当前项保持 `.on` / `aria-checked="true"`；切到 since 的预填日期按当前相对范围 `days` 计算窗口起点（7/30/365 天前），不再固定取 30 天。
+- `shell.ts` `onPopSince()`：比较切换前后 `popularDateAfterFor()`，相同（如近一周 → 同一日「自某日起…」）只 `render()` 保留现有列表与缓存，不触发 `loadDataset("popular", true)`；窗口真有变化才清数据重查。
+- 实测 9999：7 天窗口 → since 日期 2026-12-15、30 天 → 2026-11-22，下拉菜单 5 项且「自某日起…」选中，两次切换均未新增请求。verify 全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

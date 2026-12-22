@@ -2028,8 +2028,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         render();
       },
       onPopSince: (date) => {
+        const before = popularDateAfterFor();
         state.popSince = date;
         writePagePrefs({ popSince: date });
+        const after = popularDateAfterFor();
+        // 只是换了写法（近一周 → 同一日的「自某日起…」）：同一份数据，不重查
+        if (after === before) {
+          render();
+          return;
+        }
         state.popular = null;
         delete state.errors.popular;
         state.pageByView[state.view] = 1;
