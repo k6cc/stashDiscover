@@ -30,7 +30,11 @@ export function createFollowBtn(options: FollowBtnOptions): FollowBtnHandle {
   function paint(): void {
     button.classList.toggle("is-on", followed);
     button.disabled = busy;
-    button.innerHTML = followed ? ICONS.heartFill : ICONS.follow;
+    button.innerHTML = followed
+      ? options.iconOnly === true
+        ? ICONS.heartOff
+        : ICONS.heartFill
+      : ICONS.follow;
     if (options.iconOnly !== true) {
       const text = document.createElement("span");
       text.textContent = followed ? tc("已关注", "Following") : tc("关注", "Follow");

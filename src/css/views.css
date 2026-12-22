@@ -434,6 +434,13 @@
   background: color-mix(in srgb, var(--ssd-bl) 18%, transparent);
 }
 
+/* 中 / 大卡封面是图片底：共同出演徽章去掉低透明度，改用高对比蓝底白字 */
+.ssd-dp-mini.is-poster .ssd-dp-mini-badge.co {
+  color: #fff;
+  background: color-mix(in srgb, var(--ssd-bl, #4385be) 92%, #000);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+}
+
 .ssd-dp-mini-badge.hot {
   color: var(--ssd-or-tx);
   background: color-mix(in srgb, var(--ssd-or) 18%, transparent);
@@ -551,21 +558,128 @@
   left: 7px;
 }
 
-/* 大档：已关注心标叠在封面右上角，角标在封面左上角（多选态下移避让复选框） */
+/* 大档：已关注心标叠在封面右上角（无圆形底、放大、半透明落影），角标在封面左上角（多选态下移避让复选框） */
 .ssd-dp-mini.is-poster .ssd-mini-heart {
-  top: 7px;
-  right: 7px;
+  top: 4px;
+  right: 4px;
   bottom: auto;
   left: auto;
-  width: 22px;
-  height: 22px;
-  background: rgb(0 0 0 / 45%);
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border-radius: 0;
   box-shadow: none;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 62%)) drop-shadow(0 0 2px rgb(0 0 0 / 40%));
 }
 
 .ssd-dp-mini.is-poster .ssd-mini-heart svg {
-  width: 12px;
+  width: 18px;
+  height: 18px;
+}
+
+/* 封面上的年龄 / 国旗（左下 / 右下），不加底色靠描边影子保证可读 */
+.ssd-mini-meta {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  left: 6px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  pointer-events: none;
+  text-shadow:
+    -0.5px -0.5px 0 rgb(0 0 0 / 90%),
+    0.5px -0.5px 0 rgb(0 0 0 / 90%),
+    -0.5px 0.5px 0 rgb(0 0 0 / 90%),
+    0.5px 0.5px 0 rgb(0 0 0 / 90%),
+    0 1px 3px rgb(0 0 0 / 55%);
+  transition:
+    opacity 0.12s ease,
+    visibility 0.12s;
+}
+
+.ssd-mini-meta-age {
+  flex: none;
+}
+
+.ssd-mini-meta-flag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+}
+
+.ssd-mini-meta-flag img {
+  display: block;
+  width: 18px;
   height: 12px;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
+}
+
+/* 库内演员的悬停快捷关注按钮（与已关注爱心同位；仅桌面精确指针悬停时由 CSS 显示） */
+.ssd-mini-qfollow {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 16;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: rgb(255 255 255 / 86%);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 62%)) drop-shadow(0 0 2px rgb(0 0 0 / 40%));
+  transition:
+    color 0.12s ease,
+    transform 0.12s ease;
+}
+
+.ssd-mini-qfollow svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ssd-mini-qfollow:hover:not(:disabled) {
+  color: #fff;
+  transform: scale(1.08);
+}
+
+.ssd-mini-qfollow:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ssd-dp-mini.is-poster .ssd-dp-mini-badge,
+  .ssd-dp-mini.is-poster .ssd-mini-heart {
+    transition:
+      opacity 0.12s ease,
+      visibility 0.12s;
+  }
+
+  /* 桌面端悬停中/大卡头像：隐藏封面上的徽章 / 年龄国旗 / 已关注爱心，露出中性色快捷爱心 */
+  .ssd-dp-mini.is-poster:hover .ssd-dp-mini-badge,
+  .ssd-dp-mini.is-poster:hover .ssd-mini-heart,
+  .ssd-dp-mini.is-poster:hover .ssd-mini-meta {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  .ssd-dp-mini.is-poster:not(.is-selecting):hover .ssd-mini-qfollow {
+    display: inline-flex;
+  }
 }
 
 .ssd-dp-mini.is-poster .ssd-dp-mini-badge {
@@ -616,14 +730,38 @@
 }
 
 .ssd-dp-mini.is-poster.is-sm .ssd-mini-heart {
-  top: 6px;
-  right: 6px;
-  width: 20px;
-  height: 20px;
+  top: 3px;
+  right: 3px;
+  width: 26px;
+  height: 26px;
 }
 
 .ssd-dp-mini.is-poster.is-sm .ssd-mini-heart svg {
-  width: 11px;
+  width: 16px;
+  height: 16px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-qfollow {
+  top: 3px;
+  right: 3px;
+  width: 26px;
+  height: 26px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-qfollow svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-meta {
+  right: 5px;
+  bottom: 5px;
+  left: 5px;
+  font-size: 10px;
+}
+
+.ssd-dp-mini.is-poster.is-sm .ssd-mini-meta-flag img {
+  width: 16px;
   height: 11px;
 }
 

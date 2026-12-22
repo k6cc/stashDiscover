@@ -5,6 +5,7 @@
  * 这里只负责排序、分页、卡片与空态。热门榜仍取源站榜单，不分页（名次有意义）。
  */
 import { tc } from "../../core/i18n";
+import { ageFromBirth, countryIso } from "../../domain/format";
 import { appUrl } from "../../core/url";
 import { clampPage, pageCount } from "../../domain/list";
 import {
@@ -109,7 +110,7 @@ function paintImageHost(host: HTMLElement, name: string, source: string): void {
   img.src = source;
   img.addEventListener("error", () => {
     img.remove();
-    host.textContent = (name || "?").slice(0, 1);
+    host.prepend((name || "?").slice(0, 1));
   });
   host.replaceChildren(img);
 }
@@ -120,7 +121,39 @@ function cardImageHost(node: HTMLElement): HTMLElement | null {
 
 /** 卡片 / 列表行当前已加载的头像地址（点击打开时随条目回传） */
 export function cardImageSrc(node: HTMLElement | null | undefined): string {
-  return node?.querySelector<HTMLImageElement>("img")?.src ?? "";
+  return (
+    node?.querySelector<HTMLImageElement>(
+      ".ssd-dp-mini-ava > img, .ssd-dp-mini-pic > img, .ssd-perf-row-pic > img",
+    )?.src ?? ""
+  );
+}
+
+function posterMeta(performer: PerformerItem): HTMLElement | null {
+  const age = ageFromBirth(performer.birthdate ?? "");
+  const iso = countryIso(performer.country ?? "");
+  if (age === null && iso === "") return null;
+  const meta = el("div", "ssd-mini-meta");
+  if (age !== null) {
+    const ageEl = el("span", "ssd-mini-meta-age", String(age));
+    ageEl.title = tc(age + " 岁", "Age " + age);
+    meta.appendChild(ageEl);
+  }
+  if (iso !== "") {
+    const flag = el("span", "ssd-mini-meta-flag");
+    flag.title = performer.country ?? iso;
+    const img = document.createElement("img");
+    img.alt = iso;
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.src = "https://flagcdn.com/w40/" + iso.toLowerCase() + ".png";
+    img.addEventListener("error", () => {
+      img.remove();
+      flag.textContent = iso;
+    });
+    flag.appendChild(img);
+    meta.appendChild(flag);
+  }
+  return meta;
 }
 
 export function performerCard(
@@ -157,6 +190,8 @@ export function performerCard(
     // 中档 / 大档：原生 Stash 演员卡（2:3 封面 + 底部信息区）
     const pic = el("div", "ssd-dp-mini-pic");
     paintImageHost(pic, performer.name, source);
+    const meta = posterMeta(performer);
+    if (meta !== null) pic.appendChild(meta);
     card.appendChild(pic);
   } else {
     const avatar = el("div", "ssd-dp-mini-ava");
@@ -172,6 +207,42 @@ export function performerCard(
     const heart = el("span", "ssd-mini-heart", ICONS.heartFill);
     heart.setAttribute("aria-hidden", "true");
     card.appendChild(heart);
+  }
+  const isLocalPerformer =
+    ctx.libLocalIds?.has(performer.id.toLowerCase()) === true ||
+    ctx.libIds?.has(performer.id) === true;
+  if (poster && isLocalPerformer && ctx.onToggleFollowPerformer !== undefined) {
+    // 桌面端悬停中/大卡头像时，在已关注爱心同一位置显示中性色快捷关注按钮；
+    // 仅在支持悬停的精确指针设备上由 CSS 显示（移动端无悬停逻辑，不显示）。
+    const quick = el("button", "ssd-mini-qfollow" + (options.followed === true ? " is-on" : ""));
+    quick.type = "button";
+    const paintQuick = (on: boolean): void => {
+      quick.classList.toggle("is-on", on);
+      quick.innerHTML = on ? ICONS.heartFill : ICONS.follow;
+      const label = on
+        ? tc("取消关注这位演员", "Unfollow this performer")
+        : tc("关注这位演员", "Follow this performer");
+      quick.title = label;
+      quick.setAttribute("aria-label", label);
+    };
+    paintQuick(options.followed === true);
+    quick.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (quick.disabled || (selectable && ctx.selecting)) return;
+      quick.disabled = true;
+      void Promise.resolve(ctx.onToggleFollowPerformer?.(performer))
+        .then((on) => {
+          if (quick.isConnected) paintQuick(on === true);
+        })
+        .catch(() => {
+          // 失败保持原状态；外壳负责提示
+        })
+        .finally(() => {
+          quick.disabled = false;
+        });
+    });
+    card.appendChild(quick);
   }
 
   const body = el("div", "ssd-dp-mini-body");
@@ -262,17 +333,24 @@ export function applyCardImage(card: HTMLElement | undefined, name: string, url:
   if (card === undefined) return;
   const host = cardImageHost(card);
   if (host === null) return;
-  let img = host.querySelector("img");
+  let img = host.querySelector<HTMLImageElement>(":scope > img");
   if (img === null) {
     img = document.createElement("img");
     img.loading = "lazy";
     img.decoding = "async";
-    host.replaceChildren(img);
+    // 去掉占位首字等文本节点，但保留年龄/国旗元信息；只补头像不能整块替换
+    for (const node of [...host.childNodes]) {
+      if (node.nodeType === Node.TEXT_NODE) node.remove();
+    }
+    host.prepend(img);
   }
   img.alt = name;
   img.onerror = () => {
     const parent = img?.parentElement;
-    if (parent != null) parent.textContent = (name || "?").slice(0, 1);
+    if (parent != null) {
+      img.remove();
+      parent.prepend((name || "?").slice(0, 1));
+    }
   };
   img.src = url;
 }

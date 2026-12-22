@@ -114,6 +114,7 @@ const mockScript = `(() => {
     const mode = window.__bfCapsuleMode || "all";
     if (mode === "empty") return [];
     if (mode === "paused") return progress.filter((r) => r.sceneId === "s2");
+    if (mode === "awaitlink") return progress.filter((r) => r.sceneId === "s3");
     if (mode === "stalled") {
       return progress
         .filter((r) => r.sceneId === "s1")
@@ -284,7 +285,8 @@ try {
       cap.groups[1].cls.includes("has-fail") &&
       cap.groups[1].ico.color === cap.acc &&
       cap.groups[1].n.color === cap.acc &&
-      cap.groups[1].ico.dotBg === cap.danger &&
+      cap.groups[1].ico.dotBg === "rgb(229, 72, 77)" &&
+      !cap.groups[1].cls.includes("has-awaitlink") &&
       cap.cls.includes("has-warn") &&
       cap.groups[2].n.t === "2" &&
       cap.groups[2].tip === "已关联" &&
@@ -320,7 +322,7 @@ try {
   );
   await sleep(200);
   const followCheck = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-view-follow');if(!wrap)return null;const all=wrap.querySelector('.ssd-dp-allread');const grps=[...wrap.querySelectorAll('.ssd-dp-fgrp')];const gap=grps.length>1?Math.round(grps[1].getBoundingClientRect().top-grps[0].getBoundingClientRect().bottom):null;const gcs=grps[0]?getComputedStyle(grps[0]):null;const wcs=getComputedStyle(wrap);return {display:wcs.display,allPaths:all?[...all.querySelectorAll('svg path')].map(p=>p.getAttribute('d')||''):[],allTitle:all?.title||'',groupCount:grps.length,gap,groupMargin:gcs?.marginBottom||''};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-view-follow');if(!wrap)return null;const all=wrap.querySelector('.ssd-dp-allread');const grps=[...wrap.querySelectorAll('.ssd-dp-fgrp')];const gap=grps.length>1?Math.round(grps[1].getBoundingClientRect().top-grps[0].getBoundingClientRect().bottom):null;const gcs=grps[0]?getComputedStyle(grps[0]):null;const wcs=wrap?getComputedStyle(wrap):null;const unf=grps[0]?.querySelector('.ssd-dp-fgrp-acts .ssd-dp-btn.danger svg');const dot=document.querySelector('.ssd-dp-tab-dot');const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-re)';const re=getComputedStyle(sp).color;sp.remove();return {display:wcs.display,allPaths:all?[...all.querySelectorAll('svg path')].map(p=>p.getAttribute('d')||''):[],allTitle:all?.title||'',groupCount:grps.length,gap,groupMargin:gcs?.marginBottom||'',unfollowPaths:unf?[...unf.querySelectorAll('path')].map(p=>p.getAttribute('d')||''):[],dotBg:dot?getComputedStyle(dot).backgroundColor:'',dotDisplay:dot?getComputedStyle(dot).display:'',re};})()`,
   );
   assert(
     "follow view uses original double-check all-read icon and block flow with 12px performer group spacing",
@@ -330,8 +332,10 @@ try {
       followCheck.allPaths.includes("M18 6 7 17l-5-5") &&
       followCheck.allPaths.includes("m22 10-7.5 7.5L13 16") &&
       followCheck.allTitle.includes("全部标记为已读") &&
+      followCheck.unfollowPaths.some((d) => d.includes("M78 62L434 450")) &&
       followCheck.groupMargin === "12px" &&
-      (followCheck.groupCount < 2 || followCheck.gap === 12),
+      (followCheck.groupCount < 2 || followCheck.gap === 12) &&
+      (followCheck.dotDisplay === "none" || followCheck.dotBg === followCheck.re),
     JSON.stringify(followCheck),
   );
   // 回到正常已读快照（不写服务端），后续断言用正常状态
@@ -490,7 +494,16 @@ try {
 
   // 标签筛选面板：点外部 / Esc 自动收起
   const tagOpen = await ev(
-    `(()=>{const b=document.querySelector('.ssd-dp-tagbtn');if(!b||b.closest('[hidden]'))return null;b.click();return {open:!document.querySelector('.ssd-tagf-panel')?.hidden,aria:b.getAttribute('aria-expanded')};})()`,
+    `(()=>{const b=document.querySelector('.ssd-dp-tagbtn');if(!b||b.closest('[hidden]'))return null;b.click();const p=document.querySelector('.ssd-tagf-panel');const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-tx3)';const tx3=getComputedStyle(sp).color;sp.remove();const mode=p?.querySelector('.ssd-tagf-mode');const hint=p?.querySelector('.ssd-tagf-hint');const clear=p?.querySelector('.ssd-tagf-clear');return {open:!p?.hidden,aria:b.getAttribute('aria-expanded'),modeBorder:mode?getComputedStyle(mode).borderBottomColor:'',hintColor:hint?getComputedStyle(hint).color:'',tx3,clearDisabled:!!clear?.disabled,activeRows:p?.querySelectorAll('.ssd-tagf-row.on').length||0};})()`,
+  );
+  assert(
+    "tag filter panel: all-mode divider, gray hint, clear disabled until selection",
+    tagOpen &&
+      tagOpen.modeBorder !== "" &&
+      tagOpen.modeBorder !== "rgba(0, 0, 0, 0)" &&
+      tagOpen.hintColor === tagOpen.tx3 &&
+      (tagOpen.activeRows > 0 || tagOpen.clearDisabled),
+    JSON.stringify(tagOpen),
   );
   await ev(
     `document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:4,clientY:4}))`,
@@ -527,14 +540,16 @@ try {
     8000,
   );
   assert(
-    "paused-only capsule downloads: yellow count and icon, no no-progress dot, no warning border",
+    "paused-only capsule downloads: yellow count and icon, no no-progress/fail dot (awaiting-link blue allowed), no warning border",
     capPaused &&
       capPaused.n === "1" &&
       !capPaused.bcls.includes("has-noprogress") &&
       !capPaused.bcls.includes("has-fail") &&
       capPaused.nColor === "rgb(224, 165, 22)" &&
       capPaused.icoColor === "rgb(224, 165, 22)" &&
-      capPaused.dotContent === "none" &&
+      (capPaused.bcls.includes("has-awaitlink")
+        ? capPaused.dotContent !== "none" && capPaused.dotBg !== "rgb(224, 165, 22)"
+        : capPaused.dotContent === "none") &&
       !capPaused.cls.includes("has-warn") &&
       capPaused.border !== cap.border,
     JSON.stringify({ capPaused, warnBorder: cap.border }),
@@ -557,6 +572,7 @@ try {
       capStalled.bcls.includes("is-active") &&
       capStalled.bcls.includes("has-noprogress") &&
       !capStalled.bcls.includes("has-fail") &&
+      !capStalled.bcls.includes("has-awaitlink") &&
       capStalled.nColor === cap.acc &&
       capStalled.icoColor === cap.acc &&
       capStalled.dotContent !== "none" &&
@@ -564,6 +580,29 @@ try {
       !capStalled.cls.includes("has-warn") &&
       capStalled.border !== cap.border,
     JSON.stringify({ capStalled, acc: cap.acc, warnBorder: cap.border }),
+  );
+  // 有待关联、无失败/无进度：下载中显示蓝点，无告警红框
+  await ev(
+    `(()=>{window.__bfCapsuleMode='awaitlink';window.dispatchEvent(new CustomEvent('ssd:backfill-changed'));})()`,
+  );
+  const capAwait = await waitFor(
+    () =>
+      ev(
+        `(()=>{const g=document.querySelector('.ssd-dp-capgroup');const b=g.querySelectorAll('.ssd-dp-cap-grp')[1];if(!b.classList.contains('has-awaitlink'))return null;const ico=b.querySelector('.ssd-dp-cap-ico');const sp=document.createElement('span');document.body.appendChild(sp);sp.style.color='var(--ssd-bl)';const bl=getComputedStyle(sp).color;sp.remove();return {cls:g.className,bcls:b.className,n:b.querySelector('.ssd-dp-cap-n')?.textContent||'',dotContent:getComputedStyle(ico,'::after').content,dotBg:getComputedStyle(ico,'::after').backgroundColor,bl};})()`,
+      ),
+    8000,
+  );
+  assert(
+    "awaiting-link capsule downloads: blue dot without fail/no-progress or warning border",
+    capAwait &&
+      capAwait.n === "0" &&
+      capAwait.bcls.includes("has-awaitlink") &&
+      !capAwait.bcls.includes("has-fail") &&
+      !capAwait.bcls.includes("has-noprogress") &&
+      capAwait.dotContent !== "none" &&
+      capAwait.dotBg === capAwait.bl &&
+      !capAwait.cls.includes("has-warn"),
+    JSON.stringify(capAwait),
   );
   // 无下载任务：第 2 组图标和数字都继承胶囊文字色
   await ev(
@@ -3460,7 +3499,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     10000,
   );
   const localTabAvatars = await ev(
-    `(()=>{const imgs=[...document.querySelectorAll('.ssd-view-performers .ssd-dp-mini img')];const srcs=imgs.map(i=>i.getAttribute('src')||'');return {count:imgs.length,local:srcs.filter(s=>s.includes('/performer/')).length,nonLocal:srcs.filter(s=>s!==''&&!s.includes('/performer/')).slice(0,3)};})()`,
+    `(()=>{const imgs=[...document.querySelectorAll('.ssd-view-performers .ssd-dp-mini .ssd-dp-mini-ava > img, .ssd-view-performers .ssd-dp-mini .ssd-dp-mini-pic > img')];const srcs=imgs.map(i=>i.getAttribute('src')||'');return {count:imgs.length,local:srcs.filter(s=>s.includes('/performer/')).length,nonLocal:srcs.filter(s=>s!==''&&!s.includes('/performer/')).slice(0,3)};})()`,
   );
   assert(
     "performers local-updates tab uses library performer avatars only",
@@ -3472,7 +3511,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
 
   // 演员卡三档：2 大档（原生最小档 225，桌面临界 225）/ 1 中档（大档再缩小一档，桌面 180、窄屏两列）/ 0 小档（现有小卡）
-  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:card.querySelector('.ssd-dp-mini-name')?getComputedStyle(card.querySelector('.ssd-dp-mini-name')).fontSize:''};})()`;
+  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:card.querySelector('.ssd-dp-mini-name')?getComputedStyle(card.querySelector('.ssd-dp-mini-name')).fontSize:'',metaAge:card.querySelector('.ssd-mini-meta-age')?.textContent||'',metaFlag:card.querySelector('.ssd-mini-meta-flag img')?.getAttribute('src')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
   const setPerfCsize = async (size) => {
     await ev(
       `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='${size}';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
@@ -3497,6 +3536,15 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   const perfMedium = await ev(perfTierExpr);
   await setPerfCsize(2);
   const perfLarge = await ev(perfTierExpr);
+  await ev(
+    `document.querySelector('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini.is-poster')?.scrollIntoView({block:'center'})`,
+  );
+  await sleep(180);
+  await hover(".ssd-view-performers .ssd-perf-grid .ssd-dp-mini.is-poster");
+  await sleep(180);
+  const perfHover = await ev(
+    `(()=>{const c=document.querySelector('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini.is-poster');if(!c)return null;const b=c.querySelector('.ssd-dp-mini-badge');const m=c.querySelector('.ssd-mini-meta');const q=c.querySelector('.ssd-mini-qfollow');return {badgeVis:b?getComputedStyle(b).visibility:'',metaVis:m?getComputedStyle(m).visibility:'',qDisp:q?getComputedStyle(q).display:'',qColor:q?getComputedStyle(q).color:''};})()`,
+  );
   await setPerfCsize(0);
   const perfSmall = await ev(perfTierExpr);
   await setPerfCsize(1);
@@ -3518,6 +3566,10 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMedium.check === "22px" &&
       isLocalImg(perfMedium) &&
       perfMedium.badge !== "" &&
+      perfMedium.metaAge !== "" &&
+      /flagcdn\.com\/w40\/[a-z]{2}\.png/.test(perfMedium.metaFlag) &&
+      perfMedium.qfollow &&
+      perfMedium.qfollowDisp === "none" &&
       perfMedium.name !== "" &&
       perfMedium.sub.startsWith("最新") &&
       perfLarge.csize === "2" &&
@@ -3532,6 +3584,14 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.check === "22px" &&
       isLocalImg(perfLarge) &&
       perfLarge.badge !== "" &&
+      perfLarge.metaAge !== "" &&
+      /flagcdn\.com\/w40\/[a-z]{2}\.png/.test(perfLarge.metaFlag) &&
+      perfHover &&
+      perfHover.badgeVis === "hidden" &&
+      perfHover.metaVis === "hidden" &&
+      perfHover.qDisp !== "none" &&
+      perfHover.qDisp !== "" &&
+      perfHover.qColor !== "" &&
       perfLarge.name !== "" &&
       perfLarge.sub.startsWith("最新") &&
       perfLarge.w > perfMedium.w &&
@@ -3542,7 +3602,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       !perfSmall.cls.includes("is-sm") &&
       perfSmall.check === "18px" &&
       isLocalImg(perfSmall),
-    JSON.stringify({ perfMedium, perfLarge, perfSmall }),
+    JSON.stringify({ perfMedium, perfLarge, perfSmall, perfHover }),
   );
 
   // 演员列表模式：复刻原生 performer-table，本地详情复用本地库（图片/名称/别名/性别/出生/年龄/国家/身高/新作/作品/最新）

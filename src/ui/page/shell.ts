@@ -969,6 +969,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     capDl.classList.toggle("is-pause", bfCap.dlActive === 0 && bfCap.dlPaused > 0);
     capDl.classList.toggle("has-fail", bfCap.dlFail);
     capDl.classList.toggle("has-noprogress", !bfCap.dlFail && bfCap.dlNoProgress);
+    capDl.classList.toggle(
+      "has-awaitlink",
+      !bfCap.dlFail && !bfCap.dlNoProgress && bfCap.awaitLink > 0,
+    );
     capRec.classList.toggle("has-value", bfCap.rec > 0);
     paintCapGroup(capRec, ICONS.link, tc("已关联", "Linked"), bfCap.rec);
     capsule.classList.toggle("has-warn", bfCap.dlFail);
@@ -1107,15 +1111,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   // ── 视图上下文 ──────────────────────────────────────────────────────────
   function currentItemsRaw(): SceneItem[] {
+    if (state.drill !== null) return state.drill.items ?? [];
     switch (state.view) {
-      case "latest":
-        return state.latest?.items ?? [];
+      case "latest": {
+        const items = state.latest?.items ?? [];
+        const today = todayIso();
+        return items.filter((item) =>
+          state.latestTab === "preview" ? isPreview(item, today) : !isPreview(item, today),
+        );
+      }
       case "trending":
         return (state.trendingTab === "popular" ? state.popular : state.trending)?.items ?? [];
+      case "follow":
+        return state.followGroups.flatMap((group) => group.items);
       case "studios":
-        return state.drill?.kind === "studio"
-          ? state.drill.items
-          : (state.studios?.groups ?? []).flatMap((group) => group.items);
+        return (state.studios?.groups ?? []).flatMap((group) => group.items);
       default:
         return state.latest?.items ?? [];
     }
@@ -2271,6 +2281,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         render();
       },
       onToggleFollow: (item, performer) => togglePerformerFollow(item, performer),
+      onToggleFollowPerformer: (performer) => togglePerformerFollowCard(performer),
       onFollowToggleGroup: (stashId) => {
         state.followOpenKey = state.followOpenKey === stashId ? null : stashId;
         renderContent();
@@ -2654,6 +2665,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       name: performer.name,
       image: null,
       localId: performer.localId ?? null,
+    });
+  }
+
+  function togglePerformerFollowCard(performer: PerformerItem): Promise<boolean> {
+    const key = performer.id.toLowerCase();
+    return setFollowFor({
+      stashId: performer.id,
+      endpoint: endpointFor(state.host),
+      name: performer.name,
+      image: performer.image === "" ? null : performer.image,
+      localId: state.perfLibLocal.get(key) ?? null,
     });
   }
 

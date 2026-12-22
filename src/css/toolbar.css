@@ -779,9 +779,11 @@
   align-items: center;
   gap: 8px;
   margin: 0;
+  padding-bottom: 8px;
   font-size: 12px;
   color: var(--ssd-tx);
   cursor: pointer;
+  border-bottom: 0.667px solid var(--ssd-ui3);
   user-select: none;
 }
 
@@ -913,15 +915,20 @@
   cursor: pointer;
 }
 
-.ssd-tagf-clear:hover {
+.ssd-tagf-clear:hover:not(:disabled) {
   color: var(--ssd-tx);
+}
+
+.ssd-tagf-clear:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
 }
 
 .ssd-tagf-hint {
   flex: 1 1 auto;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--ssd-tx);
+  color: var(--ssd-tx3);
 }
 
 /* 能力开关隐藏控件时显式压掉自身 display（多选按钮/下拉曾被工具栏样式撑开） */

@@ -381,6 +381,12 @@ export function createViewData(): ViewData {
           id: performer.id,
           name: performer.name,
           aliases: performer.aliases,
+          ...(performer.birth_date !== null && performer.birth_date !== ""
+            ? { birthdate: performer.birth_date }
+            : {}),
+          ...(performer.country !== null && performer.country !== ""
+            ? { country: performer.country }
+            : {}),
           gender: String(performer.gender ?? "").toUpperCase(),
           sceneCount: performer.scene_count,
           image: performer.images[0]?.url ?? "",

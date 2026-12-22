@@ -169,12 +169,14 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
   grid.dataset.csize = String(ctx.csize);
   const cards = new Map<string, HTMLElement>();
   for (const group of groups.slice(0, ctx.overview.rows.actors * ROW_CAP)) {
+    const meta = ctx.libMeta?.get(group.id.toLowerCase());
     const performer: PerformerItem = {
       id: group.id,
       name: group.name,
       gender: group.gender,
       sceneCount: group.count,
       image: "",
+      ...(meta === undefined ? {} : { birthdate: meta.birthdate, country: meta.country }),
     };
     const card = performerCard(performer, ctx, {
       selectable: true,

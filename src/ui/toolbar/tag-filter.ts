@@ -4,7 +4,14 @@
  * 规则本身在 `domain/tags.ts`：这里只画三态行、把点击翻译成 `cycleTag`。
  */
 import { tc } from "../../core/i18n";
-import { clearTags, cycleTag, setTagsAll, type TagOption, type TagRules } from "../../domain/tags";
+import {
+  clearTags,
+  cycleTag,
+  isTagActive,
+  setTagsAll,
+  type TagOption,
+  type TagRules,
+} from "../../domain/tags";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 
@@ -344,6 +351,10 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     list.replaceChildren(...nodes);
   }
 
+  function paintClear(): void {
+    clear.disabled = !isTagActive(state.rules);
+  }
+
   function relabel(): void {
     query.placeholder = tc("找标签…", "Find a tag…");
     query.setAttribute("aria-label", tc("找标签", "Find a tag"));
@@ -357,6 +368,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     clear.textContent = tc("清除", "Clear");
     hint.textContent = tc("点击标签切换", "Click a tag to cycle");
     paintButton();
+    paintClear();
     paintRows();
   }
 
@@ -372,6 +384,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     events.onRules(setTagsAll(state.rules, modeBox.checked));
   });
   clear.addEventListener("click", () => {
+    if (clear.disabled) return;
     events.onRules(clearTags(state.rules));
   });
 
@@ -383,6 +396,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       state = next;
       modeBox.checked = next.rules.all;
       paintButton();
+      paintClear();
       if (!panel.hidden) {
         paintRows();
         placePanel();

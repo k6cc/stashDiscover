@@ -63,8 +63,9 @@
   display: none;
   width: 6px;
   height: 6px;
-  background: #e11d48;
+  background: var(--ssd-re);
   border-radius: 50%;
+  box-shadow: 0 0 6px var(--ssd-re);
 }
 
 .ssd-dp-tab-dot.on {

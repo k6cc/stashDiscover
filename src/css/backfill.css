@@ -3147,7 +3147,8 @@
 /* 第 2 组图标右上角状态点：失败/任务丢失=红点（胶囊边框同步变红，优先级最高）；
    无进度（qB stalledDL，对应原版心跳语义）=黄点且边框不变 */
 .ssd-dp-cap-grp.has-fail .ssd-dp-cap-ico::after,
-.ssd-dp-cap-grp.has-noprogress .ssd-dp-cap-ico::after {
+.ssd-dp-cap-grp.has-noprogress .ssd-dp-cap-ico::after,
+.ssd-dp-cap-grp.has-awaitlink .ssd-dp-cap-ico::after {
   content: "";
   position: absolute;
   top: -2px;
@@ -3159,8 +3160,13 @@
   box-shadow: 0 0 0 1px var(--ssd-bar);
 }
 
+/* 优先级：失败/缺失（更鲜明的红点）→ 无进度（黄点）→ 有待关联（蓝点） */
 .ssd-dp-cap-grp.has-fail .ssd-dp-cap-ico::after {
-  background: var(--ssd-danger);
+  background: #e5484d;
+}
+
+.ssd-dp-cap-grp.has-awaitlink .ssd-dp-cap-ico::after {
+  background: var(--ssd-bl, #4385be);
 }
 
 .ssd-dp-cap-ico svg {

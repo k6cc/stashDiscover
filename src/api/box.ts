@@ -30,7 +30,7 @@ export const BOX_SCENE_FIELDS =
   "tags { id name } " +
   "images { url }";
 
-const PERFORMER_FIELDS = "id name aliases gender birth_date images{url} scene_count";
+const PERFORMER_FIELDS = "id name aliases gender birth_date country images{url} scene_count";
 
 export interface SourceScene {
   id: string;
@@ -63,6 +63,7 @@ export interface SourcePerformer {
   aliases: string[];
   gender: string | null;
   birth_date: string | null;
+  country: string | null;
   images: { url: string }[];
   scene_count: number;
 }
@@ -157,6 +158,7 @@ function normalizePerformer(raw: unknown): SourcePerformer | null {
       .filter((alias) => alias !== ""),
     gender: typeof row.gender === "string" ? row.gender : null,
     birth_date: typeof row.birth_date === "string" ? row.birth_date : null,
+    country: typeof row.country === "string" ? row.country : null,
     images: list<{ url?: unknown }>(row.images).map((image) => ({ url: text(image?.url) })),
     scene_count: typeof row.scene_count === "number" ? row.scene_count : 0,
   };
@@ -701,6 +703,7 @@ function toSourcePerformer(raw: TpdbPerformer): SourcePerformer {
     aliases: [],
     gender: raw.gender,
     birth_date: raw.birth_date,
+    country: null,
     images: raw.images,
     scene_count: raw.scene_count,
   };

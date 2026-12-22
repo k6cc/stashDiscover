@@ -20,6 +20,7 @@
 - 端口可用 `SSD_CDP_PORT` 覆盖（默认：UI 回归 9406、截图 9407、守护 9397、胶囊轮询 9408）。
 - 无头 profile 建在系统 temp 目录并在 `finally` 清理；截图默认写系统 temp，不落在仓库或 `E:/Temp` 根目录。
 - 关注轮询 / 共享角标：后端单测 `python -m unittest tests/python/test_follow_badge.py` 与镜像同步 `tests/python/test_mirror.py`（覆盖轻量关注查询、knownSet 早停、7 天全窗口对账、partial 回填）；真实链路可调 `runPluginOperation(plugin_id:"stashDiscover", args:{mode:"follow_badge_get"})` 并核对 `plugin-data/stashDiscover/follow-badge.json`、`follow-poll.json`、`follow-owned.json`、`follow-worker.log`，再开两个浏览器 profile 比较导航角标是否同值。
+- 第 135 轮细修：补档胶囊蓝点（待关联）与红→黄→蓝单点优先级、演员中/大卡封面年龄/国旗与桌面悬停快捷关注、共同出演徽章对比度、关注页取消关注斜杠 + tab 粉红点、标签筛选弹窗分割线/灰提示/清除禁用/当前 tab 计数。
 - 镜像新鲜期：`perf` / `studios` 统一 12 小时（`MIRROR_FRESH_MS`，`tests/unit/store/mirror.test.mjs` 断言）；无单独的 6 小时工作室阈值。
 
 ## 新增验证脚本时

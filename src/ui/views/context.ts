@@ -264,6 +264,8 @@ export interface ViewContext {
   onPopSince(date: string): void;
   /** 关注 / 取消关注；返回新状态（true = 已关注） */
   onToggleFollow(item: SceneItem, performer: PerformerRef): Promise<boolean>;
+  /** 演员卡快捷关注（库内演员）：按当前源 endpoint 直接关注 / 取关 */
+  onToggleFollowPerformer?(performer: PerformerItem): Promise<boolean>;
   onFollowToggleGroup(stashId: string): void;
   onFollowMarkAll(): void;
   /** 取关；返回 false（已不再关注） */
