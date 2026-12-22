@@ -413,7 +413,7 @@ items
 - 三个子源：本地有更新 `local` / 共同出演 `co` / 热门榜 `hot`。
 - 子源选择持久化（`perfSrc`）。
 - 工具栏排序为演员专属选项（隐藏全部场景排序，按子 tab 各自记忆）：本地有更新 = 默认 / 名字 A→Z / 年龄 ↑（本地生日计算，缺失排后）/ 新作数 ↓ / 最新作品 ↓ / 作品数 ↓（本地库总数）；共同出演 = 默认 / 名字 / 同场次数 ↓ / 最新作品 ↓ / 共演人数 ↓；热门演员榜 = 原榜顺序 / 名字 / 作品数 ↓。排序在分页前作用于完整列表。
-- 演员中/大卡封面年龄显示「N 岁」并使用演员名颜色 `var(--ssd-tx)`，国旗用原生 `performer-card__country-flag fi fi-<cc>`（重置原生绝对定位，与年龄同行走 flex 居中并靠右下角）；共同出演封面角标统一为两圆横向相交 SVG（18×11、stroke 2.2）+ 同场数字，图标与数字间距 2px，title 写明共同出演 / 补充共演 · 同场 N 部；补充共演用中性色 `co-plus` 徽章，旧文字徽章不再使用。总览页发现演员共用同一套角标与 `ctx.csize` 小/中/大卡布局。
+- 演员中/大卡演员名与封面年龄统一使用主题亮色 `var(--ssd-hi)`（年龄选择器用 `.ssd-dp-mini.is-poster .ssd-mini-meta-age.performer-card__age` 压过原生 `.performer-card__age` 的弱化灰色），换主题后仍同名同色；国旗用原生 `performer-card__country-flag fi fi-<cc>`（重置原生绝对定位，与年龄同行走 flex 居中并靠右下角）；共同出演封面角标统一为两圆横向相交 SVG（18×11、stroke 2.2）+ 同场数字，图标与数字间距 2px，title 写明共同出演 / 补充共演 · 同场 N 部；补充共演用中性色 `co-plus` 徽章，旧文字徽章不再使用。总览页发现演员共用同一套角标与 `ctx.csize` 小/中/大卡布局。
 - 演员列表模式：本地有更新 tab 增加「关注」列（已关注红心 `#e5484d` / 未关注白心，复用 `favorite` / `not-favorite` 类名），爱心是可点击 `<button>`，点击切换关注/取关（不触发行钻取/弹窗）；本地「新作」、共同出演「同场」、热门演员榜「热门榜」列值 700 加粗并使用名称值色 `var(--ssd-fg)`；列开关持久化键仍为 `ssd3:perfListColumns`，老偏好首次升级自动补入「关注」列一次。
 - 演员钻取页：性别行 `.ssd-dp-pfgender` 用 flex 垂直居中，性别 / 年龄 / 生日各段（`.ssd-dp-pfpart`）与分隔点（`.ssd-dp-pfsep`）水平对齐不再基线偏移；本地演员档案在 `ensurePerformerLibrary()` 完成后直接读 `state.perfLibLocal / perfLibAliases / perfLibMeta` 拼装，不再按需二次 `findPerformerById`；库内映射未就绪时触发库内演员表加载并在完成后重绘钻取页。
 - 关注页演员组头像：优先记录 `localId` 或库内映射拼本地 `/performer/<id>/image`，加载失败回退记录自带 `image`，再失败回退首字母；库内映射加载完成后重绘关注页以补上头像。

@@ -486,7 +486,8 @@ try {
       'd="M12.5 3H5.5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6.5"',
     ) &&
       toolIcons.sel.includes("M17.6 3.6l2.8 2.8L11.6 15l-3.7.9.9-3.7z") &&
-      toolIcons.tags.includes('viewBox="0 0 576 512"') &&
+      (toolIcons.tags.includes('viewBox="0 0 576 512"') ||
+        toolIcons.tags.includes('data-fx-vb="0 0 576 512"')) &&
       toolIcons.tags.includes("M401.2 39.1") &&
       toolIcons.tags.includes("M32.1 229.5") &&
       toolIcons.more.includes('cx="15" cy="8" r="2"') &&
@@ -2939,12 +2940,29 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(350);
 
   const hoverCardBadge = async (which) => {
+    const synthHover = async () => {
+      for (let i = 0; i < 3; i++) {
+        await ev(
+          `(()=>{const cards=[...document.querySelectorAll('.ssd-scene-card')].filter(c=>c.querySelector('.tag-count button')&&c.querySelector('.performer-count button'));const c=cards.find(c=>{const r=c.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;})||cards[0];const b=c?.querySelector('.${which}-count button');if(!b)return;for(const el of [b,b.parentElement]){if(!el)continue;for(const t of ['pointerover','pointerenter','mouseover','mouseenter'])el.dispatchEvent(new MouseEvent(t,{bubbles:true,clientX:50,clientY:50}));}})()`,
+        );
+        await sleep(350);
+        if (await ev(`!!document.querySelector('.popover.hover-popover-content')`)) return;
+      }
+    };
     const rect = await ev(
-      `(()=>{const cards=[...document.querySelectorAll('.ssd-scene-card')].filter(c=>c.querySelector('.tag-count button')&&c.querySelector('.performer-count button'));const c=cards.find(c=>{const r=c.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;})||cards[0];const b=c?.querySelector('.${which}-count button');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`,
+      `(()=>{const cards=[...document.querySelectorAll('.ssd-scene-card')].filter(c=>c.querySelector('.tag-count button')&&c.querySelector('.performer-count button'));const c=cards.find(c=>{const r=c.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;})||cards[0];const b=c?.querySelector('.${which}-count button');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height};})()`,
     );
     if (!rect) throw new Error("card badge missing: " + which);
+    if (rect.w <= 0 || rect.h <= 0) {
+      // 某些主题会隐藏原生计数按钮；直接派发 hover 事件仍可验证浮窗内容。
+      await synthHover();
+      return;
+    }
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x, y: rect.y });
     await sleep(350);
+    if (!(await ev(`!!document.querySelector('.popover.hover-popover-content')`))) {
+      await synthHover();
+    }
   };
   await hoverCardBadge("tag");
   const tagPop = await ev(
@@ -2954,7 +2972,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(150);
   const tagPopNoOpen = await ev(`!document.querySelector('.ssd-scene-dialog')`);
   await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
-  await sleep(320);
+  await waitFor(() => ev(`!document.querySelector('.popover.hover-popover-content')`), 2500);
+  await sleep(250);
   await hoverCardBadge("performer");
   const perfPop = await ev(
     `(()=>{const p=document.querySelector('.popover.hover-popover-content');if(!p)return null;const row=p.querySelector('.performer-tag-container');const pic=row?.querySelector('.performer-tag');const name=row?.querySelector('.tag-item');const pr=pic?.getBoundingClientRect();const nr=name?.getBoundingClientRect();const rem=[...p.querySelectorAll(':scope > .tag-item')];const rr=rem[0]?.getBoundingClientRect();const rr2=rem[1]?.getBoundingClientRect();const pb=p.getBoundingClientRect();const cs=getComputedStyle(p);const contentBottom=Math.max(nr?.bottom??pb.top,...[...p.querySelectorAll('.tag-item')].map(x=>x.getBoundingClientRect().bottom));return {cls:p.className,tags:p.querySelectorAll('.tag-item').length,rows:p.querySelectorAll('.performer-tag-container').length,imgs:[...p.querySelectorAll('.performer-tag img')].map(i=>i.getAttribute('src')||''),arrow:!!p.querySelector('.ssd-hover-arrow'),display:cs.display,rowDisplay:row?getComputedStyle(row).display:'',localW:nr?Math.round(nr.width):0,remoteW:rr?Math.round(rr.width):0,remoteGap:rr&&rr2?Math.round(rr2.left-rr.right):-1,gapBelow:nr?Math.round(pb.bottom-contentBottom):999,imgH:pr?Math.round(pr.height):0,vertical:!!pr&&!!nr&&nr.top>=pr.bottom-1,avatarAbove:!!pr&&!!nr&&Math.abs((pr.left+pr.width/2)-(nr.left+nr.width/2))<8};})()`,
@@ -3558,7 +3577,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
 
   // 演员卡三档：2 大档（原生最小档 225，桌面临界 225）/ 1 中档（大档再缩小一档，桌面 180、窄屏两列）/ 0 小档（现有小卡）
-  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');const ar=ageEl?.getBoundingClientRect();const fr=flagEl?.getBoundingClientRect();const pirc=pic?.getBoundingClientRect();return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',nameColor:nameEl?getComputedStyle(nameEl).color:'',ageColor:ageEl?getComputedStyle(ageEl).color:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),flagPos:flagEl?getComputedStyle(flagEl).position:'',ageRect:ar?{l:ar.left,r:ar.right,t:ar.top,b:ar.bottom}:null,flagRect:fr?{l:fr.left,r:fr.right,t:fr.top,b:fr.bottom}:null,picRect:pirc?{l:pirc.left,r:pirc.right,t:pirc.top,b:pirc.bottom}:null,genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
+  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');const ar=ageEl?.getBoundingClientRect();const fr=flagEl?.getBoundingClientRect();const pirc=pic?.getBoundingClientRect();const probe=document.createElement('span');probe.style.color='var(--ssd-hi)';document.body.appendChild(probe);const hiColor=getComputedStyle(probe).color;probe.remove();return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',nameColor:nameEl?getComputedStyle(nameEl).color:'',nameTextColor:nameText?getComputedStyle(nameText).color:'',hiColor,ageColor:ageEl?getComputedStyle(ageEl).color:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),flagPos:flagEl?getComputedStyle(flagEl).position:'',ageRect:ar?{l:ar.left,r:ar.right,t:ar.top,b:ar.bottom}:null,flagRect:fr?{l:fr.left,r:fr.right,t:fr.top,b:fr.bottom}:null,picRect:pirc?{l:pirc.left,r:pirc.right,t:pirc.top,b:pirc.bottom}:null,genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
   const setPerfCsize = async (size) => {
     await ev(
       `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='${size}';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
@@ -3623,6 +3642,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMedium.metaAge.includes("岁") &&
       perfMedium.metaAgeCls.includes("performer-card__age") &&
       perfMedium.ageColor === perfMedium.nameColor &&
+      perfMedium.ageColor === perfMedium.hiColor &&
+      perfMedium.nameTextColor === perfMedium.hiColor &&
       perfMedium.metaFlagCls.includes("performer-card__country-flag") &&
       perfMedium.metaFlagCls.includes("fi-") &&
       !perfMedium.metaFlagImg &&
@@ -3664,6 +3685,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.metaAge.includes("岁") &&
       perfLarge.metaAgeCls.includes("performer-card__age") &&
       perfLarge.ageColor === perfLarge.nameColor &&
+      perfLarge.ageColor === perfLarge.hiColor &&
+      perfLarge.nameTextColor === perfLarge.hiColor &&
       perfLarge.metaFlagCls.includes("performer-card__country-flag") &&
       perfLarge.metaFlagCls.includes("fi-") &&
       !perfLarge.metaFlagImg &&

@@ -1226,6 +1226,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
+### 第 139 轮：中/大卡封面年龄跨主题与演员名同色 / 当前主题兼容（2026-12-23）
+
+- 封面年龄 / 演员名：中/大卡名称与封面年龄统一 `var(--ssd-hi)`，并用 `.ssd-dp-mini.is-poster .ssd-mini-meta-age.performer-card__age` 压过原生 `.performer-card__age` 的灰色弱化文字色，切换主题后年龄与近白演员名保持一致；列表已关注红心补 `!important` 压过主题 `.favorite` 粉色覆盖。
+- 回归脚本：`verify-backfill-ui.mjs` 校验年龄色 = 演员名色 = `--ssd-hi` 计算色；兼容当前主题重写 FontAwesome `data-fx-vb` 及隐藏原生计数徽章时的合成 hover 验证。
+- 验证：门禁通过；部署后演员卡三档、列表关注列等断言通过，全量回归在分页居中检查处因当前主题滚动条宽度偏移（8px）提前中止，未改版本号、未发版。
+
 ### 第 138 轮：本地演员直读库内映射 / 关注页头像 / 补充共演中性角标 / 封面年龄色（2026-12-23）
 
 - 本地档案直读：`shell.ts` 删除 `drillLocalCache` 与 `data.performerLocal()` 调用，新增 `libraryLocalInfo()` 直接由 `state.perfLibLocal / perfLibAliases / perfLibMeta` 拼 `PerformerLocalInfo`；库内映射未就绪时 `ensureDrillLocal()` 触发 `ensurePerformerLibrary()`，加载完成在 `.finally` 重绘演员钻取 / 关注页；场景详情弹窗本地演员 `loadInfo` 的年龄/国家改直读 `state.perfLibMeta`；`view-data.ts` 删除 `performerLocal()` 接口实现与 `findPerformerById` 导入。
