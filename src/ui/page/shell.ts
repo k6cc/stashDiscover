@@ -122,7 +122,7 @@ import {
   unignore,
   unignoreAll,
 } from "../../store/ignore";
-import { getSharedDb, DB_NAME as MIRROR_DB_NAME, stats } from "../../store/mirror";
+import { getSharedDb, DB_NAME as MIRROR_DB_NAME, MIRROR_FRESH_MS, stats } from "../../store/mirror";
 import {
   beginNetworkRound,
   cancelNetworkRound,
@@ -3621,7 +3621,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           };
           state.host = state.host ?? local.host;
           if (local.generatedAt > 0) state.displayAt = Math.max(state.displayAt, local.generatedAt);
-          state.stale = local.generatedAt <= 0 || Date.now() - local.generatedAt > 12 * 3600 * 1000;
+          state.stale = local.generatedAt <= 0 || Date.now() - local.generatedAt > MIRROR_FRESH_MS;
           rebuildFollow(true);
           if (state.latest !== null) writeDatasetCache(key, requestCacheKey, state.latest);
         }

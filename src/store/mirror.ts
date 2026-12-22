@@ -14,6 +14,8 @@ export const DB_NAME = "ssdDiscoverSync";
 export const DB_VER = 1;
 export const ST_CHUNK = "chunks";
 export const ST_META = "meta";
+/** 共享镜像（演员 / 工作室）多久算旧：打开发现页时超过该值才触发后台增量刷新 */
+export const MIRROR_FRESH_MS = 12 * 60 * 60 * 1000;
 const PULL_BATCH_BYTES = 4 * 1024 * 1024;
 
 export type Scope = "perf" | "studios";

@@ -105,7 +105,7 @@ needsFullRefetch = !windowCovers
 
 ### 3.2 取数路径
 
-- 列表渲染：**只读镜像**，打开页面默认零源站请求；仅当镜像超过 12 小时才让服务端补一轮。
+- 列表渲染：**只读镜像**，打开页面默认零源站请求；仅当镜像超过 12 小时才让服务端补一轮。`perf` 与 `studios` 统一使用共享新鲜期 `MIRROR_FRESH_MS = 12h`（不再给工作室单独设 6 小时）。
 - 服务端 `sync_fetch`：`incr` 增量、`full` 整份、按 scope 分 `perf` / `studios`。
 - 前端 `pull`：比对 catalog 指纹，只拉变化块，单批不超过 4 MB；`removed` 的块直接删本地。
 - `rebuild`：先 `maintenance_reset` 删服务端整棵 sync，再强制 `full`，最后整份重拉。

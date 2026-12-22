@@ -8,6 +8,7 @@ import {
   SYNC_FMT,
   ST_CHUNK,
   ST_META,
+  MIRROR_FRESH_MS,
   assemble,
   chunkKey,
   enforceCapacity,
@@ -19,6 +20,12 @@ import {
 } from "../../../src/store/mirror";
 
 const HOST = "stashdb.test";
+
+describe("镜像新鲜期", () => {
+  it("perf / studios 共用同一个 12 小时阈值", () => {
+    expect(MIRROR_FRESH_MS).toBe(12 * 60 * 60 * 1000);
+  });
+});
 
 function scene(id, date, tags = [0]) {
   return {

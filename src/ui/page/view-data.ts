@@ -35,10 +35,13 @@ import { scenePassesGender } from "../../domain/gender";
 import { rankScenePreferences, rankScenes } from "../../domain/rank";
 import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
 import { addDays } from "../../domain/window";
-import { assemble, getSharedDb, localInfo, type MirrorDeps } from "../../store/mirror";
-
-/** 工作室镜像多久算旧（旧实现 6 小时） */
-export const STUDIO_REFRESH_MS = 6 * 60 * 60 * 1000;
+import {
+  assemble,
+  getSharedDb,
+  localInfo,
+  MIRROR_FRESH_MS,
+  type MirrorDeps,
+} from "../../store/mirror";
 
 export interface SceneDataset {
   host: string;
@@ -393,7 +396,7 @@ export function createViewData(): ViewData {
       const scope = "studios";
       const synced = await mirror.syncScope(box.host, scope);
       const info = await localInfo(local, box.host, scope);
-      const stale = info.generatedAt <= 0 || Date.now() - info.generatedAt > STUDIO_REFRESH_MS;
+      const stale = info.generatedAt <= 0 || Date.now() - info.generatedAt > MIRROR_FRESH_MS;
       const needFull = options.force === true || !synced.hasCatalog;
 
       if (needFull || stale) {

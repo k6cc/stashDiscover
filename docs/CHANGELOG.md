@@ -1226,6 +1226,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
+### 第 134 轮：共享镜像新鲜期统一为 12 小时（2026-12-23）
+
+- `store/mirror.ts` 导出共享常量 `MIRROR_FRESH_MS = 12h`；`view-data.ts` 删除独立的 `STUDIO_REFRESH_MS = 6h`，`studios` 过期判断改用 `MIRROR_FRESH_MS`；`shell.ts` `latest` 过期判断也改用同一常量，移除裸 `12 * 3600 * 1000`。
+- 口径：发现页加载时 `perf` / `studios` 均超过 12 小时才触发服务端增量刷新；收藏工作室指纹变化或窗口变大仍走 `full`，手动刷新仍立即执行；原版工作室镜像单独的 6 小时阈值不再保留。
+- 验证：`mirror.test.mjs` 增加共享 12 小时阈值断言；`pnpm lint/format:check/typecheck/build/test:unit`、ruff + Python 128 项、部署后全量 `verify-backfill-ui.mjs` PASS。未改版本号、未发版。
+
 ### 第 133 轮：关注轮询轻量查询 + knownSet 早停 + 7 天全窗口对账（2026-12-23）
 
 - 关注轮询范围：`_follow_poll_now` 只把选中源未忽略的关注演员 id（`_follow_target_ids`）传给 `sync_fetch`，不再查全部本地关联演员；`do_sync_fetch` 支持 `performerIds + endpoint` 精确限定，带目标 id 时不查 `_linked_ids`、按 `partial=true` 局部回填共享镜像。
