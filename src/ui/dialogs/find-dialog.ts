@@ -52,7 +52,7 @@ function errorText(error: unknown): string {
 /** 挂载到场景弹窗的搜索 section；重复点击只聚焦输入框 */
 export function mountFindSection(host: HTMLElement, options: FindSectionOptions): void {
   if (host.dataset.ssdFindMounted === "1") {
-    host.querySelector<HTMLInputElement>(".ssd-search-input")?.focus();
+    host.querySelector<HTMLInputElement>(".ssd-search-input")?.focus({ preventScroll: true });
     return;
   }
   host.dataset.ssdFindMounted = "1";
@@ -449,5 +449,5 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
   } else {
     setStatus(tc("无法构建搜索词（无番号、日期或标题）", "Cannot build a search query"), "fail");
   }
-  input.focus();
+  input.focus({ preventScroll: true });
 }

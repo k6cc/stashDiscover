@@ -1100,6 +1100,11 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 按最新反馈保持 `top:-2px` 高度不变，`.ssd-pill-link` 的 `left:2px` 改为 `left:-2px`（左移 4px）；实测相对徽章外框 `relL -1px / relT -1px`，仍压在左上角圆角边框上。
 - `verify-backfill-ui.mjs` 同步断言（`left === "-2px"`、`relL` 允许 -2..0），全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 8：场景详情「找资源」恢复平滑滚动（2026-12-22）
+
+- 修复点击「找资源」仍瞬时跳底：`mountFindSection()` 挂载与重复点击分支的 `input.focus()` 改为 `input.focus({ preventScroll: true })`，不再打断 `revealNode` / `scrollResultsToTop` 的 `behavior:"smooth"` 滚动。
+- `verify-backfill-ui.mjs` 新增断言采样弹窗滚动容器 `scrollTop` 帧序列，确认自动聚焦不抢滚动且存在平滑过渡中间帧；全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

@@ -2897,6 +2897,23 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     navKeyState.title === firstDlgTitle && /1 \/ \d+/.test(navKeyState.hint),
     JSON.stringify(navKeyState),
   );
+  // 找资源：挂载搜索区自动聚焦不抢滚动（preventScroll），滚动容器平滑滚到搜索状态
+  const findScroll = await ev(
+    `(async()=>{const d=document.querySelector('.ssd-scene-dialog');const body=d.querySelector('.ssd-modal-body');const btn=[...d.querySelectorAll('.ssd-modal-acts button')].find(b=>b.textContent.includes('找资源'));if(!btn||!body)return null;body.scrollTop=0;const samples=[];btn.click();const immediate=Math.round(body.scrollTop);for(let i=0;i<45;i++){await new Promise(r=>requestAnimationFrame(r));samples.push(Math.round(body.scrollTop));}return {immediate,samples,focused:document.activeElement?.classList.contains('ssd-search-input')||false,mounted:!!d.querySelector('.ssd-search-bar'),max:body.scrollHeight-body.clientHeight};})()`,
+  );
+  const findMid = findScroll
+    ? findScroll.samples.filter((v) => v > 0 && v < Math.max(...findScroll.samples)).length
+    : 0;
+  assert(
+    "scene dialog Find sources focuses input without stealing scroll and smooth-scrolls to search status",
+    findScroll &&
+      findScroll.mounted &&
+      findScroll.focused &&
+      findScroll.immediate <= 1 &&
+      Math.max(...findScroll.samples) > 20 &&
+      findMid >= 3,
+    JSON.stringify({ ...findScroll, findMid }),
+  );
   // 多选全选按钮：未全选空框，全选后框 + 勾，再点取消恢复空框
   await ev(`document.querySelector('.ssd-scene-dialog > .ssd-modal-close')?.click()`);
   await waitFor(() => ev(`!document.querySelector('.ssd-scene-dialog')`), 5000);
