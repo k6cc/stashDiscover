@@ -78,6 +78,13 @@ describe("view-cache", () => {
     expect(await cache.read("future")).toBeNull();
   });
 
+  it("删除键：删除后按未命中处理", async () => {
+    const { cache } = setup();
+    await cache.write("ssd3:javstash:javstash:coAvatar", "javstash", "coAvatar", { p1: "u" });
+    await cache.delete("ssd3:javstash:javstash:coAvatar");
+    expect(await cache.read("ssd3:javstash:javstash:coAvatar")).toBeNull();
+  });
+
   it("同键重写覆盖旧值并使用新时间戳", async () => {
     const { cache, advance } = setup();
     await cache.write("k", "host", "trending", { items: [1] });

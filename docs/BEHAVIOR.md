@@ -162,14 +162,23 @@ needsFullRefetch = !windowCovers
   认为「无变化」，缺块永远不会补回来。
 - **页面源站数据集缓存**：复用原版库 `ssdDiscoverCache`（版本 1，store `cache`，索引
   `host` / `at`）；3.0 写入的记录键统一用 `ssd3:` 前缀，不与旧版 `SSD:dp:` 键冲突。
-  覆盖 `trending` / `popular` / `performers` / `latest` / `studios`、演员头像（`ssd3:<endpoint>:portraits`）
-  与库内关联演员锚点（`ssd3:<host>:perfLib`）；缓存键包含源 host 及会影响本地筛选的偏好维度
-  （性别、番号去重、累计热度日期条件）。
+  覆盖 `trending` / `popular` / `performers` / `latest` / `studios`、演员头像（`ssd3:<endpoint>:coAvatar`，
+  兼容读取上一版 `ssd3:<endpoint>:portraits` 键迁移）与别名（`ssd3:<endpoint>:performerAliases`）
+  与库内关联演员锚点（`ssd3:<host>:perfLib`）；`popular` / `performers` / `studios` 的缓存键包含会影响本地筛选的偏好维度
+  （性别、番号去重、累计热度日期条件），`trending` 只按源 host 存源站原榜。
   - 新鲜期 12h：直接命中，不请求源站；`latest` / `studios` 仍校验一次本机镜像数据，但不显示加载占位；
   - 陈旧但不超过 7d：先渲染缓存内容，后台静默刷新并回写；刷新失败保留缓存画面，不把模块打成错误框；
   - 手动刷新 / 重试：强制跳过缓存并重新请求；成功后覆盖缓存；
   - 首次渲染前先按 `SSD:dp:viewHint.v1`（`{host, endpoint, codeDedupe}`）异步预填 IDB 缓存，
     同时在渲染前同步垫入本机关注镜像与库内演员锚点缓存，使刷新总览首屏直接呈现缓存内容；
+  - **近期热门原榜缓存**：`trending` 存源站原始列表（未按性别过滤、未排名 `SceneItem[]`），读取时由
+    `shapeSceneDataset` 按当前性别偏好与番号去重本地筛选并保留原榜名次；换偏好只重算缓存内容，不重查源站
+    （对齐原版 `discover.js` 的 `trending` 家族 12h / 7d SWR 口径）。
+  - **共演头像 `coAvatar`**：独立于别名缓存，只存非空头像 URL，只接受 12h 新鲜期内数据，单源最多 200 条
+    （超限淘汰最旧）；`performerPortraits` 用一条 `findPerformer{images{url} aliases}` 批查同时补头像与别名
+    （每批 96 位）；同一源补图串行执行，会话内记录已问过的 id，源站无头像 / 无别名的演员在排序或重绘时
+    不重复查；失败分块进入 `failed` 并撤销已问标记允许下次重试；不写负缓存；手动刷新 / 重建镜像成功后
+    头像缓存作废（内存 + IDB）。
   - `ssdDiscoverSync` 镜像的新鲜度与容量规则不变。
 - **批量拉取也受 4MB 预算约束**：发现页 `load / refresh / studios` 走 `mirror_get`，一次 op 同时取多口径 catalog 与变化块，但响应内变化块合计不超过 `maxChunkBytes = 4MB`（至少放行第一块并标记 `more`）；余下变化块由前端按 catalog 体积继续切批，用 `chunk_get` 每批 ≤4MB 补齐。老 `pull` 同样按 4MB 分批。
 
@@ -181,7 +190,8 @@ needsFullRefetch = !windowCovers
 | 手动刷新 | `refresh(host, { force: true })` → full |
 | 重建镜像 | `maintenance_reset` + full |
 | 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态 |
-| 性别 / 番号去重 / 累计热度条件变化 | 缓存键变化，按新键未命中重取（旧键保留供切回命中） |
+| 性别 / 番号去重 / 累计热度条件变化 | `popular` / `performers` / `studios` 缓存键变化，按新键未命中重取（旧键保留供切回命中）；`trending` 原榜缓存键不变，读取时按新偏好本地裁剪重算 |
+| 场景刷新（手动 / 重建镜像） | 共演头像 `coAvatar` 缓存作废（内存 + IDB），下次重算 |
 | 角标元数据/镜像变化 | 服务端 `follow_badge_get` 按 signature（meta rev + catalog rev + owned 缓存）即时重算 |
 | 初始化插件 | 清本机 `SSD:*`、两个 IDB 库、服务端五份 meta 与 sync 目录 |
 
@@ -543,7 +553,9 @@ items
   最多 3 个 stash-box 请求在飞、两次派发间隔 ≥300 ms；一次调用（含内部重试）只占一个槽位。
   只挂在三条重路径上：批量场景取数（`sceneList`，含演员/工作室 tab 与关注页）、演员搜索
   （`findPerformer`）、演员详情（`performerDetail`）。TPDB 走 REST、不占这道闸；
-  标签、工作室树等轻查询也不占。
+  标签、工作室树等轻查询也不占。演员详情选择集里的 `band_size / waist_size / hip_size` 在 stash-box 是数值字段
+  （`cup_size` 是字符串），解析时按标量转字符串再交给 `performerFieldValues` 拼接三围（如 `90F-56-88`），
+  不能只用字符串判断导致只剩罩杯字母。
 - 关注页轮询在 3.0 改为读后端镜像（`mirror.refresh`），不再直连源站，因此没有原版那条
   独立的轮询过闸点。
 - 只重试两类：`rate-limit`（429）与网络层偶发（断连 / 超时 / 坏响应）。

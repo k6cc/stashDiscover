@@ -72,6 +72,12 @@ export interface PerformerPortraitInfo {
   aliases: string[];
 }
 
+export interface PerformerPortraitLookup {
+  info: Record<string, PerformerPortraitInfo>;
+  /** 请求失败的分块里的演员 id（调用方据此撤销「已问过」标记） */
+  failed: string[];
+}
+
 export interface SideCallOptions {
   timeoutMs?: number;
   budgetMs?: number;
@@ -85,6 +91,13 @@ export interface SideCallOptions {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+/** 三围等字段在 stash-box 既可能是数字也可能是字符串；只收这两种标量 */
+function scalarText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return "";
 }
 
 function list<T>(value: unknown): T[] {
@@ -531,11 +544,12 @@ export async function performerPortraits(
   box: SourceBox,
   ids: readonly string[],
   options: SideCallOptions,
-): Promise<Record<string, PerformerPortraitInfo>> {
+): Promise<PerformerPortraitLookup> {
   const unique = [...new Set(ids.filter((id) => id !== ""))];
-  if (unique.length === 0 || isTpdb(box)) return {};
+  if (unique.length === 0 || isTpdb(box)) return { info: {}, failed: [] };
 
-  const out: Record<string, PerformerPortraitInfo> = {};
+  const info: Record<string, PerformerPortraitInfo> = {};
+  const failed: string[] = [];
   const chunkSize = 96;
   for (let start = 0; start < unique.length; start += chunkSize) {
     const chunk = unique.slice(start, start + chunkSize);
@@ -552,13 +566,14 @@ export async function performerPortraits(
         const aliases = list<unknown>(row?.aliases)
           .map((alias) => text(alias).trim())
           .filter((alias) => alias !== "");
-        if (image !== "" || aliases.length > 0) out[id] = { image, aliases };
+        if (image !== "" || aliases.length > 0) info[id] = { image, aliases };
       });
     } catch (error) {
+      failed.push(...chunk);
       warn(`补演员头像/别名失败（${chunk.length} 位）:`, error);
     }
   }
-  return out;
+  return { info, failed };
 }
 
 /** 编号解析不出 stash_id 时按名字找演员（同一份 stash-box 里 name 可能重名，先取精确匹配） */
@@ -666,10 +681,10 @@ export async function performerDetail(
     hair_color: text(raw.hair_color),
     eye_color: text(raw.eye_color),
     height: numberOrNull(raw.height),
-    band_size: text(raw.band_size),
-    cup_size: text(raw.cup_size),
-    waist_size: text(raw.waist_size),
-    hip_size: text(raw.hip_size),
+    band_size: scalarText(raw.band_size),
+    cup_size: scalarText(raw.cup_size),
+    waist_size: scalarText(raw.waist_size),
+    hip_size: scalarText(raw.hip_size),
     career_start_year: numberOrNull(raw.career_start_year),
     career_end_year: numberOrNull(raw.career_end_year),
     tattoos: modsOf(raw.tattoos),

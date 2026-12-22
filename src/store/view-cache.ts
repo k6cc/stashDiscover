@@ -44,6 +44,7 @@ export interface ViewCacheHit<T> {
 export interface ViewCache {
   read<T>(key: string, now?: number): Promise<ViewCacheHit<T> | null>;
   write<T>(key: string, host: string, family: string, value: T): Promise<boolean>;
+  delete(key: string): Promise<void>;
 }
 
 interface CacheRecord {
@@ -92,6 +93,10 @@ export function createViewCache(db: Db, now: () => number = Date.now): ViewCache
         bytes,
         value,
       });
+    },
+
+    async delete(key: string): Promise<void> {
+      await db.delete(VIEW_CACHE_STORE, key);
     },
   };
 }

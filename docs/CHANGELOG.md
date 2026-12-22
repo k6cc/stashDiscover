@@ -1179,6 +1179,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 设置页「网络状态」关注轮询侧项：无真实记录显示 `—` 且不标失败；有记录显示耗时，悬停 `title` 提示「上次轮询：N 分钟/小时前 · 成功/失败」或「尚未轮询」。
 - 测试：Python 补 2 项（成功/失败计时与共享返回，总 120）；前端 `poll` 归一化与 `network-stats` 侧项时间戳断言（总 384）；更新 `docs/BEHAVIOR.md`。
 
+### 第 119 轮补丁 20：共演头像 coAvatar 缓存 + 近期热门原榜缓存 + 三围数字解析（2026-12-22）
+
+- 共演头像对齐原版 `coAvatar`：`box.ts` 的 `performerPortraits` 改为返回 `{ info, failed }`，单条 `findPerformer{images{url} aliases}` 批查（96 位/批）同时补头像与别名；失败分块写入 `failed`，不再冒充「源站无头像」。`shell.ts` 头像缓存改新键 `ssd3:<endpoint>:coAvatar`（family `coAvatar`），只接受 12h 新鲜期内数据，兼容读取旧 `ssd3:<endpoint>:portraits` 迁移；单源最多 200 条淘汰最旧；会话级 `portraitAsked / aliasAsked` 避免源站无头像 / 无别名演员在排序变化或重绘时重复查，失败分块撤销已问标记；同源补图请求串行以免并发重绘重复发批；`view-cache.ts` 增加 `delete(key)`，手动刷新 / 重建镜像成功后作废头像缓存（内存 + IDB）。
+- 近期热门对齐原版浏览器 IDB 缓存：确认原版是 `ssdDiscoverCache/cache` 的 `trending` 家族（非服务端分块，12h 新鲜 + 7d 陈旧 SWR），缓存按 host 存源站原榜、偏好本地裁剪。`view-data.ts` 新增 `trendingRaw(host)` 返回未过滤未排名的原始 `SceneItem[]`，并导出 `shapeSceneDataset(dataset, options)`；`domain/rank.ts` 新增 `rankScenePreferences` / `normalizeCodeKey` 按当前性别偏好 + 番号去重本地排名并保留原榜名次；`shell.ts` 将 trending 缓存键改为 `ssd3:<host>:trending`（不带性别 / 去重后缀），写缓存存原始榜，`state.trending` 与预填由原始榜按当前偏好 shape，`applyGenders` 清掉 trending 预填以便用原榜缓存重算而不重查源站。
+- 演员入库预览三围：源站 `band_size / waist_size / hip_size` 是数值字段（已用 javstash 实测返回 Int，`cup_size` 为 String），旧 `text()` 只认字符串导致仅剩 `F`。`box.ts` 新增 `scalarText` 用于三围解析（数字 / 字符串都转文本），`measurementsOf` 拼接口径不变，修复后如 `90F-56-88`。
+- 测试：`source-layer.test.mjs` 覆盖 `performerPortraits` 新返回结构、失败分块 `failed`、TPDB 零请求、数字三围解析；`rank.test.mjs` 覆盖同一原榜不同性别偏好/番号去重本地裁剪与名次跳号；`view-cache.test.mjs` 覆盖 `delete`。门禁 format/typecheck/lint/unit/build 全过；部署后 `verify-backfill-ui.mjs` 全量 PASS；无头 Chrome 实测 IDB 已生成 `ssd3:<endpoint>:coAvatar`、`ssd3:<endpoint>:performerAliases` 与 `ssd3:javstash.org:trending`（100 条、未排名原始榜）。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

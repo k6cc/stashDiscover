@@ -1,6 +1,6 @@
 /** 名次：取源站原始位次（过滤/去重之前），被剔掉的条目让编号跳号，排序不重编 */
 import { describe, expect, it } from "vitest";
-import { rankScenes } from "../../../src/domain/rank";
+import { rankScenePreferences, rankScenes } from "../../../src/domain/rank";
 
 const rows = [
   { id: "a", code: "A-1" },
@@ -49,6 +49,39 @@ describe("名次", () => {
       ["a", 1],
       ["b", 2],
       ["d", 4],
+    ]);
+  });
+
+  it("同一份原榜按不同性别偏好本地裁出新列表，名次仍按原榜跳号", () => {
+    const scenes = [
+      { id: "a", code: "X-1", performers: [{ gender: "FEMALE" }] },
+      { id: "b", code: "X-2", performers: [{ gender: "MALE" }] },
+      { id: "c", code: "X-3", performers: [{ gender: "FEMALE" }, { gender: "MALE" }] },
+    ];
+    const female = rankScenePreferences(scenes, { genders: ["FEMALE"], codeDedupe: false });
+    expect(female.map((row) => [row.item.id, row.rank])).toEqual([
+      ["a", 1],
+      ["c", 3],
+    ]);
+    const male = rankScenePreferences(scenes, { genders: ["MALE"], codeDedupe: false });
+    expect(male.map((row) => [row.item.id, row.rank])).toEqual([
+      ["b", 2],
+      ["c", 3],
+    ]);
+  });
+
+  it("番号去重按本地开关生效", () => {
+    const scenes = [
+      { id: "a", code: "X-1", performers: [{ gender: "FEMALE" }] },
+      { id: "b", code: "x-1", performers: [{ gender: "FEMALE" }] },
+      { id: "c", code: "X-2", performers: [{ gender: "FEMALE" }] },
+    ];
+    const off = rankScenePreferences(scenes, { genders: ["FEMALE"], codeDedupe: false });
+    expect(off.map((row) => row.item.id)).toEqual(["a", "b", "c"]);
+    const on = rankScenePreferences(scenes, { genders: ["FEMALE"], codeDedupe: true });
+    expect(on.map((row) => [row.item.id, row.rank])).toEqual([
+      ["a", 1],
+      ["c", 3],
     ]);
   });
 });

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   findPerformer,
+  performerDetail,
   performerPortraits,
   sceneList,
   trendingPerformers,
@@ -268,11 +269,21 @@ describe("批量补演员头像与别名", () => {
     const body = JSON.parse(calls[0].init.body);
     expect(body.query).toContain("aliases");
     expect(body.query).toContain("images{url}");
-    expect(result[PERF]).toEqual({
+    expect(result.failed).toEqual([]);
+    expect(result.info[PERF]).toEqual({
       image: "https://img.example.test/p0.jpg",
       aliases: ["A1", "A2"],
     });
-    expect(result[second]).toEqual({ image: "", aliases: ["B1"] });
+    expect(result.info[second]).toEqual({ image: "", aliases: ["B1"] });
+  });
+
+  it("失败的分块标记为 failed，不冒充「源站无头像」", async () => {
+    const { fetchImpl } = fakeFetch(() => jsonResponse({ errors: [{ message: "boom" }] }));
+    const { ctx } = contextFor(fetchImpl);
+
+    const result = await performerPortraits(BOX, [PERF], { ctx });
+
+    expect(result).toEqual({ info: {}, failed: [PERF] });
   });
 
   it("TPDB 没有 findPerformer：空表，一次请求都不发", async () => {
@@ -281,8 +292,40 @@ describe("批量补演员头像与别名", () => {
     });
     const { ctx } = contextFor(fetchImpl);
 
-    await expect(performerPortraits(TPDB, [PERF], { ctx })).resolves.toEqual({});
+    await expect(performerPortraits(TPDB, [PERF], { ctx })).resolves.toEqual({
+      info: {},
+      failed: [],
+    });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("演员详情三围解析", () => {
+  it("band_size / waist_size / hip_size 为数字时也保留文本（cup_size 为字符串）", async () => {
+    const { fetchImpl } = fakeFetch(() =>
+      jsonResponse({
+        data: {
+          findPerformer: {
+            id: PERF,
+            name: "Test Performer",
+            aliases: [],
+            band_size: 87,
+            cup_size: "F",
+            waist_size: 65,
+            hip_size: 90,
+          },
+        },
+      }),
+    );
+    const { ctx } = contextFor(fetchImpl);
+
+    const detail = await performerDetail(BOX, PERF, { ctx });
+
+    expect(detail).not.toBeNull();
+    expect(detail.band_size).toBe("87");
+    expect(detail.cup_size).toBe("F");
+    expect(detail.waist_size).toBe("65");
+    expect(detail.hip_size).toBe("90");
   });
 });
 

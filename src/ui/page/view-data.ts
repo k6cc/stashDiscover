@@ -13,6 +13,7 @@ import {
   sceneList,
   trendingPerformers,
   trendingScenes,
+  type PerformerPortraitLookup,
   type SourcePerformerDetail,
 } from "../../api/box";
 import { createSourceContext, type SourceContext } from "../../api/context";
@@ -31,7 +32,7 @@ import { AppError } from "../../core/errors";
 import { discoveryTimeout } from "../../core/timeouts";
 import { dedupeByCode } from "../../domain/dedupe";
 import { scenePassesGender } from "../../domain/gender";
-import { rankScenes } from "../../domain/rank";
+import { rankScenePreferences, rankScenes } from "../../domain/rank";
 import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
 import { addDays } from "../../domain/window";
 import { assemble, getSharedDb, localInfo, type MirrorDeps } from "../../store/mirror";
@@ -95,6 +96,11 @@ export interface ViewData {
   mirror: DiscoverData;
   sources(): Promise<DiscoverSource[]>;
   trending(host: string | null, options: GenderOptions): Promise<SceneDataset>;
+  /**
+   * 近期热门原始榜（未按偏好过滤 / 未排名）：浏览器 IDB 缓存这份原榜，
+   * 读取时再用 shapeSceneDataset 按当前偏好本地裁剪（原版 trending 口径）。
+   */
+  trendingRaw(host: string | null): Promise<SceneDataset>;
   popular(
     host: string | null,
     options: GenderOptions & { dateAfter?: string },
@@ -121,10 +127,7 @@ export interface ViewData {
    */
   libraryPerformers(host: string | null): Promise<LibraryPerformers>;
   /** 批量补演员头像与别名（镜像里没有头像 / 别名；同一条 findPerformer 批查） */
-  performerSideInfo(
-    host: string | null,
-    ids: readonly string[],
-  ): Promise<Record<string, PerformerSideInfo>>;
+  performerSideInfo(host: string | null, ids: readonly string[]): Promise<PerformerPortraitLookup>;
   /** 源站演员全字段：详情弹窗补全与「加入库」预览共用（TPDB 暂不支持 → null） */
   performerDetail(host: string | null, stashId: string): Promise<SourcePerformerDetail | null>;
   /**
@@ -183,6 +186,19 @@ function sceneKeyOf(code: string): string {
   return String(code ?? "")
     .trim()
     .toLowerCase();
+}
+
+/** 原榜（缓存里的 SceneItem[]）按当前性别偏好 + 番号去重本地排名，不重查源站 */
+export function shapeSceneDataset(dataset: SceneDataset, options: GenderOptions): SceneDataset {
+  const ranked = rankScenePreferences(dataset.items, {
+    genders: options.genders,
+    codeDedupe: options.codeDedupe,
+    allowUnknown: isTpdbHost(dataset.host),
+  });
+  return {
+    ...dataset,
+    items: ranked.map(({ item, rank }) => ({ ...item, rank })),
+  };
 }
 
 /**
@@ -269,45 +285,48 @@ export function createViewData(): ViewData {
     });
   }
 
+  async function trendingRaw(host: string | null): Promise<SceneDataset> {
+    const box = await boxOf(host);
+    if (!capabilitiesOf(box.endpoint).trendingScenes) {
+      // TPDB 没有热度榜：旧实现把「热门」改名「网站上新」，用全站最新（不限性别先取整页）
+      if (!isTpdbHost(box.host)) {
+        return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
+      }
+      const page = await sceneList(
+        box,
+        { page: 1, per_page: 100 },
+        { ctx, timeoutMs: discoveryTimeout() },
+      );
+      return {
+        host: box.host,
+        sourceName: box.name,
+        items: page.scenes.map((scene) => fromSourceScene(scene, box.host, box.name)),
+        fetchedAt: Date.now(),
+        degraded: true,
+      };
+    }
+    const result = await trendingScenes(box, {
+      ctx,
+      timeoutMs: discoveryTimeout(),
+      perPage: 100,
+    });
+    return {
+      host: box.host,
+      sourceName: box.name,
+      items: result.scenes.map((scene) => fromSourceScene(scene, box.host, box.name)),
+      fetchedAt: Date.now(),
+      degraded: result.degraded,
+    };
+  }
+
   return {
     mirror,
     sources: readSources,
 
     async trending(host, options) {
-      const box = await boxOf(host);
-      if (!capabilitiesOf(box.endpoint).trendingScenes) {
-        // TPDB 没有热度榜：旧实现把「热门」改名「网站上新」，用全站最新（不限性别先取整页）
-        if (!isTpdbHost(box.host)) {
-          return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
-        }
-        const page = await sceneList(
-          box,
-          { page: 1, per_page: 100 },
-          { ctx, timeoutMs: discoveryTimeout() },
-        );
-        const items = rankAndShape(box.host, box.name, page.scenes, options);
-        return {
-          host: box.host,
-          sourceName: box.name,
-          items,
-          fetchedAt: Date.now(),
-          degraded: true,
-        };
-      }
-      const result = await trendingScenes(box, {
-        ctx,
-        timeoutMs: discoveryTimeout(),
-        perPage: 100,
-      });
-      const items = rankAndShape(box.host, box.name, result.scenes, options);
-      return {
-        host: box.host,
-        sourceName: box.name,
-        items,
-        fetchedAt: Date.now(),
-        degraded: result.degraded,
-      };
+      return shapeSceneDataset(await trendingRaw(host), options);
     },
+    trendingRaw,
 
     async popular(host, options) {
       const box = await boxOf(host);

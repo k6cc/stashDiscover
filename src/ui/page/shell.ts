@@ -200,6 +200,7 @@ import {
   popularDateAfter,
   popularSinceDateAfter,
   type SceneDataset,
+  shapeSceneDataset,
   type StudioDataset,
   type ViewData,
 } from "./view-data";
@@ -1557,10 +1558,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   const performerPortraitCache = new Map<string, string>();
   const performerAliasCache = new Map<string, string[]>();
-  const portraitCacheLoaded = new Set<string>();
-  const aliasCacheLoaded = new Set<string>();
+  /** 本会话已问过的 id：源站无头像 / 无别名的演员不重复发请求（原版 _coAvatarAsked 口径） */
+  const portraitAsked = new Set<string>();
+  const aliasAsked = new Set<string>();
+  const portraitCacheLoads = new Map<string, Promise<void>>();
+  const aliasCacheLoads = new Map<string, Promise<void>>();
+  const sideInfoChains = new Map<string, Promise<void>>();
+  /** 原版 CO_AVATAR_CAP：按源累计，超过后淘汰最旧的条目 */
+  const CO_AVATAR_CAP = 200;
 
   function portraitCacheKey(endpoint: string): string {
+    return "ssd3:" + endpoint + ":coAvatar";
+  }
+
+  /** 上一版头像缓存键（只有头像 map）：仅用于首次读取迁移，新写入统一走 coAvatar */
+  function legacyPortraitCacheKey(endpoint: string): string {
     return "ssd3:" + endpoint + ":portraits";
   }
 
@@ -1568,101 +1580,183 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return "ssd3:" + endpoint + ":performerAliases";
   }
 
-  /** 当前源的头像缓存只读一次：命中后填进内存 Map，后续补图不再等 IDB */
-  async function loadPortraitCache(endpoint: string): Promise<void> {
-    if (portraitCacheLoaded.has(endpoint)) return;
-    portraitCacheLoaded.add(endpoint);
-    const cache = await getViewCache();
-    if (cache === null) return;
-    const hit = await cache.read<Record<string, string>>(portraitCacheKey(endpoint));
-    if (hit === null) return;
-    for (const [id, url] of Object.entries(hit.value ?? {})) {
-      if (typeof url !== "string" || url === "") continue;
-      const key = endpoint + "|" + id;
-      if (!performerPortraitCache.has(key)) performerPortraitCache.set(key, url);
+  function trimPortraitCache(endpoint: string): void {
+    const prefix = endpoint + "|";
+    const keys: string[] = [];
+    for (const key of performerPortraitCache.keys()) {
+      if (key.startsWith(prefix)) keys.push(key);
     }
+    if (keys.length <= CO_AVATAR_CAP) return;
+    for (const key of keys.slice(0, keys.length - CO_AVATAR_CAP))
+      performerPortraitCache.delete(key);
+  }
+
+  /** 当前源的头像缓存只读一次（并发调用共用同一个 Promise）；只接受 12h 新鲜期内数据 */
+  function loadPortraitCache(endpoint: string): Promise<void> {
+    const existing = portraitCacheLoads.get(endpoint);
+    if (existing !== undefined) return existing;
+    const task = (async () => {
+      const cache = await getViewCache();
+      if (cache === null) return;
+      let hit = await cache.read<Record<string, unknown>>(portraitCacheKey(endpoint));
+      if (hit !== null && !hit.fresh) hit = null;
+      if (hit === null) {
+        const legacy = await cache.read<Record<string, unknown>>(legacyPortraitCacheKey(endpoint));
+        if (legacy !== null && legacy.fresh) hit = legacy;
+      }
+      if (hit === null) return;
+      const prefix = endpoint + "|";
+      for (const [id, raw] of Object.entries(hit.value ?? {})) {
+        if (typeof raw !== "string" || raw === "") continue;
+        const key = prefix + id;
+        if (!performerPortraitCache.has(key)) performerPortraitCache.set(key, raw);
+      }
+    })().catch(() => {});
+    portraitCacheLoads.set(endpoint, task);
+    return task;
   }
 
   /** 当前源的演员别名缓存只读一次（与头像同一批 findPerformer 结果） */
-  async function loadAliasCache(endpoint: string): Promise<void> {
-    if (aliasCacheLoaded.has(endpoint)) return;
-    aliasCacheLoaded.add(endpoint);
-    const cache = await getViewCache();
-    if (cache === null) return;
-    const hit = await cache.read<Record<string, unknown>>(aliasCacheKey(endpoint));
-    if (hit === null) return;
-    for (const [id, raw] of Object.entries(hit.value ?? {})) {
-      if (!Array.isArray(raw)) continue;
-      const key = endpoint + "|" + id;
-      if (!performerAliasCache.has(key)) {
-        performerAliasCache.set(
-          key,
-          raw.filter((entry): entry is string => typeof entry === "string" && entry !== ""),
-        );
+  function loadAliasCache(endpoint: string): Promise<void> {
+    const existing = aliasCacheLoads.get(endpoint);
+    if (existing !== undefined) return existing;
+    const task = (async () => {
+      const cache = await getViewCache();
+      if (cache === null) return;
+      const hit = await cache.read<Record<string, unknown>>(aliasCacheKey(endpoint));
+      if (hit === null) return;
+      for (const [id, raw] of Object.entries(hit.value ?? {})) {
+        if (!Array.isArray(raw)) continue;
+        const key = endpoint + "|" + id;
+        if (!performerAliasCache.has(key)) {
+          performerAliasCache.set(
+            key,
+            raw.filter((entry): entry is string => typeof entry === "string" && entry !== ""),
+          );
+        }
       }
+    })().catch(() => {});
+    aliasCacheLoads.set(endpoint, task);
+    return task;
+  }
+
+  /** 场景缓存刷新后作废共演头像：内存 + IDB 一起清（原版 coAvatarInvalidate 口径） */
+  async function invalidateCoAvatarCache(endpoint: string): Promise<void> {
+    if (endpoint === "") return;
+    const prefix = endpoint + "|";
+    for (const key of [...performerPortraitCache.keys()]) {
+      if (key.startsWith(prefix)) performerPortraitCache.delete(key);
+    }
+    for (const key of [...portraitAsked]) {
+      if (key.startsWith(prefix)) portraitAsked.delete(key);
+    }
+    portraitCacheLoads.delete(endpoint);
+    const cache = await getViewCache();
+    if (cache !== null) {
+      await cache.delete(portraitCacheKey(endpoint));
+      await cache.delete(legacyPortraitCacheKey(endpoint));
     }
   }
 
-  /** 卡片头像 + 别名按需批量补（缓存键带源 endpoint；同一条源站批查，不额外增请求） */
+  /** 同一源的补图请求串行执行：并发重绘只让第一遍发请求，后一遍等结果回填自己的卡片 */
+  function enqueueSideInfo<T>(endpoint: string, task: () => Promise<T>): Promise<T> {
+    const prev = sideInfoChains.get(endpoint) ?? Promise.resolve();
+    const cur = prev.then(task, task);
+    sideInfoChains.set(
+      endpoint,
+      cur.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return cur;
+  }
+
+  /** 卡片头像 + 别名按需批量补：头像缓存独立 coAvatar，只查缓存缺失且本会话未问过的 id */
   async function performerSideInfoFor(
     ids: readonly string[],
   ): Promise<Record<string, PerformerSideInfo>> {
-    const endpoint = endpointFor(state.host).trim().toLowerCase();
-    await Promise.all([loadPortraitCache(endpoint), loadAliasCache(endpoint)]);
-    const out: Record<string, PerformerSideInfo> = {};
-    const missing: string[] = [];
-    for (const id of ids) {
-      if (id === "") continue;
-      const key = endpoint + "|" + id;
-      const image = performerPortraitCache.get(key);
-      const aliases = performerAliasCache.get(key);
-      out[id] = { image: image ?? "", aliases: aliases ?? [] };
-      if ((image === undefined || aliases === undefined) && !missing.includes(id)) {
-        missing.push(id);
+    if (ids.length === 0) return {};
+    const host = state.host;
+    const endpoint = endpointFor(host).trim().toLowerCase();
+    return enqueueSideInfo(endpoint, async () => {
+      await Promise.all([loadPortraitCache(endpoint), loadAliasCache(endpoint)]);
+      const prefix = endpoint + "|";
+      const out: Record<string, PerformerSideInfo> = {};
+      const missing: string[] = [];
+      for (const id of ids) {
+        if (id === "") continue;
+        const key = prefix + id;
+        const image = performerPortraitCache.get(key);
+        const aliases = performerAliasCache.get(key);
+        out[id] = { image: image ?? "", aliases: aliases ?? [] };
+        const needPortrait = image === undefined && !portraitAsked.has(key);
+        const needAlias = aliases === undefined && !aliasAsked.has(key);
+        if (needPortrait || needAlias) {
+          if (!missing.includes(id)) missing.push(id);
+          if (needPortrait) portraitAsked.add(key);
+          if (needAlias) aliasAsked.add(key);
+        }
       }
-    }
-    if (missing.length === 0 || state.host === null) return out;
-    try {
-      const fetched = await data.performerSideInfo(state.host, missing);
-      let portraitsChanged = false;
-      let aliasesChanged = false;
-      for (const id of missing) {
-        const key = endpoint + "|" + id;
-        const info = fetched[id];
-        const image = info?.image ?? "";
-        const aliases = info?.aliases ?? [];
+      if (missing.length > 0 && host !== null) {
+        try {
+          const { info: fetched, failed } = await data.performerSideInfo(host, missing);
+          const failedSet = new Set(failed);
+          let portraitsChanged = false;
+          let aliasesChanged = false;
+          for (const id of missing) {
+            const key = prefix + id;
+            if (failedSet.has(id)) {
+              // 失败的分块撤销「问过」，下次渲染 / 补图还能重试
+              portraitAsked.delete(key);
+              aliasAsked.delete(key);
+              continue;
+            }
+            const info = fetched[id];
+            const image = info?.image ?? "";
+            const aliases = info?.aliases ?? [];
+            if (image !== "") {
+              performerPortraitCache.set(key, image);
+              portraitsChanged = true;
+            }
+            performerAliasCache.set(key, aliases);
+            aliasesChanged = true;
+          }
+          const cache = await getViewCache();
+          if (cache !== null) {
+            if (portraitsChanged) {
+              trimPortraitCache(endpoint);
+              const map: Record<string, string> = {};
+              for (const [key, url] of performerPortraitCache) {
+                if (key.startsWith(prefix)) map[key.slice(prefix.length)] = url;
+              }
+              void cache.write(portraitCacheKey(endpoint), host, "coAvatar", map);
+            }
+            if (aliasesChanged) {
+              const map: Record<string, string[]> = {};
+              for (const [key, aliases] of performerAliasCache) {
+                if (key.startsWith(prefix)) map[key.slice(prefix.length)] = aliases;
+              }
+              void cache.write(aliasCacheKey(endpoint), host, "performerAliases", map);
+            }
+          }
+        } catch {
+          for (const id of missing) {
+            const key = prefix + id;
+            portraitAsked.delete(key);
+            aliasAsked.delete(key);
+          }
+        }
+      }
+      for (const id of ids) {
         const target = out[id];
-        if (target !== undefined && image !== "") {
-          performerPortraitCache.set(key, image);
-          target.image = image;
-          portraitsChanged = true;
-        }
-        performerAliasCache.set(key, aliases);
-        if (target !== undefined) target.aliases = aliases;
-        aliasesChanged = true;
+        if (target === undefined) continue;
+        const key = prefix + id;
+        target.image = performerPortraitCache.get(key) ?? "";
+        target.aliases = performerAliasCache.get(key) ?? [];
       }
-      const cache = await getViewCache();
-      if (cache !== null) {
-        const prefix = endpoint + "|";
-        if (portraitsChanged) {
-          const map: Record<string, string> = {};
-          for (const [key, url] of performerPortraitCache) {
-            if (key.startsWith(prefix)) map[key.slice(prefix.length)] = url;
-          }
-          void cache.write(portraitCacheKey(endpoint), state.host, "portraits", map);
-        }
-        if (aliasesChanged) {
-          const map: Record<string, string[]> = {};
-          for (const [key, aliases] of performerAliasCache) {
-            if (key.startsWith(prefix)) map[key.slice(prefix.length)] = aliases;
-          }
-          void cache.write(aliasCacheKey(endpoint), state.host, "performerAliases", map);
-        }
-      }
-    } catch {
-      // 头像 / 别名补不上不影响列表
-    }
-    return out;
+      return out;
+    });
   }
 
   // 镜像列表的最终口径（原版 hydrateSyncScenes + filterPipeline 的两道过滤）：
@@ -2317,6 +2411,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.popular = null;
     state.performers = null;
     state.studios = null;
+    // trending 缓存键不随偏好变化，必须丢掉旧预填，让 loadDataset 重新按新偏好裁剪缓存原榜
+    bootHydrated.delete("trending");
     delete state.errors.trending;
     delete state.errors.popular;
     delete state.errors.performers;
@@ -2379,6 +2475,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.stale = false;
     state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
     rebuildFollow(true);
+    void invalidateCoAvatarCache(endpointFor(state.host).trim().toLowerCase());
     render();
     return mirrorInfo();
   }
@@ -3141,7 +3238,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const base = `ssd3:${host}:${key}`;
     if (key === "latest") return base;
     if (key === "studios") return `${base}:${state.lookbackDays}:${genders}`;
-    if (key === "trending") return `${base}:${genders}:${codeDedupe ? "1" : "0"}`;
+    // 近期热门缓存源站原榜，不按偏好分键：读取时本地裁剪（原版 trending 口径）
+    if (key === "trending") return base;
     if (key === "popular") {
       const dateAfter = popularDateAfterFor();
       return `${base}:${genders}:${codeDedupe ? "1" : "0"}:${dateAfter ?? ""}`;
@@ -3185,7 +3283,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (key === "trending") {
       const result = value as SceneDataset;
       if (!Array.isArray(result.items)) return false;
-      state.trending = result;
+      state.trending = shapeSceneDataset(result, genderOptions());
       state.degraded.trending = result.degraded === true;
       return true;
     }
@@ -3451,11 +3549,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
         networkOk = true;
       } else if (key === "trending") {
-        const result = await data.trending(state.host, genderOptions());
+        const raw = await data.trendingRaw(state.host);
         if (myEpoch !== dataEpoch || timedOut) return;
-        state.trending = result;
-        state.degraded.trending = result.degraded;
-        writeDatasetCache(key, requestCacheKey, result);
+        state.trending = shapeSceneDataset(raw, genderOptions());
+        state.degraded.trending = raw.degraded;
+        writeDatasetCache(key, requestCacheKey, raw);
         networkOk = true;
       } else if (key === "popular") {
         const dateAfter = popularDateAfterFor();
@@ -4853,6 +4951,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.host = state.host ?? outcome.host;
       if (outcome.generatedAt > 0) state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
       rebuildFollow(true);
+      // 场景缓存换了一代：共演头像跟着作废（原版 coAvatarInvalidate）
+      void invalidateCoAvatarCache(endpointFor(state.host).trim().toLowerCase());
       // 手动刷新与静默后台更新都走后端 sync_fetch：计时已在服务端重置，角标用共享快照校正
       applyBackendBadge(outcome.badge);
       state.note = {
