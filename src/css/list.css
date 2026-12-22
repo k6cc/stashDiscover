@@ -280,7 +280,9 @@
   font-size: 16px;
 }
 
-.ssd-dp-rows.is-list tbody tr {
+/* 点击热区：非多选态仅封面打开详情、标题新标签打开源站；空白默认箭头、文字处保留文本光标。
+   多选态整行点击切换选中，行内显示手型。 */
+.ssd-dp-rows.is-list tbody tr.is-selecting {
   cursor: pointer;
 }
 

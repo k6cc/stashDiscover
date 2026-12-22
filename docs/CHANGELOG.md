@@ -1116,6 +1116,11 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - `shell.ts` `onPopSince()`：比较切换前后 `popularDateAfterFor()`，相同（如近一周 → 同一日「自某日起…」）只 `render()` 保留现有列表与缓存，不触发 `loadDataset("popular", true)`；窗口真有变化才清数据重查。
 - 实测 9999：7 天窗口 → since 日期 2026-12-15、30 天 → 2026-11-22，下拉菜单 5 项且「自某日起…」选中，两次切换均未新增请求。verify 全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 11：列表模式空白区域不再显示手型指针（2026-12-22）
+
+- `list.css` 删除 `tbody tr` 全局 `cursor:pointer`，仅保留 `tr.is-selecting` 多选态行手型；非多选态空白处恢复默认箭头，文字处沿用浏览器文本光标，封面与标题链接仍为手型。
+- `verify-backfill-ui.mjs` 补充断言（非多选行 / 选择列 / 文本单元格非 `pointer`、封面与标题链接 `pointer`、多选态行 `pointer`），全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
