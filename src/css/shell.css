@@ -32,15 +32,18 @@
   padding-left: 0;
 }
 
-.ssd-dp-page.is-wide .ssd-dp-toolbar {
-  align-self: center;
-  width: fit-content;
-  max-width: 100%;
-  border-bottom-color: transparent;
+/* 宽屏工具栏收紧只作用于 ≥561px；窄屏移动端忽略宽屏差异，沿用默认工具栏布局 */
+@media (min-width: 561px) {
+  .ssd-dp-page.is-wide .ssd-dp-toolbar {
+    align-self: center;
+    width: fit-content;
+    max-width: 100%;
+    border-bottom-color: transparent;
+  }
 }
 
 /* width:fit-content 按内容固有宽度算，搜索框会被缩到输入框默认宽度；
-   宽屏桌面保持常态 280 / 多选态 240 原宽；窄屏收起态不锁宽，避免把「更多」挤到第二行 */
+   宽屏桌面保持常态 280 / 多选态 240 原宽；窄屏收起态不锁宽 */
 @media (min-width: 561px) {
   .ssd-dp-page.is-wide .ssd-dp-toolbar:not(.is-collapsed) .ssd-dp-searchwrap {
     width: 280px;
@@ -398,6 +401,14 @@
   /* 窄屏子 tab 等分整行，标题行下边距收一档 */
   .ssd-dp-tabs.ssd-dp-subtabs {
     width: 100%;
+  }
+
+  /* 热门页把子 tab 装在 headrow 的 subhead 里：外层撑满整行，子 tab 才会按整行等分，
+     不随累计热度的时间范围控件长短变化 */
+  .ssd-dp-headrow > .ssd-dp-subhead {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
   }
 
   .ssd-dp-subtabs .ssd-dp-tab {

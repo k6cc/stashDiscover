@@ -3755,16 +3755,21 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify(perfMobileMedium),
   );
 
-  // 移动端宽屏布局：窄屏「更多筛选」必须留在第一行（搜索 + 标签 + 更多），多选条仍独占第二行
+  // 移动端宽屏布局：<561px 工具栏忽略宽屏差异，沿用未开启宽屏时的满宽/可见底边/默认对齐
+  const mobileWideToolbarExpr = `(()=>{const page=document.querySelector('.ssd-dp-page');const tb=document.querySelector('.ssd-dp-toolbar');const sw=tb.querySelector('.ssd-dp-searchwrap');const tag=tb.querySelector('.ssd-tagf');const more=tb.querySelector('.ssd-dp-more');const sb=tb.querySelector('.ssd-dp-selbar');const r=e=>e.getBoundingClientRect();const rr=r(tb),mr=r(more),sr=r(sw),tr=r(tag);const sc=tb?getComputedStyle(tb):null;const ps=page?getComputedStyle(page):null;const pageInner=page?Math.round(page.clientWidth-parseFloat(ps.paddingLeft)-parseFloat(ps.paddingRight)):0;const tagVisible=!!tag&&!tag.hidden&&getComputedStyle(tag).display!=='none'&&tr.width>0;return {vw:innerWidth,tbH:Math.round(rr.height),tbW:Math.round(rr.width),tbL:Math.round(rr.left),tbAlign:sc?.alignSelf||'',tbBorder:sc?.borderBottomColor||'',pageInner,tbFull:Math.abs(Math.round(rr.width)-pageInner)<=1,searchW:Math.round(sr.width),moreW:Math.round(mr.width),moreDisp:getComputedStyle(more).display,moreSameRowSearch:Math.abs(mr.top+mr.height/2-(sr.top+sr.height/2))<=8,moreSameRowTag:!tagVisible||Math.abs(mr.top+mr.height/2-(tr.top+tr.height/2))<=8,tagVisible,moreRightInTb:Math.round(rr.right-10-mr.right),selTop:sb&&!sb.hidden?Math.round(r(sb).top):0,searchBottom:Math.round(sr.bottom),selW:sb&&!sb.hidden?Math.round(r(sb).width):0,overflow:document.documentElement.scrollWidth-innerWidth};})()`;
+  const mobileBaseNormal = await ev(mobileWideToolbarExpr);
   await ev(
     `document.querySelector('.ssd-dp-page')?.classList.add('is-wide'); window.dispatchEvent(new Event('resize'));`,
   );
   await sleep(420);
-  const mobileWideToolbarExpr = `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=tb.querySelector('.ssd-dp-searchwrap');const tag=tb.querySelector('.ssd-tagf');const more=tb.querySelector('.ssd-dp-more');const sb=tb.querySelector('.ssd-dp-selbar');const r=e=>e.getBoundingClientRect();const rr=r(tb),mr=r(more),sr=r(sw),tr=r(tag);const tagVisible=!!tag&&!tag.hidden&&getComputedStyle(tag).display!=='none'&&tr.width>0;return {vw:innerWidth,tbH:Math.round(rr.height),searchW:Math.round(sr.width),moreW:Math.round(mr.width),moreDisp:getComputedStyle(more).display,moreSameRowSearch:Math.abs(mr.top+mr.height/2-(sr.top+sr.height/2))<=8,moreSameRowTag:!tagVisible||Math.abs(mr.top+mr.height/2-(tr.top+tr.height/2))<=8,tagVisible,moreRightInTb:Math.round(rr.right-10-mr.right),selTop:sb&&!sb.hidden?Math.round(r(sb).top):0,searchBottom:Math.round(sr.bottom),selW:sb&&!sb.hidden?Math.round(r(sb).width):0,overflow:document.documentElement.scrollWidth-innerWidth};})()`;
   const mobileWideNormal = await ev(mobileWideToolbarExpr);
   assert(
-    "mobile collapsed toolbar in wide layout keeps More on first row with search and tags",
-    mobileWideNormal.moreW > 0 &&
+    "mobile <561px toolbar ignores wide layout: full-width with visible border and default alignment, More stays on first row",
+    mobileBaseNormal.tbFull &&
+      mobileWideNormal.tbFull &&
+      mobileWideNormal.tbAlign === mobileBaseNormal.tbAlign &&
+      mobileWideNormal.tbBorder === mobileBaseNormal.tbBorder &&
+      mobileWideNormal.moreW > 0 &&
       mobileWideNormal.moreSameRowSearch &&
       mobileWideNormal.moreSameRowTag &&
       mobileWideNormal.moreRightInTb >= -1 &&
@@ -3772,14 +3777,20 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       mobileWideNormal.tbH <= 58 &&
       mobileWideNormal.searchW >= 180 &&
       mobileWideNormal.overflow <= 0,
-    JSON.stringify(mobileWideNormal),
+    JSON.stringify({ mobileBaseNormal, mobileWideNormal }),
   );
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(600);
+  // 进入多选触发重渲染时会按偏好重建 is-wide，这里重新打上类确保测的是宽屏布局多选态
+  await ev(
+    `document.querySelector('.ssd-dp-page')?.classList.add('is-wide'); window.dispatchEvent(new Event('resize'));`,
+  );
+  await sleep(160);
   const mobileWideSelect = await ev(mobileWideToolbarExpr);
   assert(
     "mobile selection toolbar in wide layout keeps More on first row and selection bar below",
-    mobileWideSelect.moreW > 0 &&
+    mobileWideSelect.tbFull &&
+      mobileWideSelect.moreW > 0 &&
       mobileWideSelect.moreSameRowSearch &&
       mobileWideSelect.moreSameRowTag &&
       mobileWideSelect.moreRightInTb >= -1 &&
@@ -3796,6 +3807,44 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     `document.querySelector('.ssd-dp-page')?.classList.remove('is-wide'); window.dispatchEvent(new Event('resize'));`,
   );
   await sleep(300);
+
+  // 移动端热门页：近期热门 / 累计热度 子 tab 均横向铺满整行；累计热度的时间范围换到下一行
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="trending"]')?.click()`);
+  await waitFor(
+    () =>
+      ev(`document.querySelectorAll('.ssd-view-trending .ssd-dp-subtabs .ssd-dp-tab').length >= 2`),
+    12000,
+  );
+  await sleep(300);
+  const mobileTrendExpr = `(()=>{const head=document.querySelector('.ssd-view-trending .ssd-dp-subhead');const tabs=head?.querySelector('.ssd-dp-subtabs');const btns=[...(tabs?.querySelectorAll('.ssd-dp-tab')||[])];const range=head?.querySelector('.ssd-range');const r=e=>e.getBoundingClientRect();if(!head||!tabs)return null;const hr=r(head),tr=r(tabs),bs=btns.map(r);const headCS=getComputedStyle(head);return {headW:Math.round(hr.width),tabsW:Math.round(tr.width),headL:Math.round(hr.left),tabsL:Math.round(tr.left),tabsR:Math.round(tr.right),headFlex:headCS.flex,tabsDisp:getComputedStyle(tabs).display,btns:btns.map((b,i)=>({on:b.classList.contains('on'),l:Math.round(bs[i].left),r:Math.round(bs[i].right),w:Math.round(bs[i].width)})),range:range?{l:Math.round(r(range).left),t:Math.round(r(range).top)}:null,tabsBottom:Math.round(tr.bottom),overflow:document.documentElement.scrollWidth-innerWidth};})()`;
+  const mobileTrendRecent = await ev(mobileTrendExpr);
+  await ev(
+    `document.querySelectorAll('.ssd-view-trending .ssd-dp-subtabs .ssd-dp-tab')[1]?.click()`,
+  );
+  await waitFor(
+    () => ev(`!!document.querySelector('.ssd-view-trending .ssd-dp-subhead .ssd-range')`),
+    6000,
+  );
+  await sleep(260);
+  const mobileTrendPopular = await ev(mobileTrendExpr);
+  const trendFills = (t) =>
+    t &&
+    t.headW === t.tabsW &&
+    t.headL === t.tabsL &&
+    t.headFlex.includes("100%") &&
+    t.tabsDisp === "flex" &&
+    t.btns.length === 2 &&
+    t.btns.every((b) => Math.abs(b.w - (t.tabsW - 10) / 2) <= 3) &&
+    t.overflow <= 0;
+  assert(
+    "mobile trending subtabs fill full row in recent and popular modes; range control wraps below",
+    trendFills(mobileTrendRecent) &&
+      trendFills(mobileTrendPopular) &&
+      mobileTrendPopular.btns[1].on &&
+      mobileTrendPopular.range &&
+      mobileTrendPopular.range.t >= mobileTrendPopular.tabsBottom - 1,
+    JSON.stringify({ mobileTrendRecent, mobileTrendPopular }),
+  );
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
   console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));

@@ -1199,6 +1199,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 移动端宽屏修复：`shell.css` 宽屏搜索框固定宽度（常态 280 / 多选态 240）只作用于 ≥561px 且未 `.is-collapsed` 的工具栏；≤560 收起态不再锁宽，搜索 + 标签 +「更多」回到同一行，多选条仍独占第二行。
 - 测试：`verify-backfill-ui.mjs` iPad mini 断言分拆为非宽屏右对齐（`padRight 90px`、`toolsPos absolute`、视图切换右侧 inset 11、左侧居中 delta 0）与宽屏 inline 居中（gap 8、center delta 0、`padRight 10px`、`toolsPos static`）；新增 390 宽屏布局 collapsed 正常 / 多选态「更多」同第一行、多选条第二行断言，全量 PASS；无头 Chrome 实测 390 宽屏正常 `tbH 50`、多选 `tbH 92`，1440 非宽屏多选右对齐、宽屏多选居中与常态工具栏收紧均符合。
 
+### 第 119 轮补丁 23：窄屏宽屏工具栏回落 + 热门子 tab 整行铺满（2026-12-22）
+
+- 窄屏宽屏回落：`shell.css` 将 `.ssd-dp-page.is-wide .ssd-dp-toolbar`（`align-self:center / width:fit-content / border-bottom-color:transparent`）收进 `@media (min-width:561px)`；`<561px` 不命中未限定媒体的宽屏工具栏规则，工具栏恢复默认满宽、可见底边与默认对齐（页面宽屏自身 padding 差异不变，工具栏占满页面内容宽）。收起态搜索框固定宽度规则此前已限定 `min-width:561px`，无需额外 JS。
+- 热门子 tab 铺满：`shell.css` 的 `@media (max-width:760px)` 增加 `.ssd-dp-headrow > .ssd-dp-subhead { flex:1 1 100%; width:100%; min-width:0 }`；此前 subhead 作为 `headrow` 的 flex 子项只按内容宽撑开，内部 `width:100%` 的 `subtabs` 相对内容宽而非整行，累计热度追加范围控件后子 tab 仍偏窄。修复后 390 宽下 head / tabs 同宽 352，两个子 tab 各 169 等分，累计热度时范围下拉与更新时间换到第二行，无横向溢出。
+- 测试：`verify-backfill-ui.mjs` 新增 390 宽「宽屏 <561 工具栏与未开启宽屏同满宽 / 同底边 / 同对齐」对比断言（多选态重打 is-wide 确保覆盖宽屏多选），新增热门近期 / 累计两档 `subhead == subtabs`、双 tab 等分与累计热度范围控件下移断言；全量回归 PASS。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
