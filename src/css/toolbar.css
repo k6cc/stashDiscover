@@ -121,6 +121,11 @@
   border-color: var(--ssd-acc);
 }
 
+.ssd-dp-toolbar select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* 原版：热门 / 发现演员 tab 的「未读场景」选项置灰不可选（原版不写自定义色，
    走浏览器原生 disabled option 的 GrayText；这里显式写死避免被主题文字色盖淡） */
 .ssd-dp-toolbar select option:disabled {

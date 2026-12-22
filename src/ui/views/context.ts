@@ -4,7 +4,12 @@
  */
 import type { DatasetKey, OverviewModule } from "../../domain/datasets";
 import type { CardSize, SortKey, ViewMode } from "../../domain/list";
-import type { CoStarGroup, PerformerSceneGroup, PerformerTab } from "../../domain/performers";
+import type {
+  CoStarGroup,
+  PerformerSceneGroup,
+  PerformerSortKey,
+  PerformerTab,
+} from "../../domain/performers";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import type {
   BadgePos,
@@ -162,6 +167,8 @@ export interface ViewContext {
 
   /** 发现演员当前子源：本地有更新 / 共同出演 / 热门榜 */
   perfSrc: PerformerTab;
+  /** 发现演员专属排序（当前子源） */
+  perfSort: PerformerSortKey;
   /** 本地有更新分组；null = 库内映射或 latest 还没就绪 */
   performerGroups: PerformerSceneGroup[] | null;
   /** 共同出演候选；同样 null = 未就绪 */

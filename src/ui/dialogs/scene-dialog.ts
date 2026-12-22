@@ -266,7 +266,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
       }
       if (local) {
         const linkIcon = el("span", "ssd-pill-link");
-        linkIcon.innerHTML = ICONS.link;
+        linkIcon.innerHTML = ICONS.paperclip;
         pill.appendChild(linkIcon);
       }
       const name = el("span", "ssd-pill-text");

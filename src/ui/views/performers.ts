@@ -10,6 +10,7 @@ import { clampPage, pageCount } from "../../domain/list";
 import {
   type CoStarGroup,
   type PerformerSceneGroup,
+  type PerformerSortKey,
   type PerformerTab,
   TRENDING_POOL,
   TRENDING_SHOW,
@@ -374,6 +375,77 @@ function ageFromBirthdate(raw: string | undefined): number | null {
   return age >= 0 && age < 130 ? age : null;
 }
 
+function sortHotPerformers(
+  pool: readonly PerformerItem[],
+  sort: PerformerSortKey,
+): PerformerItem[] {
+  const out = pool.slice();
+  if (sort === "name") {
+    out.sort((a, b) => a.name.localeCompare(b.name));
+  } else if (sort === "works-desc") {
+    out.sort((a, b) => (b.sceneCount || 0) - (a.sceneCount || 0) || a.name.localeCompare(b.name));
+  }
+  return out;
+}
+
+function sortDerivedGroups<T extends PerformerSceneGroup | CoStarGroup>(
+  groups: readonly T[],
+  sort: PerformerSortKey,
+  local: boolean,
+  ctx: ViewContext,
+): T[] {
+  const out = groups.slice();
+  const byName = (a: T, b: T): number => a.name.localeCompare(b.name);
+  const ageOf = (group: T): number => {
+    const meta = local ? ctx.libMeta?.get(group.id.toLowerCase()) : undefined;
+    const age = ageFromBirthdate(meta?.birthdate);
+    return age === null ? Number.POSITIVE_INFINITY : age;
+  };
+  const worksOf = (group: T): number => {
+    if (!local) return group.count;
+    const meta = ctx.libMeta?.get(group.id.toLowerCase());
+    return meta?.sceneTotal ?? group.count;
+  };
+  switch (sort) {
+    case "name":
+      out.sort(byName);
+      break;
+    case "age-asc":
+      out.sort((a, b) => {
+        const left = ageOf(a);
+        const right = ageOf(b);
+        if (left !== right) {
+          if (left === Number.POSITIVE_INFINITY) return 1;
+          if (right === Number.POSITIVE_INFINITY) return -1;
+          return left - right;
+        }
+        return byName(a, b);
+      });
+      break;
+    case "new-desc":
+    case "count-desc":
+      out.sort((a, b) => b.count - a.count || b.newest.localeCompare(a.newest) || byName(a, b));
+      break;
+    case "latest-desc":
+      out.sort((a, b) => b.newest.localeCompare(a.newest) || b.count - a.count || byName(a, b));
+      break;
+    case "works-desc":
+      out.sort((a, b) => worksOf(b) - worksOf(a) || b.count - a.count || byName(a, b));
+      break;
+    case "co-desc":
+      out.sort((a, b) => {
+        const left = (b as CoStarGroup).coWith?.length ?? 0;
+        const right = (a as CoStarGroup).coWith?.length ?? 0;
+        return left - right || b.count - a.count || byName(a, b);
+      });
+      break;
+    case "default":
+    default:
+      break;
+  }
+  return out;
+}
+
 function perfDisplayCountry(raw: string | undefined): string {
   const value = (raw ?? "").trim();
   if (!/^[a-z]{2}$/i.test(value)) return value;
@@ -624,7 +696,7 @@ function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
     wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
-  const pool = trendingPool(ctx, TRENDING_SHOW);
+  const pool = sortHotPerformers(trendingPool(ctx, TRENDING_SHOW), ctx.perfSort);
   if (ctx.mode === "list") {
     const table = performerTable(
       pool.map((performer) => ({
@@ -676,8 +748,12 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
   const local = ctx.perfSrc === "local";
   const all: (PerformerSceneGroup | CoStarGroup)[] = local ? ctx.performerGroups : ctx.coStars;
   const needle = ctx.search.trim().toLowerCase();
-  const matched =
-    needle === "" ? all : all.filter((group) => group.name.toLowerCase().includes(needle));
+  const matched = sortDerivedGroups(
+    needle === "" ? all : all.filter((group) => group.name.toLowerCase().includes(needle)),
+    ctx.perfSort,
+    local,
+    ctx,
+  );
   const paged = needle === "";
   const capped = paged ? matched : matched.slice(0, SEARCH_LIMIT);
 

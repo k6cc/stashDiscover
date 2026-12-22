@@ -29,9 +29,16 @@ export interface SourceOption {
   name: string;
 }
 
+export interface ToolbarSortOption {
+  value: string;
+  label: string;
+}
+
 export interface ToolbarState {
   search: string;
-  sort: SortKey;
+  sort: string;
+  /** 视图自定义排序项（发现演员按演员字段排）；省略 = 场景排序 */
+  sortOptions?: readonly ToolbarSortOption[];
   perPage: number;
   mode: ViewMode;
   csize: CardSize;
@@ -55,6 +62,8 @@ export interface ToolbarState {
   showSource?: boolean;
   /** 总览固定网格：常态保留切换但强制网格 / 禁止列表；多选态隐藏切换，不写用户偏好 */
   lockMode?: boolean;
+  /** 总览固定每页：只显示当前用户偏好一项、置灰、提示「总览页不支持」 */
+  lockPerPage?: boolean;
   /** 搜索框占位文案（补档页可覆盖） */
   searchPlaceholder?: string;
   /** 补档订阅页「索引器 / 分辨率」视图筛选（空数组 = 不显示） */
@@ -66,7 +75,7 @@ export interface ToolbarState {
 
 export interface ToolbarEvents {
   onSearch(value: string): void;
-  onSort(sort: SortKey): void;
+  onSort(sort: string): void;
   onPerPage(perPage: number): void;
   onMode(mode: ViewMode): void;
   onCardSize(size: CardSize): void;
@@ -109,6 +118,10 @@ function sortLabel(sort: SortKey): string {
     default:
       return tc("发布日期 ↓", "Date ↓");
   }
+}
+
+function sceneSortOptions(): ToolbarSortOption[] {
+  return SORT_KEYS.map((key) => ({ value: key, label: sortLabel(key) }));
 }
 
 export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
@@ -176,24 +189,12 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   const sort = document.createElement("select");
   sort.title = tc("排序方式", "Sort by");
   sort.setAttribute("aria-label", tc("排序方式", "Sort by"));
-  for (const key of SORT_KEYS) {
-    const option = document.createElement("option");
-    option.value = key;
-    option.textContent = sortLabel(key);
-    sort.appendChild(option);
-  }
-  sort.addEventListener("change", () => events.onSort(sort.value as SortKey));
+  sort.addEventListener("change", () => events.onSort(sort.value));
   tools.appendChild(sort);
 
   const perPage = document.createElement("select");
   perPage.title = tc("每页数量", "Per page");
   perPage.setAttribute("aria-label", tc("每页数量", "Per page"));
-  for (const value of PER_PAGE_OPTIONS) {
-    const option = document.createElement("option");
-    option.value = String(value);
-    option.textContent = String(value) + tc(" / 页", " / page");
-    perPage.appendChild(option);
-  }
   perPage.addEventListener("change", () => events.onPerPage(Number.parseInt(perPage.value, 10)));
   tools.appendChild(perPage);
 
@@ -250,6 +251,41 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   let sourceSelect: HTMLSelectElement | null = null;
   let bfIdxSig = "";
   let bfResSig = "";
+  let sortOptSig = "";
+  let perPageSig = "";
+
+  function syncSortOptions(options: readonly ToolbarSortOption[]): void {
+    const sig = options.map((item) => item.value + "\u0001" + item.label).join("\u0002");
+    if (sig === sortOptSig) return;
+    sortOptSig = sig;
+    sort.replaceChildren();
+    for (const item of options) {
+      const option = document.createElement("option");
+      option.value = item.value;
+      option.textContent = item.label;
+      sort.appendChild(option);
+    }
+  }
+
+  function perPageLabel(value: number): string {
+    return String(value) + tc(" / 页", " / page");
+  }
+
+  function syncPerPageOptions(locked: boolean, value: number): void {
+    const values = locked ? [value] : [...PER_PAGE_OPTIONS];
+    const sig = values.join(",");
+    if (sig !== perPageSig) {
+      perPageSig = sig;
+      perPage.replaceChildren();
+      for (const optionValue of values) {
+        const option = document.createElement("option");
+        option.value = String(optionValue);
+        option.textContent = perPageLabel(optionValue);
+        perPage.appendChild(option);
+      }
+    }
+    perPage.value = String(value);
+  }
 
   function syncBfSelect(
     select: HTMLSelectElement,
@@ -479,17 +515,15 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     searchClear.setAttribute("aria-label", tc("清空", "Clear"));
     sort.title = tc("排序方式", "Sort by");
     sort.setAttribute("aria-label", tc("排序方式", "Sort by"));
-    SORT_KEYS.forEach((key, index) => {
-      const option = sort.options[index];
-      if (option) option.textContent = sortLabel(key);
-    });
+    syncSortOptions(state?.sortOptions ?? sceneSortOptions());
     syncUnreadOption();
-    perPage.title = tc("每页数量", "Per page");
-    perPage.setAttribute("aria-label", tc("每页数量", "Per page"));
-    PER_PAGE_OPTIONS.forEach((value, index) => {
-      const option = perPage.options[index];
-      if (option) option.textContent = String(value) + tc(" / 页", " / page");
-    });
+    const perPageLocked = state?.lockPerPage === true;
+    syncPerPageOptions(perPageLocked, state?.perPage ?? DEFAULT_PER_PAGE);
+    const perPageTip = perPageLocked
+      ? tc("总览页不支持", "Not available on Overview")
+      : tc("每页数量", "Per page");
+    perPage.title = perPageTip;
+    perPage.setAttribute("aria-label", perPageTip);
     syncModeTips();
     csize.title = tc("卡片大小", "Card size");
     csize.setAttribute("aria-label", tc("卡片大小", "Card size"));
@@ -552,12 +586,22 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       perPage.hidden = next.showPerPage === false;
       selectButton.hidden = next.showSelect === false;
       const locked = next.lockMode === true;
+      const lockedPerPage = next.lockPerPage === true;
       const selecting = next.selecting === true;
       bar.classList.toggle("is-grid-only", locked);
       bar.classList.toggle("is-no-mode", locked && selecting);
       syncModeTips();
-      sort.value = next.sort || DEFAULT_SORT;
+      syncSortOptions(next.sortOptions ?? sceneSortOptions());
+      const wantedSort = next.sort || DEFAULT_SORT;
+      const hasWantedSort = [...sort.options].some((option) => option.value === wantedSort);
+      sort.value = hasWantedSort ? wantedSort : (sort.options[0]?.value ?? "");
+      syncPerPageOptions(lockedPerPage, next.perPage || DEFAULT_PER_PAGE);
       perPage.value = String(next.perPage || DEFAULT_PER_PAGE);
+      const perPageTip = lockedPerPage
+        ? tc("总览页不支持", "Not available on Overview")
+        : tc("每页数量", "Per page");
+      perPage.title = perPageTip;
+      perPage.setAttribute("aria-label", perPageTip);
       const mode: ViewMode = locked ? "grid" : next.mode || DEFAULT_MODE;
       gridButton.classList.toggle("on", mode === "grid");
       listButton.classList.toggle("on", mode === "list");
@@ -585,7 +629,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       // 排序 / 每页 / 卡片大小 / 数据源会换掉这一屏装的是哪些片，一律禁用。
       sort.disabled = next.selecting || next.sortDisabled === true;
       syncUnreadOption();
-      perPage.disabled = next.selecting;
+      perPage.disabled = next.selecting || lockedPerPage;
       csize.disabled = next.selecting;
       tagFilter.el.hidden = !next.showTags;
       tagFilter.update({ rules: next.tags, options: next.tagOptions });

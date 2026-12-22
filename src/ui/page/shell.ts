@@ -31,7 +31,7 @@ import {
 } from "../../store/backfill-switch";
 import { readRaw } from "../../store/prefs-local";
 import { ownedSceneKeys, performerCreate } from "../../api/stash";
-import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
+import { boxBrandName, boxPerformerUrl, boxSceneUrl, boxStudioUrl } from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { isZh, tc } from "../../core/i18n";
 import { POLL_EVENT } from "../../core/poll";
@@ -62,8 +62,10 @@ import {
   buildCoStars,
   buildLocalPerformers,
   type CoStarGroup,
+  normalizePerformerSort,
   normalizePerformerTab,
   type PerformerSceneGroup,
+  type PerformerSortKey,
   type PerformerTab,
 } from "../../domain/performers";
 import { isPreview, type PerformerRef, type SceneItem } from "../../domain/scene";
@@ -257,6 +259,32 @@ function defaultSort(view: ViewId, persisted: SortKey): SortKey {
   return persisted;
 }
 
+/** 发现演员专属排序选项：按各子 tab 真实可用字段提供 */
+function performerSortOptions(tab: PerformerTab): { value: PerformerSortKey; label: string }[] {
+  const base: { value: PerformerSortKey; label: string }[] = [
+    { value: "default", label: tc("默认", "Default") },
+    { value: "name", label: tc("名字 A→Z", "Name A→Z") },
+  ];
+  if (tab === "local") {
+    return [
+      ...base,
+      { value: "age-asc", label: tc("年龄（小→大）", "Age (young→old)") },
+      { value: "new-desc", label: tc("新作数（多→少）", "New works ↓") },
+      { value: "latest-desc", label: tc("最新作品（新→旧）", "Newest ↓") },
+      { value: "works-desc", label: tc("作品数（多→少）", "Scenes ↓") },
+    ];
+  }
+  if (tab === "co") {
+    return [
+      ...base,
+      { value: "count-desc", label: tc("同场次数（多→少）", "Co-scenes ↓") },
+      { value: "latest-desc", label: tc("最新作品（新→旧）", "Newest ↓") },
+      { value: "co-desc", label: tc("共演人数（多→少）", "Co-stars ↓") },
+    ];
+  }
+  return [...base, { value: "works-desc", label: tc("作品数（多→少）", "Scenes ↓") }];
+}
+
 /** 原版 unreadSortAvailable：热门 / 发现演员 tab 没有「未读场景」排序（钻取页有） */
 function sortUnreadAllowed(view: ViewId, drilling: boolean): boolean {
   return (
@@ -321,6 +349,8 @@ interface ShellState {
   csize: CardSize;
   /** 发现演员子源：本地有更新 / 共同出演 / 热门榜 */
   perfSrc: PerformerTab;
+  /** 发现演员专属排序：按子 tab 各自记忆 */
+  perfSortByTab: Record<PerformerTab, PerformerSortKey>;
   /** 当前源上库内已关联的演员 id；null = 还没读到 */
   perfLibIds: Set<string> | null;
   /** 源站演员 id（小写）→ 本地演员档案 id（卡片演员浮窗） */
@@ -492,6 +522,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     mode: prefs.mode,
     csize: prefs.csize,
     perfSrc: prefs.perfSrc,
+    perfSortByTab: { local: "default", co: "default", hot: "default" },
     perfLibIds: null,
     perfLibLocal: new Map(),
     perfLibAliases: new Map(),
@@ -640,14 +671,21 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       render();
     },
     onSort: (sort) => {
-      if (sort === "unread" && !sortUnreadAllowed(state.view, state.drill !== null)) return;
-      state.sortByView[state.view] = sort;
+      if (state.view === "performers" && state.drill === null) {
+        state.perfSortByTab[state.perfSrc] = normalizePerformerSort(sort, state.perfSrc);
+        state.pageByView[state.view] = 1;
+        render();
+        return;
+      }
+      const sceneSort = sort as SortKey;
+      if (sceneSort === "unread" && !sortUnreadAllowed(state.view, state.drill !== null)) return;
+      state.sortByView[state.view] = sceneSort;
       state.pageByView[state.view] = 1;
       if (
         state.view === "overview" ||
         (state.view === "latest" && state.latestTab === "published")
       ) {
-        writePagePrefs({ sort });
+        writePagePrefs({ sort: sceneSort });
       }
       render();
     },
@@ -1914,6 +1952,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       performers: state.performers?.items ?? null,
       studios: state.studios?.groups ?? null,
       perfSrc: state.perfSrc,
+      perfSort: state.perfSortByTab[state.perfSrc],
       performerGroups,
       coStars,
       performerPreviewOnly,
@@ -3734,13 +3773,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const searched = raw.filter((item) => matchesQuery(item, state.search));
     const isBf = state.view === "backfill";
     const bfFilters = isBf ? backfillToolbarFilters() : null;
+    const perfView = state.view === "performers" && state.drill === null;
     toolbar.update({
       search: isBf ? bfSearch : state.search,
-      sort: effectiveSortFor(
-        state.view,
-        state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
-        state.drill !== null,
-      ),
+      sort: perfView
+        ? state.perfSortByTab[state.perfSrc]
+        : effectiveSortFor(
+            state.view,
+            state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
+            state.drill !== null,
+          ),
+      ...(perfView ? { sortOptions: performerSortOptions(state.perfSrc) } : {}),
       perPage: state.perPage,
       mode: state.mode,
       csize: state.csize,
@@ -3758,10 +3801,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       showSelect: !isBf || backfillCanSelect(),
       showSource: !isBf,
       lockMode: state.view === "overview",
+      lockPerPage: state.view === "overview",
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
-      sortUnreadDisabled:
-        state.drill === null && (state.view === "trending" || state.view === "performers"),
+      sortUnreadDisabled: state.drill === null && state.view === "trending",
       bfIndexer: bfFilters?.indexer ?? "",
       bfResolution: bfFilters?.resolution ?? "",
       bfIndexerOptions: bfFilters?.indexers ?? [],
@@ -4628,6 +4671,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       home.rel = "noreferrer noopener";
       home.textContent = tc("工作室主页", "Studio page");
       acts.appendChild(home);
+    }
+    const endpoint = currentEndpoint();
+    if (endpoint !== "") {
+      const boxBtn = el("a", "ssd-dp-btn");
+      boxBtn.href = boxStudioUrl(endpoint, drill.id);
+      boxBtn.target = "_blank";
+      boxBtn.rel = "noopener noreferrer";
+      boxBtn.title = tc("在 stash-box 打开", "Open on stash-box");
+      boxBtn.innerHTML =
+        '<span class="ssd-dp-btxt"></span>' +
+        '<span class="ssd-dp-bico ssd-dp-bico-trail">' +
+        ICONS.external +
+        "</span>";
+      const boxText = boxBtn.querySelector(".ssd-dp-btxt");
+      if (boxText !== null) boxText.textContent = boxBrandName(endpoint);
+      acts.appendChild(boxBtn);
     }
     if (pages > 1) {
       const row = el("div", "ssd-dp-headrow-pager");

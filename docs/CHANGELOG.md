@@ -1219,6 +1219,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 131 轮：发现页对齐（工作室源站按钮、总览每页锁定、订书针图标、演员专属排序）（2026-12-22）
+
+- 工作室钻取：`core/endpoints.ts` 新增 `boxStudioUrl(endpoint, studioId)`；`shell.ts` `renderStudioDrill` 动作区补「源站打开」外链按钮（品牌名 + 外链图标、`target="_blank"`、`rel="noopener noreferrer"`、title「在 stash-box 打开」），与本地收藏工作室的「工作室主页」并存。
+- 总览每页锁定：`toolbar.ts` 增加 `ToolbarState.lockPerPage`，只保留当前 `perPage` 一项、`disabled`、title/aria「总览页不支持」，并补 `select:disabled` 置灰与 `not-allowed` 光标；`shell.ts` 仅总览传 `lockPerPage: true`，离开总览恢复 24/48/96 完整选项。
+- 场景详情本地演员标记：`icons.ts` 新增 `paperclip`（订书针/回形针）；`scene-dialog.ts` 本地演员 pill 改用 `ICONS.paperclip`；`dialog.css` `.ssd-pill-link` 改为 `top:-4px; left:-5px`（保持 16×16 不透明主题色）。
+- 发现演员专属排序：`domain/performers.ts` 增加 `PerformerSortKey`、`PERFORMER_SORT_KEYS`、`normalizePerformerSort`；`toolbar.ts` 支持 `sortOptions` 自定义选项，隐藏全部场景排序；`shell.ts` 为 `performers` 主视图按子 tab 提供专属选项并各自记忆（本地：默认/名字/年龄/新作数/最新作品/作品数；共同出演：默认/名字/同场次数/最新作品/共演人数；热门榜：默认/名字/作品数），钻取页仍用场景排序；`views/context.ts` 增加 `perfSort`，`views/performers.ts` 在分页前按完整列表排序（年龄按本地生日计算，缺失排后）。
+- 验证：`verify-backfill-ui.mjs` 更新总览每页锁定、工作室钻取源站按钮、订书针图标与位置、发现演员三个子 tab 排序选项与名字排序 / 切换记忆断言；门禁与全量回归 PASS。未改版本号、未发版。
+
 ### 第 130 轮：工作室钻取封面模糊铺底 + 钻取返回按钮悬停（2026-12-22）
 
 - 工作室封面：`views.css` `.ssd-dp-studiopic` 增加 `position: relative; isolation: isolate` 与 `::before` 同图铺底（`inset:-14%`、`cover`、`blur(18px) saturate(1.2) brightness(0.46)`、`z-index:-1`）；新增 `.ssd-dp-studiopic .ssd-dp-pfavatar--studio` 100% 尺寸、`object-fit: contain`、无圆角背景，避免横版 logo 被裁切；`shell.ts` 渲染时写 `--ssd-studio-bg`，回退首字母时清除。

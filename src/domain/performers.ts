@@ -13,6 +13,30 @@ import { isPreview, type SceneItem } from "./scene";
 export const PERFORMER_TABS = ["local", "co", "hot"] as const;
 export type PerformerTab = (typeof PERFORMER_TABS)[number];
 
+/** 发现演员专属排序键：按子 tab 可用字段给出，不沿用场景排序 */
+export type PerformerSortKey =
+  | "default"
+  | "name"
+  | "age-asc"
+  | "new-desc"
+  | "latest-desc"
+  | "works-desc"
+  | "count-desc"
+  | "co-desc";
+
+export const PERFORMER_SORT_KEYS: Record<PerformerTab, readonly PerformerSortKey[]> = {
+  local: ["default", "name", "age-asc", "new-desc", "latest-desc", "works-desc"],
+  co: ["default", "name", "count-desc", "latest-desc", "co-desc"],
+  hot: ["default", "name", "works-desc"],
+};
+
+export function normalizePerformerSort(value: unknown, tab: PerformerTab): PerformerSortKey {
+  const keys = PERFORMER_SORT_KEYS[tab];
+  return typeof value === "string" && (keys as readonly string[]).includes(value)
+    ? (value as PerformerSortKey)
+    : "default";
+}
+
 /**
  * 热门演员榜的两个数（原版 `trendingPerfMinis` 的 TRENDING_SHOW / TRENDING_POOL）：
  *   · 展示位 24：一屏铺满；
