@@ -2779,7 +2779,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await waitFor(() => ev(`!!document.querySelector('.ssd-scene-dialog')`), 6000);
   await sleep(260);
   const sceneDlg = await ev(
-    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const close=d.querySelector('.ssd-modal-close');const cs=getComputedStyle(close);const modal=d.getBoundingClientRect();const navs=[...d.parentElement.querySelectorAll('.ssd-modal-nav')].map(b=>({cls:b.className,disp:getComputedStyle(b).display,dis:b.disabled,rect:b.getBoundingClientRect().toJSON()}));const hint=d.querySelector('.ssd-modal-navhint');const sections=[...d.querySelectorAll('.ssd-modal-section')];const acts=d.querySelector('.ssd-modal-acts');const title=d.querySelector('.ssd-modal-title');const ar=acts?.getBoundingClientRect();const tr=title?.getBoundingClientRect();const panel=d.querySelector('.ssd-dg-panel');const metaItem=d.querySelector('.ssd-meta-item');const pillMap={ 'pf-f':'rgb(255, 105, 180)','pf-m':'rgb(65, 105, 225)','pf-tf':'rgb(221, 160, 221)','pf-tm':'rgb(221, 160, 221)','pf-nb':'rgb(32, 201, 151)','pf-u':'rgb(108, 117, 125)'};const pills=[...d.querySelectorAll('.ssd-pill-performer')].map(p=>{const cls=Object.keys(pillMap).find(k=>p.classList.contains(k))||'';return {cls,bg:getComputedStyle(p).backgroundColor,color:getComputedStyle(p).color,txt:p.textContent.trim(),hasDot:!!p.querySelector('.ssd-pill-dot')};});return {title:d.querySelector('.ssd-modal-title')?.textContent.trim()||'',closeBg:cs.backgroundColor,closeBorder:cs.borderTopColor,closeStroke:getComputedStyle(close.querySelector('svg')).strokeWidth,navs,modal:{left:modal.left,right:modal.right},hint:hint?.textContent||'',pills,pillMap,actsTitleGap:ar&&tr?Math.round((tr.top-ar.bottom)*10)/10:null,sectionBorder:sections[0]?getComputedStyle(sections[0]).borderBottomWidth:'',panelBorder:panel?getComputedStyle(panel).borderTopWidth:'',metaBorder:metaItem?getComputedStyle(metaItem).borderTopWidth:''};})()`,
+    `(()=>{const d=document.querySelector('.ssd-scene-dialog');const close=d.querySelector('.ssd-modal-close');const cs=getComputedStyle(close);const modal=d.getBoundingClientRect();const navs=[...d.parentElement.querySelectorAll('.ssd-modal-nav')].map(b=>({cls:b.className,disp:getComputedStyle(b).display,dis:b.disabled,rect:b.getBoundingClientRect().toJSON()}));const hint=d.querySelector('.ssd-modal-navhint');const sections=[...d.querySelectorAll('.ssd-modal-section')];const acts=d.querySelector('.ssd-modal-acts');const title=d.querySelector('.ssd-modal-title');const ar=acts?.getBoundingClientRect();const tr=title?.getBoundingClientRect();const panel=d.querySelector('.ssd-dg-panel');const metaItem=d.querySelector('.ssd-meta-item');const pillMap={ 'pf-f':'rgb(255, 105, 180)','pf-m':'rgb(65, 105, 225)','pf-tf':'rgb(221, 160, 221)','pf-tm':'rgb(221, 160, 221)','pf-nb':'rgb(32, 201, 151)','pf-u':'rgb(108, 117, 125)'};const pills=[...d.querySelectorAll('.ssd-pill-performer')].map(p=>{const cls=Object.keys(pillMap).find(k=>p.classList.contains(k))||'';return {cls,bg:getComputedStyle(p).backgroundColor,color:getComputedStyle(p).color,txt:p.textContent.trim(),hasDot:!!p.querySelector('.ssd-pill-dot')};});const probe=d.querySelector('.ssd-pill-row')?d.querySelector('.ssd-pill-row').appendChild(Object.assign(document.createElement('span'),{className:'ssd-pill ssd-pill-performer is-local'})):null;const probeLink=probe?probe.appendChild(Object.assign(document.createElement('span'),{className:'ssd-pill-link'})):null;const pr=probe?.getBoundingClientRect(),lr=probeLink?.getBoundingClientRect(),ls=probeLink?getComputedStyle(probeLink):null;const linkIcon=pr&&lr&&ls?{top:ls.top,left:ls.left,relT:Math.round((lr.top-pr.top)*10)/10,relL:Math.round((lr.left-pr.left)*10)/10,pointer:ls.pointerEvents,color:ls.color}:null;probe?.remove();return {title:d.querySelector('.ssd-modal-title')?.textContent.trim()||'',closeBg:cs.backgroundColor,closeBorder:cs.borderTopColor,closeStroke:getComputedStyle(close.querySelector('svg')).strokeWidth,navs,modal:{left:modal.left,right:modal.right},hint:hint?.textContent||'',pills,pillMap,linkIcon,actsTitleGap:ar&&tr?Math.round((tr.top-ar.bottom)*10)/10:null,sectionBorder:sections[0]?getComputedStyle(sections[0]).borderBottomWidth:'',panelBorder:panel?getComputedStyle(panel).borderTopWidth:'',metaBorder:metaItem?getComputedStyle(metaItem).borderTopWidth:''};})()`,
   );
   const firstDlgTitle = sceneDlg.title;
   assert(
@@ -2813,6 +2813,19 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       panelBorder: sceneDlg.panelBorder,
       metaBorder: sceneDlg.metaBorder,
     }),
+  );
+  assert(
+    "scene dialog local performer link icon is inset onto the pill's top-left corner",
+    sceneDlg.linkIcon &&
+      sceneDlg.linkIcon.top === "-2px" &&
+      sceneDlg.linkIcon.left === "2px" &&
+      sceneDlg.linkIcon.relT >= -2 &&
+      sceneDlg.linkIcon.relT <= 0 &&
+      sceneDlg.linkIcon.relL >= 2 &&
+      sceneDlg.linkIcon.relL <= 4 &&
+      sceneDlg.linkIcon.pointer === "none" &&
+      sceneDlg.linkIcon.color !== "rgba(0, 0, 0, 0)",
+    JSON.stringify(sceneDlg.linkIcon),
   );
   // 演员名字可点击：原版浮动头像卡（头像框 + 角标），点击外部收起
   await ev(`document.querySelector('.ssd-scene-dialog .ssd-pill-performer')?.click()`);

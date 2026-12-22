@@ -1090,6 +1090,11 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 仅保留「复选框 / 字段开关」列收窄（`select-col` 30px，左 8 / 右 2）；封面列仍锁定 160px，切换字段时封面几何不变。
 - `verify-backfill-ui.mjs` 断言同步为：封面图宽=封面列宽 160、左右边界与列一致、`object-fit:contain`、居中、复选框右到图框 2px；全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 6：场景详情本地演员关联图标内移（2026-12-22）
+
+- `.ssd-pill-link` 定位由 `top:-6px; left:-5px` 改为 `top:-2px; left:2px`，12×12 半透明主题色小关联图标从徽章外移至左上角圆角边框上并向内收（实测相对徽章外框 relL 3px / relT -1px），不再悬在徽章外上方，也不遮挡演员名字。
+- `verify-backfill-ui.mjs` 新增场景详情本地演员关联图标探针断言（top/left、相对位置、pointer-events、主题色），全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
