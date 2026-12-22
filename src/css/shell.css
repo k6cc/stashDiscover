@@ -39,13 +39,16 @@
   border-bottom-color: transparent;
 }
 
-/* width:fit-content 按内容固有宽度算，搜索框会被缩到输入框默认宽度；保持常态 / 多选态原宽 */
-.ssd-dp-page.is-wide .ssd-dp-toolbar .ssd-dp-searchwrap {
-  width: 280px;
-}
+/* width:fit-content 按内容固有宽度算，搜索框会被缩到输入框默认宽度；
+   宽屏桌面保持常态 280 / 多选态 240 原宽；窄屏收起态不锁宽，避免把「更多」挤到第二行 */
+@media (min-width: 561px) {
+  .ssd-dp-page.is-wide .ssd-dp-toolbar:not(.is-collapsed) .ssd-dp-searchwrap {
+    width: 280px;
+  }
 
-.ssd-dp-page.is-wide .ssd-dp-toolbar.is-selecting > .ssd-dp-searchwrap {
-  width: 240px;
+  .ssd-dp-page.is-wide .ssd-dp-toolbar.is-selecting:not(.is-collapsed) > .ssd-dp-searchwrap {
+    width: 240px;
+  }
 }
 
 /* ─── 一级 tab 条：分段胶囊，底条 --ssd-bar，选中片是主色 26% + --ssd-ui2 ─── */

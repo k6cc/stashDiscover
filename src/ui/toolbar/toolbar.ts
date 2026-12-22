@@ -344,6 +344,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       bar.clientWidth > 0
     ) {
       const client = bar.clientWidth;
+      const wide = bar.closest(".ssd-dp-page")?.classList.contains("is-wide") === true;
       const computed = getComputedStyle(bar);
       let gap = Number.parseFloat(computed.columnGap);
       if (Number.isNaN(gap)) gap = 0;
@@ -353,11 +354,15 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
       const selWidth = selbarNaturalWidth();
       const reserveView = state?.lockMode !== true;
+      // 宽屏布局：视图切换在 flex 文档流里紧跟多选条，按自然宽度与搜索 240 计算；
+      // 非宽屏：保留原版右侧 90px 绝对定位预留，按搜索 240 / 退让后 120 计算。
       const viewWidth = reserveView ? viewToggle.getBoundingClientRect().width || 70 : 0;
-      // 视图切换已并入动作组右侧，与搜索 / 标签 / 多选条一起按自然宽度计算；
-      // 退让后搜索框可缩到 120，带视图时按搜索框原宽 240 算，避免同时 flex-shrink 把多选条挤换行。
-      const withoutView = padX + 120 + gap + tagWidth + selWidth;
-      const withView = padX + 240 + gap + tagWidth + selWidth + gap + viewWidth;
+      const withoutView = wide
+        ? padX + 120 + gap + tagWidth + selWidth
+        : 20 + 120 + gap + tagWidth + selWidth;
+      const withView = wide
+        ? padX + 240 + gap + tagWidth + selWidth + gap + viewWidth
+        : 20 + 80 + 240 + gap + tagWidth + selWidth;
       if (reserveView && withView > client + 0.5) {
         tight = true;
         if (withoutView > client + 0.5) wrap = true;

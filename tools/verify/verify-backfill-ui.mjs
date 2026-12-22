@@ -1243,7 +1243,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await waitFor(() => ev(`document.querySelectorAll('.ssd-bf .sb-tile').length === 5`), 6000);
 
-  // 2h) iPad mini 宽度（768）多选工具栏：保留视图切换，左侧搜索+多选条在剩余区域居中且不重叠
+  // 2h) iPad mini 宽度（768）多选工具栏：非宽屏布局保留原右对齐（右侧留 90px 视图切换，左侧搜索+多选条在剩余区域居中）
   await send("Emulation.setDeviceMetricsOverride", {
     width: 768,
     height: 1024,
@@ -1265,22 +1265,47 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(180);
   const ipadSel = await ev(
-    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const tools=tb.querySelector('.ssd-dp-tools');const vt=tb.querySelector('.ssd-dp-viewtoggle');const acts=[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')];const del=acts.find(b=>b.textContent.trim()==='删除');const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb),vr=r(vt),dr=r(del);const kids=[...tb.children].filter(e=>!e.hidden&&getComputedStyle(e).display!=='none'&&r(e).width>0);const gl=Math.min(...kids.map(k=>r(k).left)),gr=Math.max(...kids.map(k=>r(k).right));return {viewDisp:getComputedStyle(vt).display,viewW:Math.round(vr.width),delRight:Math.round(dr.right),viewLeft:Math.round(vr.left),gap:Math.round(vr.left-dr.right),overlap:dr.right>vr.left-2,afterSel:vr.left>=br.right-1,groupCenterDelta:Math.round(Math.abs((gl+gr)/2-(tr.left+tr.right)/2)),rightInset:Math.round(tr.right-vr.right),overflow:document.documentElement.scrollWidth-innerWidth,padRight:getComputedStyle(tb).paddingRight,toolsPos:getComputedStyle(tools).position};})()`,
+    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const tools=tb.querySelector('.ssd-dp-tools');const vt=tb.querySelector('.ssd-dp-viewtoggle');const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb),vr=r(vt);const kids=[sw,tb.querySelector('.ssd-tagf'),sb].filter(e=>e&&!e.hidden);const gl=Math.min(...kids.map(k=>r(k).left)),gr=Math.max(...kids.map(k=>r(k).right));const cs=getComputedStyle(tb);const availL=tr.left+parseFloat(cs.paddingLeft),availR=tr.right-parseFloat(cs.paddingRight);return {viewDisp:getComputedStyle(vt).display,viewW:Math.round(vr.width),padRight:cs.paddingRight,toolsPos:getComputedStyle(tools).position,rightInset:Math.round(tr.right-vr.right),leftCenterDelta:Math.round(Math.abs((gl+gr)/2-(availL+availR)/2)),overlap:br.right>vr.left,overflow:document.documentElement.scrollWidth-innerWidth};})()`,
   );
   assert(
-    "iPad mini selection toolbar keeps view toggle inline right of actions and centers the whole group",
+    "iPad mini selection toolbar keeps view toggle right-aligned with original 90px reserve",
     ipadSel.viewDisp !== "none" &&
       ipadSel.viewW > 0 &&
       !ipadSel.overlap &&
-      ipadSel.afterSel &&
-      ipadSel.gap >= 6 &&
-      ipadSel.gap <= 16 &&
-      ipadSel.groupCenterDelta <= 4 &&
-      ipadSel.overflow <= 0 &&
-      ipadSel.padRight === "10px" &&
-      ipadSel.toolsPos === "static",
+      ipadSel.padRight === "90px" &&
+      ipadSel.toolsPos === "absolute" &&
+      ipadSel.rightInset >= 9 &&
+      ipadSel.rightInset <= 12 &&
+      ipadSel.leftCenterDelta <= 4 &&
+      ipadSel.overflow <= 0,
     JSON.stringify(ipadSel),
   );
+  // 2h-1) 开启宽屏布局：视图切换改为紧跟动作按钮右侧（inline），整组一起居中
+  await ev(
+    `document.querySelector('.ssd-dp-page')?.classList.add('is-wide'); window.dispatchEvent(new Event('resize'));`,
+  );
+  await sleep(360);
+  const ipadWideSel = await ev(
+    `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=document.querySelector('.ssd-dp-searchwrap');const sb=document.querySelector('.ssd-dp-selbar');const tools=tb.querySelector('.ssd-dp-tools');const vt=tb.querySelector('.ssd-dp-viewtoggle');const acts=[...document.querySelectorAll('.ssd-dp-selacts .ssd-dp-selact')];const del=acts.find(b=>b.textContent.trim()==='删除');const r=e=>e.getBoundingClientRect();const tr=r(tb),sr=r(sw),br=r(sb),vr=r(vt),dr=r(del);const kids=[...tb.children].filter(e=>!e.hidden&&getComputedStyle(e).display!=='none'&&r(e).width>0);const gl=Math.min(...kids.map(k=>r(k).left)),gr=Math.max(...kids.map(k=>r(k).right));return {viewDisp:getComputedStyle(vt).display,viewW:Math.round(vr.width),gap:Math.round(vr.left-dr.right),overlap:dr.right>vr.left-2,afterSel:vr.left>=br.right-1,groupCenterDelta:Math.round(Math.abs((gl+gr)/2-(tr.left+tr.right)/2)),tbWidth:Math.round(tr.width),overflow:document.documentElement.scrollWidth-innerWidth,padRight:getComputedStyle(tb).paddingRight,toolsPos:getComputedStyle(tools).position};})()`,
+  );
+  assert(
+    "iPad mini wide-layout selection toolbar keeps view toggle inline right of actions and centers the whole group",
+    ipadWideSel.viewDisp !== "none" &&
+      ipadWideSel.viewW > 0 &&
+      !ipadWideSel.overlap &&
+      ipadWideSel.afterSel &&
+      ipadWideSel.gap >= 6 &&
+      ipadWideSel.gap <= 16 &&
+      ipadWideSel.groupCenterDelta <= 4 &&
+      ipadWideSel.overflow <= 0 &&
+      ipadWideSel.padRight === "10px" &&
+      ipadWideSel.toolsPos === "static",
+    JSON.stringify(ipadWideSel),
+  );
+  await ev(
+    `document.querySelector('.ssd-dp-page')?.classList.remove('is-wide'); window.dispatchEvent(new Event('resize'));`,
+  );
+  await sleep(320);
   // 2h-2) 略窄时先隐藏右侧视图切换，搜索与多选条保持单行不内部换行
   await send("Emulation.setDeviceMetricsOverride", {
     width: 680,
@@ -3729,6 +3754,48 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMobileMedium.check === "26px",
     JSON.stringify(perfMobileMedium),
   );
+
+  // 移动端宽屏布局：窄屏「更多筛选」必须留在第一行（搜索 + 标签 + 更多），多选条仍独占第二行
+  await ev(
+    `document.querySelector('.ssd-dp-page')?.classList.add('is-wide'); window.dispatchEvent(new Event('resize'));`,
+  );
+  await sleep(420);
+  const mobileWideToolbarExpr = `(()=>{const tb=document.querySelector('.ssd-dp-toolbar');const sw=tb.querySelector('.ssd-dp-searchwrap');const tag=tb.querySelector('.ssd-tagf');const more=tb.querySelector('.ssd-dp-more');const sb=tb.querySelector('.ssd-dp-selbar');const r=e=>e.getBoundingClientRect();const rr=r(tb),mr=r(more),sr=r(sw),tr=r(tag);const tagVisible=!!tag&&!tag.hidden&&getComputedStyle(tag).display!=='none'&&tr.width>0;return {vw:innerWidth,tbH:Math.round(rr.height),searchW:Math.round(sr.width),moreW:Math.round(mr.width),moreDisp:getComputedStyle(more).display,moreSameRowSearch:Math.abs(mr.top+mr.height/2-(sr.top+sr.height/2))<=8,moreSameRowTag:!tagVisible||Math.abs(mr.top+mr.height/2-(tr.top+tr.height/2))<=8,tagVisible,moreRightInTb:Math.round(rr.right-10-mr.right),selTop:sb&&!sb.hidden?Math.round(r(sb).top):0,searchBottom:Math.round(sr.bottom),selW:sb&&!sb.hidden?Math.round(r(sb).width):0,overflow:document.documentElement.scrollWidth-innerWidth};})()`;
+  const mobileWideNormal = await ev(mobileWideToolbarExpr);
+  assert(
+    "mobile collapsed toolbar in wide layout keeps More on first row with search and tags",
+    mobileWideNormal.moreW > 0 &&
+      mobileWideNormal.moreSameRowSearch &&
+      mobileWideNormal.moreSameRowTag &&
+      mobileWideNormal.moreRightInTb >= -1 &&
+      mobileWideNormal.moreRightInTb <= 1 &&
+      mobileWideNormal.tbH <= 58 &&
+      mobileWideNormal.searchW >= 180 &&
+      mobileWideNormal.overflow <= 0,
+    JSON.stringify(mobileWideNormal),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
+  await sleep(600);
+  const mobileWideSelect = await ev(mobileWideToolbarExpr);
+  assert(
+    "mobile selection toolbar in wide layout keeps More on first row and selection bar below",
+    mobileWideSelect.moreW > 0 &&
+      mobileWideSelect.moreSameRowSearch &&
+      mobileWideSelect.moreSameRowTag &&
+      mobileWideSelect.moreRightInTb >= -1 &&
+      mobileWideSelect.moreRightInTb <= 1 &&
+      mobileWideSelect.selTop >= mobileWideSelect.searchBottom - 1 &&
+      mobileWideSelect.selW >= 300 &&
+      mobileWideSelect.tbH <= 100 &&
+      mobileWideSelect.overflow <= 0,
+    JSON.stringify(mobileWideSelect),
+  );
+  await ev(`document.querySelector('.ssd-dp-selbar .ssd-dp-selicon[title*="退出多选"]')?.click()`);
+  await sleep(300);
+  await ev(
+    `document.querySelector('.ssd-dp-page')?.classList.remove('is-wide'); window.dispatchEvent(new Event('resize'));`,
+  );
+  await sleep(300);
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
   console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));

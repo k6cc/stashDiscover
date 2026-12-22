@@ -366,23 +366,51 @@
   display: inline-flex;
 }
 
-/* 视图切换与动作按钮同排：留在 flex 文档流里，跟着整组一起居中（不再单独靠右挂） */
+/* 非宽屏布局：视图切换抽离文档流靠右挂：留在 flex 里会把操作组整体推偏。
+   右侧预留视图切换宽度，搜索 + 多选条在左侧剩余区域居中，避免 iPad mini 重叠。 */
 @media (min-width: 561px) {
+  .ssd-dp-toolbar.is-selecting {
+    padding-right: 90px;
+  }
+
   .ssd-dp-toolbar.is-selecting .ssd-dp-tools {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    flex: 0 0 auto;
+  }
+}
+
+/* 空间仍不够时只隐藏视图模式两个按钮，其余元素恢复整行居中 */
+@media (min-width: 561px) and (max-width: 640px) {
+  .ssd-dp-toolbar.is-selecting {
+    padding-right: 10px;
+  }
+
+  .ssd-dp-toolbar.is-selecting:not(.is-open) .ssd-dp-tools {
+    display: none;
+  }
+}
+
+/* 宽屏布局开启：视图切换与动作按钮同排，留在 flex 文档流里跟着整组一起居中 */
+@media (min-width: 561px) {
+  .ssd-dp-page.is-wide .ssd-dp-toolbar.is-selecting {
+    padding-right: 10px;
+  }
+
+  .ssd-dp-page.is-wide .ssd-dp-toolbar.is-selecting .ssd-dp-tools {
     position: static;
     flex: 0 0 auto;
     transform: none;
   }
 }
 
-/* 空间仍不够时只隐藏视图模式两个按钮，其余元素恢复整行居中 */
-@media (min-width: 561px) and (max-width: 640px) {
-  .ssd-dp-toolbar.is-selecting:not(.is-open) .ssd-dp-tools {
-    display: none;
-  }
+/* 多选态横向退让（JS syncSelectFit 判定）：先隐藏右侧视图切换，仍不够再整行换行 */
+.ssd-dp-toolbar.is-selecting.is-select-tight {
+  padding-right: 10px;
 }
 
-/* 多选态横向退让（JS syncSelectFit 判定）：先隐藏视图切换，仍不够再整行换行 */
 .ssd-dp-toolbar.is-selecting.is-select-tight:not(.is-open) .ssd-dp-tools {
   display: none;
 }
@@ -405,7 +433,11 @@
   gap: 6px;
 }
 
-/* 总览固定网格：没有视图切换，多选态也不保留空控件组 */
+/* 总览固定网格：没有视图切换，多选态也不保留右侧 90px 预留 / 空控件组 */
+.ssd-dp-toolbar.is-selecting.is-no-mode {
+  padding-right: 10px;
+}
+
 .ssd-dp-toolbar.is-selecting.is-no-mode .ssd-dp-tools {
   display: none;
 }

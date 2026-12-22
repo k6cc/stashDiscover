@@ -1191,7 +1191,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 加载态：`shared.ts` `loadingBox()` 默认文案由「正在取数…」统一改为「加载中…」（全仓已无「正在取数」）；`shell.css` `.ssd-dp-state` 恢复原版底框（flex 纵向居中、gap 0.7rem、圆角 12、`--ssd-bg2` 底、`--ssd-line2` 1px 边框、13px 字），热门演员榜 / 共演弹窗 `.ssd-dp-modal-scenes .ssd-dp-state` 补回原版 `padding: 18px 0`，加载三点脉冲动画现在带背景与边框。
 - 宽屏布局：`shell.css` `.ssd-dp-page.is-wide .ssd-dp-toolbar` 改为 `align-self: center; width: fit-content; max-width: 100%`，底框紧贴工具内容不再横向铺满；补 `.ssd-dp-searchwrap` 宽度（常态 280px / 多选态 240px）避免 `fit-content` 把搜索框按原生输入宽缩到 193px；保留 `border-bottom-color: transparent`。实测 1440 宽屏下工具栏宽约 741、内容居中 delta 0。
 - 多选工具栏：`toolbar.css` 取消 ≥561px 下 `.ssd-dp-tools` 绝对定位靠右与 `padding-right: 90px` 预留，视图切换「网格 / 列表」回到 flex 文档流紧跟动作按钮右侧，整组统一居中；`toolbar.ts` `syncSelectFit` 改为按内联 viewtoggle 宽度 + 左右 padding 计算，空间不足仍先 `.is-select-tight` 隐藏视图切换、再 `.is-select-wrap` 换行；总览 `.is-no-mode` 保持隐藏 tools。
-- 测试：`verify-backfill-ui.mjs` 更新 iPad mini 多选断言（viewtoggle 紧邻删除按钮右侧 gap 8、整组居中 delta 0、`position: static`、`padding-right: 10px`），680 隐藏视图切换与更窄换行断言保持 PASS，全量回归 PASS；无头 Chrome 实测宽屏工具栏底框 741px 与内容贴合居中、注入 `.ssd-dp-modal-scenes .ssd-dp-state.is-loading` 计算样式为背景 `rgb(40, 54, 64)`、1px 边框、flex 纵向、18px 0 内边距、三点 `ssd-dp-pulse`。
+- 测试：`verify-backfill-ui.mjs` 的 iPad mini 多选断言（viewtoggle 紧邻删除按钮右侧 gap 8、整组居中 delta 0、`position: static`、`padding-right: 10px`），680 隐藏视图切换与更窄换行断言保持 PASS，全量回归 PASS；无头 Chrome 实测宽屏工具栏底框 741px 与内容贴合居中、注入 `.ssd-dp-modal-scenes .ssd-dp-state.is-loading` 计算样式为背景 `rgb(40, 54, 64)`、1px 边框、flex 纵向、18px 0 内边距、三点 `ssd-dp-pulse`。
+
+### 第 119 轮补丁 22：多选工具栏按宽屏布局分流 + 移动端宽屏「更多」保持第一行（2026-12-22）
+
+- 多选布局分流：`toolbar.css` 恢复非宽屏多选原版右对齐（≥561px `padding-right: 90px`、`.ssd-dp-tools` 绝对定位 `right: 10px` 垂直居中），仅在 `.ssd-dp-page.is-wide` 且 ≥561px 覆盖为 inline 居中（`padding-right: 10px`、`position: static; transform: none`）；`toolbar.ts` `syncSelectFit` 按 `.ssd-dp-page.is-wide` 分流宽度公式（宽屏按内联视图宽度；非宽屏按原 80px 预留），退让仍为先隐藏视图切换、再换行。
+- 移动端宽屏修复：`shell.css` 宽屏搜索框固定宽度（常态 280 / 多选态 240）只作用于 ≥561px 且未 `.is-collapsed` 的工具栏；≤560 收起态不再锁宽，搜索 + 标签 +「更多」回到同一行，多选条仍独占第二行。
+- 测试：`verify-backfill-ui.mjs` iPad mini 断言分拆为非宽屏右对齐（`padRight 90px`、`toolsPos absolute`、视图切换右侧 inset 11、左侧居中 delta 0）与宽屏 inline 居中（gap 8、center delta 0、`padRight 10px`、`toolsPos static`）；新增 390 宽屏布局 collapsed 正常 / 多选态「更多」同第一行、多选条第二行断言，全量 PASS；无头 Chrome 实测 390 宽屏正常 `tbH 50`、多选 `tbH 92`，1440 非宽屏多选右对齐、宽屏多选居中与常态工具栏收紧均符合。
 
 ## 四、兼容性与数据迁移
 
