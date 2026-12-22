@@ -71,19 +71,31 @@
   display: block;
 }
 
-/* 关注演员的未读：卡片红框（box-shadow 不占布局，不会把网格挤歪） */
+/* 未读卡片：复刻原版 2.10.1 的两层画法（`--ssd-re` 对应原版 `--sx-re`）
+   · ::before 是铺在卡片背景之上、内容之下的粉色滤镜（z-index:-1）；
+   · ::after 是卡片内部 2px 描边（z-index:12 高于角标 9），不再用外扩 box-shadow。 */
 .ssd-scene-card.ssd-card-new {
-  border-radius: 6px;
-  box-shadow: 0 0 0 2px #e11d48;
+  position: relative;
+  isolation: isolate;
 }
 
-.ssd-scene-card.ssd-card-new:focus-visible {
-  box-shadow:
-    0 0 0 2px #e11d48,
-    0 0 0 4px var(--ssd-accent);
+.ssd-scene-card.ssd-card-new::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--ssd-re) 9%, transparent);
 }
 
-/* 列表模式：左侧红条 */
-.ssd-dp-row.is-unread {
-  box-shadow: inset 3px 0 0 #e11d48;
+.ssd-scene-card.ssd-card-new::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  border: 2px solid var(--ssd-re);
+  border-radius: inherit;
+  background: transparent;
 }

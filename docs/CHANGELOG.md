@@ -1219,6 +1219,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 128 轮：工作室列表与排序、原版未读样式、钻取页排序与未读（2026-12-22）
+
+- 工作室 tab：`studios.ts` 合并后按当前排序 `sortItems(merged, ctx.sort, unreadSortFor(ctx))`，`ctx.mode === "list"` 渲染 `sceneRows(..., { unread: true })`，网格渲染 `cardGrid(..., { unread: true })`；修复工作室 tab 点击列表模式无效、排序不生效。
+- 钻取页排序与未读：`shell.ts` 演员 / 工作室钻取过滤后按 `sortItems(..., { mode: "all", isUnread: item => !ctx.isReadScene(item) })` 排序再分页，网格与列表统一传 `{ unread: true }`；`sortable` 加入钻取态与 `performers`，新增 `sortUnreadAllowed()` / `effectiveSortFor()`（unread 不可用时回退），`openDrill` / `leaveDrill` 刷新工具栏；`toolbar.ts` 新增 `sortUnreadDisabled` 与 `syncUnreadOption()`，把 `option[value="unread"]` 置灰并写中英文提示，热门 / 发现演员保持下拉可用且历史 unread 自动回退；`toolbar.css` 补 `select option:disabled` 置灰。
+- 未读样式：`badge.css` 删除卡片根 `box-shadow` 外框与 `.ssd-dp-row.is-unread` 左侧红条，新增原版 `isolation: isolate` + `::before` 9% `--ssd-re` 背景（`z-index:-1`）+ `::after` 2px `--ssd-re` 内描边（`inset:0; z-index:12; pointer-events:none`）；`list.css` 未读 `td` 背景改为 14% `--ssd-re`，封面改 `outline: 2px solid var(--ssd-re); outline-offset:-2px`。
+- 验证：`verify-backfill-ui.mjs` 新增第 128 轮断言（卡片未读 `--ssd-re` 内框与 9% 滤镜、工作室列表模式与 14% 行背景 / 2px 封面描边、工作室列表与网格排序、工作室钻取初始 title 排序与 date-asc 变更后未读卡、演员钻取排序与默认未读、热门 / 发现演员 unread 选项禁用及提示、无运行时错误）；门禁与全量回归 PASS。未改版本号、未发版。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

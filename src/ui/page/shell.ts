@@ -54,6 +54,7 @@ import {
   normalizePerPage,
   normalizeSort,
   pageCount,
+  sortItems,
   type SortKey,
   type ViewMode,
 } from "../../domain/list";
@@ -254,6 +255,21 @@ function defaultSort(view: ViewId, persisted: SortKey): SortKey {
   if (view === "trending") return "hot";
   if (view === "studios") return "date-desc";
   return persisted;
+}
+
+/** 原版 unreadSortAvailable：热门 / 发现演员 tab 没有「未读场景」排序（钻取页有） */
+function sortUnreadAllowed(view: ViewId, drilling: boolean): boolean {
+  return (
+    drilling || view === "overview" || view === "latest" || view === "studios" || view === "follow"
+  );
+}
+
+/** 原版 effectiveSort：当前值不可用时回退（热门回 hot，其余回 date-desc） */
+function effectiveSortFor(view: ViewId, raw: SortKey, drilling: boolean): SortKey {
+  if (raw === "unread" && !sortUnreadAllowed(view, drilling)) {
+    return view === "trending" ? "hot" : "date-desc";
+  }
+  return raw;
 }
 
 type Drill =
@@ -617,6 +633,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       render();
     },
     onSort: (sort) => {
+      if (sort === "unread" && !sortUnreadAllowed(state.view, state.drill !== null)) return;
       state.sortByView[state.view] = sort;
       state.pageByView[state.view] = 1;
       if (
@@ -1831,7 +1848,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function viewContext(): ViewContext {
     const view = state.view;
-    const sort = state.sortByView[view] ?? defaultSort(view, prefs.sort);
+    const sort = effectiveSortFor(
+      view,
+      state.sortByView[view] ?? defaultSort(view, prefs.sort),
+      state.drill !== null,
+    );
     const ignoredKeys = exportIgnoreKeys();
     const today = todayIso();
     const followed = followedPerformerIds();
@@ -3681,9 +3702,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     });
 
     const sortable =
+      state.drill !== null ||
       state.view === "overview" ||
       state.view === "latest" ||
       state.view === "trending" ||
+      state.view === "performers" ||
       state.view === "studios";
     // 原版 TAG_VIEWS（`discover.js:3667`）：关注 / 最新 / 预告 / 热门 / 工作室 / 演员钻取 / 工作室钻取
     // 才挂「标签筛选」按钮；总览与设置页藏起来。规则还生效时不藏，否则找不到取消入口。
@@ -3699,7 +3722,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const bfFilters = isBf ? backfillToolbarFilters() : null;
     toolbar.update({
       search: isBf ? bfSearch : state.search,
-      sort: state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
+      sort: effectiveSortFor(
+        state.view,
+        state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort),
+        state.drill !== null,
+      ),
       perPage: state.perPage,
       mode: state.mode,
       csize: state.csize,
@@ -3719,6 +3746,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       lockMode: state.view === "overview",
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
+      sortUnreadDisabled:
+        state.drill === null && (state.view === "trending" || state.view === "performers"),
       bfIndexer: bfFilters?.indexer ?? "",
       bfResolution: bfFilters?.resolution ?? "",
       bfIndexerOptions: bfFilters?.indexers ?? [],
@@ -4456,7 +4485,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
 
     const ctx = viewContext();
-    const items = filterScenes(drill.items, ctx);
+    // 原版钻取页按当前排序对全量排（未传 unreadMode，未读场景 = 全部未读两档）
+    const items = sortItems(filterScenes(drill.items, ctx), ctx.sort, {
+      mode: "all",
+      isUnread: (item) => !ctx.isReadScene(item),
+    });
     const pages = pageCount(items.length, ctx.perPage);
     const page = clampPage(ctx.page, pages);
     const start = (page - 1) * ctx.perPage;
@@ -4474,8 +4507,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       pageItems.length === 0
         ? stateBox(tc("没有匹配的场景", "No matching scenes"))
         : ctx.mode === "list"
-          ? sceneRows(pageItems, ctx)
-          : cardGrid(pageItems, ctx),
+          ? sceneRows(pageItems, ctx, false, { unread: true })
+          : cardGrid(pageItems, ctx, { unread: true }),
     );
     if (pages > 1) {
       wrap.appendChild(
@@ -4539,7 +4572,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     wrap.appendChild(head);
 
     const ctx = viewContext();
-    const items = filterScenes(drill.items, ctx);
+    // 原版钻取页按当前排序对全量排（未传 unreadMode，未读场景 = 全部未读两档）
+    const items = sortItems(filterScenes(drill.items, ctx), ctx.sort, {
+      mode: "all",
+      isUnread: (item) => !ctx.isReadScene(item),
+    });
     const pages = pageCount(items.length, ctx.perPage);
     const page = clampPage(ctx.page, pages);
     const start = (page - 1) * ctx.perPage;
@@ -4565,8 +4602,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       pageItems.length === 0
         ? stateBox(tc("没有匹配的场景", "No matching scenes"))
         : ctx.mode === "list"
-          ? sceneRows(pageItems, ctx)
-          : cardGrid(pageItems, ctx),
+          ? sceneRows(pageItems, ctx, false, { unread: true })
+          : cardGrid(pageItems, ctx, { unread: true }),
     );
     if (pages > 1) {
       wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
@@ -5202,6 +5239,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     state.drill = drill;
     state.pageByView[state.view] = 1;
+    // 钻取页始终支持排序（含从关注/演员等页进入），工具栏随之重绘启用
+    renderHeaderAndToolbar();
     renderContent();
     scrollTop();
   }
@@ -5212,6 +5251,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.drill = null;
     if (back !== null && back.view === state.view) state.pageByView[state.view] = back.page;
     else state.pageByView[state.view] = 1;
+    renderHeaderAndToolbar();
     renderContent();
     if (back !== null && back.view === state.view && back.scrollY > 0) {
       const top = back.scrollY;

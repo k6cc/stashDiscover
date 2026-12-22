@@ -4012,6 +4012,253 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify({ mobileTrendRecent, mobileTrendPopular }),
   );
 
+  // ── 第 128 轮：未读样式 / 工作室列表与排序 / 钻取页排序与未读 / 排序未读选项禁用 ──
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await ev(
+    `(()=>{localStorage.setItem('SSD:dp:read.v1','{"marks":{}}');localStorage.setItem('SSD:dp:read.seeded.v1','1');})()`,
+  );
+  await send("Page.navigate", {
+    url: "http://localhost:9999/plugins/stashDiscover?view=studios&ssdUnread=1",
+  });
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelector('.ssd-dp-tab[data-view="studios"]')?.classList.contains('on') && document.querySelectorAll('.ssd-view-studios .ssd-scene-card.ssd-card-new').length > 0`,
+      ),
+    25000,
+  );
+  await sleep(300);
+  const unreadCardStyle = await ev(
+    `(()=>{const c=document.querySelector('.ssd-view-studios .ssd-scene-card.ssd-card-new');if(!c)return null;const a=getComputedStyle(c,'::after'),b=getComputedStyle(c,'::before');const p=document.createElement('span');p.style.color='var(--ssd-re)';document.body.appendChild(p);const re=getComputedStyle(p).color;p.remove();const pa=document.createElement('div');pa.style.background='color-mix(in srgb, var(--ssd-re) 9%, transparent)';document.body.appendChild(pa);const expectedBg=getComputedStyle(pa).backgroundColor;pa.remove();return {cardShadow:getComputedStyle(c).boxShadow,isolation:getComputedStyle(c).isolation,re,afterPos:a.position,afterTop:a.top,afterLeft:a.left,afterRight:a.right,afterBottom:a.bottom,afterZ:a.zIndex,afterPointer:a.pointerEvents,afterBorder:a.borderTopWidth+' '+a.borderTopStyle+' '+a.borderTopColor,beforePos:b.position,beforeZ:b.zIndex,beforePointer:b.pointerEvents,beforeBg:b.backgroundColor,expectedBg};})()`,
+  );
+  assert(
+    "unread card uses original pink --ssd-re inner 2px border (::after) and 9% background filter (::before), no outer shadow",
+    unreadCardStyle &&
+      unreadCardStyle.isolation === "isolate" &&
+      !unreadCardStyle.cardShadow.includes("225, 29, 72") &&
+      unreadCardStyle.afterPos === "absolute" &&
+      unreadCardStyle.afterTop === "0px" &&
+      unreadCardStyle.afterLeft === "0px" &&
+      unreadCardStyle.afterRight === "0px" &&
+      unreadCardStyle.afterBottom === "0px" &&
+      unreadCardStyle.afterZ === "12" &&
+      unreadCardStyle.afterPointer === "none" &&
+      unreadCardStyle.afterBorder === "2px solid " + unreadCardStyle.re &&
+      unreadCardStyle.beforePos === "absolute" &&
+      unreadCardStyle.beforeZ === "-1" &&
+      unreadCardStyle.beforePointer === "none" &&
+      unreadCardStyle.beforeBg === unreadCardStyle.expectedBg,
+    JSON.stringify(unreadCardStyle),
+  );
+
+  // 工作室 tab 列表模式：原来点击无效（renderStudiosView 忽略 mode）；现在应生成表格行
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-view-studios .ssd-dp-rows.is-list tr.ssd-dp-row').length > 0`,
+      ),
+    8000,
+  );
+  await sleep(220);
+  const studioList = await ev(
+    `(()=>{const rows=[...document.querySelectorAll('.ssd-view-studios .ssd-dp-rows.is-list tr.ssd-dp-row')];const tr=rows.find(r=>r.classList.contains('ssd-row-new'));const td=tr?.children[1];const cover=tr?.querySelector('td.cover_image-data');const p=document.createElement('span');p.style.color='var(--ssd-re)';document.body.appendChild(p);const re=getComputedStyle(p).color;p.remove();const pb=document.createElement('div');pb.style.background='color-mix(in srgb, var(--ssd-re) 14%, transparent)';document.body.appendChild(pb);const expectedBg=getComputedStyle(pb).backgroundColor;pb.remove();return {rows:rows.length,cards:document.querySelectorAll('.ssd-view-studios .ssd-scene-card').length,newRows:rows.filter(r=>r.classList.contains('ssd-row-new')).length,rowShadow:tr?getComputedStyle(tr).boxShadow:'',bg:td?getComputedStyle(td).backgroundColor:'',expectedBg,coverColor:cover?getComputedStyle(cover).outlineColor:'',coverWidth:cover?getComputedStyle(cover).outlineWidth:'',coverStyle:cover?getComputedStyle(cover).outlineStyle:'',coverOffset:cover?getComputedStyle(cover).outlineOffset:'',re};})()`,
+  );
+  assert(
+    "studios tab supports list mode; unread list row uses original 14% --ssd-re background and 2px inner cover outline without left bar",
+    studioList.rows > 0 &&
+      studioList.cards === 0 &&
+      studioList.newRows > 0 &&
+      studioList.rowShadow === "none" &&
+      studioList.bg === studioList.expectedBg &&
+      studioList.coverColor === studioList.re &&
+      studioList.coverWidth === "2px" &&
+      studioList.coverStyle === "solid" &&
+      studioList.coverOffset === "-2px",
+    JSON.stringify(studioList),
+  );
+
+  // 工作室 tab 排序（列表）：按标题升序后列表行顺序与 localeCompare 结果一致
+  await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));if(!s)return false;s.value='title';s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `[...document.querySelectorAll('.ssd-dp-toolbar select')].some(s=>[...s.options].some(o=>o.value==='title') && s.value==='title')`,
+      ),
+    6000,
+  );
+  await sleep(260);
+  const studioSortList = await ev(
+    `(()=>{const rows=[...document.querySelectorAll('.ssd-view-studios .ssd-dp-rows.is-list tr.ssd-dp-row')];const titles=rows.map(r=>(r.__ssdItem?.title||r.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {count:titles.length,ordered:titles.every((t,i)=>t===expected[i]),first:titles[0]||'',last:titles[titles.length-1]||''};})()`,
+  );
+  assert(
+    "studios tab toolbar sort works in list mode (title ascending matches localeCompare)",
+    studioSortList.count > 0 && studioSortList.ordered,
+    JSON.stringify(studioSortList),
+  );
+
+  // 切回网格；工作室 tab 排序同样作用于网格
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-studios .ssd-scene-card').length > 0`),
+    8000,
+  );
+  await sleep(220);
+  const studioSortGrid = await ev(
+    `(()=>{const cards=[...document.querySelectorAll('.ssd-view-studios .ssd-scene-card')];const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {count:titles.length,ordered:titles.every((t,i)=>t===expected[i])};})()`,
+  );
+  assert(
+    "studios tab toolbar sort also reorders the grid",
+    studioSortGrid.count > 0 && studioSortGrid.ordered,
+    JSON.stringify(studioSortGrid),
+  );
+
+  // 工作室钻取页：工具栏排序可用；日期升序可翻出已发布未读卡，未读框默认显示
+  await ev(`document.querySelector('.ssd-view-studios .ssd-dp-grpchip')?.click()`);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-studio-drill')`), 8000);
+  await sleep(300);
+  const studioDrillInit = await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const titles=cards.map(c=>(c.__ssdItem?.title||c.__ssdItem?.code||''));const expected=[...titles].sort((a,b)=>a.localeCompare(b));return {select:!!s,sortDisabled:s?.disabled===true,unreadDisabled:s?.querySelector('option[value=unread]')?.disabled===true,cards:cards.length,titleOrdered:titles.every((d,i)=>d===expected[i])};})()`,
+  );
+  await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));if(!s)return false;s.value='date-asc';s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card.ssd-card-new').length > 0 && [...document.querySelectorAll('.ssd-dp-toolbar select')].some(s=>[...s.options].some(o=>o.value==='title') && s.value==='date-asc')`,
+      ),
+    8000,
+  );
+  await sleep(240);
+  const studioDrill = await ev(
+    `(()=>{const cards=[...document.querySelectorAll('.ssd-dp-studio-drill .ssd-scene-card')];const dates=cards.map(c=>c.__ssdItem?.releaseDate||'');const expected=[...dates].sort((a,b)=>a.localeCompare(b));return {cards:cards.length,newCards:cards.filter(c=>c.classList.contains('ssd-card-new')).length,ordered:dates.every((d,i)=>d===expected[i])};})()`,
+  );
+  assert(
+    "studio drill toolbar sort is enabled and reorders scenes; unread cards are marked even without unread sort (after date-asc shows published unread)",
+    studioDrillInit.select &&
+      !studioDrillInit.sortDisabled &&
+      !studioDrillInit.unreadDisabled &&
+      studioDrillInit.cards > 0 &&
+      studioDrillInit.titleOrdered &&
+      studioDrill.cards > 0 &&
+      studioDrill.newCards > 0 &&
+      studioDrill.ordered,
+    JSON.stringify({ studioDrillInit, studioDrill }),
+  );
+  await ev(`document.querySelector('.ssd-dp-studio-drill .ssd-dp-extbtn')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-studios .ssd-scene-card').length > 0`),
+    8000,
+  );
+  await sleep(220);
+
+  // 演员钻取页：从最新网格卡的本地演员头像进入；排序可用、未读默认标出
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelector('.ssd-dp-tab[data-view="latest"]')?.classList.contains('on') && document.querySelectorAll('.ssd-scene-card').length > 0`,
+      ),
+    15000,
+  );
+  await sleep(320);
+  await hoverCardBadge("performer");
+  await ev(
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');const img=p?.querySelector('.performer-tag-container img');img?.click();})()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-performer-drill')`), 12000);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-dp-performer-drill .ssd-scene-card').length > 0 || !!document.querySelector('.ssd-dp-performer-drill .ssd-dp-statebox')`,
+      ),
+    15000,
+  );
+  await sleep(300);
+  const perfDrillSelect = await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));return s?{exists:true,disabled:s.disabled,unreadDisabled:s.querySelector('option[value=unread]')?.disabled===true}:{exists:false};})()`,
+  );
+  await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));if(!s)return false;s.value='date-asc';s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-dp-performer-drill .ssd-scene-card').length > 0 && [...document.querySelectorAll('.ssd-dp-toolbar select')].some(s=>[...s.options].some(o=>o.value==='title') && s.value==='date-asc')`,
+      ),
+    10000,
+  );
+  await sleep(260);
+  const perfDrill = await ev(
+    `(()=>{const cards=[...document.querySelectorAll('.ssd-dp-performer-drill .ssd-scene-card')];const dates=cards.map(c=>c.__ssdItem?.releaseDate||'');const expected=[...dates].sort((a,b)=>a.localeCompare(b));return {cards:cards.length,newCards:cards.filter(c=>c.classList.contains('ssd-card-new')).length,ordered:dates.every((d,i)=>d===expected[i]),firstDate:dates[0]||''};})()`,
+  );
+  assert(
+    "performer drill toolbar sort is enabled, sorts scenes, and marks unread cards by default",
+    perfDrillSelect.exists &&
+      !perfDrillSelect.disabled &&
+      !perfDrillSelect.unreadDisabled &&
+      perfDrill.cards > 0 &&
+      perfDrill.ordered &&
+      perfDrill.newCards > 0,
+    JSON.stringify({ perfDrillSelect, perfDrill }),
+  );
+  await ev(`document.querySelector('.ssd-dp-performer-drill .ssd-dp-extbtn')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 10000);
+  await sleep(280);
+
+  // 热门 / 发现演员：排序下拉可用，但「未读场景」选项置灰不可点（原版 unreadSortAvailable）
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="trending"]')?.click()`);
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-trending .ssd-scene-card').length > 0`),
+    15000,
+  );
+  await sleep(260);
+  const trendingSort = await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const u=s?.querySelector('option[value=unread]');return s?{exists:true,value:s.value,disabled:s.disabled,unreadDisabled:u?.disabled===true,unreadTitle:u?.title||''}:{exists:false};})()`,
+  );
+  assert(
+    "trending sort select stays usable while unread option is disabled/grayed with tooltip (original)",
+    trendingSort.exists &&
+      !trendingSort.disabled &&
+      trendingSort.unreadDisabled &&
+      trendingSort.unreadTitle !== "" &&
+      trendingSort.value !== "unread",
+    JSON.stringify(trendingSort),
+  );
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="performers"]')?.click()`);
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini').length > 0`,
+      ),
+    12000,
+  );
+  await sleep(260);
+  const perfSort = await ev(
+    `(()=>{const s=[...document.querySelectorAll('.ssd-dp-toolbar select')].find(s=>[...s.options].some(o=>o.value==='title'));const u=s?.querySelector('option[value=unread]');return s?{exists:true,value:s.value,disabled:s.disabled,unreadDisabled:u?.disabled===true,unreadTitle:u?.title||''}:{exists:false};})()`,
+  );
+  assert(
+    "performers tab sort select stays usable while unread option is disabled/grayed with tooltip (original)",
+    perfSort.exists &&
+      !perfSort.disabled &&
+      perfSort.unreadDisabled &&
+      perfSort.unreadTitle !== "" &&
+      perfSort.value !== "unread",
+    JSON.stringify(perfSort),
+  );
+
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));
   console.log(results.map(([n, , e]) => `PASS ${n}${e ? " :: " + e : ""}`).join("\n"));
 } catch (e) {

@@ -46,6 +46,8 @@ export interface ToolbarState {
   selecting: boolean;
   /** 当前视图没有「排序」这个概念（总览 / 演员榜）时禁用下拉 */
   sortDisabled?: boolean;
+  /** 当前视图不支持「未读场景」排序：保持下拉可用，只置灰该选项（原版 trending / performers） */
+  sortUnreadDisabled?: boolean;
   /** 能力开关：补档页只留搜索 / 视图切换 / 卡片大小，其余控件隐藏 */
   showSort?: boolean;
   showPerPage?: boolean;
@@ -449,6 +451,16 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     if (current && sourceSelect.value !== current.endpoint) sourceSelect.value = current.endpoint;
   }
 
+  function syncUnreadOption(): void {
+    const unreadOption = sort.querySelector<HTMLOptionElement>('option[value="unread"]');
+    if (unreadOption === null) return;
+    const disabled = state?.sortUnreadDisabled === true;
+    unreadOption.disabled = disabled;
+    unreadOption.title = disabled
+      ? tc("当前视图没有未读场景可排序", "Unread scenes are not available in this view")
+      : "";
+  }
+
   function syncModeTips(): void {
     gridButton.title = tc("网格", "Grid");
     gridButton.setAttribute("aria-label", tc("网格", "Grid"));
@@ -471,6 +483,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       const option = sort.options[index];
       if (option) option.textContent = sortLabel(key);
     });
+    syncUnreadOption();
     perPage.title = tc("每页数量", "Per page");
     perPage.setAttribute("aria-label", tc("每页数量", "Per page"));
     PER_PAGE_OPTIONS.forEach((value, index) => {
@@ -571,6 +584,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       // 搜索 / 标签 / 「更多」多选态照常可用（搜索是找不在当前页条目的唯一入口）；
       // 排序 / 每页 / 卡片大小 / 数据源会换掉这一屏装的是哪些片，一律禁用。
       sort.disabled = next.selecting || next.sortDisabled === true;
+      syncUnreadOption();
       perPage.disabled = next.selecting;
       csize.disabled = next.selecting;
       tagFilter.el.hidden = !next.showTags;

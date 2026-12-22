@@ -121,6 +121,12 @@
   border-color: var(--ssd-acc);
 }
 
+/* 原版：热门 / 发现演员 tab 的「未读场景」选项置灰不可选 */
+.ssd-dp-toolbar select option:disabled {
+  color: var(--ssd-muted);
+  opacity: 0.55;
+}
+
 .ssd-dp-toolbar .ssd-dp-bffilter {
   max-width: 132px;
 }
