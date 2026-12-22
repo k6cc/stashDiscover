@@ -74,12 +74,20 @@ export function genderIcon(gender: string): HTMLElement | null {
   const wrap = el("span", "ssd-dp-gm " + hue);
   wrap.title = upper;
   wrap.innerHTML =
-    '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
+    '<svg class="gender-icon" data-gender="' +
+    upper +
+    '" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
     'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     body +
     "</svg>";
   return wrap;
 }
+
+/** 共同出演封面徽章图案：两个圆横向摆放相交 */
+const CO_BADGE_ICON =
+  '<svg class="ssd-dp-mini-badge-svg" viewBox="0 0 24 14" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="7" r="4.2"/>' +
+  '<circle cx="15" cy="7" r="4.2"/></svg>';
 
 export interface PerformerCardOptions {
   /** 总览模块里的卡（is-module 更窄） */
@@ -88,6 +96,8 @@ export interface PerformerCardOptions {
   selectable?: boolean;
   sub?: string | Node;
   badge?: string;
+  /** 徽章内前置图案（如共同出演的两圆相交） */
+  badgeIcon?: string;
   badgeTitle?: string;
   badgeKind?: "co" | "hot";
   /** 新作全都读过：角标转中性色 */
@@ -134,23 +144,17 @@ function posterMeta(performer: PerformerItem): HTMLElement | null {
   if (age === null && iso === "") return null;
   const meta = el("div", "ssd-mini-meta");
   if (age !== null) {
-    const ageEl = el("span", "ssd-mini-meta-age", String(age));
-    ageEl.title = tc(age + " 岁", "Age " + age);
+    const ageEl = el("span", "ssd-mini-meta-age performer-card__age", tc(age + " 岁", age + " yo"));
+    ageEl.title = tc("年龄 " + age + " 岁", "Age " + age);
     meta.appendChild(ageEl);
   }
   if (iso !== "") {
     const flag = el("span", "ssd-mini-meta-flag");
     flag.title = performer.country ?? iso;
-    const img = document.createElement("img");
-    img.alt = iso;
-    img.loading = "lazy";
-    img.decoding = "async";
-    img.src = "https://flagcdn.com/w40/" + iso.toLowerCase() + ".png";
-    img.addEventListener("error", () => {
-      img.remove();
-      flag.textContent = iso;
-    });
-    flag.appendChild(img);
+    // 复用 Stash 原生国旗类名（fi + fi-<iso>），方便主题统一覆盖
+    const fi = el("span", "performer-card__country-flag fi fi-" + iso.toLowerCase());
+    fi.setAttribute("aria-label", iso);
+    flag.appendChild(fi);
     meta.appendChild(flag);
   }
   return meta;
@@ -173,6 +177,10 @@ export function performerCard(
   const selected = selectable && ctx.isSelectedPerformer(performer);
   if (selectable && ctx.selecting) classes.push("is-selecting");
   if (selected) classes.push("is-selected");
+  if (poster) {
+    // 同步复用 Stash 原生演员卡类名，方便第三方主题按原生选择器适配
+    classes.push("performer-card", "grid-card", "card");
+  }
   const card = el("div", classes.join(" "));
   card.tabIndex = 0;
   card.setAttribute("role", "button");
@@ -188,8 +196,9 @@ export function performerCard(
   const source = options.image ?? performer.image;
   if (poster) {
     // 中档 / 大档：原生 Stash 演员卡（2:3 封面 + 底部信息区）
-    const pic = el("div", "ssd-dp-mini-pic");
+    const pic = el("div", "ssd-dp-mini-pic thumbnail-section");
     paintImageHost(pic, performer.name, source);
+    pic.querySelector<HTMLImageElement>(":scope > img")?.classList.add("performer-card-image");
     const meta = posterMeta(performer);
     if (meta !== null) pic.appendChild(meta);
     card.appendChild(pic);
@@ -214,10 +223,16 @@ export function performerCard(
   if (poster && isLocalPerformer && ctx.onToggleFollowPerformer !== undefined) {
     // 桌面端悬停中/大卡头像时，在已关注爱心同一位置显示中性色快捷关注按钮；
     // 仅在支持悬停的精确指针设备上由 CSS 显示（移动端无悬停逻辑，不显示）。
-    const quick = el("button", "ssd-mini-qfollow" + (options.followed === true ? " is-on" : ""));
+    const quick = el(
+      "button",
+      "ssd-mini-qfollow favorite-button" +
+        (options.followed === true ? " is-on favorite" : " not-favorite"),
+    );
     quick.type = "button";
     const paintQuick = (on: boolean): void => {
       quick.classList.toggle("is-on", on);
+      quick.classList.toggle("favorite", on);
+      quick.classList.toggle("not-favorite", !on);
       quick.innerHTML = on ? ICONS.heartFill : ICONS.follow;
       const label = on
         ? tc("取消关注这位演员", "Unfollow this performer")
@@ -245,12 +260,12 @@ export function performerCard(
     card.appendChild(quick);
   }
 
-  const body = el("div", "ssd-dp-mini-body");
-  const name = el("div", "ssd-dp-mini-name");
+  const body = el("div", "ssd-dp-mini-body" + (poster ? " card-section" : ""));
+  const name = el("div", "ssd-dp-mini-name" + (poster ? " card-section-title flex-aligned" : ""));
   if (poster) {
     const icon = genderIcon(performer.gender);
     if (icon !== null) name.appendChild(icon);
-    const text = el("span", "ssd-dp-mini-name-text");
+    const text = el("span", "ssd-dp-mini-name-text performer-name");
     text.textContent = performer.name || "—";
     name.appendChild(text);
   } else {
@@ -285,7 +300,13 @@ export function performerCard(
       "ssd-dp-mini-badge" + (options.badgeKind ? " " + options.badgeKind : ""),
     );
     if (options.badgeRead === true) badge.classList.add("is-read");
-    badge.textContent = options.badge;
+    if (options.badgeIcon !== undefined) {
+      badge.classList.add("has-ico");
+      const ico = el("span", "ssd-dp-mini-badge-ico");
+      ico.innerHTML = options.badgeIcon;
+      badge.appendChild(ico);
+    }
+    badge.appendChild(document.createTextNode(options.badge ?? ""));
     if (options.badgeTitle !== undefined) badge.title = options.badgeTitle;
     card.appendChild(badge);
   }
@@ -343,6 +364,9 @@ export function applyCardImage(card: HTMLElement | undefined, name: string, url:
       if (node.nodeType === Node.TEXT_NODE) node.remove();
     }
     host.prepend(img);
+  }
+  if (host.classList.contains("ssd-dp-mini-pic")) {
+    img.classList.add("performer-card-image");
   }
   img.alt = name;
   img.onerror = () => {
@@ -422,6 +446,7 @@ interface PerformerRowEntry {
 const PERF_LIST_COLUMNS_KEY = "ssd3:perfListColumns";
 const PERF_COL_IMAGE: ListColumnDef = { name: "image", zh: "图片", en: "Image" };
 const PERF_COL_NAME: ListColumnDef = { name: "name", zh: "名称", en: "Name", locked: true };
+const PERF_COL_FOLLOW: ListColumnDef = { name: "follow", zh: "关注", en: "Following" };
 const PERF_COL_ALIASES: ListColumnDef = { name: "aliases", zh: "别名", en: "Aliases" };
 const PERF_COL_GENDER: ListColumnDef = { name: "gender", zh: "性别", en: "Gender" };
 const PERF_COL_BIRTH: ListColumnDef = { name: "birth", zh: "出生", en: "Birth" };
@@ -544,7 +569,9 @@ function perfListColumns(tab: PerformerTab): ListColumnDef[] {
       : tab === "co"
         ? { name: "count", zh: "同场", en: "Together" }
         : { name: "count", zh: "作品", en: "Scenes" };
-  const cols = [PERF_COL_IMAGE, PERF_COL_NAME, PERF_COL_ALIASES, PERF_COL_GENDER];
+  const cols = [PERF_COL_IMAGE, PERF_COL_NAME];
+  if (tab === "local") cols.push(PERF_COL_FOLLOW);
+  cols.push(PERF_COL_ALIASES, PERF_COL_GENDER);
   if (tab === "local") {
     cols.push(
       PERF_COL_BIRTH,
@@ -577,6 +604,21 @@ export function performerTable(
   rows.dataset.csize = String(ctx.csize);
   const wrap = el("div", "table-list performer-table ssd-perf-table");
   const cols = perfListColumns(tab);
+  // 新字段「关注」上线：老用户已有列偏好未包含它时补一次，之后尊重用户手动隐藏
+  try {
+    const marker = "ssd3:perfListFollowAdopted";
+    const raw = localStorage.getItem(PERF_LIST_COLUMNS_KEY);
+    if (tab === "local" && raw !== null && localStorage.getItem(marker) === null) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed) && !parsed.includes("follow")) {
+        parsed.push("follow");
+        localStorage.setItem(PERF_LIST_COLUMNS_KEY, JSON.stringify(parsed));
+      }
+      localStorage.setItem(marker, "1");
+    }
+  } catch {
+    // 忽略损坏/不可用的存储
+  }
   const colHandle = createListColumnsMenu({
     storageKey: PERF_LIST_COLUMNS_KEY,
     columns: cols,
@@ -652,13 +694,19 @@ export function performerTable(
     nameText.textContent = performer.name || "—";
     nameText.title = performer.name;
     nameLink.appendChild(nameText);
-    if (entry.followed === true) {
-      const heart = el("span", "ssd-perf-row-heart", ICONS.heartFill);
-      heart.setAttribute("aria-hidden", "true");
-      nameLink.appendChild(heart);
-    }
     nameLink.addEventListener("click", activate);
     nameCell.appendChild(nameLink);
+
+    const followed = entry.followed === true;
+    const followCell = el("td", "follow-data");
+    const followHeart = el(
+      "span",
+      "ssd-perf-row-follow " + (followed ? "is-on favorite" : "is-off not-favorite"),
+      ICONS.heartFill,
+    );
+    followHeart.setAttribute("aria-hidden", "true");
+    followHeart.title = followed ? tc("已关注", "Following") : tc("未关注", "Not following");
+    followCell.appendChild(followHeart);
 
     const aliasesCell = el("td", "aliases-data");
     const aliasesJoined = aliasText(performer.aliases);
@@ -706,6 +754,7 @@ export function performerTable(
 
     const countCell = el("td", "count-data");
     countCell.textContent = String(entry.count);
+    if (tab === "local" || tab === "co") countCell.classList.add("ssd-perf-strong");
 
     const latestCell = el("td", "latest-data");
     const latestText = el("span", "ellips-data");
@@ -721,10 +770,12 @@ export function performerTable(
     const rankCell = el("td", "rank-data");
     const rankValue = entry.rank ?? performer.rank;
     rankCell.textContent = rankValue !== undefined ? "#" + rankValue : "—";
+    if (tab === "hot") rankCell.classList.add("ssd-perf-strong");
 
     const cells: Record<string, HTMLElement> = {
       image: imageCell,
       name: nameCell,
+      follow: followCell,
       aliases: aliasesCell,
       gender: genderCell,
       birth: birthCell,
@@ -923,9 +974,17 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
             }
           : {
               sub: coSub(group as CoStarGroup),
-              badge: (group as CoStarGroup).fallback
-                ? tc("补充共演", "Co-star+")
-                : tc("共同出演", "Co-star"),
+              badge: String(group.count),
+              badgeIcon: CO_BADGE_ICON,
+              badgeTitle: (group as CoStarGroup).fallback
+                ? tc(
+                    "补充共演 · 同场 " + group.count + " 部",
+                    "Co-star+ · " + group.count + " scenes",
+                  )
+                : tc(
+                    "共同出演 · 同场 " + group.count + " 部",
+                    "Co-starred · " + group.count + " scenes",
+                  ),
               badgeKind: "co" as const,
             }),
         followed,

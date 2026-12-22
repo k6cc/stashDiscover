@@ -21,6 +21,7 @@
 - 无头 profile 建在系统 temp 目录并在 `finally` 清理；截图默认写系统 temp，不落在仓库或 `E:/Temp` 根目录。
 - 关注轮询 / 共享角标：后端单测 `python -m unittest tests/python/test_follow_badge.py` 与镜像同步 `tests/python/test_mirror.py`（覆盖轻量关注查询、knownSet 早停、7 天全窗口对账、partial 回填）；真实链路可调 `runPluginOperation(plugin_id:"stashDiscover", args:{mode:"follow_badge_get"})` 并核对 `plugin-data/stashDiscover/follow-badge.json`、`follow-poll.json`、`follow-owned.json`、`follow-worker.log`，再开两个浏览器 profile 比较导航角标是否同值。
 - 第 135 轮细修：补档胶囊蓝点（待关联）与红→黄→蓝单点优先级、演员中/大卡封面年龄/国旗与桌面悬停快捷关注、共同出演徽章对比度、关注页取消关注斜杠 + tab 粉红点、标签筛选弹窗分割线/灰提示/清除禁用/当前 tab 计数。
+- 第 136 轮细修：演员中/大卡年龄「岁」、原生国旗 `fi fi-*` 与 `performer-card` / `thumbnail-section` / `performer-card-image` / `card-section-title` / `performer-name` / `gender-icon` / `performer-card__age` 类名复用（并核验网格宽度未被原生 280 宽/外边距破坏）；共同出演封面双圆相交 SVG + 同场数字；演员列表本地「关注」列红心/白心与老列偏好迁移，本地新作 / 共演同场 / 热门榜列值加粗；标签清除禁用默认指针、切总览/发现演员保留已选标签且仅显示已选、计数 0、切回恢复；演员钻取二次打开命中缓存立即带出本地详情。
 - 镜像新鲜期：`perf` / `studios` 统一 12 小时（`MIRROR_FRESH_MS`，`tests/unit/store/mirror.test.mjs` 断言）；无单独的 6 小时工作室阈值。
 
 ## 新增验证脚本时

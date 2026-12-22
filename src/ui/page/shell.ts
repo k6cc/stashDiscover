@@ -1127,7 +1127,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       case "studios":
         return (state.studios?.groups ?? []).flatMap((group) => group.items);
       default:
-        return state.latest?.items ?? [];
+        // 总览 / 发现演员等不承载场景数据集的视图：标签筛选只保留已选标签且计数为 0
+        return [];
     }
   }
 
@@ -4437,6 +4438,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   /** 演员钻取：pfhead（头像 108×162 / 国旗 / 名称 / 别名 / 性别·年龄·生日 / 统计）
    *  + 动作行（关注 / 发现 Tab / 源站 / 忽略 + 顶部分页）+ 网格 */
   function renderPerformerDrill(drill: Extract<Drill, { kind: "performer" }>): HTMLElement {
+    // 缓存命中时必须在构建头部前回填本地档案，否则二次打开会丢失别名/国旗/性别生日等详情
+    ensureDrillLocal(drill);
     const wrap = el("div", "ssd-drill ssd-dp-performer-drill");
     const head = el("div", "ssd-dp-pfhead has-back");
 
@@ -4483,7 +4486,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     head.append(fav, info, drillBackButton());
     wrap.appendChild(head);
-    ensureDrillLocal(drill);
 
     // 动作行：关注 / 发现 Tab（库内已关联才给）/ 源站 / 忽略
     const acts = el("div", "ssd-dp-pfactions");

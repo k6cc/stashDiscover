@@ -3016,6 +3016,25 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify({ drillState, beforeDrillScroll, afterDrillScroll, afterDrillView }),
   );
 
+  // 再次打开同一本地演员钻取页：命中本地缓存时必须立刻带出别名/国旗等本地详情（不能第二次丢失）
+  await hoverCardBadge("performer");
+  await ev(
+    `(()=>{const p=document.querySelector('.popover.hover-popover-content');const img=p?.querySelector('.performer-tag-container img');img?.click();})()`,
+  );
+  await waitFor(() => ev(`!!document.querySelector('.ssd-dp-performer-drill')`), 8000);
+  await sleep(260);
+  const drillSecond = await ev(
+    `(()=>{const d=document.querySelector('.ssd-dp-performer-drill');if(!d)return null;const alias=d.querySelector('.ssd-dp-pfalias');const flag=d.querySelector('.ssd-dp-pfflag');return {drill:!!d,alias:alias?.textContent.trim()||'',flagShown:flag?getComputedStyle(flag).display!=='none'&&flag.style.display!=='none':false};})()`,
+  );
+  assert(
+    "reopening performer drill hydrates cached local details immediately",
+    drillSecond && drillSecond.drill && drillSecond.alias !== "" && drillSecond.flagShown,
+    JSON.stringify(drillSecond),
+  );
+  await ev(`document.querySelector('.ssd-dp-pfhead .ssd-dp-extbtn')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 8000);
+  await sleep(280);
+
   await ev(
     `(()=>{const c=[...document.querySelectorAll('.ssd-scene-card')].find(c=>c.querySelector('.performer-count button'));c?.querySelector('.card-section-title')?.click();})()`,
   );
@@ -3511,7 +3530,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
 
   // 演员卡三档：2 大档（原生最小档 225，桌面临界 225）/ 1 中档（大档再缩小一档，桌面 180、窄屏两列）/ 0 小档（现有小卡）
-  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:card.querySelector('.ssd-dp-mini-name')?getComputedStyle(card.querySelector('.ssd-dp-mini-name')).fontSize:'',metaAge:card.querySelector('.ssd-mini-meta-age')?.textContent||'',metaFlag:card.querySelector('.ssd-mini-meta-flag img')?.getAttribute('src')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
+  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
   const setPerfCsize = async (size) => {
     await ev(
       `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='${size}';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
@@ -3566,8 +3585,18 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMedium.check === "22px" &&
       isLocalImg(perfMedium) &&
       perfMedium.badge !== "" &&
-      perfMedium.metaAge !== "" &&
-      /flagcdn\.com\/w40\/[a-z]{2}\.png/.test(perfMedium.metaFlag) &&
+      perfMedium.cls.includes("performer-card") &&
+      perfMedium.picCls.includes("thumbnail-section") &&
+      perfMedium.imgCls.includes("performer-card-image") &&
+      perfMedium.nameCls.includes("card-section-title") &&
+      perfMedium.nameTextCls.includes("performer-name") &&
+      perfMedium.genderCls.includes("gender-icon") &&
+      perfMedium.genderAttr !== "" &&
+      perfMedium.metaAge.includes("岁") &&
+      perfMedium.metaAgeCls.includes("performer-card__age") &&
+      perfMedium.metaFlagCls.includes("performer-card__country-flag") &&
+      perfMedium.metaFlagCls.includes("fi-") &&
+      !perfMedium.metaFlagImg &&
       perfMedium.qfollow &&
       perfMedium.qfollowDisp === "none" &&
       perfMedium.name !== "" &&
@@ -3584,8 +3613,18 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.check === "22px" &&
       isLocalImg(perfLarge) &&
       perfLarge.badge !== "" &&
-      perfLarge.metaAge !== "" &&
-      /flagcdn\.com\/w40\/[a-z]{2}\.png/.test(perfLarge.metaFlag) &&
+      perfLarge.cls.includes("performer-card") &&
+      perfLarge.picCls.includes("thumbnail-section") &&
+      perfLarge.imgCls.includes("performer-card-image") &&
+      perfLarge.nameCls.includes("card-section-title") &&
+      perfLarge.nameTextCls.includes("performer-name") &&
+      perfLarge.genderCls.includes("gender-icon") &&
+      perfLarge.genderAttr !== "" &&
+      perfLarge.metaAge.includes("岁") &&
+      perfLarge.metaAgeCls.includes("performer-card__age") &&
+      perfLarge.metaFlagCls.includes("performer-card__country-flag") &&
+      perfLarge.metaFlagCls.includes("fi-") &&
+      !perfLarge.metaFlagImg &&
       perfHover &&
       perfHover.badgeVis === "hidden" &&
       perfHover.metaVis === "hidden" &&
@@ -3615,7 +3654,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(240);
   const perfList = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const rows=[...document.querySelectorAll('.ssd-view-performers .ssd-perf-row')];const first=rows[0];const det=wrap?.querySelector('.ssd-list-cols');const ths=[...(wrap?.querySelectorAll('thead th')||[])].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim());const inputs=[...(det?.querySelectorAll('input[data-column]')||[])];const nameInput=det?.querySelector('input[data-column="name"]');const nameRow=nameInput?.closest('.ssd-list-cols-item');const img=first?.querySelector('.ssd-perf-row-pic img');const pic=first?.querySelector('.ssd-perf-row-pic');const chk=first?.querySelector('.ssd-scene-card-check');const aliasEl=first?.querySelector('.aliases-data .ellips-data');if(!wrap||!first||!det)return {wrap:!!wrap,first:!!first,det:!!det};return {rows:rows.length,ths,fieldCols:inputs.map(i=>i.dataset.column),nameDisabled:!!nameInput?.disabled,nameChecked:!!nameInput?.checked,nameOpacity:Number(getComputedStyle(nameRow).opacity||1),aliasText:aliasEl?.textContent.trim()??'',aliasTitle:aliasEl?.title??'',aliasW:first.querySelector('.aliases-data')?.getBoundingClientRect().width||0,birth:first.querySelector('.birth-data .ellips-data')?.textContent.trim()??'',age:first.querySelector('.age-data')?.textContent.trim()??'',country:first.querySelector('.country-data .ellips-data')?.textContent.trim()??'',height:first.querySelector('.height-data')?.textContent.trim()??'',works:first.querySelector('.works-data')?.textContent.trim()??'',img:img?.getAttribute('src')||'',imgFit:img?getComputedStyle(img).objectFit:'',imgPos:img?getComputedStyle(img).objectPosition:'',imgBox:img&&pic?{w:Math.round(img.getBoundingClientRect().width),h:Math.round(img.getBoundingClientRect().height),pw:Math.round(pic.getBoundingClientRect().width),ph:Math.round(pic.getBoundingClientRect().height)}:null,picBg:pic?getComputedStyle(pic).backgroundColor:'',countryAlign:first.querySelector('.country-data')?getComputedStyle(first.querySelector('.country-data')).textAlign:'',checkW:chk?getComputedStyle(chk).width:'',perfId:first.dataset.perfId||'',name:first.querySelector('.ssd-perf-row-namelink')?.textContent.trim()||'',count:first.querySelector('.count-data')?.textContent.trim()||'',cls:document.querySelector('.ssd-view-performers .ssd-dp-rows')?.className||''};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const rows=[...document.querySelectorAll('.ssd-view-performers .ssd-perf-row')];const first=rows[0];const det=wrap?.querySelector('.ssd-list-cols');const ths=[...(wrap?.querySelectorAll('thead th')||[])].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim());const inputs=[...(det?.querySelectorAll('input[data-column]')||[])];const nameInput=det?.querySelector('input[data-column="name"]');const nameRow=nameInput?.closest('.ssd-list-cols-item');const img=first?.querySelector('.ssd-perf-row-pic img');const pic=first?.querySelector('.ssd-perf-row-pic');const chk=first?.querySelector('.ssd-scene-card-check');const aliasEl=first?.querySelector('.aliases-data .ellips-data');if(!wrap||!first||!det)return {wrap:!!wrap,first:!!first,det:!!det};const follows=rows.map(r=>{const f=r.querySelector('.follow-data .ssd-perf-row-follow');return {cls:f?.className||'',color:f?getComputedStyle(f).color:'',svg:!!f?.querySelector('svg')};});return {rows:rows.length,ths,fieldCols:inputs.map(i=>i.dataset.column),follows,nameHeart:!!first.querySelector('.ssd-perf-row-namelink .ssd-perf-row-heart'),nameDisabled:!!nameInput?.disabled,nameChecked:!!nameInput?.checked,nameOpacity:Number(getComputedStyle(nameRow).opacity||1),aliasText:aliasEl?.textContent.trim()??'',aliasTitle:aliasEl?.title??'',aliasW:first.querySelector('.aliases-data')?.getBoundingClientRect().width||0,birth:first.querySelector('.birth-data .ellips-data')?.textContent.trim()??'',age:first.querySelector('.age-data')?.textContent.trim()??'',country:first.querySelector('.country-data .ellips-data')?.textContent.trim()??'',height:first.querySelector('.height-data')?.textContent.trim()??'',works:first.querySelector('.works-data')?.textContent.trim()??'',img:img?.getAttribute('src')||'',imgFit:img?getComputedStyle(img).objectFit:'',imgPos:img?getComputedStyle(img).objectPosition:'',imgBox:img&&pic?{w:Math.round(img.getBoundingClientRect().width),h:Math.round(img.getBoundingClientRect().height),pw:Math.round(pic.getBoundingClientRect().width),ph:Math.round(pic.getBoundingClientRect().height)}:null,picBg:pic?getComputedStyle(pic).backgroundColor:'',countryAlign:first.querySelector('.country-data')?getComputedStyle(first.querySelector('.country-data')).textAlign:'',checkW:chk?getComputedStyle(chk).width:'',perfId:first.dataset.perfId||'',name:first.querySelector('.ssd-perf-row-namelink')?.textContent.trim()||'',count:first.querySelector('.count-data')?.textContent.trim()||'',countWeight:first.querySelector('.count-data')?getComputedStyle(first.querySelector('.count-data')).fontWeight:'',cls:document.querySelector('.ssd-view-performers .ssd-dp-rows')?.className||''};})()`,
   );
   const perfListCols = await ev(
     `(()=>{const det=document.querySelector('.ssd-view-performers .ssd-perf-table .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const latest=det.querySelector('input[data-column="latest"]');latest?.click();const hidden=wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??false;const storedAfter=localStorage.getItem('ssd3:perfListColumns')||'';latest?.click();const restored=!(wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??true);const aliases=det.querySelector('input[data-column="aliases"]');aliases?.click();const aliasHidden=wrap?.querySelector('thead th.aliases-head')?.classList.contains('ssd-col-hidden')??false;const aliasStored=localStorage.getItem('ssd3:perfListColumns')||'';aliases?.click();const aliasRestored=!(wrap?.querySelector('thead th.aliases-head')?.classList.contains('ssd-col-hidden')??true);const storedRestored=localStorage.getItem('ssd3:perfListColumns')||'';const name=det.querySelector('input[data-column="name"]');name?.click();return {det:true,hidden,storedAfter,restored,aliasHidden,aliasStored,aliasRestored,storedRestored,nameStillVisible:!(wrap?.querySelector('thead th.name-head')?.classList.contains('ssd-col-hidden')??true),nameDisabled:!!name?.disabled};})()`,
@@ -3626,9 +3665,23 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfList.cls.includes("ssd-dp-rows") &&
       perfList.cls.includes("perf") &&
       perfList.cls.includes("is-local-rich") &&
-      perfList.ths.join("|") === "图片|名称|别名|性别|出生|年龄|国家|身高|新作|作品|最新" &&
+      perfList.ths.join("|") === "图片|名称|关注|别名|性别|出生|年龄|国家|身高|新作|作品|最新" &&
       perfList.fieldCols.join("|") ===
-        "image|name|aliases|gender|birth|age|country|height|count|works|latest" &&
+        "image|name|follow|aliases|gender|birth|age|country|height|count|works|latest" &&
+      perfList.follows.length === perfList.rows &&
+      perfList.follows.every(
+        (f) =>
+          f.svg &&
+          ((f.cls.includes("is-on") &&
+            f.cls.includes("favorite") &&
+            !f.cls.includes("not-favorite") &&
+            f.color === "rgb(229, 72, 77)") ||
+            (f.cls.includes("is-off") &&
+              f.cls.includes("not-favorite") &&
+              f.color === "rgb(255, 255, 255)")),
+      ) &&
+      !perfList.nameHeart &&
+      perfList.countWeight === "700" &&
       perfList.aliasText !== "" &&
       perfList.aliasTitle === perfList.aliasText.replace(/^—$/, "") &&
       perfList.aliasW > 100 &&
@@ -4614,8 +4667,12 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify({ perfSubtabs, perfLocalSort, perfLocalNameOrdered }),
   );
 
+  await setPerfCsize(2);
   await clickPerfSubtab(1);
   const perfCoSort = await ev(perfSortRead);
+  const perfCoBadge = await ev(
+    `(()=>{const b=document.querySelector('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini.is-poster .ssd-dp-mini-badge.co');if(!b)return null;return {text:b.textContent.trim(),hasIco:b.classList.contains('has-ico'),svg:!!b.querySelector('.ssd-dp-mini-badge-svg'),circles:b.querySelectorAll('svg circle').length,title:b.title||''};})()`,
+  );
   assert(
     "performers co-star subtab uses dedicated sort options (default/name/co-scenes/newest/co-stars) without scene sorts",
     perfSubtabs[1].includes("共同出演") &&
@@ -4631,6 +4688,48 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfCoSort.value === "default",
     JSON.stringify(perfCoSort),
   );
+  assert(
+    "co-star poster badge uses two intersecting circles icon plus co-scene count",
+    perfCoBadge &&
+      /^\d+$/.test(perfCoBadge.text) &&
+      perfCoBadge.hasIco &&
+      perfCoBadge.svg &&
+      perfCoBadge.circles === 2 &&
+      perfCoBadge.title.includes("同场"),
+    JSON.stringify(perfCoBadge),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-perf-row').length > 0`),
+    8000,
+  );
+  await sleep(220);
+  const perfCoList = await ev(
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const row=wrap?.querySelector('.ssd-perf-row');if(!wrap||!row)return null;const c=row.querySelector('.count-data');return {ths:[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim()),count:c?.textContent.trim()||'',weight:c?getComputedStyle(c).fontWeight:'',hasFollow:!!row.querySelector('.follow-data')};})()`,
+  );
+  assert(
+    "co-star list mode has no Follow column and bolds the co-scene count",
+    perfCoList &&
+      perfCoList.ths.includes("同场") &&
+      !perfCoList.ths.includes("关注") &&
+      !perfCoList.hasFollow &&
+      perfCoList.count !== "" &&
+      perfCoList.weight === "700",
+    JSON.stringify(perfCoList),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini').length > 0`,
+      ),
+    8000,
+  );
+  await sleep(200);
 
   await clickPerfSubtab(2);
   const perfHotSort = await ev(perfSortRead);
@@ -4642,6 +4741,36 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfHotSort.value === "default",
     JSON.stringify(perfHotSort),
   );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
+  );
+  await waitFor(
+    () => ev(`document.querySelectorAll('.ssd-view-performers .ssd-perf-row').length > 0`),
+    8000,
+  );
+  await sleep(220);
+  const perfHotList = await ev(
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const row=wrap?.querySelector('.ssd-perf-row');if(!wrap||!row)return null;const r=row.querySelector('.rank-data');return {ths:[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim()),rank:r?.textContent.trim()||'',weight:r?getComputedStyle(r).fontWeight:''};})()`,
+  );
+  assert(
+    "hot performer list bolds the rank value",
+    perfHotList &&
+      perfHotList.ths.includes("热门榜") &&
+      perfHotList.rank.startsWith("#") &&
+      perfHotList.weight === "700",
+    JSON.stringify(perfHotList),
+  );
+  await ev(
+    `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='网格')?.click()`,
+  );
+  await waitFor(
+    () =>
+      ev(
+        `document.querySelectorAll('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini').length > 0`,
+      ),
+    8000,
+  );
+  await sleep(200);
 
   await clickPerfSubtab(0);
   const perfLocalSortKept = await ev(perfSortRead);
@@ -4649,6 +4778,81 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     "performers local subtab remembers its own sort choice across subtab switches",
     perfLocalSortKept.value === "name",
     JSON.stringify(perfLocalSortKept),
+  );
+
+  // 标签筛选：未选时清除禁用但保持默认指针；切总览/发现演员后保留已选标签且计数 0、其他标签消失
+  await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="latest"]')?.click()`);
+  await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 12000);
+  await sleep(260);
+  await ev(`document.querySelector('.ssd-dp-tagbtn')?.click()`);
+  await sleep(160);
+  const tagPick = await ev(
+    `(()=>{const p=document.querySelector('.ssd-tagf-panel');if(!p)return null;const rows=[...p.querySelectorAll('.ssd-tagf-row')];const clear=p.querySelector('.ssd-tagf-clear');const target=rows.find(r=>!r.classList.contains('on'));const before={rows:rows.length,clearDisabled:!!clear?.disabled,clearCursor:clear?getComputedStyle(clear).cursor:''};if(!target)return {ok:false,before};const name=target.querySelector('.ssd-tagf-name')?.textContent||'';target.click();return {ok:true,before,name,rows:rows.length};})()`,
+  );
+  await sleep(220);
+  const tagAfterPick = await ev(
+    `(()=>{const p=document.querySelector('.ssd-tagf-panel');if(!p)return null;const rows=[...p.querySelectorAll('.ssd-tagf-row')];const selected=r=>r.classList.contains('is-inc')||r.classList.contains('is-exc');const row=rows.find(selected);const clear=p.querySelector('.ssd-tagf-clear');return {selected:rows.filter(selected).length,rowName:row?.querySelector('.ssd-tagf-name')?.textContent||'',rowCnt:row?.querySelector('.ssd-tagf-cnt')?.textContent||'',clearDisabled:!!clear?.disabled,clearCursor:clear?getComputedStyle(clear).cursor:''};})()`,
+  );
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await sleep(100);
+  const readTagPanelExpr = `(()=>{const b=document.querySelector('.ssd-dp-tagbtn');if(!b||b.closest('[hidden]'))return null;b.click();const p=document.querySelector('.ssd-tagf-panel');if(!p)return null;const rows=[...p.querySelectorAll('.ssd-tagf-row')];const clear=p.querySelector('.ssd-tagf-clear');const row=rows[0];const selected=r=>r.classList.contains('is-inc')||r.classList.contains('is-exc');return {open:!p.hidden,rows:rows.length,on:rows.filter(selected).length,name:row?.querySelector('.ssd-tagf-name')?.textContent||'',cnt:row?.querySelector('.ssd-tagf-cnt')?.textContent||'',clearDisabled:!!clear?.disabled,clearCursor:clear?getComputedStyle(clear).cursor:''};})()`;
+  const tagOnTab = async (view) => {
+    await ev(`document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="${view}"]')?.click()`);
+    await waitFor(
+      () =>
+        ev(
+          `document.querySelector('.ssd-dp-tabs .ssd-dp-tab[data-view="${view}"]')?.classList.contains('on') === true`,
+        ),
+      10000,
+    );
+    await sleep(280);
+    const info = await ev(readTagPanelExpr);
+    await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+    await sleep(100);
+    return info;
+  };
+  const tagOverview = await tagOnTab("overview");
+  const tagPerformers = await tagOnTab("performers");
+  const tagBackLatest = await tagOnTab("latest");
+  assert(
+    "tag filter keeps selected tags with zero count only on overview/performers tabs, restores counts on scene tabs, and disabled clear keeps default cursor",
+    tagPick &&
+      tagPick.ok &&
+      tagPick.before.clearDisabled &&
+      tagPick.before.clearCursor === "default" &&
+      tagAfterPick &&
+      tagAfterPick.selected === 1 &&
+      tagAfterPick.rowName === tagPick.name &&
+      !tagAfterPick.clearDisabled &&
+      tagAfterPick.clearCursor !== "not-allowed" &&
+      [tagOverview, tagPerformers].every(
+        (t) =>
+          t &&
+          t.open &&
+          t.rows === 1 &&
+          t.on === 1 &&
+          t.name === tagPick.name &&
+          t.cnt === "0" &&
+          !t.clearDisabled &&
+          t.clearCursor !== "not-allowed",
+      ) &&
+      tagBackLatest &&
+      tagBackLatest.rows > 1 &&
+      tagBackLatest.on === 1 &&
+      tagBackLatest.name === tagPick.name &&
+      tagBackLatest.cnt !== "0",
+    JSON.stringify({ tagPick, tagAfterPick, tagOverview, tagPerformers, tagBackLatest }),
+  );
+  const tagClear = await ev(
+    `(()=>{document.querySelector('.ssd-dp-tagbtn')?.click();const p=document.querySelector('.ssd-tagf-panel');const clear=p?.querySelector('.ssd-tagf-clear');if(!clear)return null;clear.click();const rows=[...p.querySelectorAll('.ssd-tagf-row')];const on=rows.filter(r=>r.classList.contains('is-inc')||r.classList.contains('is-exc')).length;return {disabled:!!clear.disabled,cursor:getComputedStyle(clear).cursor,on};})()`,
+  );
+  await ev(
+    `document.documentElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
+  );
+  assert(
+    "tag clear resets selection and becomes disabled with default cursor",
+    tagClear && tagClear.disabled && tagClear.cursor === "default" && tagClear.on === 0,
+    JSON.stringify(tagClear),
   );
 
   assert("no uncaught runtime errors", errors.length === 0, errors.join(" | ").slice(0, 400));

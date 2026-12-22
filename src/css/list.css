@@ -511,8 +511,35 @@
 }
 
 .ssd-dp-rows.is-list.perf th.rank-data,
-.ssd-dp-rows.is-list.perf td.rank-data {
-  width: 96px;
+.ssd-dp-rows.is-list.perf th.follow-data,
+.ssd-dp-rows.is-list.perf td.follow-data {
+  width: 58px;
+}
+
+.ssd-perf-row-follow {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
+.ssd-perf-row-follow svg {
+  width: 100%;
+  height: 100%;
+  fill: currentcolor;
+}
+
+.ssd-perf-row-follow.is-on {
+  color: #e5484d;
+  filter: drop-shadow(0 0 2px rgb(229 72 77 / 35%));
+}
+
+.ssd-perf-row-follow.is-off {
+  color: #fff;
+}
+
+.ssd-dp-rows.is-list.perf td.ssd-perf-strong {
+  font-weight: 700;
 }
 
 .ssd-dp-rows.is-list.perf td.co-data {

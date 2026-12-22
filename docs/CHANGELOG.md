@@ -1226,6 +1226,15 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
+### 第 136 轮：演员原生类名 / 共同出演角标 / 列表关注列与加粗 / 标签筛选范围 / 钻取缓存修复（2026-12-23）
+
+- 演员中/大卡：封面年龄加单位「岁」；国旗改用 Stash 自带 `fi fi-<cc>`（`performer-card__country-flag`），不再依赖 flagcdn；卡片根加 `performer-card grid-card card`，封面加 `thumbnail-section`、头像加 `performer-card-image`、主体加 `card-section`、名称加 `card-section-title flex-aligned`、名字文本加 `performer-name`、性别图标加 `gender-icon` + `data-gender`、年龄加 `performer-card__age`、快捷关注加 `favorite-button` / `favorite` / `not-favorite`；`views.css` 覆盖原生 `.performer-card` 固定 280 宽与 5px 外边距，保持网格铺满（中档约 194、大档约 235）。
+- 共同出演：中/大卡封面角标改为「两个圆横向摆放相交」SVG 图案 + 同场数字（title「共同出演 · 同场 N 部」），小卡文字徽章不变。
+- 演员列表：本地 tab 新增「关注」列（红心 `rgb(229,72,77)` / 白心，已关注 `favorite`、未关注 `not-favorite`，名称内不再重复爱心），本地「新作」、共同出演「同场」、热门演员榜「热门榜」列值 700 加粗；老列偏好首次自动补入 `follow` 且之后尊重手动隐藏。
+- 标签筛选：`.ssd-tagf-clear:disabled` 改为默认指针（仍置灰不可点）；`currentItemsRaw()` 对总览/发现演员等无场景数据集视图返回 `[]`，使已选标签保留且仅显示已选标签、计数 0、其他标签消失，切回场景 tab 恢复计数。
+- 演员钻取：`renderPerformerDrill` 开头调用 `ensureDrillLocal`，缓存命中时在构建头部前回填 `drill.local`，修复二次打开丢失别名/国旗等详情。
+- 验证：`verify-backfill-ui.mjs` 更新并补充原生类名/年龄岁/原生国旗、共同出演双圆角标、关注列红白心与三处加粗、钻取二次打开缓存详情、标签跨 tab 保留/计数 0/清除指针断言；门禁 + 部署后全量回归 PASS。未改版本号、未发版。
+
 ### 第 135 轮：补档胶囊 / 演员卡 / 关注页 / 标签筛选细修（2026-12-23）
 
 - 补档胶囊「下载中」状态点统一单点优先级：红（失败/缺失）→ 黄（无进度）→ 蓝（有待关联）；红点改为更鲜明的 `#e5484d`，告警红框不变。
