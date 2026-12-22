@@ -3144,7 +3144,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(240);
   const listSel = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const td=tr?.querySelector(':scope > td.select-col');const c=td?.querySelector('.ssd-scene-card-check');const field=document.querySelector('.ssd-dp-rows.is-list thead th.select-col');const cover=document.querySelector('.ssd-dp-rows.is-list thead th.cover_image-head');const thead=document.querySelector('.ssd-dp-rows.is-list thead');const btn=field?.querySelector('.ssd-list-cols-btn');const svg=btn?.querySelector('svg');if(!tr||!c||!field||!cover||!thead||!wrap)return {row:!!tr,check:!!c,field:!!field,cover:!!cover};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();const tdr=td.getBoundingClientRect();const fr=field.getBoundingClientRect();const cor=cover.getBoundingClientRect();const wr=wrap.getBoundingClientRect();const thr=thead.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,inCell:!!td,checkCenter:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),checkH:Math.round(Math.abs((cr.left+cr.width/2)-(tdr.left+tdr.width/2))),selectW:Math.round(tdr.width),fieldLeftOfCover:fr.right<=cor.left+1,fieldInHead:field.parentElement?.parentElement===thead,svgClass:svg?.getAttribute('class')||'',svgViewBox:svg?.getAttribute('viewBox')||'',barGone:!document.querySelector('.ssd-list-cols-bar'),sticky:getComputedStyle(thead).position,stickyTop:Math.round(thr.top-wr.top),wrapTop:Math.round(wrap.scrollTop),scrollY:window.scrollY};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const tr=document.querySelector('.ssd-dp-rows.is-list tr.is-selected');const td=tr?.querySelector(':scope > td.select-col');const c=td?.querySelector('.ssd-scene-card-check');const field=document.querySelector('.ssd-dp-rows.is-list thead th.select-col');const cover=document.querySelector('.ssd-dp-rows.is-list thead th.cover_image-head');const thead=document.querySelector('.ssd-dp-rows.is-list thead');const btn=field?.querySelector('.ssd-list-cols-btn');const svg=btn?.querySelector('svg');if(!tr||!c||!field||!cover||!thead||!wrap)return {row:!!tr,check:!!c,field:!!field,cover:!!cover};const trr=tr.getBoundingClientRect();const cr=c.getBoundingClientRect();const tdr=td.getBoundingClientRect();const fr=field.getBoundingClientRect();const cor=cover.getBoundingClientRect();const wr=wrap.getBoundingClientRect();const thr=thead.getBoundingClientRect();return {row:!!tr,selectedRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.is-selected').length,bg:getComputedStyle(c).backgroundColor,afterOpacity:getComputedStyle(c,'::after').opacity,inCell:!!td,checkCenter:Math.round(Math.abs((cr.top+cr.height/2)-(trr.top+trr.height/2))),checkLeft:Math.round(cr.left-tdr.left),checkRightGap:Math.round(tdr.right-cr.right),coverGap:Math.round((wrap.querySelector('tbody td.cover_image-data img')?.getBoundingClientRect().left??0)-cr.right),selectW:Math.round(tdr.width),fieldLeftOfCover:fr.right<=cor.left+1,fieldInHead:field.parentElement?.parentElement===thead,svgClass:svg?.getAttribute('class')||'',svgViewBox:svg?.getAttribute('viewBox')||'',barGone:!document.querySelector('.ssd-list-cols-bar'),sticky:getComputedStyle(thead).position,stickyTop:Math.round(thr.top-wr.top),wrapTop:Math.round(wrap.scrollTop),scrollY:window.scrollY};})()`,
   );
   const listColToggle = await ev(
     `(()=>{const det=document.querySelector('.ssd-dp-rows.is-list .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-dp-rows.is-list .ssd-scene-table');const colR=()=>{const td=wrap?.querySelector('tbody td.cover_image-data');const img=td?.querySelector('img');if(!td||!img)return null;const tr=td.getBoundingClientRect();const ir=img.getBoundingClientRect();return {l:Math.round(tr.left),w:Math.round(tr.width),imgL:Math.round(ir.left),imgW:Math.round(ir.width)};};const title=det.querySelector('input[data-column="title"]');const titleRow=title?.closest('.ssd-list-cols-item');const tags=det.querySelector('input[data-column="tags"]');const before=colR();title?.click();const afterTitle=colR();tags?.click();const afterTags=colR();const tagsHidden=wrap?.querySelector('thead th.tags-head')?.classList.contains('ssd-col-hidden')??false;tags?.click();const afterRestore=colR();return {det:true,titleDisabled:!!title?.disabled,titleChecked:!!title?.checked,titleOpacity:Number(getComputedStyle(titleRow).opacity||1),titleHidden:wrap?.querySelector('thead th.title-head')?.classList.contains('ssd-col-hidden')??true,tagsHidden,before,afterTitle,afterTags,afterRestore};})()`,
@@ -3164,9 +3164,12 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       listSel.afterOpacity === "1" &&
       listSel.inCell &&
       listSel.checkCenter <= 2 &&
-      listSel.checkH <= 2 &&
-      listSel.selectW >= 30 &&
-      listSel.selectW <= 38 &&
+      listSel.checkLeft === 8 &&
+      listSel.checkRightGap === 2 &&
+      listSel.coverGap >= 6 &&
+      listSel.coverGap <= 10 &&
+      listSel.selectW >= 29 &&
+      listSel.selectW <= 31 &&
       listSel.fieldLeftOfCover &&
       listSel.fieldInHead &&
       listSel.svgClass.includes("fa-table-columns") &&
@@ -3182,7 +3185,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   const sameCover = (a, b) =>
     a && b && a.l === b.l && a.w === b.w && a.imgL === b.imgL && a.imgW === b.imgW;
   assert(
-    "list-mode select-col is narrower; toggling fields keeps cover geometry fixed; title field is locked and grayed",
+    "list-mode select-col is compact (right gap trimmed); toggling fields keeps cover geometry fixed; title field is locked and grayed",
     listColToggle.det &&
       listColToggle.titleDisabled &&
       listColToggle.titleChecked &&

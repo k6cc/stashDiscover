@@ -43,9 +43,10 @@
   white-space: nowrap;
 }
 
-/* 封面：缩略图 133×100（原版实测同尺寸）；多选勾移到首列 select-col */
+/* 封面：缩略图 133×100（原版实测同尺寸）；左对齐贴首列，不再列内居中留白 */
 .ssd-dp-rows.is-list td.cover_image-data {
-  padding: 0;
+  padding: 0 0 0 6px;
+  text-align: left;
 }
 
 .ssd-dp-rows.is-list td.cover_image-data a {
@@ -61,11 +62,12 @@
 }
 
 /* 原生首列 select-col：表头字段开关 / 数据行多选框，都在封面图片左侧 */
+/* 复选框右侧收窄：左侧保留 8px 对齐内边距，右侧只留 2px（列宽 36 → 30px） */
 .ssd-dp-rows.is-list th.select-col,
 .ssd-dp-rows.is-list td.select-col {
   width: 20px;
   min-width: 20px;
-  padding: 0 8px;
+  padding: 0 2px 0 8px;
   text-align: center;
 }
 
@@ -214,6 +216,7 @@
    封面列锁定宽度：其它字段开关时剩余列得到的余量只分给其它列，封面不移动。 */
 .ssd-dp-rows.is-list th.cover_image-head,
 .ssd-dp-rows.is-list td.cover_image-data {
+  box-sizing: border-box;
   width: 160px;
   min-width: 160px;
   max-width: 160px;

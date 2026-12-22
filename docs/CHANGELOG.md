@@ -1077,6 +1077,12 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - **标题字段锁定**：菜单中 title 复选框 `disabled` + `.is-locked` 置灰（opacity 0.55、not-allowed），默认勾选、点击无效果；`readListColumns` 与 `writeListColumns` 均强制补回 `title`，旧 / 损坏配置也不会丢标题列。
 - **验证**：`verify-backfill-ui.mjs` 新增断言（select-col 宽 30–38；标题 disabled / checked / opacity <0.8 且列仍显示；隐藏 / 恢复 tags 后封面几何与初始完全一致），全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 4：列表复选框右侧空白收窄（2026-12-22）
+
+- `th/td.select-col` 36px → 30px：改为左 padding 8px / 右 padding 2px 的非对称布局，复选框与表头字段开关仍靠左 8px 对齐，右侧只留 2px。
+- 封面图从列内居中改为左对齐 + 左 padding 6px（封面列仍锁定 160px）；复选框右边缘到封面图左侧总间距 21.5px → 8px，切换字段时封面几何仍不变。
+- `verify-backfill-ui.mjs` 同步断言（select-col=30、复选框左 8 / 右 2、封面间距 8px、切换字段封面几何不变），全量 PASS。未改版本号、未 push。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名
