@@ -86,8 +86,24 @@ export function genderIcon(gender: string): HTMLElement | null {
 /** 共同出演封面徽章图案：两个圆横向摆放相交 */
 const CO_BADGE_ICON =
   '<svg class="ssd-dp-mini-badge-svg" viewBox="0 0 24 14" fill="none" stroke="currentColor" ' +
-  'stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="7" r="4.2"/>' +
+  'stroke-width="2.2" aria-hidden="true"><circle cx="9" cy="7" r="4.2"/>' +
   '<circle cx="15" cy="7" r="4.2"/></svg>';
+
+/** 共同出演角标：所有档位统一用「双圆相交 + 同场数」，不再用旧文字徽章 */
+export function coBadgeOptions(group: CoStarGroup): {
+  badge: string;
+  badgeIcon: string;
+  badgeTitle: string;
+  badgeKind: "co";
+} {
+  const prefix = group.fallback ? tc("补充共演", "Co-star+") : tc("共同出演", "Co-starred");
+  return {
+    badge: String(group.count),
+    badgeIcon: CO_BADGE_ICON,
+    badgeTitle: prefix + tc(" · 同场 " + group.count + " 部", " · " + group.count + " scenes"),
+    badgeKind: "co",
+  };
+}
 
 export interface PerformerCardOptions {
   /** 总览模块里的卡（is-module 更窄） */
@@ -699,13 +715,45 @@ export function performerTable(
 
     const followed = entry.followed === true;
     const followCell = el("td", "follow-data");
-    const followHeart = el(
-      "span",
-      "ssd-perf-row-follow " + (followed ? "is-on favorite" : "is-off not-favorite"),
-      ICONS.heartFill,
-    );
-    followHeart.setAttribute("aria-hidden", "true");
-    followHeart.title = followed ? tc("已关注", "Following") : tc("未关注", "Not following");
+    const paintFollow = (node: HTMLElement, on: boolean): void => {
+      node.classList.toggle("is-on", on);
+      node.classList.toggle("is-off", !on);
+      node.classList.toggle("favorite", on);
+      node.classList.toggle("not-favorite", !on);
+      const label = on
+        ? tc("已关注，点击取消关注", "Following — click to unfollow")
+        : tc("未关注，点击关注", "Not following — click to follow");
+      node.title = label;
+      node.setAttribute("aria-label", label);
+    };
+    let followHeart: HTMLElement;
+    if (ctx.onToggleFollowPerformer !== undefined) {
+      const btn = el("button", "ssd-perf-row-follow", ICONS.heartFill);
+      btn.type = "button";
+      paintFollow(btn, followed);
+      btn.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (ctx.selecting || btn.disabled) return;
+        btn.disabled = true;
+        void Promise.resolve(ctx.onToggleFollowPerformer?.(performer))
+          .then((on) => {
+            if (btn.isConnected) paintFollow(btn, on === true);
+          })
+          .catch(() => {
+            // 失败保持原状态；外壳负责提示
+          })
+          .finally(() => {
+            btn.disabled = false;
+          });
+      });
+      followHeart = btn;
+    } else {
+      const span = el("span", "ssd-perf-row-follow", ICONS.heartFill);
+      paintFollow(span, followed);
+      span.setAttribute("aria-hidden", "true");
+      followHeart = span;
+    }
     followCell.appendChild(followHeart);
 
     const aliasesCell = el("td", "aliases-data");
@@ -974,18 +1022,7 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
             }
           : {
               sub: coSub(group as CoStarGroup),
-              badge: String(group.count),
-              badgeIcon: CO_BADGE_ICON,
-              badgeTitle: (group as CoStarGroup).fallback
-                ? tc(
-                    "补充共演 · 同场 " + group.count + " 部",
-                    "Co-star+ · " + group.count + " scenes",
-                  )
-                : tc(
-                    "共同出演 · 同场 " + group.count + " 部",
-                    "Co-starred · " + group.count + " scenes",
-                  ),
-              badgeKind: "co" as const,
+              ...coBadgeOptions(group as CoStarGroup),
             }),
         followed,
         onOpen: open,

@@ -3987,22 +3987,28 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   /** 性别行：符号 + 文字 · 年龄 · 生日（缺字段整段不出） */
   function fillGenderLine(node: HTMLElement, gender: string, birthdate: string): void {
     node.textContent = "";
-    const parts: Node[] = [];
+    const parts: HTMLElement[] = [];
     if (gender !== "") {
-      const sex = el("span", "ssd-dp-pfsex");
+      const sex = el("span", "ssd-dp-pfpart ssd-dp-pfsex");
       const icon = genderIcon(gender);
       if (icon !== null) sex.appendChild(icon);
       sex.appendChild(document.createTextNode(genderLabel(gender)));
       parts.push(sex);
     }
     const age = ageFromBirth(birthdate);
-    if (age !== null) parts.push(document.createTextNode(tc(age + " 岁", age + " y/o")));
+    if (age !== null) {
+      parts.push(el("span", "ssd-dp-pfpart", tc(age + " 岁", age + " y/o")));
+    }
     if (birthdate !== "") {
       const born = birthdate.slice(0, 10);
-      parts.push(document.createTextNode(tc("生日 " + born, "Born " + born)));
+      parts.push(el("span", "ssd-dp-pfpart", tc("生日 " + born, "Born " + born)));
     }
     parts.forEach((part, index) => {
-      if (index > 0) node.appendChild(document.createTextNode(" · "));
+      if (index > 0) {
+        const sep = el("span", "ssd-dp-pfsep", "·");
+        sep.setAttribute("aria-hidden", "true");
+        node.appendChild(sep);
+      }
       node.appendChild(part);
     });
   }

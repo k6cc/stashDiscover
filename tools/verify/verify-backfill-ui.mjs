@@ -3026,10 +3026,20 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   const drillSecond = await ev(
     `(()=>{const d=document.querySelector('.ssd-dp-performer-drill');if(!d)return null;const alias=d.querySelector('.ssd-dp-pfalias');const flag=d.querySelector('.ssd-dp-pfflag');return {drill:!!d,alias:alias?.textContent.trim()||'',flagShown:flag?getComputedStyle(flag).display!=='none'&&flag.style.display!=='none':false};})()`,
   );
+  const genderLineAlign = await ev(
+    `(()=>{const line=document.querySelector('.ssd-dp-performer-drill .ssd-dp-pfgender');if(!line)return null;const parts=[...line.querySelectorAll('.ssd-dp-pfpart, .ssd-dp-pfsep')];const ys=parts.map(p=>{const r=p.getBoundingClientRect();return r.top+r.height/2;});return {display:getComputedStyle(line).display,n:parts.length,spread:ys.length?Math.max(...ys)-Math.min(...ys):999,texts:parts.map(p=>p.textContent.trim())};})()`,
+  );
   assert(
-    "reopening performer drill hydrates cached local details immediately",
-    drillSecond && drillSecond.drill && drillSecond.alias !== "" && drillSecond.flagShown,
-    JSON.stringify(drillSecond),
+    "reopening performer drill hydrates cached local details immediately and gender meta line is vertically centered",
+    drillSecond &&
+      drillSecond.drill &&
+      drillSecond.alias !== "" &&
+      drillSecond.flagShown &&
+      genderLineAlign &&
+      genderLineAlign.display === "flex" &&
+      genderLineAlign.n >= 2 &&
+      genderLineAlign.spread <= 1.5,
+    JSON.stringify({ drillSecond, genderLineAlign }),
   );
   await ev(`document.querySelector('.ssd-dp-pfhead .ssd-dp-extbtn')?.click()`);
   await waitFor(() => ev(`document.querySelectorAll('.ssd-scene-card').length > 0`), 8000);
@@ -3470,6 +3480,21 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify({ ovDefault, ovAll, ovSceneActs, ovLocalActs, hasExtCard, ovExtActs }),
   );
 
+  // 总览「发现演员」共同出演角标：与发现演员页同一套双圆相交图标 + 同场数，跟随小/中/大卡布局
+  const ovCoBadge = await ev(
+    `(()=>{const b=document.querySelector('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini-badge.co');if(!b)return null;const card=b.closest('.ssd-dp-mini');const grid=b.closest('.ssd-perf-grid');const svg=b.querySelector('.ssd-dp-mini-badge-svg');return {text:b.textContent.trim(),ico:!!b.querySelector('.ssd-dp-mini-badge-ico'),svg:!!svg,circles:b.querySelectorAll('svg circle').length,csize:grid?.dataset.csize||'',poster:!!card?.classList.contains('is-poster')};})()`,
+  );
+  assert(
+    "overview co-star badge uses intersecting-circles icon + count and follows card size layout",
+    ovCoBadge &&
+      /^\d+$/.test(ovCoBadge.text) &&
+      ovCoBadge.ico &&
+      ovCoBadge.svg &&
+      ovCoBadge.circles === 2 &&
+      ovCoBadge.csize !== "" &&
+      (ovCoBadge.csize === "0" || ovCoBadge.poster),
+    JSON.stringify(ovCoBadge),
+  );
   // 总览「发现演员」热门演员弹窗：无关注按钮、头像区有背景/描边、热门榜统计
   await ev(
     `document.querySelector('.ssd-overview-module[data-mod="performers"] .ssd-dp-mini-badge.co')?.click()`,
@@ -3530,7 +3555,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
 
   // 演员卡三档：2 大档（原生最小档 225，桌面临界 225）/ 1 中档（大档再缩小一档，桌面 180、窄屏两列）/ 0 小档（现有小卡）
-  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
+  const perfTierExpr = `(()=>{const grid=document.querySelector('.ssd-view-performers .ssd-perf-grid');const card=grid?.querySelector('.ssd-dp-mini');if(!grid||!card)return null;const r=card.getBoundingClientRect();const img=card.querySelector('img');const chk=card.querySelector('.ssd-mini-check');const pic=card.querySelector('.ssd-dp-mini-pic');const pr=pic?.getBoundingClientRect();const gs=getComputedStyle(grid);const nameEl=card.querySelector('.ssd-dp-mini-name');const nameText=card.querySelector('.ssd-dp-mini-name-text');const ageEl=card.querySelector('.ssd-mini-meta-age');const flagEl=card.querySelector('.ssd-mini-meta-flag .performer-card__country-flag');const genderEl=card.querySelector('.gender-icon');const ar=ageEl?.getBoundingClientRect();const fr=flagEl?.getBoundingClientRect();const pirc=pic?.getBoundingClientRect();return {csize:grid.dataset.csize,cls:card.className,w:+r.width.toFixed(1),h:+r.height.toFixed(1),cards:grid.children.length,colCount:gs.gridTemplateColumns.split(' ').filter(Boolean).length,gridW:Math.round(grid.getBoundingClientRect().width),img:img?.getAttribute('src')||'',imgCls:img?.className||'',check:chk?getComputedStyle(chk).width:'',poster:!!pic,picRatio:pr&&pr.height>0?+(pr.width/pr.height).toFixed(3):0,badge:card.querySelector('.ssd-dp-mini-badge')?.textContent||'',name:card.querySelector('.ssd-dp-mini-name')?.textContent||'',nameCls:nameEl?.className||'',nameTextCls:nameText?.className||'',sub:card.querySelector('.ssd-dp-mini-sub')?.textContent||'',nameFs:nameEl?getComputedStyle(nameEl).fontSize:'',picCls:pic?.className||'',metaAge:ageEl?.textContent||'',metaAgeCls:ageEl?.className||'',metaFlagCls:flagEl?.className||'',metaFlagImg:!!card.querySelector('.ssd-mini-meta-flag img'),flagPos:flagEl?getComputedStyle(flagEl).position:'',ageRect:ar?{l:ar.left,r:ar.right,t:ar.top,b:ar.bottom}:null,flagRect:fr?{l:fr.left,r:fr.right,t:fr.top,b:fr.bottom}:null,picRect:pirc?{l:pirc.left,r:pirc.right,t:pirc.top,b:pirc.bottom}:null,genderCls:genderEl?.getAttribute('class')||'',genderAttr:genderEl?.getAttribute('data-gender')||'',qfollow:!!card.querySelector('.ssd-mini-qfollow'),qfollowDisp:card.querySelector('.ssd-mini-qfollow')?getComputedStyle(card.querySelector('.ssd-mini-qfollow')).display:''};})()`;
   const setPerfCsize = async (size) => {
     await ev(
       `(()=>{const i=document.querySelector('.ssd-dp-range');if(!i)return false;i.value='${size}';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`,
@@ -3597,6 +3622,18 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMedium.metaFlagCls.includes("performer-card__country-flag") &&
       perfMedium.metaFlagCls.includes("fi-") &&
       !perfMedium.metaFlagImg &&
+      perfMedium.flagPos === "static" &&
+      perfMedium.ageRect &&
+      perfMedium.flagRect &&
+      perfMedium.picRect &&
+      Math.abs(
+        (perfMedium.ageRect.t + perfMedium.ageRect.b) / 2 -
+          (perfMedium.flagRect.t + perfMedium.flagRect.b) / 2,
+      ) <= 1.2 &&
+      perfMedium.flagRect.l >
+        perfMedium.picRect.l + (perfMedium.picRect.r - perfMedium.picRect.l) * 0.6 &&
+      perfMedium.picRect.r - perfMedium.flagRect.r >= 3 &&
+      perfMedium.picRect.r - perfMedium.flagRect.r <= 8 &&
       perfMedium.qfollow &&
       perfMedium.qfollowDisp === "none" &&
       perfMedium.name !== "" &&
@@ -3625,6 +3662,18 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.metaFlagCls.includes("performer-card__country-flag") &&
       perfLarge.metaFlagCls.includes("fi-") &&
       !perfLarge.metaFlagImg &&
+      perfLarge.flagPos === "static" &&
+      perfLarge.ageRect &&
+      perfLarge.flagRect &&
+      perfLarge.picRect &&
+      Math.abs(
+        (perfLarge.ageRect.t + perfLarge.ageRect.b) / 2 -
+          (perfLarge.flagRect.t + perfLarge.flagRect.b) / 2,
+      ) <= 1.2 &&
+      perfLarge.flagRect.l >
+        perfLarge.picRect.l + (perfLarge.picRect.r - perfLarge.picRect.l) * 0.6 &&
+      perfLarge.picRect.r - perfLarge.flagRect.r >= 3 &&
+      perfLarge.picRect.r - perfLarge.flagRect.r <= 8 &&
       perfHover &&
       perfHover.badgeVis === "hidden" &&
       perfHover.metaVis === "hidden" &&
@@ -3654,7 +3703,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(240);
   const perfList = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const rows=[...document.querySelectorAll('.ssd-view-performers .ssd-perf-row')];const first=rows[0];const det=wrap?.querySelector('.ssd-list-cols');const ths=[...(wrap?.querySelectorAll('thead th')||[])].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim());const inputs=[...(det?.querySelectorAll('input[data-column]')||[])];const nameInput=det?.querySelector('input[data-column="name"]');const nameRow=nameInput?.closest('.ssd-list-cols-item');const img=first?.querySelector('.ssd-perf-row-pic img');const pic=first?.querySelector('.ssd-perf-row-pic');const chk=first?.querySelector('.ssd-scene-card-check');const aliasEl=first?.querySelector('.aliases-data .ellips-data');if(!wrap||!first||!det)return {wrap:!!wrap,first:!!first,det:!!det};const follows=rows.map(r=>{const f=r.querySelector('.follow-data .ssd-perf-row-follow');return {cls:f?.className||'',color:f?getComputedStyle(f).color:'',svg:!!f?.querySelector('svg')};});return {rows:rows.length,ths,fieldCols:inputs.map(i=>i.dataset.column),follows,nameHeart:!!first.querySelector('.ssd-perf-row-namelink .ssd-perf-row-heart'),nameDisabled:!!nameInput?.disabled,nameChecked:!!nameInput?.checked,nameOpacity:Number(getComputedStyle(nameRow).opacity||1),aliasText:aliasEl?.textContent.trim()??'',aliasTitle:aliasEl?.title??'',aliasW:first.querySelector('.aliases-data')?.getBoundingClientRect().width||0,birth:first.querySelector('.birth-data .ellips-data')?.textContent.trim()??'',age:first.querySelector('.age-data')?.textContent.trim()??'',country:first.querySelector('.country-data .ellips-data')?.textContent.trim()??'',height:first.querySelector('.height-data')?.textContent.trim()??'',works:first.querySelector('.works-data')?.textContent.trim()??'',img:img?.getAttribute('src')||'',imgFit:img?getComputedStyle(img).objectFit:'',imgPos:img?getComputedStyle(img).objectPosition:'',imgBox:img&&pic?{w:Math.round(img.getBoundingClientRect().width),h:Math.round(img.getBoundingClientRect().height),pw:Math.round(pic.getBoundingClientRect().width),ph:Math.round(pic.getBoundingClientRect().height)}:null,picBg:pic?getComputedStyle(pic).backgroundColor:'',countryAlign:first.querySelector('.country-data')?getComputedStyle(first.querySelector('.country-data')).textAlign:'',checkW:chk?getComputedStyle(chk).width:'',perfId:first.dataset.perfId||'',name:first.querySelector('.ssd-perf-row-namelink')?.textContent.trim()||'',count:first.querySelector('.count-data')?.textContent.trim()||'',countWeight:first.querySelector('.count-data')?getComputedStyle(first.querySelector('.count-data')).fontWeight:'',cls:document.querySelector('.ssd-view-performers .ssd-dp-rows')?.className||''};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const rows=[...document.querySelectorAll('.ssd-view-performers .ssd-perf-row')];const first=rows[0];const det=wrap?.querySelector('.ssd-list-cols');const ths=[...(wrap?.querySelectorAll('thead th')||[])].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim());const inputs=[...(det?.querySelectorAll('input[data-column]')||[])];const nameInput=det?.querySelector('input[data-column="name"]');const nameRow=nameInput?.closest('.ssd-list-cols-item');const img=first?.querySelector('.ssd-perf-row-pic img');const pic=first?.querySelector('.ssd-perf-row-pic');const chk=first?.querySelector('.ssd-scene-card-check');const aliasEl=first?.querySelector('.aliases-data .ellips-data');if(!wrap||!first||!det)return {wrap:!!wrap,first:!!first,det:!!det};const follows=rows.map(r=>{const f=r.querySelector('.follow-data .ssd-perf-row-follow');return {tag:f?.tagName||'',cls:f?.className||'',color:f?getComputedStyle(f).color:'',svg:!!f?.querySelector('svg'),title:f?.title||''};});return {rows:rows.length,ths,fieldCols:inputs.map(i=>i.dataset.column),follows,nameHeart:!!first.querySelector('.ssd-perf-row-namelink .ssd-perf-row-heart'),nameDisabled:!!nameInput?.disabled,nameChecked:!!nameInput?.checked,nameOpacity:Number(getComputedStyle(nameRow).opacity||1),aliasText:aliasEl?.textContent.trim()??'',aliasTitle:aliasEl?.title??'',aliasW:first.querySelector('.aliases-data')?.getBoundingClientRect().width||0,birth:first.querySelector('.birth-data .ellips-data')?.textContent.trim()??'',age:first.querySelector('.age-data')?.textContent.trim()??'',country:first.querySelector('.country-data .ellips-data')?.textContent.trim()??'',height:first.querySelector('.height-data')?.textContent.trim()??'',works:first.querySelector('.works-data')?.textContent.trim()??'',img:img?.getAttribute('src')||'',imgFit:img?getComputedStyle(img).objectFit:'',imgPos:img?getComputedStyle(img).objectPosition:'',imgBox:img&&pic?{w:Math.round(img.getBoundingClientRect().width),h:Math.round(img.getBoundingClientRect().height),pw:Math.round(pic.getBoundingClientRect().width),ph:Math.round(pic.getBoundingClientRect().height)}:null,picBg:pic?getComputedStyle(pic).backgroundColor:'',countryAlign:first.querySelector('.country-data')?getComputedStyle(first.querySelector('.country-data')).textAlign:'',checkW:chk?getComputedStyle(chk).width:'',perfId:first.dataset.perfId||'',name:first.querySelector('.ssd-perf-row-namelink')?.textContent.trim()||'',nameColor:first.querySelector('.ssd-perf-row-namelink')?getComputedStyle(first.querySelector('.ssd-perf-row-namelink')).color:'',count:first.querySelector('.count-data')?.textContent.trim()||'',countWeight:first.querySelector('.count-data')?getComputedStyle(first.querySelector('.count-data')).fontWeight:'',countColor:first.querySelector('.count-data')?getComputedStyle(first.querySelector('.count-data')).color:'',cls:document.querySelector('.ssd-view-performers .ssd-dp-rows')?.className||''};})()`,
   );
   const perfListCols = await ev(
     `(()=>{const det=document.querySelector('.ssd-view-performers .ssd-perf-table .ssd-list-cols');if(!det)return {det:false};det.open=true;const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const latest=det.querySelector('input[data-column="latest"]');latest?.click();const hidden=wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??false;const storedAfter=localStorage.getItem('ssd3:perfListColumns')||'';latest?.click();const restored=!(wrap?.querySelector('thead th.latest-head')?.classList.contains('ssd-col-hidden')??true);const aliases=det.querySelector('input[data-column="aliases"]');aliases?.click();const aliasHidden=wrap?.querySelector('thead th.aliases-head')?.classList.contains('ssd-col-hidden')??false;const aliasStored=localStorage.getItem('ssd3:perfListColumns')||'';aliases?.click();const aliasRestored=!(wrap?.querySelector('thead th.aliases-head')?.classList.contains('ssd-col-hidden')??true);const storedRestored=localStorage.getItem('ssd3:perfListColumns')||'';const name=det.querySelector('input[data-column="name"]');name?.click();return {det:true,hidden,storedAfter,restored,aliasHidden,aliasStored,aliasRestored,storedRestored,nameStillVisible:!(wrap?.querySelector('thead th.name-head')?.classList.contains('ssd-col-hidden')??true),nameDisabled:!!name?.disabled};})()`,
@@ -3671,6 +3720,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfList.follows.length === perfList.rows &&
       perfList.follows.every(
         (f) =>
+          f.tag === "BUTTON" &&
+          f.title !== "" &&
           f.svg &&
           ((f.cls.includes("is-on") &&
             f.cls.includes("favorite") &&
@@ -3682,6 +3733,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       ) &&
       !perfList.nameHeart &&
       perfList.countWeight === "700" &&
+      perfList.countColor === perfList.nameColor &&
       perfList.aliasText !== "" &&
       perfList.aliasTitle === perfList.aliasText.replace(/^—$/, "") &&
       perfList.aliasW > 100 &&
@@ -3718,6 +3770,39 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfListCols.nameStillVisible &&
       perfListCols.nameDisabled,
     JSON.stringify({ perfList, perfListCols }),
+  );
+  const followToggleRead = () =>
+    ev(
+      `(()=>{const f=document.querySelector('.ssd-view-performers .ssd-perf-row .follow-data .ssd-perf-row-follow');return f?{tag:f.tagName,on:f.classList.contains('is-on'),cls:f.className,drill:!!document.querySelector('.ssd-dp-performer-drill'),modal:!!document.querySelector('.ssd-dp-modal')}:null;})()`,
+    );
+  const followInitial = await followToggleRead();
+  await ev(
+    `document.querySelector('.ssd-view-performers .ssd-perf-row .follow-data .ssd-perf-row-follow')?.click()`,
+  );
+  await waitFor(async () => {
+    const now = await followToggleRead();
+    return now !== null && now.on !== followInitial?.on;
+  }, 7000);
+  const followToggled = await followToggleRead();
+  await ev(
+    `document.querySelector('.ssd-view-performers .ssd-perf-row .follow-data .ssd-perf-row-follow')?.click()`,
+  );
+  await waitFor(async () => {
+    const now = await followToggleRead();
+    return now !== null && now.on === followInitial?.on;
+  }, 7000);
+  const followRestored = await followToggleRead();
+  assert(
+    "performers list follow heart is a clickable button that toggles follow without opening drill/modal",
+    followInitial &&
+      followInitial.tag === "BUTTON" &&
+      followToggled &&
+      followToggled.on !== followInitial.on &&
+      !followToggled.drill &&
+      !followToggled.modal &&
+      followRestored &&
+      followRestored.on === followInitial.on,
+    JSON.stringify({ followInitial, followToggled, followRestored }),
   );
   const perfListAlign = await ev(
     `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const ths=[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('ssd-col-hidden')&&!x.classList.contains('select-col'));const tds=[...(wrap.querySelector('tbody tr')?.children||[])].filter(x=>!x.classList.contains('select-col'));const bad=[];ths.forEach(x=>{const ok=x.classList.contains('image-head')?getComputedStyle(x).textAlign==='center':getComputedStyle(x).textAlign==='left';if(!ok)bad.push(x.className+':'+getComputedStyle(x).textAlign);});tds.forEach(x=>{const ok=x.classList.contains('image-data')?getComputedStyle(x).textAlign==='center':getComputedStyle(x).textAlign==='left';if(!ok)bad.push(x.className+':'+getComputedStyle(x).textAlign);});return {thCount:ths.length,tdCount:tds.length,bad,imageTh:wrap.querySelector('thead th.image-head')?getComputedStyle(wrap.querySelector('thead th.image-head')).textAlign:'',imageTd:wrap.querySelector('tbody td.image-data')?getComputedStyle(wrap.querySelector('tbody td.image-data')).textAlign:''};})()`,
@@ -4671,7 +4756,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await clickPerfSubtab(1);
   const perfCoSort = await ev(perfSortRead);
   const perfCoBadge = await ev(
-    `(()=>{const b=document.querySelector('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini.is-poster .ssd-dp-mini-badge.co');if(!b)return null;return {text:b.textContent.trim(),hasIco:b.classList.contains('has-ico'),svg:!!b.querySelector('.ssd-dp-mini-badge-svg'),circles:b.querySelectorAll('svg circle').length,title:b.title||''};})()`,
+    `(()=>{const b=document.querySelector('.ssd-view-performers .ssd-perf-grid .ssd-dp-mini.is-poster .ssd-dp-mini-badge.co');if(!b)return null;const svg=b.querySelector('.ssd-dp-mini-badge-svg');const sr=svg?.getBoundingClientRect();const cs=getComputedStyle(b);return {text:b.textContent.trim(),hasIco:b.classList.contains('has-ico'),svg:!!svg,circles:b.querySelectorAll('svg circle').length,title:b.title||'',svgW:sr?Math.round(sr.width*10)/10:0,svgH:sr?Math.round(sr.height*10)/10:0,stroke:svg?getComputedStyle(svg).strokeWidth:'',gap:cs.gap};})()`,
   );
   assert(
     "performers co-star subtab uses dedicated sort options (default/name/co-scenes/newest/co-stars) without scene sorts",
@@ -4688,14 +4773,22 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfCoSort.value === "default",
     JSON.stringify(perfCoSort),
   );
+  const coBadgeOldText = await ev(
+    `[...document.querySelectorAll('.ssd-dp-mini-badge.co')].filter(b=>/共同出演|补充共演/.test(b.textContent||'')).length`,
+  );
   assert(
-    "co-star poster badge uses two intersecting circles icon plus co-scene count",
+    "co-star poster badge uses intersecting-circles icon + count and old text badge has no call site",
     perfCoBadge &&
+      coBadgeOldText === 0 &&
       /^\d+$/.test(perfCoBadge.text) &&
       perfCoBadge.hasIco &&
       perfCoBadge.svg &&
       perfCoBadge.circles === 2 &&
-      perfCoBadge.title.includes("同场"),
+      perfCoBadge.title.includes("同场") &&
+      perfCoBadge.svgW >= 17 &&
+      perfCoBadge.svgH >= 10 &&
+      perfCoBadge.stroke === "2.2px" &&
+      perfCoBadge.gap === "2px",
     JSON.stringify(perfCoBadge),
   );
   await ev(
@@ -4707,16 +4800,17 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(220);
   const perfCoList = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const row=wrap?.querySelector('.ssd-perf-row');if(!wrap||!row)return null;const c=row.querySelector('.count-data');return {ths:[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim()),count:c?.textContent.trim()||'',weight:c?getComputedStyle(c).fontWeight:'',hasFollow:!!row.querySelector('.follow-data')};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const row=wrap?.querySelector('.ssd-perf-row');if(!wrap||!row)return null;const c=row.querySelector('.count-data');const nm=row.querySelector('.ssd-perf-row-namelink');return {ths:[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim()),count:c?.textContent.trim()||'',weight:c?getComputedStyle(c).fontWeight:'',color:c?getComputedStyle(c).color:'',nameColor:nm?getComputedStyle(nm).color:'',hasFollow:!!row.querySelector('.follow-data')};})()`,
   );
   assert(
-    "co-star list mode has no Follow column and bolds the co-scene count",
+    "co-star list mode has no Follow column and bolds the co-scene count in name color",
     perfCoList &&
       perfCoList.ths.includes("同场") &&
       !perfCoList.ths.includes("关注") &&
       !perfCoList.hasFollow &&
       perfCoList.count !== "" &&
-      perfCoList.weight === "700",
+      perfCoList.weight === "700" &&
+      perfCoList.color === perfCoList.nameColor,
     JSON.stringify(perfCoList),
   );
   await ev(
@@ -4750,14 +4844,15 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(220);
   const perfHotList = await ev(
-    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const row=wrap?.querySelector('.ssd-perf-row');if(!wrap||!row)return null;const r=row.querySelector('.rank-data');return {ths:[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim()),rank:r?.textContent.trim()||'',weight:r?getComputedStyle(r).fontWeight:''};})()`,
+    `(()=>{const wrap=document.querySelector('.ssd-view-performers .ssd-perf-table');const row=wrap?.querySelector('.ssd-perf-row');if(!wrap||!row)return null;const r=row.querySelector('.rank-data');const nm=row.querySelector('.ssd-perf-row-namelink');return {ths:[...wrap.querySelectorAll('thead th')].filter(x=>!x.classList.contains('select-col')).map(x=>x.textContent.trim()),rank:r?.textContent.trim()||'',weight:r?getComputedStyle(r).fontWeight:'',color:r?getComputedStyle(r).color:'',nameColor:nm?getComputedStyle(nm).color:''};})()`,
   );
   assert(
-    "hot performer list bolds the rank value",
+    "hot performer list bolds the rank value in name color",
     perfHotList &&
       perfHotList.ths.includes("热门榜") &&
       perfHotList.rank.startsWith("#") &&
-      perfHotList.weight === "700",
+      perfHotList.weight === "700" &&
+      perfHotList.color === perfHotList.nameColor,
     JSON.stringify(perfHotList),
   );
   await ev(

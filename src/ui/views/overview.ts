@@ -19,7 +19,14 @@ import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { PerformerItem } from "../page/view-data";
 import type { ViewContext } from "./context";
-import { applyCardImage, coSub, latestSub, performerCard, trendingPool } from "./performers";
+import {
+  applyCardImage,
+  coBadgeOptions,
+  coSub,
+  latestSub,
+  performerCard,
+  trendingPool,
+} from "./performers";
 import { blockedBy, cardGrid, filterScenes, loadingBox, sectionHead, stateBox } from "./shared";
 
 /** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
@@ -401,8 +408,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
         module: true,
         selectable: true,
         sub: coSub(group),
-        badge: group.fallback ? tc("补充共演", "Co-star+") : tc("共同出演", "Co-star"),
-        badgeKind: "co",
+        ...coBadgeOptions(group),
         onOpen: (item) => ctx.onOpenPerformerModal(item, group.scenes.slice()),
       });
       cards.set(group.id, card);

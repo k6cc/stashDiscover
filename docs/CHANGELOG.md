@@ -1226,6 +1226,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注分组尾部：展开且过滤后条目数超过 `ctx.perPage` 时追加原版 `.ssd-dp-fgrp-more`（「仅显示前 N 部，还有 M 部・查看全部 →」），点击进入该演员钻取；`css/follow.css` 补原版单行省略与强调色链接样式。
 - 验证：`verify-backfill-ui.mjs` 增加关注详情无 `queryScenes` 请求断言、超每页分组尾部「查看全部」文案与点击断言，以及三子 tab 简化文案精确断言；全量回归 PASS。
 
+### 第 137 轮：演员钻取性别行对齐 / 列表关注可点与亮色 / 共演角标与总览统一 / 封面国旗对齐（2026-12-23）
+
+- 演员钻取：`shell.ts::fillGenderLine` 各段改 span（`.ssd-dp-pfpart` / `.ssd-dp-pfsep`），`views.css` `.ssd-dp-pfgender` 改 flex 垂直居中 + 折行，修复「女」后年龄/生日文字偏下。
+- 演员列表：`list.css` `.ssd-perf-strong` 加 `color: var(--ssd-fg)`（名称值色）；关注列爱心改 `<button>`，阻止行点击并调用 `onToggleFollowPerformer`，成功重绘、失败回滚、切红/白心样式，补 button 复位与 disabled/focus/hover；删除已无调用的 `.ssd-perf-row-heart`。
+- 共同出演角标：`CO_BADGE_ICON` stroke-width 2.2，`views.css` `.has-ico` gap 2px、SVG 18×11；新增 `coBadgeOptions()` 统一发现演员与总览页的「双圆相交 + 同场数」角标（小/中/大卡均使用），总览页与发现页共用 `ctx.csize` 布局；旧「共同出演 / 补充共演」文字徽章调用点移除。
+- 封面国旗：`.ssd-mini-meta-flag .performer-card__country-flag` 重置 `position: static; inset:auto; margin:0`，参与 `.ssd-mini-meta` flex 行，与年龄垂直居中并靠右下角。
+- 验证：`verify-backfill-ui.mjs` 增加性别行居中、国旗位置/与年龄中心对齐、列表亮色与关注按钮点击切回、共演角标尺寸/粗细/间距与总览角标断言；门禁 + 部署后全量回归 179 项 PASS。未改版本号、未发版。
+
 ### 第 136 轮：演员原生类名 / 共同出演角标 / 列表关注列与加粗 / 标签筛选范围 / 钻取缓存修复（2026-12-23）
 
 - 演员中/大卡：封面年龄加单位「岁」；国旗改用 Stash 自带 `fi fi-<cc>`（`performer-card__country-flag`），不再依赖 flagcdn；卡片根加 `performer-card grid-card card`，封面加 `thumbnail-section`、头像加 `performer-card-image`、主体加 `card-section`、名称加 `card-section-title flex-aligned`、名字文本加 `performer-name`、性别图标加 `gender-icon` + `data-gender`、年龄加 `performer-card__age`、快捷关注加 `favorite-button` / `favorite` / `not-favorite`；`views.css` 覆盖原生 `.performer-card` 固定 280 宽与 5px 外边距，保持网格铺满（中档约 194、大档约 235）。

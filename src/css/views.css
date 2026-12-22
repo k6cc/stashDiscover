@@ -437,14 +437,14 @@
 .ssd-dp-mini-badge.has-ico {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .ssd-dp-mini-badge-svg {
   display: block;
   flex: none;
-  width: 15px;
-  height: 9px;
+  width: 18px;
+  height: 11px;
 }
 
 /* 中 / 大卡封面是图片底：共同出演徽章去掉低透明度，改用高对比蓝底白字 */
@@ -635,10 +635,13 @@
 }
 
 .ssd-mini-meta-flag .performer-card__country-flag {
+  position: static;
+  inset: auto;
   display: block;
   flex: none;
   width: 18px;
   height: 12px;
+  margin: 0;
   background-size: cover;
   border-radius: 2px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
@@ -1102,6 +1105,25 @@
   margin-top: 4px;
   font-size: 13px;
   color: var(--ssd-tx2);
+}
+
+.ssd-dp-pfgender {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+}
+
+.ssd-dp-pfpart {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.4;
+}
+
+.ssd-dp-pfsep {
+  line-height: 1.4;
+  color: var(--ssd-tx3);
 }
 
 /* 三行可空：没数据整行不占位（别留空尾巴） */

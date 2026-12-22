@@ -439,17 +439,33 @@
   text-decoration: underline;
 }
 
-.ssd-perf-row-heart {
+.ssd-perf-row-follow {
   display: inline-flex;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ssd-ma);
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  vertical-align: middle;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
-.ssd-perf-row-heart svg {
-  width: 100%;
-  height: 100%;
+.ssd-perf-row-follow:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.ssd-perf-row-follow:focus-visible {
+  outline: 2px solid var(--ssd-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+button.ssd-perf-row-follow:hover {
+  filter: brightness(1.15);
 }
 
 .ssd-perf-gender {
@@ -518,9 +534,31 @@
 
 .ssd-perf-row-follow {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 16px;
   height: 16px;
+  padding: 0;
   vertical-align: middle;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ssd-perf-row-follow:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.ssd-perf-row-follow:focus-visible {
+  outline: 2px solid var(--ssd-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+button.ssd-perf-row-follow:hover {
+  filter: brightness(1.15);
 }
 
 .ssd-perf-row-follow svg {
@@ -540,6 +578,7 @@
 
 .ssd-dp-rows.is-list.perf td.ssd-perf-strong {
   font-weight: 700;
+  color: var(--ssd-fg);
 }
 
 .ssd-dp-rows.is-list.perf td.co-data {
