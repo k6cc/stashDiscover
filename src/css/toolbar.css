@@ -165,6 +165,18 @@
   background: var(--ssd-acc);
 }
 
+/* 总览固定网格：常态保留切换但列表不可点（aria-disabled 保留 title 提示），网格保持常亮 */
+.ssd-dp-viewtoggle button[aria-disabled="true"],
+.ssd-dp-viewtoggle button[aria-disabled="true"]:hover {
+  color: var(--ssd-tx3);
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.ssd-dp-toolbar.is-grid-only .ssd-dp-viewtoggle button.on {
+  cursor: default;
+}
+
 .ssd-dp-viewtoggle svg {
   width: 15px;
   height: 15px;

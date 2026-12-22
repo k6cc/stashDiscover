@@ -51,8 +51,8 @@ export interface ToolbarState {
   showPerPage?: boolean;
   showSelect?: boolean;
   showSource?: boolean;
-  /** 能力开关：总览固定网格，隐藏「网格 / 列表」切换（多选态也不显示） */
-  showMode?: boolean;
+  /** 总览固定网格：常态保留切换但强制网格 / 禁止列表；多选态隐藏切换，不写用户偏好 */
+  lockMode?: boolean;
   /** 搜索框占位文案（补档页可覆盖） */
   searchPlaceholder?: string;
   /** 补档订阅页「索引器 / 分辨率」视图筛选（空数组 = 不显示） */
@@ -207,8 +207,14 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   const listButton = el("button", "", ICONS.list);
   gridButton.type = "button";
   listButton.type = "button";
-  gridButton.addEventListener("click", () => events.onMode("grid"));
-  listButton.addEventListener("click", () => events.onMode("list"));
+  gridButton.addEventListener("click", () => {
+    if (state?.lockMode === true) return;
+    events.onMode("grid");
+  });
+  listButton.addEventListener("click", () => {
+    if (state?.lockMode === true) return;
+    events.onMode("list");
+  });
   viewToggle.append(gridButton, listButton);
   tools.appendChild(viewToggle);
 
@@ -343,15 +349,15 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       if (Number.isNaN(gap)) gap = 0;
       const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
       const selWidth = selbarNaturalWidth();
-      const showMode = state?.showMode !== false;
+      const reserveView = state?.lockMode !== true;
       // 基础左右 padding 20；带视图时额外为右侧绝对定位的视图切换预留 80（90 vs 10）。
       // 带视图按搜索框原宽 240 算：否则 search 与 selbar 同时 flex-shrink，多选条会先内部换行。
       const withoutView = 20 + 120 + gap + tagWidth + selWidth;
       const withView = 20 + 80 + 240 + gap + tagWidth + selWidth;
-      if (showMode && withView > client + 0.5) {
+      if (reserveView && withView > client + 0.5) {
         tight = true;
         if (withoutView > client + 0.5) wrap = true;
-      } else if (!showMode && withoutView > client + 0.5) {
+      } else if (!reserveView && withoutView > client + 0.5) {
         wrap = true;
       }
     }
@@ -434,6 +440,17 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     if (current && sourceSelect.value !== current.endpoint) sourceSelect.value = current.endpoint;
   }
 
+  function syncModeTips(): void {
+    gridButton.title = tc("网格", "Grid");
+    gridButton.setAttribute("aria-label", tc("网格", "Grid"));
+    const listTip =
+      state?.lockMode === true
+        ? tc("总览页不支持", "Not available on Overview")
+        : tc("列表", "List");
+    listButton.title = listTip;
+    listButton.setAttribute("aria-label", listTip);
+  }
+
   function relabel(): void {
     search.placeholder = tc("搜索场景 / 演员 / 工作室…", "Search scenes / performers / studios…");
     search.setAttribute("aria-label", tc("搜索", "Search"));
@@ -451,10 +468,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       const option = perPage.options[index];
       if (option) option.textContent = String(value) + tc(" / 页", " / page");
     });
-    gridButton.title = tc("网格", "Grid");
-    listButton.title = tc("列表", "List");
-    gridButton.setAttribute("aria-label", tc("网格", "Grid"));
-    listButton.setAttribute("aria-label", tc("列表", "List"));
+    syncModeTips();
     csize.title = tc("场景卡大小", "Scene card size");
     csize.setAttribute("aria-label", tc("场景卡大小", "Scene card size"));
     more.title = tc("更多筛选", "More filters");
@@ -515,16 +529,25 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       sort.hidden = next.showSort === false;
       perPage.hidden = next.showPerPage === false;
       selectButton.hidden = next.showSelect === false;
-      const showMode = next.showMode !== false;
-      viewToggle.hidden = !showMode;
-      bar.classList.toggle("is-no-mode", !showMode);
+      const locked = next.lockMode === true;
+      const selecting = next.selecting === true;
+      bar.classList.toggle("is-grid-only", locked);
+      bar.classList.toggle("is-no-mode", locked && selecting);
+      syncModeTips();
       sort.value = next.sort || DEFAULT_SORT;
       perPage.value = String(next.perPage || DEFAULT_PER_PAGE);
-      const mode: ViewMode = next.mode || DEFAULT_MODE;
+      const mode: ViewMode = locked ? "grid" : next.mode || DEFAULT_MODE;
       gridButton.classList.toggle("on", mode === "grid");
       listButton.classList.toggle("on", mode === "list");
       gridButton.setAttribute("aria-pressed", mode === "grid" ? "true" : "false");
       listButton.setAttribute("aria-pressed", mode === "list" ? "true" : "false");
+      if (locked) {
+        listButton.setAttribute("aria-disabled", "true");
+        listButton.tabIndex = -1;
+      } else {
+        listButton.removeAttribute("aria-disabled");
+        listButton.tabIndex = 0;
+      }
       csize.value = String(next.csize ?? DEFAULT_CARD_SIZE);
       bar.classList.toggle("is-list", mode === "list");
       bar.classList.toggle("is-selecting", next.selecting);

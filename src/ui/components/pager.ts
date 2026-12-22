@@ -47,7 +47,14 @@ export function buildPager(options: PagerOptions): HTMLElement {
     return node;
   };
 
-  wrap.appendChild(firstButton(page, onGo));
+  const separator = (kind: "div" | "sep"): HTMLElement => {
+    const node = el("span", kind === "div" ? "ssd-pg-div" : "ssd-pg-sep");
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  };
+
+  const entries: { node: HTMLElement; gap?: boolean }[] = [];
+  entries.push({ node: firstButton(page, onGo) });
 
   const start = Math.max(1, Math.min(page - 2, pages - 4));
   const end = Math.min(pages, start + 4);
@@ -58,12 +65,29 @@ export function buildPager(options: PagerOptions): HTMLElement {
       node.setAttribute("aria-current", "page");
       node.disabled = true;
     }
-    wrap.appendChild(node);
+    entries.push({ node });
   }
 
   if (end < pages) {
-    wrap.appendChild(el("span", "ssd-pg-sep"));
-    wrap.appendChild(button(String(pages), pages, tc("最后一页", "Last page"), false));
+    entries.push({
+      node: button(String(pages), pages, tc("最后一页", "Last page"), false),
+      gap: true,
+    });
+  }
+
+  if (options.dock === true) {
+    const group = el("div", "ssd-pager-group");
+    entries.forEach((entry, index) => {
+      if (index > 0) group.appendChild(separator(entry.gap === true ? "sep" : "div"));
+      group.appendChild(entry.node);
+    });
+    wrap.appendChild(group);
+    return wrap;
+  }
+
+  for (const entry of entries) {
+    if (entry.gap === true) wrap.appendChild(separator("sep"));
+    wrap.appendChild(entry.node);
   }
   return wrap;
 }

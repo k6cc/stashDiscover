@@ -1128,6 +1128,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - `pager.css` 复刻吸底条：`position:sticky; bottom:var(--ssd-pager-offset,0px); justify-content:center`，外层 `pointer-events:none`、按钮恢复可点；移动端底部导航高度由新抽出的 `src/ui/sticky-env.ts` 统一写入 `--ssd-pager-offset`（发现页壳与详情「发现」tab 共用；`--ssd-stick-top` 同步迁移）。
 - 实测：桌面 / 390 移动端的网格与列表底部分页均居中贴底（移动端位于 49px 底部导航上方），顶部 pager 不动；演员详情「发现」tab 在内容进入视口后同样吸底。`verify-backfill-ui.mjs` 补充对应断言（总览视图切换隐藏 + 桌面/移动网格列表 pager 几何）全量 PASS。未改版本号、未 push。
 
+### 第 119 轮补丁 13：总览常态锁定网格 + 底部分页合并为实心底分段组（2026-12-22）
+
+- `toolbar.ts` 用 `lockMode` 替换上一轮的 `showMode`：总览常态仍显示「网格 / 列表」切换，但网格常亮（`.on` / `aria-pressed=true`），列表不加 `.on`、置灰（`opacity 0.38`、`cursor:not-allowed`）并设 `aria-disabled=true`、`tabIndex=-1`，悬停 `title` / `aria-label` 提示「总览页不支持」（英文 `Not available on Overview`）；锁定态点击直接返回不触发 `onMode`；多选态 `.is-no-mode` 继续隐藏切换并取消 90px 右侧预留。`shell.ts` 给工具栏传 `lockMode: state.view === "overview"`，并在 `onMode` 对总览直接返回，确保不写 `SSD:dp:prefs.mode`；其他页面保持正常持久化。
+- `pager.ts` 的 `dock` 模式新增内层 `.ssd-pager-group` 包住首箭头、页码与末页按钮；相邻按钮间插 `.ssd-pg-div`（1px），末页按钮前用 `.ssd-pg-sep`（2px 加粗）；顶部非 dock 分页结构与样式不变。
+- `pager.css` 给 `.ssd-pager.is-dock .ssd-pager-group` 单一实心底 `var(--ssd-ui)` + 1px `var(--ssd-line2)` 外框 + 9px 圆角 + 阴影；组内 `.ssd-pagebtn` 统一 34px 高、`border:0; border-radius:0; background:transparent`（当前页保留 24% 主题色高亮）；`.ssd-pg-div` 1×16px，`.ssd-pg-sep` 2×18px `var(--ssd-edge)`。
+- `verify-backfill-ui.mjs` 更新总览断言为“网格常亮 / 列表禁用带 title / 点击不写偏好 / 多选隐藏”，底部分页断言覆盖 group 实心底与圆角、按钮无边框、div / sep 数量及 2px 末页分隔线，桌面与移动端均通过。
+
 ## 四、兼容性与数据迁移
 
 - 插件 id、路由、`plugin-data/stashDiscover/` 路径、五份 meta 文件名、IndexedDB 库名与键名

@@ -3026,13 +3026,20 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   );
   await sleep(300);
   const ovModeIdle = await ev(
-    `(()=>{const vt=document.querySelector('.ssd-dp-viewtoggle');const tb=document.querySelector('.ssd-dp-toolbar');return {hidden:vt?.hidden===true,disp:vt?getComputedStyle(vt).display:'',cards:document.querySelectorAll('.ssd-overview .ssd-scene-card').length||document.querySelectorAll('.ssd-scene-card').length,listRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row').length,tbCls:tb?.className||''};})()`,
+    `(()=>{const vt=document.querySelector('.ssd-dp-viewtoggle');const tb=document.querySelector('.ssd-dp-toolbar');const bs=[...(vt?.querySelectorAll('button')||[])];const g=bs[0],l=bs[1];const pref=JSON.parse(localStorage.getItem('SSD:dp:prefs')||'{}');return {disp:vt?getComputedStyle(vt).display:'',rectW:vt?Math.round(vt.getBoundingClientRect().width):0,gridOn:!!g?.classList.contains('on'),gridPressed:g?.getAttribute('aria-pressed')||'',listOn:!!l?.classList.contains('on'),listAria:l?.getAttribute('aria-disabled')||'',listTitle:l?.title||'',listCursor:l?getComputedStyle(l).cursor:'',listOpacity:l?Number(getComputedStyle(l).opacity):1,prefMode:pref.mode||'',cards:document.querySelectorAll('.ssd-overview .ssd-scene-card').length||document.querySelectorAll('.ssd-scene-card').length,listRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row').length,tbCls:tb?.className||''};})()`,
+  );
+  await ev(
+    `[...(document.querySelector('.ssd-dp-viewtoggle')?.querySelectorAll('button')||[])][1]?.click()`,
+  );
+  await sleep(150);
+  const ovModeAfterListClick = await ev(
+    `(()=>{const vt=document.querySelector('.ssd-dp-viewtoggle');const bs=[...(vt?.querySelectorAll('button')||[])];const g=bs[0],l=bs[1];const pref=JSON.parse(localStorage.getItem('SSD:dp:prefs')||'{}');return {prefMode:pref.mode||'',gridOn:!!g?.classList.contains('on'),listOn:!!l?.classList.contains('on'),cards:document.querySelectorAll('.ssd-scene-card').length,listRows:document.querySelectorAll('.ssd-dp-rows.is-list tr.ssd-dp-row').length};})()`,
   );
   const ovActsExpr = `(()=>{const acts=[...document.querySelectorAll('.ssd-dp-selbar > .ssd-dp-selact')].filter(b=>!b.hidden&&getComputedStyle(b).display!=='none');const out={};for(const b of acts) out[b.textContent.trim()]={disabled:b.disabled};return out;})()`;
   await ev(`document.querySelector('.ssd-dp-selbtn')?.click()`);
   await sleep(200);
   const ovModeSel = await ev(
-    `(()=>{const vt=document.querySelector('.ssd-dp-viewtoggle');const tb=document.querySelector('.ssd-dp-toolbar');return {hidden:vt?.hidden===true,disp:vt?getComputedStyle(vt).display:'',tbCls:tb?.className||'',padRight:tb?getComputedStyle(tb).paddingRight:''};})()`,
+    `(()=>{const vt=document.querySelector('.ssd-dp-viewtoggle');const tb=document.querySelector('.ssd-dp-toolbar');return {rectW:vt?Math.round(vt.getBoundingClientRect().width):0,offsetParent:!!vt?.offsetParent,disp:vt?getComputedStyle(vt).display:'',tbCls:tb?.className||'',padRight:tb?getComputedStyle(tb).paddingRight:''};})()`,
   );
   const ovDefault = await ev(ovActsExpr);
   await ev(
@@ -3076,18 +3083,31 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     await sleep(180);
   }
   assert(
-    "overview hides grid/list toggle in idle and selecting mode and stays on grid",
+    "overview keeps mode toggle: grid lit, list disabled with tooltip, no pref write; selecting hides toggle",
     ovModeIdle &&
-      ovModeIdle.hidden === true &&
-      ovModeIdle.disp === "none" &&
+      (ovModeIdle.disp === "flex" || ovModeIdle.disp === "inline-flex") &&
+      ovModeIdle.rectW > 0 &&
+      ovModeIdle.gridOn === true &&
+      ovModeIdle.gridPressed === "true" &&
+      ovModeIdle.listOn === false &&
+      ovModeIdle.listAria === "true" &&
+      ovModeIdle.listTitle === "总览页不支持" &&
+      ovModeIdle.listCursor === "not-allowed" &&
+      ovModeIdle.listOpacity < 0.5 &&
       ovModeIdle.cards > 0 &&
       ovModeIdle.listRows === 0 &&
+      ovModeAfterListClick &&
+      ovModeAfterListClick.prefMode === ovModeIdle.prefMode &&
+      ovModeAfterListClick.gridOn === true &&
+      ovModeAfterListClick.listOn === false &&
+      ovModeAfterListClick.cards > 0 &&
+      ovModeAfterListClick.listRows === 0 &&
       ovModeSel &&
-      ovModeSel.hidden === true &&
-      ovModeSel.disp === "none" &&
+      ovModeSel.rectW === 0 &&
+      ovModeSel.offsetParent === false &&
       ovModeSel.tbCls.includes("is-no-mode") &&
       ovModeSel.padRight === "10px",
-    JSON.stringify({ ovModeIdle, ovModeSel }),
+    JSON.stringify({ ovModeIdle, ovModeAfterListClick, ovModeSel }),
   );
   assert(
     "overview selection actions follow original type rules and select-all selects actors+scenes with only Ignore",
@@ -3191,7 +3211,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(250);
   await ev(`window.scrollTo(0, 0)`);
   await sleep(80);
-  const pagerDockExpr = `(()=>{const view=document.querySelector('.ssd-view-list');const p=document.querySelector('.ssd-view-list > .ssd-pager.is-dock');const top=document.querySelector('.ssd-dp-headrow .ssd-pager');if(!view||!p||!top)return null;const r=e=>e.getBoundingClientRect();const pr=r(p),vr=r(view),tr=r(top);const bars=[...document.querySelectorAll('nav,.navbar')].filter(x=>getComputedStyle(x).position==='fixed'&&r(x).height>=20&&r(x).bottom>=innerHeight-2);const barH=Math.round(Math.max(0,...bars.map(x=>r(x).height)));const btn=p.querySelector('.ssd-pagebtn');return {pos:getComputedStyle(p).position,deltaBottom:getComputedStyle(p).bottom,offset:getComputedStyle(document.documentElement).getPropertyValue('--ssd-pager-offset').trim(),barH,bottomGap:Math.round(innerHeight-pr.bottom),centerDelta:Math.round(Math.abs((pr.left+pr.right)/2-innerWidth/2)),pe:getComputedStyle(p).pointerEvents,btnPe:btn?getComputedStyle(btn).pointerEvents:'',topPos:getComputedStyle(top).position,topDock:top.classList.contains('is-dock'),topRightGap:Math.round(vr.right-tr.right),scrollY};})()`;
+  const pagerDockExpr = `(()=>{const view=document.querySelector('.ssd-view-list');const p=document.querySelector('.ssd-view-list > .ssd-pager.is-dock');const top=document.querySelector('.ssd-dp-headrow .ssd-pager');if(!view||!p||!top)return null;const r=e=>e.getBoundingClientRect();const pr=r(p),vr=r(view),tr=r(top);const bars=[...document.querySelectorAll('nav,.navbar')].filter(x=>getComputedStyle(x).position==='fixed'&&r(x).height>=20&&r(x).bottom>=innerHeight-2);const barH=Math.round(Math.max(0,...bars.map(x=>r(x).height)));const group=p.querySelector('.ssd-pager-group');const btns=group?[...group.querySelectorAll('.ssd-pagebtn')]:[];const btn=btns[0];const div=group?.querySelector('.ssd-pg-div');const sep=group?.querySelector('.ssd-pg-sep');const gcs=group?getComputedStyle(group):null;return {pos:getComputedStyle(p).position,deltaBottom:getComputedStyle(p).bottom,offset:getComputedStyle(document.documentElement).getPropertyValue('--ssd-pager-offset').trim(),barH,bottomGap:Math.round(innerHeight-pr.bottom),centerDelta:Math.round(Math.abs((pr.left+pr.right)/2-innerWidth/2)),pe:getComputedStyle(p).pointerEvents,btnPe:btn?getComputedStyle(btn).pointerEvents:'',topPos:getComputedStyle(top).position,topDock:top.classList.contains('is-dock'),topRightGap:Math.round(vr.right-tr.right),topHasGroup:!!top.querySelector('.ssd-pager-group'),group:!!group,groupBg:gcs?.backgroundColor||'',groupRadius:gcs?.borderTopLeftRadius||'',btnCount:btns.length,btnNoBorder:btns.length>0&&btns.every(b=>{const s=getComputedStyle(b);return s.borderTopWidth==='0px'&&s.borderRightWidth==='0px'&&s.borderBottomWidth==='0px'&&s.borderLeftWidth==='0px'&&s.borderTopLeftRadius==='0px';}),divCount:group?group.querySelectorAll('.ssd-pg-div').length:0,sepCount:group?group.querySelectorAll('.ssd-pg-sep').length:0,divW:div?getComputedStyle(div).width:'',sepW:sep?getComputedStyle(sep).width:'',scrollY};})()`;
   const latestDockGrid = await ev(pagerDockExpr);
   await ev(
     `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
@@ -3208,7 +3228,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     `(()=>{const tr=document.querySelector('.ssd-dp-rows.is-list tr.ssd-dp-row');if(!tr)return null;const cs=(e)=>e?getComputedStyle(e).cursor:'';const cover=tr.querySelector('td.cover_image-data a');const title=tr.querySelector('td.title-data a');return {row:cs(tr),selectCell:cs(tr.querySelector('td.select-col')),textCell:cs(tr.querySelector('td.date-data')),coverLink:cs(cover),titleLink:title?cs(title):'none'};})()`,
   );
   assert(
-    "bottom pager docks centered at viewport bottom in desktop grid and list modes; top pager stays static right-aligned",
+    "bottom pager docks centered as one solid segmented group; buttons borderless; dividers + thick last-page separator; top pager stays plain",
     latestDockGrid &&
       latestDockList &&
       [latestDockGrid, latestDockList].every(
@@ -3221,7 +3241,17 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
           d.offset === `${d.barH}px` &&
           d.topPos === "static" &&
           !d.topDock &&
-          d.topRightGap <= 1,
+          !d.topHasGroup &&
+          d.topRightGap <= 1 &&
+          d.group &&
+          d.groupBg !== "rgba(0, 0, 0, 0)" &&
+          d.groupBg !== "transparent" &&
+          d.groupRadius !== "0px" &&
+          d.btnCount > 1 &&
+          d.btnNoBorder &&
+          d.divCount === d.btnCount - (d.sepCount > 0 ? 2 : 1) &&
+          (d.sepCount === 0 ||
+            (d.sepCount === 1 && d.sepW === "2px" && (d.divCount === 0 || d.divW === "1px"))),
       ),
     JSON.stringify({ latestDockGrid, latestDockList }),
   );
@@ -3345,7 +3375,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   await sleep(220);
   await ev(`window.scrollTo(0, 0)`);
   assert(
-    "mobile bottom pager docks centered above fixed bottom nav in grid and list modes",
+    "mobile bottom pager docks centered above fixed bottom nav in grid and list modes; segmented solid group",
     mobileDockGrid &&
       mobileDockList &&
       [mobileDockGrid, mobileDockList].every(
@@ -3353,7 +3383,9 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
           d.pos === "sticky" &&
           d.centerDelta <= 1 &&
           Math.abs(d.bottomGap - d.barH) <= 2 &&
-          d.offset === `${d.barH}px`,
+          d.offset === `${d.barH}px` &&
+          d.group &&
+          d.btnNoBorder,
       ),
     JSON.stringify({ mobileDockGrid, mobileDockList }),
   );

@@ -626,6 +626,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       render();
     },
     onMode: (mode) => {
+      // 总览固定网格：不写 state / 本地偏好，避免覆盖其他页面的网格 / 列表选择
+      if (state.view === "overview") return;
       state.mode = mode;
       writePagePrefs({ mode });
       render();
@@ -3504,7 +3506,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       showPerPage: !isBf,
       showSelect: !isBf || backfillCanSelect(),
       showSource: !isBf,
-      showMode: state.view !== "overview",
+      lockMode: state.view === "overview",
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
       bfIndexer: bfFilters?.indexer ?? "",

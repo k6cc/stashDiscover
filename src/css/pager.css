@@ -27,7 +27,52 @@
   pointer-events: auto;
 }
 
-.ssd-pager.is-dock > .ssd-pg-sep {
+/* 底部悬浮分页：一个实心底包住箭头 + 全部页码；按钮不单独带框，用竖线分割 */
+.ssd-pager.is-dock .ssd-pager-group {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-line2);
+  border-radius: 9px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 24%);
+  pointer-events: auto;
+}
+
+.ssd-pager.is-dock .ssd-pager-group > .ssd-pagebtn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.ssd-pager.is-dock .ssd-pager-group > .ssd-pagebtn:hover:not(:disabled) {
+  color: var(--ssd-hi);
+  background: color-mix(in srgb, var(--ssd-fg) 8%, transparent);
+}
+
+.ssd-pager.is-dock .ssd-pager-group > .ssd-pagebtn.on {
+  color: var(--ssd-hi);
+  background: color-mix(in srgb, var(--ssd-acc) 24%, transparent);
+  border: 0;
+}
+
+.ssd-pager.is-dock .ssd-pg-div {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  background: var(--ssd-line2);
+  pointer-events: none;
+}
+
+.ssd-pager.is-dock .ssd-pg-sep {
+  width: 2px;
+  height: 18px;
+  margin: 0;
+  background: var(--ssd-edge);
   pointer-events: none;
 }
 
