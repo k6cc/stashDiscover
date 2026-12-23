@@ -52,18 +52,24 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
   root.setAttribute("aria-label", tc("图片查看器", "Image viewer"));
 
   const track = el("div", "ssd-viewer-track");
+  const slides: HTMLDivElement[] = [];
+  const imgs: HTMLImageElement[] = [];
+  const slideStates: Array<"idle" | "loading" | "loaded" | "error"> = [];
   for (let i = 0; i < images.length; i++) {
-    const url = images[i] ?? "";
     const slide = el("div", "ssd-viewer-slide");
+    const spinner = el("div", "ssd-viewer-spinner");
+    spinner.setAttribute("aria-hidden", "true");
     const img = document.createElement("img");
     img.className = "ssd-viewer-image";
-    img.src = url;
     img.alt = "";
     img.draggable = false;
     img.decoding = "async";
-    img.loading = i === startIndex ? "eager" : "lazy";
-    slide.appendChild(img);
+    const error = el("div", "ssd-viewer-error", tc("图片加载失败", "Failed to load image"));
+    slide.append(spinner, img, error);
     track.appendChild(slide);
+    slides.push(slide);
+    imgs.push(img);
+    slideStates.push("idle");
   }
 
   const closeBtn = el("button", "ssd-viewer-close", MODAL_X_ICON);
@@ -104,6 +110,58 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     next.hidden = index >= images.length - 1;
   };
 
+  function ensureLoaded(i: number): void {
+    if (closed || i < 0 || i >= images.length) return;
+    if (slideStates[i] !== "idle") return;
+    const img = imgs[i];
+    const slide = slides[i];
+    if (img === undefined || slide === undefined) return;
+    slideStates[i] = "loading";
+    slide.classList.add("is-loading");
+    const onLoad = (): void => {
+      img.onload = null;
+      img.onerror = null;
+      if (closed || slideStates[i] === "loaded") return;
+      slideStates[i] = "loaded";
+      slide.classList.remove("is-loading");
+      slide.classList.add("is-loaded");
+      if (index === i) prefetchNext(i);
+    };
+    const onError = (): void => {
+      img.onload = null;
+      img.onerror = null;
+      if (closed || slideStates[i] === "error") return;
+      slideStates[i] = "error";
+      slide.classList.remove("is-loading");
+      slide.classList.add("is-error");
+      if (index === i) prefetchNext(i);
+    };
+    img.onload = onLoad;
+    img.onerror = onError;
+    img.src = images[i] ?? "";
+    if (img.complete) {
+      if (img.naturalWidth > 0) onLoad();
+      else onError();
+    }
+  }
+
+  /** 只预取当前页的下一张；当前页未落定、拖动中或已切换时不加载 */
+  function prefetchNext(from: number): void {
+    if (closed || index !== from) return;
+    if (track.classList.contains("is-dragging")) return;
+    if (from + 1 >= images.length) return;
+    ensureLoaded(from + 1);
+  }
+
+  function activateCurrent(): void {
+    if (closed) return;
+    const current = index;
+    ensureLoaded(current);
+    if (slideStates[current] === "loaded" || slideStates[current] === "error") {
+      prefetchNext(current);
+    }
+  }
+
   const syncIndex = (): void => {
     if (closed) return;
     const width = track.clientWidth;
@@ -115,6 +173,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     if (nextIndex === index) return;
     index = nextIndex;
     paint();
+    activateCurrent();
   };
 
   const onScroll = (): void => {
@@ -144,6 +203,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
       track.removeEventListener("scrollend", restore);
       if (cancelSnapRestore === cancel) cancelSnapRestore = null;
       track.classList.remove("is-dragging");
+      activateCurrent();
     };
     const cancel = (): void => {
       if (done) return;
@@ -331,6 +391,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     if (width > 0) track.scrollLeft = startIndex * width;
     syncIndex();
   });
+  activateCurrent();
   closeBtn.focus({ preventScroll: true });
 
   return { close };

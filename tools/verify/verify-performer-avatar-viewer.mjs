@@ -200,13 +200,61 @@ try {
   await ev(`document.querySelector('.ssd-dp-modal .ssd-dp-pfpic')?.click()`);
   const viewerOpen = await waitFor(() => ev(`!!document.querySelector('.ssd-viewer')`), 3000);
   assert("点击外部演员头像打开图片查看器", viewerOpen);
-  await sleep(200);
-  const initialViewer = await ev(`(() => ({
-    slides: document.querySelectorAll('.ssd-viewer-slide').length,
-    counter: document.querySelector('.ssd-viewer-counter')?.textContent || '',
-    prevHidden: document.querySelector('.ssd-viewer-prev')?.hidden === true,
-    nextHidden: document.querySelector('.ssd-viewer-next')?.hidden === true,
-  }))()`);
+  const initialLoaded = await waitFor(
+    () =>
+      ev(`(() => {
+        const slides = [...document.querySelectorAll('.ssd-viewer-slide')];
+        const imgs = slides.map((slide) => slide.querySelector('.ssd-viewer-image'));
+        return (
+          slides[0]?.classList.contains('is-loaded') === true &&
+          (imgs[1]?.getAttribute('src') || '') === window.__ssdMockAvatarUrls[1] &&
+          slides[1]?.classList.contains('is-loaded') === true
+        );
+      })()`),
+    4000,
+  );
+  assert("初始当前页加载完成后预取下一张", initialLoaded);
+  const initialViewer = await ev(`(() => {
+    const viewer = document.querySelector('.ssd-viewer');
+    const style = getComputedStyle(viewer);
+    const slides = [...document.querySelectorAll('.ssd-viewer-slide')];
+    const imgs = slides.map((slide) => slide.querySelector('.ssd-viewer-image'));
+    const spinner = slides[2]?.querySelector('.ssd-viewer-spinner');
+    const spinnerStyle = spinner ? getComputedStyle(spinner) : null;
+    const loadedImg = slides[0]?.querySelector('.ssd-viewer-image');
+    const rect = loadedImg?.getBoundingClientRect();
+    return {
+      slides: slides.length,
+      counter: document.querySelector('.ssd-viewer-counter')?.textContent || '',
+      prevHidden: document.querySelector('.ssd-viewer-prev')?.hidden === true,
+      nextHidden: document.querySelector('.ssd-viewer-next')?.hidden === true,
+      background: style.backgroundColor,
+      backdropFilter: style.backdropFilter || style.webkitBackdropFilter || '',
+      srcIndexes: imgs
+        .map((img, idx) => (img?.getAttribute('src') ? idx : -1))
+        .filter((idx) => idx >= 0),
+      slide0SpinnerHidden:
+        getComputedStyle(slides[0].querySelector('.ssd-viewer-spinner')).display === 'none',
+      slide2Spinner: spinnerStyle
+        ? {
+            display: spinnerStyle.display,
+            width: spinnerStyle.width,
+            borderTopWidth: spinnerStyle.borderTopWidth,
+            animationName: spinnerStyle.animationName,
+          }
+        : null,
+      loadedImage: loadedImg && rect
+        ? {
+            naturalWidth: loadedImg.naturalWidth,
+            naturalHeight: loadedImg.naturalHeight,
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+            viewportWidth: innerWidth,
+            viewportHeight: innerHeight,
+          }
+        : null,
+    };
+  })()`);
   assert("查看器加载 12 张头像并从 1 / 12 开始", initialViewer.slides === 12);
   assert(
     "查看器头像初始页码与边界按钮正确",
@@ -214,6 +262,41 @@ try {
       initialViewer.prevHidden &&
       !initialViewer.nextHidden,
     JSON.stringify(initialViewer),
+  );
+  assert(
+    "查看器空白背景为 72% 半透明 + blur 6px",
+    /rgba\(0, 0, 0, 0\.72\)/.test(initialViewer.background) &&
+      initialViewer.backdropFilter.includes("blur(6px)"),
+    JSON.stringify({
+      background: initialViewer.background,
+      backdropFilter: initialViewer.backdropFilter,
+    }),
+  );
+  assert(
+    "仅当前页与下一张有 src，第 3 张不预取",
+    JSON.stringify(initialViewer.srcIndexes) === JSON.stringify([0, 1]),
+    JSON.stringify(initialViewer.srcIndexes),
+  );
+  assert(
+    "未加载页显示粗环加载动画，已加载页隐藏",
+    initialViewer.slide0SpinnerHidden &&
+      initialViewer.slide2Spinner?.display !== "none" &&
+      initialViewer.slide2Spinner?.width === "52px" &&
+      initialViewer.slide2Spinner?.borderTopWidth === "5px" &&
+      initialViewer.slide2Spinner?.animationName === "ssd-viewer-spin",
+    JSON.stringify({
+      slide0SpinnerHidden: initialViewer.slide0SpinnerHidden,
+      slide2Spinner: initialViewer.slide2Spinner,
+    }),
+  );
+  assert(
+    "小图按实际尺寸展示且不超过视口",
+    initialViewer.loadedImage?.naturalWidth > 0 &&
+      Math.abs(initialViewer.loadedImage.width - initialViewer.loadedImage.naturalWidth) <= 1 &&
+      Math.abs(initialViewer.loadedImage.height - initialViewer.loadedImage.naturalHeight) <= 1 &&
+      initialViewer.loadedImage.width <= initialViewer.loadedImage.viewportWidth &&
+      initialViewer.loadedImage.height <= initialViewer.loadedImage.viewportHeight,
+    JSON.stringify(initialViewer.loadedImage),
   );
 
   // 连续翻到第 6 张（6 / 12）
@@ -233,6 +316,29 @@ try {
       2500,
     );
     assert(`下一张翻到 ${step} / 12`, ready);
+    if (step === 2) {
+      const nextPrefetch = await waitFor(
+        () =>
+          ev(`(() => {
+            const slides = [...document.querySelectorAll('.ssd-viewer-slide')];
+            return slides[2]?.classList.contains('is-loaded') === true;
+          })()`),
+        4000,
+      );
+      const prefetchSnapshot = await ev(`(() => {
+        const imgs = [...document.querySelectorAll('.ssd-viewer-slide')].map((slide) =>
+          slide.querySelector('.ssd-viewer-image')
+        );
+        return imgs
+          .map((img, idx) => (img?.getAttribute('src') ? idx : -1))
+          .filter((idx) => idx >= 0);
+      })()`);
+      assert(
+        "翻到第 2 张后只预取第 3 张，第 4 张仍不加载",
+        nextPrefetch && JSON.stringify(prefetchSnapshot) === JSON.stringify([0, 1, 2]),
+        JSON.stringify(prefetchSnapshot),
+      );
+    }
   }
 
   await ev(`document.querySelector('.ssd-viewer-close')?.click()`);

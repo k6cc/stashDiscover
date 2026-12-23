@@ -1219,6 +1219,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 144 轮：图片查看器半透明遮罩 / 粗环占位 / 按需预取下一张（2026-12-23）
+
+- 遮罩：`.ssd-viewer` 背景由 `0 0 0 / 92%` + `blur(8px)` 改为 `rgb(0 0 0 / 72%)` + `blur(6px)`，图片外空白区可透出下层页面。
+- 加载占位：每张 `.ssd-viewer-slide` 内新增 `.ssd-viewer-spinner`（52px / 5px 粗环旋转动画）与 `.ssd-viewer-error`（失败文案）；slide 维护 `idle / loading / loaded / error` 状态，加载中图片透明且不可点，加载完 `opacity:1`，失败隐藏转圈并显示「图片加载失败」。
+- 按需加载 / 预取：`<img>` 初始不设 `src`；`ensureLoaded(i)` 被当前页调用时才赋 `src`；当前页 load / error 后 `prefetchNext(i)` 只加载 `i + 1` 一张，且要求 `index === i`、非 dragging；不预取上一张；拖动中不预取，吸附结束后由 `activateCurrent()` 补下一张。
+- 图片尺寸：`.ssd-viewer-image` 显式 `width:auto; height:auto; max-width:100%; max-height:100%`，小图按实际尺寸展示、大图不超出窗口宽高。
+- 验证：`verify-performer-avatar-viewer.mjs` 补充 6 项断言（半透明 72% + blur 6px、仅当前 + 下一张有 `src`、第 3 张显示 52px / 5px 粗环、小图实际尺寸、翻到第 2 张后仅预取第 3 张），共 27 项 PASS；`verify-scene-viewer.mjs` 29 项 PASS；`pnpm lint / format:check / typecheck / test:unit / build` 通过并部署。未改版本号、未发版。
+
 ### 第 143 轮：外部演员头像查看器 + 入库预览头像序号（2026-12-23）
 
 - 图片查看器：`ImageViewerOptions` 新增 `onClose(index)`；关闭时按当前 `scrollLeft / clientWidth` 计算最后停留下标（避免平滑滚动中索引滞后），先清理 DOM / 监听 / 焦点再回调。
