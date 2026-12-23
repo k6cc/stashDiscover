@@ -392,7 +392,7 @@ export function applyCardImage(card: HTMLElement | undefined, name: string, url:
       parent.prepend((name || "?").slice(0, 1));
     }
   };
-  img.src = url;
+  if (img.getAttribute("src") !== url) img.src = url;
 }
 
 /** 别名单元格 / 列表行文本：多个别名逗号拼接，空值显示破折号 */
@@ -406,11 +406,12 @@ function aliasText(aliases: readonly string[] | undefined): string {
 /** 共同出演批量补别名：写入列表行的「别名」单元格（卡片不展示别名） */
 function applyPerformerAliases(node: HTMLElement | undefined, aliases: readonly string[]): void {
   if (node === undefined) return;
-  const text = node.querySelector<HTMLElement>(".aliases-data .ellips-data");
-  if (text === null) return;
+  const textNode = node.querySelector<HTMLElement>(".aliases-data .ellips-data");
+  if (textNode === null) return;
   const joined = aliasText(aliases);
-  text.textContent = joined || "—";
-  text.title = joined;
+  const label = joined || "—";
+  if (textNode.textContent !== label) textNode.textContent = label;
+  textNode.title = joined;
 }
 
 export function renderPerformersView(ctx: ViewContext): HTMLElement {
@@ -1046,15 +1047,21 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
     }
   } else {
     // 共同出演是外部演员：镜像只有 id/名字/性别，按需批量补源站头像与别名（同一次批查）
+    // 先应用内存 / IDB 缓存，超过 12h 的旧条目在后台复核后通过 onUpdate 再回填
     const ids = shown.filter((group) => group.id !== "").map((group) => group.id);
-    void ctx.performerSideInfo(ids).then((map) => {
+    const applySide = (
+      map: Record<string, { image: string; aliases: readonly string[] }>,
+    ): void => {
       for (const group of shown) {
+        const card = cards.get(group.id);
+        if (card === undefined) continue;
         const info = map[group.id];
         if (info === undefined) continue;
-        if (info.image !== "") applyCardImage(cards.get(group.id), group.name, info.image);
-        if (info.aliases.length > 0) applyPerformerAliases(cards.get(group.id), info.aliases);
+        if (info.image !== "") applyCardImage(card, group.name, info.image);
+        if (info.aliases.length > 0) applyPerformerAliases(card, info.aliases);
       }
-    });
+    };
+    void ctx.performerSideInfo(ids, applySide).then(applySide);
   }
 
   if (!paged && matched.length > SEARCH_LIMIT) {

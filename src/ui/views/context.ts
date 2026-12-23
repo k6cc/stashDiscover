@@ -254,8 +254,11 @@ export interface ViewContext {
   /** 演员详情弹窗（共同出演 / 热门榜 / 总览发现演员）：items 为空时按 id 问源站 */
   onOpenPerformerModal(performer: PerformerItem, items: SceneItem[] | null): void;
   onPerfSrc(tab: PerformerTab): void;
-  /** 批量补演员头像与别名（同一条源站 findPerformer 批查）；失败返回空表 */
-  performerSideInfo(ids: readonly string[]): Promise<Record<string, PerformerSideInfo>>;
+  /** 批量补演员头像与别名（同一条源站 findPerformer 批查）；先返回缓存，陈旧条目后台复核后回调 onUpdate */
+  performerSideInfo(
+    ids: readonly string[],
+    onUpdate?: (map: Record<string, PerformerSideInfo>) => void,
+  ): Promise<Record<string, PerformerSideInfo>>;
   onRetry(key: DatasetKey): void;
   onTrendingTab(tab: "recent" | "popular"): void;
   onLatestTab(tab: "published" | "preview"): void;
