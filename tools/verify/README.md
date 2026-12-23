@@ -12,7 +12,7 @@
 | `shot-backfill-ui.mjs` | 同套 mock 的补档 UI 截图：订阅 / 下载 / 记录各一张 | 否 | `node tools/verify/shot-backfill-ui.mjs [输出目录]`（默认系统 temp 下 `ssd-backfill-shots`） |
 | `verify-auto-daemon.mjs` | 自动化守护真链路：设置页弹窗无「启动守护」按钮 → 保存开启自动搜索后自动拉起守护 → 停守护模拟重启后开页自动续起 → 全关保存清掉 `daemon.want` 且无启动意图 → 底部只有「保存」 | **会写真实服务端 control 并起停守护**；`finally` 还原原 control 并停掉测试拉起的守护（起跑时原自动开关若开着会先临时全关） | `node tools/verify/verify-auto-daemon.mjs` |
 | `verify-scene-viewer.mjs` | 场景详情封面 / 剧照图片查看器：点封面打开全屏查看器、层级高于场景弹窗、4 图计数、左右箭头、鼠标拖动翻页、触屏单指划动翻页、键盘 ←/→ 不切下层场景、点图片不关 / 点空白关闭、右上角关闭、Esc 仅关查看器不关场景详情、无运行时异常（第 144 轮新增半透明遮罩 / 粗环占位 / 按需预取由演员头像脚本覆盖） | 否（页面层只读打开现有场景详情，mock 仅拦截 r18.dev 剧照接口） | `node tools/verify/verify-scene-viewer.mjs` |
-| `verify-performer-avatar-viewer.mjs` | 外部演员弹窗头像查看器与入库预览头像序号：mock 12 张头像，共演弹窗 1/12 → 查看器翻到 6/12 → 关闭同步弹窗 6/12 → 重开定位 6/12 → Esc 只关查看器 → 入库预览头像行显示 `localhost:9999 · 6 / 12` → 拦截 `performerCreate` 确认 `image` 为第 6 张；第 144 轮增加遮罩 `72% + blur 6px`、仅当前 + 下一张有 `src`、未加载第 3 张显示 52px / 5px 粗环且第 4 张不加载、小图实际尺寸断言 | 否（mock stash-box `findPerformer`、本地全量演员查询与 `performerCreate`，不写真实服务端数据） | `node tools/verify/verify-performer-avatar-viewer.mjs` |
+| `verify-performer-avatar-viewer.mjs` | 外部演员弹窗头像查看器与入库预览头像序号：mock 12 张头像，共演弹窗 1/12 → 查看器翻到 6/12 → 关闭同步弹窗 6/12 → 重开定位 6/12 → Esc 只关查看器 → 入库预览头像行显示 `localhost:9999 · 6 / 12` → 拦截 `performerCreate` 确认 `image` 为第 6 张；第 144 轮增加遮罩 `65% + blur 6px`、仅当前 + 下一张有 `src`、未加载第 3 张显示 52px / 5px 粗环且第 4 张不加载、小图实际尺寸断言 | 否（mock stash-box `findPerformer`、本地全量演员查询与 `performerCreate`，不写真实服务端数据） | `node tools/verify/verify-performer-avatar-viewer.mjs` |
 | `verify-ignore-network.mjs` | 忽略图标（场景弹窗 / 设置页「已忽略管理」实心禁止符 + 固定深红）、已忽略管理场景/演员与搜索/工具同行对齐（宽屏）/不拉满（390 窄屏）、已忽略卡片令牌 `--ssd-bg2` / `--ssd-ui2`、网络状态「失败率」替代「丢包」/近 7 轮上限/累计热门不入占比图例/占比徽章计数、刷新网页与切换页面不新增 `rounds` | 否（只点总览热门卡 `readable:false`；不写真实数据） | `node tools/verify/verify-ignore-network.mjs` |
 
 ## 前置与配置
@@ -31,7 +31,7 @@
 - 镜像新鲜期：`perf` / `studios` 统一 12 小时（`MIRROR_FRESH_MS`，`tests/unit/store/mirror.test.mjs` 断言）；无单独的 6 小时工作室阈值。
 - 第 142 轮细修：场景详情封面 / 剧照点击打开全屏图片查看器（`verify-scene-viewer.mjs` 29 项断言：全屏 / 层级 / 页码 / 箭头 / 鼠标拖动 / 触屏划动 / 键盘隔离 / 空白关闭 / 右上角关闭 / Esc 仅关查看器）。
 - 第 143 轮细修：外部演员弹窗头像接入同一查看器，关闭后同步弹窗头像与计数，入库继续使用该张；入库预览头像字段显示 `域名 · n / N`（`verify-performer-avatar-viewer.mjs` 21 项断言，覆盖查看器翻页 → 弹窗同步 → 重开定位 → 入库预览字段 → `performerCreate` payload）。
-- 第 144 轮细修：图片查看器遮罩改 `72% + blur 6px`，每张 slide 粗环占位（52px / 5px）与失败文案，`<img>` 初始不设 `src`、仅当前页 + 下一张预取（`verify-performer-avatar-viewer.mjs` 27 项断言，`verify-scene-viewer.mjs` 29 项）。
+- 第 144 轮细修：图片查看器遮罩改 `65% + blur 6px`，每张 slide 粗环占位（52px / 5px）与失败文案，`<img>` 初始不设 `src`、仅当前页 + 下一张预取（`verify-performer-avatar-viewer.mjs` 27 项断言，`verify-scene-viewer.mjs` 29 项）。
 
 ## 新增验证脚本时
 

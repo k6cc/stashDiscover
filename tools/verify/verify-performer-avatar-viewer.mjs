@@ -264,8 +264,8 @@ try {
     JSON.stringify(initialViewer),
   );
   assert(
-    "查看器空白背景为 72% 半透明 + blur 6px",
-    /rgba\(0, 0, 0, 0\.72\)/.test(initialViewer.background) &&
+    "查看器空白背景为 65% 半透明 + blur 6px",
+    /rgba\(0, 0, 0, 0\.65\)/.test(initialViewer.background) &&
       initialViewer.backdropFilter.includes("blur(6px)"),
     JSON.stringify({
       background: initialViewer.background,
