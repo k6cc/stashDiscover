@@ -22,6 +22,8 @@ const DRAG_RESUME_MS = 700;
 export interface ImageViewerOptions {
   images: readonly string[];
   startIndex?: number;
+  /** 关闭时回传最后停留的图片下标（0 基；调用方据此同步当前选用图） */
+  onClose?: (index: number) => void;
 }
 
 export interface ImageViewerHandle {
@@ -262,6 +264,11 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
   function close(): void {
     if (closed) return;
     closed = true;
+    const width = track.clientWidth;
+    const finalIndex =
+      width > 0
+        ? Math.min(Math.max(Math.round(track.scrollLeft / width), 0), images.length - 1)
+        : index;
     if (cancelSnapRestore !== null) {
       cancelSnapRestore();
       cancelSnapRestore = null;
@@ -278,6 +285,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     if (previousFocus !== null && previousFocus.isConnected) {
       previousFocus.focus({ preventScroll: true });
     }
+    options.onClose?.(finalIndex);
   }
 
   activeClose = close;

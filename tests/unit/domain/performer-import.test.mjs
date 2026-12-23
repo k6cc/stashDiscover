@@ -6,6 +6,7 @@ import {
   performerFieldText,
   performerFieldValues,
   performerHasValue,
+  performerImageFieldText,
 } from "../../../src/domain/performer-import";
 
 const detail = {
@@ -58,6 +59,14 @@ describe("字段映射", () => {
     expect(performerFieldText("gender", "FEMALE")).not.toBe("");
     expect(performerFieldText("height_cm", 168)).toBe("168 cm");
     expect(performerFieldText("urls", ["https://www.example.com/a"])).toBe("example.com");
+  });
+
+  it("头像字段：域名后附当前选用第几张 / 总张数", () => {
+    expect(performerImageFieldText("https://www.example.com/a.jpg", 5, 12)).toBe(
+      "example.com · 6 / 12",
+    );
+    expect(performerImageFieldText("https://www.example.com/a.jpg", 0, 0)).toBe("example.com");
+    expect(performerImageFieldText("https://www.example.com/a.jpg", 12, 12)).toBe("example.com");
   });
 
   it("空值判定", () => {

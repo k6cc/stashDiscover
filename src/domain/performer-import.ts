@@ -208,6 +208,13 @@ export function urlHost(url: string): string {
   }
 }
 
+/** 入库预览「头像」值：源站域名 + 当前选用第几张 / 总张数（6 / 12） */
+export function performerImageFieldText(url: string, index: number, count: number): string {
+  const host = urlHost(url);
+  if (count <= 0 || index < 0 || index >= count) return host;
+  return `${host} · ${index + 1} / ${count}`;
+}
+
 /** 头像是否已是本地自定义图（Stash 默认图带 default=true） */
 export function hasCustomImage(imagePath: string): boolean {
   return imagePath !== "" && !imagePath.includes("default=true");

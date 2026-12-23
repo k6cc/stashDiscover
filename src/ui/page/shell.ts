@@ -143,6 +143,7 @@ import { createSelection, performerKey, type SelectionStore, sceneKey } from "..
 import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
 import { mountFindSection } from "../dialogs/find-dialog";
+import { closeImageViewer, openImageViewer } from "../dialogs/image-viewer";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { openPerformerImport } from "../dialogs/performer-import";
 import { openSceneDialog } from "../dialogs/scene-dialog";
@@ -4286,6 +4287,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const close = (): void => {
       window.removeEventListener("keydown", onKey);
       overlay.remove();
+      closeImageViewer();
       if (performerModalClose === close) performerModalClose = null;
     };
     const onKey = (event: KeyboardEvent): void => {
@@ -4312,11 +4314,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     loadBar.appendChild(document.createElement("i"));
     let avatarUrls: string[] = [];
     let avatarIdx = 0;
+    let currentAvatarUrl = performer.image;
     let avatarCount: HTMLElement | null = null;
     let avatarPrev: HTMLButtonElement | null = null;
     let avatarNext: HTMLButtonElement | null = null;
 
     const paintImage = (url: string): void => {
+      currentAvatarUrl = url;
       pic.replaceChildren();
       if (url === "") {
         pic.textContent = (performer.name || "?").slice(0, 1);
@@ -4342,6 +4346,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     };
     paintAvatar(performer.image);
     fav.appendChild(pic);
+    pic.addEventListener("click", () => {
+      const images =
+        avatarUrls.length > 0
+          ? avatarUrls.slice()
+          : currentAvatarUrl === ""
+            ? []
+            : [currentAvatarUrl];
+      if (images.length === 0) return;
+      const startIndex = avatarUrls.length > 0 ? Math.max(0, avatarIdx) : 0;
+      openImageViewer({
+        images,
+        startIndex,
+        onClose: (index) => {
+          if (!modal.isConnected || avatarUrls.length === 0) return;
+          showAvatar(index);
+        },
+      });
+    });
 
     /** 头像翻页：stash-box 演员常有多张，箭头挂在头像左右外侧（原版同款） */
     const showAvatar = (index: number): void => {
@@ -4470,6 +4492,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         stashId: performer.id,
         name: performer.name,
         image: avatarUrls[avatarIdx] ?? performer.image,
+        ...(avatarUrls.length > 0
+          ? { imageIndex: Math.max(0, avatarIdx), imageCount: avatarUrls.length }
+          : {}),
         loadDetail,
         onDone: (_id, mode) => {
           markAdded();

@@ -1219,6 +1219,13 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 143 轮：外部演员头像查看器 + 入库预览头像序号（2026-12-23）
+
+- 图片查看器：`ImageViewerOptions` 新增 `onClose(index)`；关闭时按当前 `scrollLeft / clientWidth` 计算最后停留下标（避免平滑滚动中索引滞后），先清理 DOM / 监听 / 焦点再回调。
+- 外部演员弹窗（`shell.ts::openPerformerModal`）：记录 `currentAvatarUrl`；点击头像区打开查看器，使用 `avatarUrls` 与当前 `avatarIdx`，关闭回调 `showAvatar(index)` 同步弹窗头像、左右箭头禁用态与 `n/N` 计数；再次打开从当前张开始；`＋ 加入库` 用同步后的 `avatarUrls[avatarIdx]` 并传 `imageIndex / imageCount`；弹窗关闭时兜底 `closeImageViewer()`；`.ssd-dp-pfpic img` 加 `cursor: zoom-in`。
+- 演员入库预览：新增 `performerImageFieldText(url, index, count)`，值列显示 `域名 · n / N`（如 `localhost:9999 · 6 / 12`）；`PerformerImportOptions` 增加 `imageIndex / imageCount`，未传时从 `detail.images` 去重反查当前头像下标；`performerCreate / performerUpdate` 写入所选第 6 张头像。
+- 验证：新增 `tools/verify/verify-performer-avatar-viewer.mjs`（21 项 PASS，mock 12 张头像与 `performerCreate` 捕获）：共演弹窗 1/12 → 查看器翻到 6/12 → 关闭同步弹窗 6/12 → 重开定位 6/12 → Esc 只关查看器 → 入库预览头像行 `localhost:9999 · 6 / 12` → 提交 `image` 为第 6 张；既有 `verify-scene-viewer.mjs` 29 项 PASS；`pnpm typecheck / test:unit / build` 通过（45 文件 388 测试）并部署。未改版本号、未发版。
+
 ### 第 142 轮：场景详情图片查看器（2026-12-23）
 
 - 新增 `src/ui/dialogs/image-viewer.ts`：参考 binge `ImageLightbox` 的全屏图片查看器；横向 scroll-snap 轨道，支持左右箭头、鼠标 / 触屏 pointer 拖动翻页、底部 `n / N` 页码、右上角关闭按钮、点击图片外空白关闭；键盘 Esc / ← / → 挂在 window capture，先于场景弹窗消费，避免误关或误翻下层场景；关闭时清理监听并归还焦点；场景弹窗销毁时兜底关闭当前查看器。

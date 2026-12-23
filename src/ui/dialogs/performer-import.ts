@@ -19,7 +19,7 @@ import {
   performerFieldText,
   performerFieldValues,
   performerHasValue,
-  urlHost,
+  performerImageFieldText,
   type PerformerFieldKey,
 } from "../../domain/performer-import";
 import {
@@ -71,6 +71,9 @@ export interface PerformerImportOptions {
   stashId: string;
   name: string;
   image: string;
+  /** 当前选用头像在来源头像列表中的下标（0 基）与总张数；弹窗查看器翻页后回传 */
+  imageIndex?: number;
+  imageCount?: number;
   /** 详情可能已在弹窗里拉过（命中缓存时零请求）；失败返回 null 时退成最小档案 */
   loadDetail: () => Promise<SourcePerformerDetail | null>;
   onDone: (id: string, mode: "create" | "link" | "exists") => void;
@@ -172,7 +175,15 @@ export function openPerformerImport(options: PerformerImportOptions): void {
       if (closed) return;
       const sourceName = (detail?.name || options.name || "").trim();
       const values = performerFieldValues(detail ?? { name: sourceName });
-      const avatar = options.image || detail?.images?.[0]?.url || "";
+      const detailImageUrls: string[] = [];
+      for (const image of detail?.images ?? []) {
+        if (image.url !== "" && !detailImageUrls.includes(image.url))
+          detailImageUrls.push(image.url);
+      }
+      const avatar = options.image || detailImageUrls[0] || "";
+      const avatarCount = options.imageCount ?? detailImageUrls.length;
+      const foundIndex = detailImageUrls.indexOf(avatar);
+      const avatarIndex = options.imageIndex ?? (foundIndex >= 0 ? foundIndex : 0);
 
       let localRows: Awaited<ReturnType<typeof localPerformerRows>>;
       try {
@@ -258,7 +269,7 @@ export function openPerformerImport(options: PerformerImportOptions): void {
         const handle = row({
           label: tc("头像", "Image"),
           checked: prefs.image,
-          value: urlHost(avatar),
+          value: performerImageFieldText(avatar, avatarIndex, avatarCount),
           onChange: (on) => {
             writePerformerImportPrefs({ image: on });
           },

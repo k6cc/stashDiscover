@@ -958,6 +958,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  cursor: zoom-in;
 }
 
 /* 国旗徽标：叠在头像左下角（无底色，靠 text-shadow 描边 + 图片柔影） */
