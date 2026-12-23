@@ -8,10 +8,22 @@ MIT licence. The author has relicensed that work, together with the new
 code in this repository, as a whole under the GNU Affero General Public
 License, version 3 only (see LICENSE).
 
-No third-party source code is included in this repository. The plugin talks to
-Stash, stash-box (StashDB, JavStash, ThePornDB) and the user's own Jackett /
-qBittorrent / Motrix / Whisparr instances over their public HTTP APIs; nothing
-from those projects is copied here.
+Except for the ported media rules noted below, no third-party source code is
+included in this repository. The plugin talks to Stash, stash-box (StashDB,
+JavStash, ThePornDB) and the user's own Jackett / qBittorrent / Motrix /
+Whisparr instances over their public HTTP APIs; nothing from those projects is
+copied here.
+
+## Ported third-party code
+
+Scene trailer / screenshot source rules under `backend/media/rule_data/` are
+ported from `stashDiscoverLite`:
+
+- Copyright (C) 2026 ravenddddd (stashDiscoverLite)
+- License: AGPL-3.0-only
+- Files: `backend/media/rule_data/{1pondo,data18,kink,mgstage,r18}.json`
+- Modifications: reformatted JSON; the `User-Agent` header in `r18.json` now
+  identifies `stashDiscover` instead of `stashDiscoverLite`.
 
 If code from another AGPL-licensed fork of stashDiscover is ever brought into
 this repository, record it here with its origin and licence — mixing it in

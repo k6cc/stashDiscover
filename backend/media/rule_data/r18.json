@@ -15,7 +15,7 @@
     "json": {
       "url": "https://r18.dev/videos/vod/movies/detail/-/combined={id}/json",
       "headers": {
-        "User-Agent": "stashDiscoverLite"
+        "User-Agent": "stashDiscover"
       }
     }
   },

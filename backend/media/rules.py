@@ -1,6 +1,6 @@
 """预告片 / 剧照源站规则引擎（移植自 stashDiscoverLite 的 scrapers 规则）。
 
-规则 JSON 放在 backend/media/rules/，按 order 从低到高尝试：第一条匹配场景链接且
+规则 JSON 放在 backend/media/rule_data/，按 order 从低到高尝试：第一条匹配场景链接且
 后端可达的规则决定结果。只依赖标准库，网络错误按"该规则无结果"处理。
 """
 import json

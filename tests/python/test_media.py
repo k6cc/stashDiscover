@@ -18,6 +18,16 @@ class MediaRulesTest(unittest.TestCase):
         ids = {rule["id"] for rule in rules.load_rules()}
         self.assertEqual(ids, {"r18", "data18", "kink", "1pondo", "mgstage"})
 
+    def test_rule_headers_use_own_user_agent(self):
+        for rule in rules.load_rules():
+            for section in ("requests", "trailer"):
+                value = rule.get(section) or {}
+                entries = value.values() if section == "requests" and isinstance(value, dict) else [value]
+                for entry in entries:
+                    headers = (entry or {}).get("headers") or {}
+                    ua = str(headers.get("User-Agent") or "")
+                    self.assertNotIn("stashDiscoverLite", ua, rule.get("id"))
+
     def test_match_r18_pattern(self):
         found = rules.match_rule(
             next(rule for rule in rules.load_rules() if rule["id"] == "r18"),

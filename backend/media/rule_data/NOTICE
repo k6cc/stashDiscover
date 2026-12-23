@@ -1,0 +1,14 @@
+Scene trailer / screenshot source rules
+=========================================
+
+The JSON rule files in this directory are ported from stashDiscoverLite's
+`assets/scrapers/` rules:
+
+- Origin: stashDiscoverLite — Copyright (C) 2026 ravenddddd (stashDiscoverLite)
+- License: AGPL-3.0-only
+- Files: `1pondo.json`, `data18.json`, `kink.json`, `mgstage.json`, `r18.json`
+- Modifications: reformatted JSON; the `User-Agent` header in `r18.json`
+  identifies this project (`stashDiscover`) instead of `stashDiscoverLite`.
+
+This project as a whole is distributed under AGPL-3.0-only; see the repository
+root `LICENSE` and `NOTICE`.
