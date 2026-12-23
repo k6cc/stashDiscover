@@ -26,6 +26,8 @@ const SETTINGS_KEYS = [
   "savePath",
   "stashPath",
   "saveBackfillMeta",
+  "sceneTrailerEnabled",
+  "sceneShotsEnabled",
 ];
 
 describe("插件清单", () => {

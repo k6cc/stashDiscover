@@ -165,6 +165,7 @@ import { readWhisparrProfile } from "../settings/push-profile";
 import { renderSettingsView } from "../settings/sections";
 import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
+import { runMediaCacheRefreshAction } from "../media-prefetch";
 import { mountToolbar, sceneSortOptions, type ToolbarSortOption } from "../toolbar/toolbar";
 import type {
   DegradedFlags,
@@ -2798,6 +2799,84 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     publishUnread(state.followTotal);
   }
 
+  /** 预取名单来源：总览当前实际展示模块 + 关注名单（全部 / 仅未读） */
+  function collectMediaPrefetchSources(): {
+    overview: SceneItem[];
+    followAll: SceneItem[];
+    followUnread: SceneItem[];
+  } {
+    const ROW_CAP = 12;
+    const rows = state.overview.rows;
+    const enabled = state.overview.enabled;
+    const overview: SceneItem[] = [];
+    const seen = new Set<string>();
+    const append = (items: readonly SceneItem[], cap: number): void => {
+      let added = 0;
+      for (const item of items) {
+        if (added >= cap) break;
+        const key = `${item.host}|${item.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        overview.push(item);
+        added += 1;
+      }
+    };
+    const overviewSort = effectiveSortFor(
+      "overview",
+      state.sortByView.overview ?? defaultSort("overview", prefs.sort),
+      false,
+      state.latestTab,
+      state.previewCounted,
+    );
+    const unread = {
+      mode: "all" as const,
+      isUnread: (item: SceneItem) => !isRead(endpointFor(item.host), item.id),
+      isFollowUnread: (item: SceneItem) => state.followUnread.has(`${item.host}:${item.id}`),
+    };
+    const latest = latestItems();
+    if (enabled.latest !== false) {
+      const sorted = overviewSort === "hot" ? latest : sortItems(latest, overviewSort, unread);
+      append(sorted, Math.max(0, rows.latest) * ROW_CAP);
+    }
+    if (enabled.trending !== false) {
+      const pool = state.trending?.items ?? state.popular?.items ?? [];
+      append(pool, Math.max(0, rows.trending) * ROW_CAP);
+    }
+    if (enabled.preview !== false) {
+      const previews = latest
+        .filter((item) => isPreview(item, todayIso()))
+        .slice()
+        .sort((a, b) => (a.releaseDate || "9999").localeCompare(b.releaseDate || "9999"));
+      append(previews, Math.max(0, rows.preview) * ROW_CAP);
+    }
+    if (enabled.studios !== false) {
+      const grouped: SceneItem[] = [];
+      for (const group of state.studios?.groups ?? []) {
+        for (const item of group.items ?? []) grouped.push(item);
+      }
+      append(grouped, Math.max(0, rows.studios) * ROW_CAP);
+    }
+    const followAll: SceneItem[] = [];
+    const followSeen = new Set<string>();
+    for (const group of state.followGroups) {
+      for (const item of group.items) {
+        const key = `${item.host}|${item.id}`;
+        if (followSeen.has(key)) continue;
+        followSeen.add(key);
+        followAll.push(item);
+      }
+    }
+    const followUnread = followAll.filter((item) =>
+      state.followUnread.has(`${item.host}:${item.id}`),
+    );
+    return { overview, followAll, followUnread };
+  }
+
+  function triggerMediaRefreshAction(): void {
+    const sources = collectMediaPrefetchSources();
+    void runMediaCacheRefreshAction(sources);
+  }
+
   function setFollowNote(text: string | null): void {
     state.followNote = text;
     if (followNoteTimer !== 0) {
@@ -5374,6 +5453,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     state.refreshDone = 1;
     afterDataset("latest");
+    triggerMediaRefreshAction();
   }
 
   // ── 启动 / 切源 ─────────────────────────────────────────────────────────

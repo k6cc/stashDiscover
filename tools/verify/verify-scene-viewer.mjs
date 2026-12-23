@@ -107,7 +107,7 @@ try {
 
   await send("Page.enable");
   await send("Runtime.enable");
-  // 固定 3 张 mock 剧照：不依赖外网 r18 / DMM，用于验证多图翻页与计数
+  // 固定 3 张 mock 剧照 + 无预告：不依赖外网 r18 / DMM，用于验证多图翻页与计数
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: `(() => {
       const realFetch = window.fetch.bind(window);
@@ -120,6 +120,13 @@ try {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
+        }
+        if (String(url).includes("/graphql") && typeof init?.body === "string" && init.body.includes("media_probe")) {
+          const shots = [1, 2, 3].map((n) => "https://example.invalid/ssd-shot-" + n + ".jpg");
+          return new Response(JSON.stringify({ data: { runPluginOperation: {
+            key: "mock|scene", trailerUrl: "", trailerStatus: "none", shots, shotsStatus: "ok",
+            checkedAt: Date.now(), cached: false, sourceRule: "mock"
+          } } }), { status: 200, headers: { "Content-Type": "application/json" } });
         }
         return realFetch(url, init);
       };
@@ -155,9 +162,12 @@ try {
   );
   assert("封面 + 3 张 mock 剧照全部进入轮播", galleryReady);
 
+  // 第 1 张是预告位（无预告），右翻到第 2 张才是首张剧照，再点击打开图片查看器
+  await ev(`document.querySelector('.ssd-carousel-next').click()`);
+  await sleep(200);
   await ev(`document.querySelector('.ssd-carousel-hero').click()`);
   const viewerOpen = await waitFor(() => ev(`!!document.querySelector('.ssd-viewer')`), 3000);
-  assert("点击封面打开图片查看器", viewerOpen);
+  assert("点击剧照打开图片查看器", viewerOpen);
   await sleep(200);
 
   const initial = await ev(`(() => {
@@ -195,8 +205,8 @@ try {
     JSON.stringify(initial),
   );
   assert("查看器层级高于场景弹窗", initial.z > initial.oz, JSON.stringify(initial));
-  assert("查看器包含全部 4 张图片", initial.slides === 4);
-  assert("初始显示底部页码 1 / 4", initial.counter.trim() === "1 / 4", initial.counter);
+  assert("查看器包含全部 3 张剧照", initial.slides === 3);
+  assert("初始显示底部页码 1 / 3", initial.counter.trim() === "1 / 3", initial.counter);
   assert("第一张隐藏上一张按钮、显示下一张", initial.prevHidden && !initial.nextHidden);
   assert("右上角关闭按钮可见", initial.closeTopRight);
   assert("关闭按钮获得焦点且锁定 body 滚动", initial.focusClose && initial.bodyLocked);
@@ -207,7 +217,7 @@ try {
       ev(`(() => {
         const track = document.querySelector('.ssd-viewer-track');
         return (
-          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '2 / 4' &&
+          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '2 / 3' &&
           Math.abs(track.scrollLeft - track.clientWidth) <= 2
         );
       })()`),
@@ -223,7 +233,7 @@ try {
       nextHidden: document.querySelector('.ssd-viewer-next')?.hidden === true,
     };
   })()`);
-  assert("下一张按钮翻到 2 / 4", afterNext.counter.trim() === "2 / 4", afterNext.counter);
+  assert("下一张按钮翻到 2 / 3", afterNext.counter.trim() === "2 / 3", afterNext.counter);
   assert(
     "下一张按钮平滑滚到第二屏",
     Math.abs(afterNext.scroll - afterNext.width) <= 2,
@@ -237,7 +247,7 @@ try {
       ev(`(() => {
         const track = document.querySelector('.ssd-viewer-track');
         return (
-          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '1 / 4' &&
+          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '1 / 3' &&
           track.scrollLeft <= 2
         );
       })()`),
@@ -248,8 +258,8 @@ try {
     scroll: Math.round(document.querySelector('.ssd-viewer-track').scrollLeft),
   }))()`);
   assert(
-    "上一张按钮翻回 1 / 4",
-    afterPrev.counter.trim() === "1 / 4" && afterPrev.scroll <= 4,
+    "上一张按钮翻回 1 / 3",
+    afterPrev.counter.trim() === "1 / 3" && afterPrev.scroll <= 4,
     JSON.stringify(afterPrev),
   );
 
@@ -287,7 +297,7 @@ try {
     dragging: document.querySelector('.ssd-viewer-track')?.classList.contains('is-dragging') === true,
     viewer: !!document.querySelector('.ssd-viewer'),
   }))()`);
-  assert("鼠标向左拖动翻到 2 / 4", afterDrag.counter.trim() === "2 / 4", afterDrag.counter);
+  assert("鼠标向左拖动翻到 2 / 3", afterDrag.counter.trim() === "2 / 3", afterDrag.counter);
   assert("拖动结束恢复 snap 且不误关闭", !afterDrag.dragging && afterDrag.viewer);
 
   await key("ArrowRight", "ArrowRight", 39);
@@ -296,7 +306,7 @@ try {
     counter: document.querySelector('.ssd-viewer-counter')?.textContent || '',
     scene: !!document.querySelector('.ssd-scene-dialog'),
   }))()`);
-  assert("键盘右方向键翻到 3 / 4", afterKey.counter.trim() === "3 / 4", afterKey.counter);
+  assert("键盘右方向键翻到 3 / 3", afterKey.counter.trim() === "3 / 3", afterKey.counter);
   assert("查看器内方向键不切换下层场景", afterKey.scene);
 
   await ev(`document.querySelector('.ssd-viewer-image')?.click()`);
@@ -339,7 +349,7 @@ try {
   }
   await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await waitFor(
-    () => ev(`document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '2 / 4'`),
+    () => ev(`document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '2 / 3'`),
     2500,
   );
   const afterTouch = await ev(`(() => ({
@@ -349,7 +359,7 @@ try {
   }))()`);
   assert(
     "触屏向左划动翻页",
-    beforeTouch.trim() === "1 / 4" && afterTouch.counter.trim() === "2 / 4",
+    beforeTouch.trim() === "1 / 3" && afterTouch.counter.trim() === "2 / 3",
     `${beforeTouch} -> ${JSON.stringify(afterTouch)}`,
   );
 

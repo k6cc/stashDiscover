@@ -1,0 +1,118 @@
+/**
+ * 设置页「预告和剧照」分组（发现页设置弹窗）：
+ * - 基础开关来自 yml（发现页 + 发现 Tab 共用），这里只展示当前状态，不另造覆盖开关；
+ * - 持久缓存（30 天）开关 + 「预取设置与状态…」按钮（关闭持久缓存时置灰不可点）。
+ */
+import { mediaConfigGet, mediaConfigSet } from "../../api/media";
+import { readSettings } from "../../api/settings";
+import { tc } from "../../core/i18n";
+import { normalizeMediaConfig } from "../../domain/media";
+import { openPrefetchDialog } from "../dialogs/prefetch-dialog";
+import { actionButton, hint, settingBox, settingRow, switchToggle } from "./common";
+
+export function mediaSection(): HTMLElement {
+  const box = settingBox("ssd-set-media");
+  const ymlTrailer = settingRow(tc("查询预告片", "Query trailers"));
+  const ymlShots = settingRow(tc("查询剧照", "Query screenshots"));
+  const ymlTrailerNote = hint(tc("读取中…", "Loading…"));
+  const ymlShotsNote = hint(tc("读取中…", "Loading…"));
+  ymlTrailer.control.textContent = "—";
+  ymlShots.control.textContent = "—";
+  const ymlNote = hint(
+    tc(
+      "以上两项由插件 yml 设置控制，发现页与发现 Tab 共用；修改请到 Stash 插件设置。",
+      "These two switches come from the plugin yml and are shared by the Discover page and Discover tabs. Edit them in Stash plugin settings.",
+    ),
+  );
+
+  const persistRow = settingRow(tc("持久缓存（30 天）", "Persistent cache (30d)"));
+  const persistSwitch = switchToggle(
+    false,
+    (on) => {
+      persistSwitch.disabled = true;
+      void mediaConfigSet({ persistent: on })
+        .then(() => refresh())
+        .catch(() => refresh());
+    },
+    tc("持久缓存（30 天）", "Persistent cache (30d)"),
+  );
+  persistRow.control.appendChild(persistSwitch);
+  const persistNote = hint("");
+
+  let config = normalizeMediaConfig(null);
+  let prefetchButton: HTMLButtonElement | null = null;
+
+  function paint(): void {
+    persistSwitch.classList.toggle("on", config.persistent);
+    persistSwitch.setAttribute("aria-checked", config.persistent ? "true" : "false");
+    persistSwitch.disabled = false;
+    persistNote.textContent = config.persistent
+      ? tc(
+          "开启：预告片/剧照保留 30 天，可开启预取（默认容量 4GB）。",
+          "On: trailers/shots stay for 30 days; prefetch available (default 4GB).",
+        )
+      : tc(
+          "关闭：只保留 24 小时短时缓存，每次缓存刷新动作清理预告片缓存（默认容量 512MB）；发现 Tab 只读命中/短缓存。",
+          "Off: 24h short cache only; trailers are cleared on each cache refresh action (default 512MB); Discover tabs use read-only/short cache.",
+        );
+    if (prefetchButton !== null) {
+      prefetchButton.disabled = !config.persistent;
+    }
+  }
+
+  async function refresh(): Promise<void> {
+    try {
+      const result = await mediaConfigGet();
+      config = normalizeMediaConfig(result.config);
+    } catch {
+      config = normalizeMediaConfig(null);
+    }
+    paint();
+  }
+
+  prefetchButton = actionButton({
+    label: tc("预取设置与状态…", "Prefetch settings & status…"),
+    soft: true,
+    onClick: () => openPrefetchDialog({ onChanged: () => void refresh() }),
+  });
+  const preRow = settingRow(tc("预取设置与状态", "Prefetch settings & status"));
+  preRow.control.appendChild(prefetchButton);
+
+  box.append(
+    ymlTrailer.row,
+    ymlTrailerNote,
+    ymlShots.row,
+    ymlShotsNote,
+    ymlNote,
+    persistRow.row,
+    persistNote,
+    preRow.row,
+  );
+
+  void readSettings()
+    .catch(() => null)
+    .then((settings) => {
+      if (settings === null) {
+        ymlTrailer.control.textContent = "—";
+        ymlShots.control.textContent = "—";
+        ymlTrailerNote.textContent = tc("读取插件设置失败", "Failed to read plugin settings");
+        ymlShotsNote.textContent = tc("读取插件设置失败", "Failed to read plugin settings");
+        return;
+      }
+      ymlTrailer.control.textContent = settings.sceneTrailerEnabled
+        ? tc("开", "On")
+        : tc("关", "Off");
+      ymlShots.control.textContent = settings.sceneShotsEnabled ? tc("开", "On") : tc("关", "Off");
+      ymlTrailerNote.textContent = tc(
+        "控制预告位是否显示与是否探测预告片。",
+        "Controls whether the trailer slot is shown and probed.",
+      );
+      ymlShotsNote.textContent = tc(
+        "控制是否显示并探测剧照（与预告片独立）。",
+        "Controls screenshot slides and probing (independent of trailers).",
+      );
+    });
+
+  void refresh();
+  return box;
+}

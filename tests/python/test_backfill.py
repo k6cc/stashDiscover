@@ -560,11 +560,15 @@ class BackfillManifestTests(unittest.TestCase):
         text = Path(MANIFEST).read_text(encoding="utf-8")
         block = text.split("tasks:", 1)[1].split("\nui:", 1)[0]
         names = re.findall(r'^\s{2}- name:\s*"([^"]+)"', block, re.M)
-        tasks = re.findall(r"^\s+task:\s*(\w+)", block, re.M)
+        blocks = block.split("  - name:")[1:]
+        backfill = [part for part in blocks if part.lstrip().startswith('"Backfill:')]
+        names = [name for name in names if name.startswith("Backfill:")]
+        tasks = [re.search(r"^\s+task:\s*(\w+)", part, re.M).group(1) for part in backfill]
+        modes = [re.search(r"^\s+mode:\s*(\w+)", part, re.M).group(1) for part in backfill]
         self.assertEqual(len(names), 3)
         self.assertEqual(len(tasks), 3)
         self.assertEqual(tasks, list(ops.TASKS))
-        self.assertTrue(all(m == "task" for m in re.findall(r"^\s+mode:\s*(\w+)", block, re.M)))
+        self.assertTrue(all(m == "task" for m in modes))
 
 
 if __name__ == "__main__":

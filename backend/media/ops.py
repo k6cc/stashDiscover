@@ -1,0 +1,643 @@
+"""媒体 op：探测、预告片下载 task、缓存台账/状态、预取名单快照。"""
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+from . import rules, store
+
+IMAGE_TIMEOUT_S = 20
+TRAILER_TIMEOUT_S = 60
+TRAILER_CHUNK = 1024 * 256
+SHOT_MAX_BYTES = 30 * 1024 * 1024
+
+
+def _progress(fraction):
+    try:
+        sys.stderr.write("\x01p\x02%s\n" % round(max(0.0, min(1.0, fraction)), 3))
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _message(text):
+    try:
+        sys.stderr.write("\x01i\x02%s\n" % text)
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _int(value, fallback=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _source_key(args):
+    return str(args.get("source") or args.get("host") or "").strip().lower()
+
+
+def _scene_id(args):
+    return str(args.get("scene_id") or args.get("sceneId") or "").strip()
+
+
+def _entry_key(source, scene_id):
+    return "%s|%s" % (source, scene_id)
+
+
+def _normalize_links(value):
+    out = []
+    if isinstance(value, list):
+        for item in value:
+            url = item.get("url") if isinstance(item, dict) else item
+            text = str(url or "").strip()
+            if text:
+                out.append({"url": text})
+    return out
+
+
+def _download_image(url, headers):
+    request_headers = {"User-Agent": "stashDiscover"}
+    request_headers.update({str(k): str(v) for k, v in (headers or {}).items()})
+    request = urllib.request.Request(url, headers=request_headers)
+    with urllib.request.urlopen(request, timeout=IMAGE_TIMEOUT_S) as response:
+        content_type = str(response.headers.get("Content-Type") or "").lower()
+        data = response.read(SHOT_MAX_BYTES + 1)
+        if len(data) > SHOT_MAX_BYTES:
+            raise ValueError("image too large")
+        return data, content_type
+
+
+def _ext_for_type(content_type, url=""):
+    if "png" in content_type:
+        return ".png"
+    if "webp" in content_type:
+        return ".webp"
+    if "gif" in content_type:
+        return ".gif"
+    lower = url.lower().split("?")[0]
+    for ext in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+        if lower.endswith(ext):
+            return ".jpg" if ext == ".jpeg" else ext
+    return ".jpg"
+
+
+def _ttl_for(state, persist):
+    return store.media_ttl_ms(state, persist)
+
+
+def _shot_plan(state, plugin_dir, source_urls, persist, now):
+    """检查每张剧照是否需要本地化/是否已有有效本地文件；返回 (计划, 待下载列表)。"""
+    plan = []
+    downloads = []
+    files = state.get("files") or {}
+    for url in source_urls[: store.MAX_SHOTS]:
+        text = str(url or "").strip()
+        if not text:
+            continue
+        policy = rules.shots_policy(text) or {}
+        needs_local = policy.get("cache") == "always" or bool(policy.get("headers"))
+        if not needs_local:
+            plan.append({"url": text, "local": False})
+            continue
+        fid = store.file_id("shot", text)
+        record = files.get(fid)
+        rel_path = str((record or {}).get("relPath") or "")
+        expires_at = (
+            store.effective_expiry_ms(state, record)
+            if isinstance(record, dict)
+            else 0
+        )
+        if (
+            isinstance(record, dict)
+            and record.get("status") == "ok"
+            and rel_path
+            and os.path.exists(store.asset_path(plugin_dir, rel_path))
+            and expires_at > now
+        ):
+            plan.append({"url": text, "local": True, "existing": rel_path, "record": record})
+            continue
+        plan.append({"url": text, "local": True})
+        downloads.append((text, policy.get("headers") or {}))
+    return plan, downloads
+
+
+def media_probe(args, plugin_dir, data_dir):
+    source = _source_key(args)
+    scene_id = _scene_id(args)
+    links = _normalize_links(args.get("links"))
+    want_trailer = args.get("enable_trailer") is not False
+    want_shots = args.get("enable_shots") is not False
+    persist = args.get("persist") is not False
+    force = args.get("force") is True
+    key = _entry_key(source, scene_id)
+    if not source or not scene_id:
+        return {"ok": False, "error": "missing source or scene_id"}
+    if not want_trailer and not want_shots:
+        return {
+            "key": key,
+            "trailerUrl": "",
+            "trailerStatus": "off",
+            "shots": [],
+            "shotsStatus": "off",
+            "checkedAt": 0,
+            "cached": False,
+            "sourceRule": "",
+        }
+
+    now = store.now_ms()
+    fingerprint = store.link_hash(links)
+    with store.edit_state(data_dir) as state:
+        entry = (state.get("entries") or {}).get(key)
+        if isinstance(entry, dict) and not force:
+            fresh = now - _int(entry.get("checkedAt")) < store.PROBE_TTL_MS
+            same_links = str(entry.get("linkHash") or "") == fingerprint
+            probed = entry.get("probed") if isinstance(entry.get("probed"), dict) else {}
+            covers = (not want_trailer or probed.get("trailer") is True) and (
+                not want_shots or probed.get("shots") is True
+            )
+            if fresh and same_links and covers:
+                shots = []
+                shots_status = str(entry.get("shotsStatus") or "none")
+                missing_local = False
+                if want_shots and shots_status == "ok":
+                    local = entry.get("shotsLocal") if isinstance(entry.get("shotsLocal"), dict) else {}
+                    for url in entry.get("shots") or []:
+                        rel = local.get(url) if isinstance(local, dict) else None
+                        if rel:
+                            if os.path.exists(store.asset_path(plugin_dir, str(rel))):
+                                shots.append(store.asset_url(str(rel)))
+                                continue
+                            missing_local = True
+                            break
+                        shots.append(str(url))
+                if not missing_local:
+                    return {
+                        "key": key,
+                        "trailerUrl": str(entry.get("trailerUrl") or "") if want_trailer else "",
+                        "trailerStatus": str(entry.get("trailerStatus") or "none")
+                        if want_trailer
+                        else "off",
+                        "shots": shots,
+                        "shotsStatus": shots_status if want_shots else "off",
+                        "checkedAt": _int(entry.get("checkedAt")),
+                        "cached": True,
+                        "sourceRule": str(entry.get("sourceRule") or ""),
+                    }
+
+        found = {"shots": [], "trailer": "", "source": "", "matchedRule": "", "errors": []}
+    if links:
+        try:
+            found = rules.find(links)
+        except Exception as exc:  # noqa: BLE001
+            found["errors"] = [str(exc)]
+    matched = str(found.get("matchedRule") or "")
+    trailer_url = str(found.get("trailer") or "")
+    shots_src = [str(url) for url in (found.get("shots") or []) if str(url or "").strip()]
+    trailer_status = "ok" if trailer_url else ("none" if matched else "nosource")
+    shots_status = "ok" if shots_src else ("none" if matched else "nosource")
+    if found.get("errors") and not trailer_url and not shots_src:
+        trailer_status = "error" if want_trailer else "off"
+        shots_status = "error" if want_shots else "off"
+    if not want_trailer:
+        trailer_url = ""
+        trailer_status = "off"
+    if not want_shots:
+        shots_src = []
+        shots_status = "off"
+
+    # 剧照本地化：先短锁读已有记录，再锁外下载图片，最后短锁写文件与台账，
+    # 避免预取/预告片下载 task 在探测期间被长锁挡住。
+    plan = []
+    downloaded = {}
+    if want_shots and shots_status == "ok":
+        with store.lock(data_dir):
+            snapshot = store.load_state(data_dir)
+            plan, pending_downloads = _shot_plan(
+                snapshot, plugin_dir, shots_src, persist, now
+            )
+        for shot_url, headers in pending_downloads:
+            try:
+                downloaded[shot_url] = _download_image(shot_url, headers)
+            except Exception:  # noqa: BLE001
+                # 本地化失败退回源 URL，不阻塞其余剧照。
+                continue
+
+    with store.edit_state(data_dir) as state:
+        shots_local = {}
+        shots_final = []
+        if want_shots and shots_status == "ok":
+            for item in plan:
+                shot_url = item["url"]
+                if not item.get("local"):
+                    shots_final.append(shot_url)
+                    continue
+                existing = item.get("existing")
+                if existing:
+                    record = item.get("record")
+                    if isinstance(record, dict):
+                        record["lastAccessAt"] = now
+                    shots_local[shot_url] = existing
+                    shots_final.append(store.asset_url(existing))
+                    continue
+                pair = downloaded.get(shot_url)
+                if pair is None:
+                    shots_final.append(shot_url)
+                    continue
+                data, content_type = pair
+                ext = _ext_for_type(content_type, shot_url)
+                rel_path = "shots/" + store.file_name(shot_url, ext)
+                target = store.asset_path(plugin_dir, rel_path)
+                try:
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    tmp = target + ".tmp-%d" % os.getpid()
+                    with open(tmp, "wb") as handle:
+                        handle.write(data)
+                    os.replace(tmp, target)
+                except OSError:
+                    shots_final.append(shot_url)
+                    continue
+                ttl = _ttl_for(state, persist)
+                state.setdefault("files", {})[store.file_id("shot", shot_url)] = {
+                    "kind": "shot",
+                    "relPath": rel_path,
+                    "sourceUrl": shot_url,
+                    "bytes": len(data),
+                    "fetchedAt": now,
+                    "expiresAt": now + ttl,
+                    "lastAccessAt": now,
+                    "status": "ok",
+                }
+                shots_local[shot_url] = rel_path
+                shots_final.append(store.asset_url(rel_path))
+
+        new_entry = {
+            "source": source,
+            "sceneId": scene_id,
+            "linkHash": fingerprint,
+            "checkedAt": now,
+            "probed": {"trailer": want_trailer, "shots": want_shots},
+            "trailerUrl": trailer_url,
+            "trailerStatus": trailer_status,
+            "shots": shots_src,
+            "shotsStatus": shots_status,
+            "shotsLocal": shots_local,
+            "sourceRule": str(found.get("source") or ""),
+        }
+        state.setdefault("entries", {})[key] = new_entry
+        return {
+            "key": key,
+            "trailerUrl": trailer_url,
+            "trailerStatus": trailer_status,
+            "shots": shots_final,
+            "shotsStatus": shots_status,
+            "checkedAt": now,
+            "cached": False,
+            "sourceRule": str(found.get("source") or ""),
+        }
+
+
+def media_trailer_ensure(args, plugin_dir, data_dir):
+    url = str(args.get("trailer_url") or args.get("url") or "").strip()
+    if not url:
+        return {"status": "none", "url": "", "bytes": 0, "totalBytes": 0}
+    force = args.get("force") is True
+    now = store.now_ms()
+    with store.edit_state(data_dir) as state:
+        fid = store.file_id("trailer", url)
+        record = (state.get("files") or {}).get(fid)
+        if isinstance(record, dict):
+            status = str(record.get("status") or "")
+            rel_path = str(record.get("relPath") or "")
+            path = store.asset_path(plugin_dir, rel_path) if rel_path else ""
+            expires_at = store.effective_expiry_ms(state, record)
+            if status == "ok" and rel_path and os.path.exists(path) and expires_at > now:
+                record["lastAccessAt"] = now
+                return {
+                    "status": "ok",
+                    "url": store.asset_url(rel_path),
+                    "bytes": _int(record.get("bytes")),
+                    "totalBytes": _int(record.get("totalBytes")) or _int(record.get("bytes")),
+                }
+            if status == "downloading" and now - _int(record.get("lastAccessAt")) < store.DOWNLOADING_STALE_MS:
+                if not force:
+                    return {
+                        "status": "downloading",
+                        "url": "",
+                        "bytes": _int(record.get("bytes")),
+                        "totalBytes": _int(record.get("totalBytes")),
+                    }
+            if status == "error" and not force and now - _int(record.get("fetchedAt")) < store.ERROR_TTL_MS:
+                return {
+                    "status": "error",
+                    "url": "",
+                    "bytes": _int(record.get("bytes")),
+                    "totalBytes": _int(record.get("totalBytes")),
+                    "detail": str(record.get("error") or "download failed"),
+                }
+        return {"status": "ready", "url": "", "bytes": 0, "totalBytes": 0}
+
+
+def _resolve_total(header, offset):
+    try:
+        unit, rest = str(header or "").split(" ", 1)
+        span, total = rest.split("/", 1)
+        start = span.split("-", 1)[0]
+        if unit.lower() != "bytes" or int(start) != offset:
+            return None
+        return 0 if total.strip() == "*" else int(total)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def trailer_fetch_task(args, plugin_dir, data_dir):
+    url = str(args.get("trailer_url") or args.get("url") or "").strip()
+    if not url:
+        return {"ok": False, "error": "missing trailer url"}
+    persist = args.get("persist") is not False
+    policy = rules.trailer_policy(url) or {}
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept": "video/*,*/*;q=0.8",
+    }
+    headers.update({str(k): str(v) for k, v in (policy.get("headers") or {}).items()})
+    rel_path = "trailers/" + store.file_name(url, ".mp4")
+    target = store.asset_path(plugin_dir, rel_path)
+    part = target + ".part"
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    fid = store.file_id("trailer", url)
+
+    with store.edit_state(data_dir) as state:
+        ttl = _ttl_for(state, persist)
+        now = store.now_ms()
+        size = os.path.getsize(part) if os.path.exists(part) else 0
+        state.setdefault("files", {})[fid] = {
+            "kind": "trailer",
+            "relPath": rel_path,
+            "sourceUrl": url,
+            "bytes": size,
+            "totalBytes": 0,
+            "fetchedAt": now,
+            "expiresAt": now + ttl,
+            "lastAccessAt": now,
+            "status": "downloading",
+            "error": "",
+        }
+
+    if size:
+        headers["Range"] = "bytes=%d-" % size
+    _message("下载预告片")
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        response = urllib.request.urlopen(request, timeout=TRAILER_TIMEOUT_S)
+    except urllib.error.HTTPError as exc:
+        if size and exc.code == 416:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+        _mark_error(data_dir, fid, "HTTP %s" % exc.code)
+        raise ValueError("HTTP %s" % exc.code) from exc
+    except Exception as exc:  # noqa: BLE001
+        _mark_error(data_dir, fid, str(exc))
+        raise
+
+    total = 0
+    mode = "wb"
+    offset = size
+    last_write = 0.0
+    try:
+        with response:
+            content_type = str(response.headers.get("Content-Type") or "").lower()
+            if not content_type.startswith("video/"):
+                raise ValueError("unsupported trailer type: %s" % content_type)
+            status = getattr(response, "status", None) or 200
+            if offset and status == 206:
+                total = _resolve_total(response.headers.get("Content-Range"), offset)
+                if total is None:
+                    raise ValueError("unexpected resume response")
+                mode = "ab"
+            else:
+                offset = 0
+                total = _int(response.headers.get("Content-Length"))
+                mode = "wb"
+            written = offset
+            with open(part, mode) as handle:
+                while True:
+                    chunk = response.read(TRAILER_CHUNK)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > store.MAX_TRAILER_BYTES:
+                        raise ValueError("trailer too large")
+                    handle.write(chunk)
+                    now_s = time.time()
+                    if now_s - last_write >= 0.4:
+                        last_write = now_s
+                        try:
+                            _update_progress(data_dir, fid, written, total)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        if total > 0:
+                            _progress(written / total)
+        if written <= 0:
+            raise ValueError("empty trailer")
+        if total and written != total:
+            raise ValueError("incomplete trailer: %s/%s" % (written, total))
+        os.replace(part, target)
+        now = store.now_ms()
+        with store.edit_state(data_dir) as state:
+            ttl = _ttl_for(state, persist)
+            record = (state.get("files") or {}).get(fid) or {}
+            record.update(
+                {
+                    "kind": "trailer",
+                    "relPath": rel_path,
+                    "sourceUrl": url,
+                    "bytes": written,
+                    "totalBytes": total or written,
+                    "fetchedAt": now,
+                    "expiresAt": now + ttl,
+                    "lastAccessAt": now,
+                    "status": "ok",
+                    "error": "",
+                }
+            )
+            state.setdefault("files", {})[fid] = record
+        _progress(1.0)
+        _message("预告片下载完成")
+        return {
+            "ok": True,
+            "status": "ok",
+            "url": store.asset_url(rel_path),
+            "bytes": written,
+            "totalBytes": total or written,
+        }
+    except Exception as exc:  # noqa: BLE001
+        _mark_error(data_dir, fid, str(exc))
+        raise
+
+
+def _update_progress(data_dir, fid, size, total):
+    with store.edit_state(data_dir) as state:
+        record = (state.get("files") or {}).get(fid)
+        if isinstance(record, dict):
+            record["bytes"] = size
+            record["totalBytes"] = total
+            record["lastAccessAt"] = store.now_ms()
+            record["status"] = "downloading"
+
+
+def _mark_error(data_dir, fid, message):
+    try:
+        with store.edit_state(data_dir) as state:
+            record = (state.get("files") or {}).get(fid)
+            if isinstance(record, dict):
+                record["status"] = "error"
+                record["error"] = str(message)[:200]
+                record["fetchedAt"] = store.now_ms()
+                record["lastAccessAt"] = store.now_ms()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def media_cache_status(args, plugin_dir, data_dir):
+    with store.edit_state(data_dir) as state:
+        return store.stats(state, plugin_dir)
+
+
+def media_config_get(args, plugin_dir, data_dir):
+    with store.edit_state(data_dir) as state:
+        return {"config": store.normalize_config(state.get("config"))}
+
+
+def media_config_set(args, plugin_dir, data_dir):
+    patch = args.get("config") if isinstance(args.get("config"), dict) else args
+    allowed = {key: patch[key] for key in store.DEFAULT_CONFIG if key in patch}
+    with store.edit_state(data_dir) as state:
+        merged = dict(store.normalize_config(state.get("config")))
+        merged.update(allowed)
+        state["config"] = store.normalize_config(merged)
+        return {"config": state["config"]}
+
+
+def media_cache_sweep(args, plugin_dir, data_dir):
+    refresh_action = args.get("refresh_action") is True
+    with store.edit_state(data_dir) as state:
+        result = store.sweep(state, plugin_dir, refresh_action=refresh_action)
+        result.update(store.stats(state, plugin_dir))
+        return result
+
+
+def media_prefetch_prepare(args, plugin_dir, data_dir):
+    signature = str(args.get("signature") or "")
+    raw_items = args.get("items") if isinstance(args.get("items"), list) else []
+    now = store.now_ms()
+    with store.edit_state(data_dir) as state:
+        store.sweep(state, plugin_dir, now, refresh_action=True)
+        cfg = store.normalize_config(state.get("config"))
+        if not cfg["persistent"] or not cfg["prefetchEnabled"]:
+            state["prefetch"] = None
+            return {"status": "off", "prefetch": None, "stats": store.stats(state, plugin_dir)}
+        current = state.get("prefetch")
+        if (
+            isinstance(current, dict)
+            and _int(current.get("expiresAt")) > now
+            and str(current.get("signature") or "") == signature
+            and isinstance(current.get("items"), list)
+        ):
+            return {
+                "status": "resumed",
+                "prefetch": store.prefetch_payload(state),
+                "stats": store.stats(state, plugin_dir),
+            }
+        items = []
+        seen = set()
+        # 每个来源的上限由前端按 prefetchLimit 截断；这里只兜一个总量上限。
+        for raw in raw_items:
+            if not isinstance(raw, dict):
+                continue
+            source = str(raw.get("source") or "").strip().lower()
+            scene_id = str(raw.get("scene_id") or raw.get("sceneId") or "").strip()
+            key = _entry_key(source, scene_id)
+            if not source or not scene_id or key in seen:
+                continue
+            seen.add(key)
+            items.append(
+                {
+                    "key": key,
+                    "source": source,
+                    "scene_id": scene_id,
+                    "links": _normalize_links(raw.get("links")),
+                    "title": str(raw.get("title") or ""),
+                }
+            )
+            if len(items) >= 400:
+                break
+        state["prefetch"] = {
+            "createdAt": now,
+            "expiresAt": now + store.PREFETCH_TTL_MS,
+            "signature": signature,
+            "items": items,
+            "statuses": {},
+        }
+        return {
+            "status": "created",
+            "prefetch": store.prefetch_payload(state),
+            "stats": store.stats(state, plugin_dir),
+        }
+
+
+def media_prefetch_mark(args, plugin_dir, data_dir):
+    key = str(args.get("key") or "")
+    status = str(args.get("status") or "")
+    if status not in ("ok", "none", "error", "skip"):
+        return {"ok": False, "error": "bad prefetch status"}
+    with store.edit_state(data_dir) as state:
+        prefetch = state.get("prefetch")
+        if not isinstance(prefetch, dict):
+            return {"ok": False, "error": "no prefetch snapshot"}
+        keys = {str(item.get("key") or "") for item in prefetch.get("items") or []}
+        if key not in keys:
+            return {"ok": False, "error": "unknown prefetch item"}
+        prefetch.setdefault("statuses", {})[key] = status
+        return {"ok": True, "stats": store.stats(state, plugin_dir)}
+
+
+def media_prefetch_get(args, plugin_dir, data_dir):
+    with store.edit_state(data_dir) as state:
+        return {
+            "prefetch": store.prefetch_payload(state),
+            "stats": store.stats(state, plugin_dir),
+        }
+
+
+def run(args, plugin_dir, data_dir, task=False):
+    mode = str(args.get("mode") or "")
+    if task:
+        task_name = str(args.get("task") or "")
+        if task_name in ("MediaTrailer", "Media: Trailer", "Trailer"):
+            return trailer_fetch_task(args, plugin_dir, data_dir)
+        return {"ok": False, "error": "Unknown media task: %s" % task_name}
+    handlers = {
+        "media_probe": media_probe,
+        "media_trailer_ensure": media_trailer_ensure,
+        "media_trailer_fetch": trailer_fetch_task,
+        "media_cache_status": media_cache_status,
+        "media_config_get": media_config_get,
+        "media_config_set": media_config_set,
+        "media_cache_sweep": media_cache_sweep,
+        "media_prefetch_prepare": media_prefetch_prepare,
+        "media_prefetch_mark": media_prefetch_mark,
+        "media_prefetch_get": media_prefetch_get,
+    }
+    handler = handlers.get(mode)
+    if handler is None:
+        return {"ok": False, "error": "Unknown media mode: %s" % mode}
+    return handler(args, plugin_dir, data_dir)

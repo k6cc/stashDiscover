@@ -184,7 +184,7 @@ needsFullRefetch = !windowCovers
     首屏缺失等本次批查返回，陈旧缓存不等请求（回调再回填）。旧 `coAvatar` / `portraits` /
     `performerAliases` 首次读取合并迁移到新键后删除；手动刷新 / 重建镜像成功后整体作废（内存 + IDB +
     旧键，并用 epoch 丢弃在途回写）。
-  - **场景详情剧照 / DMM 探测缓存**：会话内 `galleryCache` 按 contentId 最多保留 32 条，超出按插入顺序淘汰最旧。
+  - **场景详情剧照 / 预告片**：改为后端 `backend/media/` 规则探测 + 服务端台账/文件缓存（见 §23）；旧的浏览器会话内 `galleryCache` 已移除。
   - `ssdDiscoverSync` 镜像的新鲜度与容量规则不变。
 - **批量拉取也受 4MB 预算约束**：发现页 `load / refresh / studios` 走 `mirror_get`，一次 op 同时取多口径 catalog 与变化块，但响应内变化块合计不超过 `maxChunkBytes = 4MB`（至少放行第一块并标记 `more`）；余下变化块由前端按 catalog 体积继续切批，用 `chunk_get` 每批 ≤4MB 补齐。老 `pull` 同样按 4MB 分批。
 
@@ -198,6 +198,9 @@ needsFullRefetch = !windowCovers
 | 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态 |
 | 性别 / 番号去重 / 累计热度条件变化 | `popular` / `performers` / `studios` 缓存键变化，按新键未命中重取（旧键保留供切回命中）；`trending` 原榜缓存键不变，读取时按新偏好本地裁剪重算 |
 | 场景刷新（手动 / 重建镜像） | 共演侧信息 `performerSide`（头像 + 别名）整体作废（内存 + IDB + 旧键；在途回写按 epoch 丢弃），下次重算 |
+| 缓存刷新动作（主刷新 / 页面驱动的后台更新） | `media_cache_sweep(refresh_action=true)`：短时模式清预告片文件；持久模式按 TTL / 容量淘汰；随后 `prefetch_prepare` 读/建预取名单 |
+| 服务端媒体配置变更（持久缓存 / 容量 / 预取参数） | 台账 `cache.json` 内 `config` 更新，下一次 op 即生效；关闭持久缓存后按短时 TTL 收紧旧条目 |
+| 关闭查询预告片 / 查询剧照（yml） | 下一次打开弹窗不探测对应项；已有服务端缓存保留到过期 / 清理 |
 | 角标元数据/镜像变化 | 服务端 `follow_badge_get` 按 signature（meta rev + catalog rev + owned 缓存）即时重算 |
 | 初始化插件 | 清本机 `SSD:*`、两个 IDB 库、服务端五份 meta 与 sync 目录 |
 
@@ -676,6 +679,8 @@ items
 | `preferredBox` | string | 空 | tab 首选源（endpoint 子串） |
 | `codeDedupe` | boolean | false | 番号去重；刷新后生效 |
 | `enableDiscoverPage` | boolean | true | 总闸 |
+| `sceneTrailerEnabled` | boolean | true | 场景详情弹窗首张预告位：显示 + 自动探测预告片；发现页与发现 Tab 共用 |
+| `sceneShotsEnabled` | boolean | true | 场景详情弹窗剧照轮播：显示 + 探测剧照（与预告片独立）；发现页与发现 Tab 共用 |
 
 布尔读取要兼容 `true` / `"true"` / `1`：Stash 有的版本把 BOOLEAN 映射成字符串。
 「用户没动过」读出来是 `undefined`，必须按 yml 默认语义兜住。
@@ -740,7 +745,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
   - 「初始化插件？」弹窗副标题为「会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。」，主按钮「初始化」为红底白字（`.ssd-dp-btn-danger`）。
 - **网络状态模块**：设置页「补档」下方、自检上方；面板与自检同款视觉——蓝色强调渐变底（8% → transparent 46%）+ 顶部 2px 渐变条 + 13px 圆角 + 1px 柔边框。数据存 `SSD:dp:network.v1`（只存本机）：`modules` 记录 `latest/trending/popular/performers/studios` 最近一次真实加载耗时与成败（命中新鲜缓存直接跳过不记；超时/失败/被替换算失败）；`rounds` 记录最近 7 次刷新：手动 `doRefresh` 一轮从刷新开始计时，镜像刷新计为 `latest` 请求，手动刷新触发的其余数据集作为任务，全部落定或失败后成一截，换源取消旧轮次；非首屏的后台 `doRefresh`（静默刷新）也写入 `rounds`（`background: true`）。首屏 boot 刷新、`ensureDatasets()` 数据集按需加载（切视图 / 改筛选 / 导入等）与 `onPollUpdate` 轮询重读 latest 一律 `track: false`：只更新模块采样与 `side` 侧项，不写 `rounds`、不进「本次耗时」与折线图（数据集加载常由服务端 op 完成，若写入轮次会让本次耗时变成服务端耗时）。`side` 记录「服务端」（当前轮内所有 `runPluginOperation` 耗时合计，落盘进 `round.serverMs` 并同步 `side.server`）与「关注轮询」（后端 worker 最近一次真实轮询耗时，由 `follow_badge_get` 的 `lastMs / lastOk / lastPollAt` 同步，不取前端读取快照的往返耗时）最近一次耗时，只读不参与模块占比。`NETWORK_SHARE_KEYS` 排除按需加载的 `popular`（累计热门）：`networkModuleShares` 占比横条、占比图例、最慢模块与「最近 N 个模块」徽章都不含累计热门（`modules.popular` 仍保留采样供兼容）。UI：顶部一行 4 张指标卡（本次耗时、平均耗时、网络抖动、失败率；旧「丢包」已更名，指标为累计失败模块请求占比，`rounds` 最多保留 7 轮、请求数/失败数汇总这 7 轮，卡片副标只显示 `失败数/请求数 次失败`，不再写「最多 7 轮」）；下方 `.ssd-net-layout` 两栏面板：左「模块加载耗时占比」（分块横条 + 双列图例，图例带 ms/百分比，失败红标；图例末尾用 `.ssd-net-legend-divider` 虚线隔开三行侧项：「服务端」「关注轮询」「累计热门」，侧项改用线性图标 `.ssd-net-sideico`（服务端=服务器机架、关注轮询=与关注 tab 同一条 `ICONS.follow` 爱心、累计热门=火焰），中性色失败转危险色，仅显示 ms/失败，无百分比、不计入占比分母与横条；「关注轮询」尚无真实轮询记录时显示 `—` 且不标失败，悬停 `title` 提示「上次轮询：N 分钟/小时前 · 成功/失败」或「尚未轮询」；累计热门固定排在服务端 / 关注轮询之后，不再因排除占比而从图例消失），右「近 7 次刷新总耗时」（压缩版 SVG 网格折线图，横向 5 条 + 每个数据点纵向网格，最多 7 点，失败点红色，末点标注本次耗时，后台更新点悬停提示带「后台更新」）；hint 说明口径并显示最慢模块，文案为「耗时取最近一次加载；失败率=失败请求占比；抖动=相邻刷新耗时差均值。 最慢：xxx（ms）」。无记录显示空态文案（仅有侧项时仍显示侧项图例），不发起网络请求。≤720px 指标卡 2×2、两栏改单列。
 - **自检模块**：设置页最底部（初始化页脚上方），标题只叫「自检」（英文 `Self-check`），不写「SB」。`src/api/backfill.ts::runBackfillSelfTest()` 调 `runPluginOp({ mode: "backfill_selftest" })`，设置页打开自动跑一次并有「重新检测」按钮；结果只缓存在前端模块内存 60 秒（无持久化），避免设置弹窗引发页面重绘时重复探测。面板参考原版 checks panel：`.ssd-set-self` 带绿色顶边渐变、图标块标题、状态胶囊（通过绿 / 无法判断黄 / 需处理红 / 检测中中性）、说明行；检查项 `selfCheckRowNode()` 为左侧色条卡片，含 `OK / ! / ? / –` 胶囊 + 固定宽名称列（桌面 196px）+ 说明/建议一段（非 ok 带 ` — hint`）；≤640px 收成 `36px + 1fr` 两列，值列在名称下方；加载/失败/无项目为虚线空态块。
-- **设置页底部顺序与页脚间距**：… 界面 → 补档（总开关 + 弹窗入口）→ 网络状态 → 自检 → 初始化页脚；原「连接测试」模块已删除。`.ssd-set-foot` `margin-top:0` + `padding-top:14px`，自检到分隔线（14px flex gap）与分隔线到「初始化插件」按钮（14px）上下对称。
+- **设置页底部顺序与页脚间距**：… 界面 → 预告和剧照 → 补档（总开关 + 弹窗入口）→ 网络状态 → 自检 → 初始化页脚；原「连接测试」模块已删除。`.ssd-set-foot` `margin-top:0` + `padding-top:14px`，自检到分隔线（14px flex gap）与分隔线到「初始化插件」按钮（14px）上下对称。
 - **设置存储归属**：
   - 仅浏览器本地：界面（宽屏布局 / 角标 / 五项上限 / 总览模块）、工具栏（排序 / 每页 / 网格列表 / 卡片大小）、网络状态（`SSD:dp:network.v1`）、自检（仅内存 60s 缓存）、补档总开关首帧缓存 `SSD:backfillEnabled`。
   - 服务端跨设备：`meta-prefs.json` 内的白名单（查询源、回看窗口、通知总闸、预告计入提醒、标签按钮、问源标签、Whisparr 档案、场景/演员入库默认字段）；已忽略 `meta-ignore.json`；关注 `meta-follow.json`；已读 `meta-read.json`；性别偏好 `meta-gender.json`；补档 `backfill/state.json` 的 `control`（总开关 + 自动三开关 + 限额）。
@@ -889,6 +894,40 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 #### 图片查看器
 
-- 场景详情弹窗封面 / 剧照与外部演员弹窗头像（共演 / 热门演员榜）点击打开同一全屏查看器 `src/ui/dialogs/image-viewer.ts`（层级 `100000`，高于弹窗 `99999`）：横向 scroll-snap 轨道、左右箭头、鼠标 / 触屏 pointer 拖动、底部 `n / N` 页码、右上角关闭、点击图片外空白关闭；键盘 Esc / ←/→ 只作用于查看器并 `stopImmediatePropagation`，不关闭或翻动下层场景；打开锁 body 滚动，关闭归还焦点；场景弹窗 / 演员弹窗销毁时兜底关闭。
+- 场景详情弹窗封面 / 剧照与外部演员弹窗头像（共演 / 热门演员榜）点击打开同一全屏查看器 `src/ui/dialogs/image-viewer.ts`（层级 `100000`，高于弹窗 `99999`）：横向 scroll-snap 轨道、左右箭头、鼠标 / 触屏 pointer 拖动、底部 `n / N` 页码、右上角关闭、点击图片外空白关闭；键盘 Esc / ←/→ 只作用于查看器并 `stopImmediatePropagation`，不关闭或翻动下层场景；打开锁 body 滚动，关闭归还焦点；场景弹窗 / 演员弹窗销毁时兜底关闭。场景弹窗预告位不进入查看器。
 - 遮罩 `rgb(0 0 0 / 65%)` + `blur(6px)`；每张 slide 有粗环加载动画（52px / 5px 边框），加载中隐藏图片、失败显示「图片加载失败」；`<img>` 初始不设 `src`，当前页立即加载，当前页 load / error 后最多预取 `index + 1` 一张，不预取上一张，拖动期间不预取、吸附结束后补下一张；图片 `width/height:auto` + `max-width/max-height:100%`，按实际尺寸显示且不超过窗口。
 - 外部演员弹窗查看器关闭时按当前滚动位置回传最后下标，弹窗头像 / 箭头禁用态 / `n/N` 同步；再次打开从该张开始，「＋ 加入库」也用该张。入库预览「头像」字段显示 `源域名 · 当前张/总张数`（如 `example.com · 6 / 12`，`domain/performer-import.ts::performerImageFieldText`，缺省从 `detail.images` 去重反查；单图只显域名），提交仍写选中的 `avatar`。
+
+## 23. 场景详情预告片与剧照
+
+### 23.1 弹窗轮播
+
+- 打开场景详情弹窗自动读 yml 两个开关（`sceneTrailerEnabled` / `sceneShotsEnabled`，默认都开）：
+  - 预告开：第 1 张是预告位，封面做背景占位；自动 `media_probe` → 有预告则 `media_trailer_ensure` 并后台任务下载到插件同源 assets 后静音自动播放（原生 controls）；无预告显示「没有预告」；探测 / 加载失败显示失败态，点击重试重新确保 / 下载。
+  - 剧照开：预告位之后依次是探测到的剧照；点击封面 / 剧照打开图片查看器（见上方图片查看器）；点预告位不打开查看器。
+  - 预告关：预告位整张隐藏（不探测预告片）；剧照关：不探测剧照；两个都关：只剩静态封面，不发起媒体探测。
+- 发现 Tab（演员 / 工作室钻取里的发现 tab 弹窗）传 `surface="tab"`：允许命中已有缓存与 24h 短时缓存，但不写 30 天持久缓存、不参与预取；发现页 `surface="page"`。
+- 图片查看器遮罩 / 模糊 / 加载圈 / 仅预取下一张 / 按实际尺寸展示的口径见上方「图片查看器」。
+
+### 23.2 服务端缓存与探测
+
+- 探测与下载均由 Python 后端完成：`backend/media/rules.py` 与 `backend/media/rule_data/*.json` 负责 5 条源站规则（r18 / data18 / kink / 1pondo / mgstage）；`media_probe` 返回预告 URL 与剧照 URL，剧照按需本地化到插件 assets。
+- 台账在 `plugin-data/stashDiscover/media/cache.json`（跨进程锁 + 原子写）：探测结果 12h 新鲜；负结果 12h 后下一次缓存刷新动作重试；单条失败不在本轮无限重试。
+- **短时模式（持久缓存关闭，默认）**：TTL 24h，默认容量 512MB；每次缓存刷新动作清理预告片文件（跳过 downloading 与删不掉的文件）；仅按需短时缓存。
+- **持久模式（持久缓存开启）**：TTL 30d，默认容量 4GB；可预取；关闭持久缓存后旧台账按短时 TTL 收紧。
+- 剧照从服务端缓存 / 规则结果返回；预告片必须由后端下载到同源 assets 后播放（`Media: Trailer` 任务支持 Range 续传、进度上报、失败记录）。
+
+### 23.3 预取
+
+- 仅持久缓存开启时可用；设置页「预告和剧照」分组的「预取设置与状态…」弹窗：
+  - 开启预取；来源可勾选「总览当前一屏」「关注名单」；关注范围「全部场景 / 仅未读场景」；每源数量默认 24；探测间隔默认 5s；短时 / 持久容量可在同一弹窗调整；状态模块展示当前模式、已用 / 上限、预告 / 剧照占用、预取进度与统计，提供暂停 / 继续、清理过期缓存、刷新状态。
+- 预取只做 URL 探测 + 确保（不主动批量下载 mp4）；一次缓存刷新动作（主刷新按钮 / 页面驱动的后台更新）先 sweep 再 prepare：名单快照 12h 有效，同一签名续跑，签名变化或过期重建；前端逐条 probe + mark，名单跑完即停，不常驻 worker；暂停状态不因刷新被自动恢复。
+- 来源候选：总览当前可见模块的场景 + 关注名单（去重后按各源上限截断）；排序按总览 / 关注页当前有效排序。
+
+### 23.4 设置页分组
+
+- 「预告和剧照」分组位于「界面」下方、「补档」上方：
+  - 「查询预告片」「查询剧照」只读展示 yml 当前值（附说明：由插件 yml 控制，发现页与发现 Tab 共用，修改去 Stash 插件设置）。
+  - 「持久缓存（30 天）」开关：写入后端 `media_config_set`，关闭时「预取设置与状态…」按钮置灰不可点。
+  - 「预取设置与状态…」按钮打开上节弹窗。
+- 服务端配置（持久缓存、容量、预取参数）存在 `media/cache.json` 的 `config`，前端只读写该配置，不另造本地覆盖开关。

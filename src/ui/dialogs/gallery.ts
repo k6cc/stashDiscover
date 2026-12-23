@@ -1,52 +1,33 @@
 /**
- * 场景详情弹窗封面轮播 + DMM 剧照探测（对齐原版 stashDiscover.js 8966-9481）。
+ * 场景详情弹窗轮播：预告位 + 剧照（参考 stashDiscoverLite 的 SceneCarousel / TrailerSlide）。
  *
- * - 自动路径：从 r18 链接或番号推 contentId，请求 r18.dev combined JSON 一次拿全部剧照；
- * - 手动路径：JSON 没给剧照时封面右下角换成「查找剧照」按钮，用户点击后逐张探测
- *   DMM CDN（真实尺寸过滤 90px 占位图），探测结果按 contentId 缓存在内存；
- * - 封面右下角平时显示页码，探测中显示进度，无剧照短暂显示「暂无剧照」后归位。
+ * - 查询预告片（yml 开关）：第 1 张预告位，封面做背景占位；打开自动探测，有预告自动加载播放，
+ *   没有预告显示「没有预告」；查询预告片关闭时预告位整张隐藏。
+ * - 查询剧照（yml 开关）：第 2 张起剧照；关闭后不探测剧照。
+ * - 两个都关：只有第 1 张静态封面，不发起媒体探测。
+ * - 发现 Tab（surface=tab）复用同一组件与 yml 开关，但 persist=false：允许命中已有缓存/24h 短缓存，
+ *   不写入 30 天持久缓存。
  */
+import {
+  mediaProbe,
+  mediaTrailerEnsure,
+  startTrailerTask,
+  type MediaProbeResult,
+  type TrailerEnsureResult,
+} from "../../api/media";
+import { readSettings } from "../../api/settings";
+import { DEFAULT_SETTINGS, type Settings } from "../../core/settings";
 import { tc } from "../../core/i18n";
 import type { SceneItem } from "../../domain/scene";
 import { openImageViewer } from "./image-viewer";
 
-const DMM_GALLERY_BASE = "https://awsimgsrc.dmm.com/dig/digital/video";
-const R18_JSON_BASE = "https://r18.dev/videos/vod/movies/detail/-/combined";
-const DMM_MAX_IMAGES = 30;
-const DMM_PROBE_BATCH = 6;
-const DMM_CONFIRM_BATCH = 3;
-const DMM_IMG_TIMEOUT = 5000;
-const DMM_JSON_TIMEOUT = 3000;
-/** 会话内按 contentId 缓存的条目上限；超过后按插入顺序淘汰最旧，避免开多个详情后持续累积 */
-const GALLERY_CACHE_CAP = 32;
+const POLL_MS = 900;
+const VIDEO_ERROR_TEXT = "预告加载失败，点击重试";
 
-const SHOT_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<rect x="3" y="3" width="18" height="18" rx="2"/>' +
-  '<circle cx="8.5" cy="8.5" r="1.5"/>' +
-  '<path d="M21 15l-5-5L5 21"/></svg>';
+type Slide = { kind: "trailer" } | { kind: "image"; url: string; source: "cover" | "shot" };
 
-interface GalleryCacheEntry {
-  json?: Promise<string[] | null>;
-  enum?: Promise<string[]>;
-  enumUrls?: string[];
-  enumDone?: boolean;
-}
-
-const galleryCache = new Map<string, GalleryCacheEntry>();
-
-function cacheEntry(contentId: string): GalleryCacheEntry {
-  const existing = galleryCache.get(contentId);
-  if (existing !== undefined) return existing;
-  const entry: GalleryCacheEntry = {};
-  galleryCache.set(contentId, entry);
-  while (galleryCache.size > GALLERY_CACHE_CAP) {
-    const oldest = galleryCache.keys().next().value;
-    if (oldest === undefined) break;
-    galleryCache.delete(oldest);
-  }
-  return entry;
+interface GalleryOptions {
+  surface?: "page" | "tab";
 }
 
 function dedupe(urls: readonly string[]): string[] {
@@ -60,141 +41,21 @@ function dedupe(urls: readonly string[]): string[] {
   return out;
 }
 
-function contentIdFromR18Url(url: string): string | null {
-  const match = /r18\.dev\/videos\/vod\/movies\/detail\/-\/id=([A-Za-z0-9]+)/.exec(url);
-  return match?.[1] ?? null;
+function coverUrl(item: SceneItem): string {
+  return dedupe(item.images.filter((url) => url !== ""))[0] ?? "";
 }
 
-function padDmmContentId(id: string): string {
-  const match = /^([A-Za-z]+)(\d+)$/.exec(id);
-  if (match === null) return id;
-  const prefix = match[1] ?? "";
-  const digits = match[2] ?? "";
-  return prefix.toLowerCase() + digits.padStart(5, "0");
+function cssUrl(url: string): string {
+  return `url('${url.replace(/'/g, "\\'")}')`;
 }
 
-function deriveContentId(code: string): string | null {
-  if (code === "") return null;
-  const match = /^([A-Za-z]{2,10})-(\d{2,6})$/.exec(code.trim());
-  if (match === null) return null;
-  return padDmmContentId((match[1] ?? "") + (match[2] ?? ""));
-}
-
-function dmmGalleryUrl(contentId: string, n: number): string {
-  return `${DMM_GALLERY_BASE}/${contentId}/${contentId}jp-${n}.jpg`;
-}
-
-/** r18 的 gallery 条目 → 同目录下带零填充的完整尺寸 jpg */
-function dmmShotUrl(raw: unknown): string {
-  if (typeof raw !== "object" || raw === null) return "";
-  const record = raw as { image_full?: unknown; image_thumb?: unknown };
-  const url = typeof record.image_full === "string" ? record.image_full : record.image_thumb;
-  if (typeof url !== "string") return "";
-  const match = /^(.*\/)(.+?)(?:jp)?-(\d+)\.jpg(\?.*)?$/i.exec(url);
-  if (match === null) return "";
-  return `${match[1]}${match[2]}jp-${match[3]}.jpg${match[4] ?? ""}`;
-}
-
-function fetchGalleryJson(contentId: string): Promise<string[] | null> {
-  const entry = cacheEntry(contentId);
-  if (entry.json === undefined) {
-    entry.json = (async () => {
-      const controller = typeof AbortController === "undefined" ? null : new AbortController();
-      const timer =
-        controller === null ? null : window.setTimeout(() => controller.abort(), DMM_JSON_TIMEOUT);
-      try {
-        const response = await fetch(`${R18_JSON_BASE}=${contentId}/json`, {
-          ...(controller === null ? {} : { signal: controller.signal }),
-        });
-        if (!response.ok) return null;
-        const data: unknown = await response.json();
-        const gallery =
-          typeof data === "object" && data !== null
-            ? (data as { gallery?: unknown }).gallery
-            : undefined;
-        if (!Array.isArray(gallery)) return null;
-        const urls = gallery.map((shot) => dmmShotUrl(shot)).filter((url) => url !== "");
-        const unique = dedupe(urls);
-        return unique.length > 0 ? unique : null;
-      } catch {
-        return null;
-      } finally {
-        if (timer !== null) window.clearTimeout(timer);
-      }
-    })();
-  }
-  return entry.json;
-}
-
-function probeDmmImage(url: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    let done = false;
-    const finish = (ok: boolean): void => {
-      if (done) return;
-      done = true;
-      window.clearTimeout(timer);
-      img.onload = null;
-      img.onerror = null;
-      resolve(ok);
-    };
-    const timer = window.setTimeout(() => finish(false), DMM_IMG_TIMEOUT);
-    img.onload = () => finish(img.naturalWidth >= 300 && img.naturalHeight >= 200);
-    img.onerror = () => finish(false);
-    img.src = url;
-  });
-}
-
-function probeDmmByEnumeration(
-  contentId: string,
-  onImage?: (url: string) => void,
-): Promise<string[]> {
-  const found: string[] = [];
-  let n = 1;
-  let batch = DMM_PROBE_BATCH;
-  const step = async (): Promise<string[]> => {
-    if (n > DMM_MAX_IMAGES) return found;
-    const nums: number[] = [];
-    for (let k = 0; k < batch && n + k <= DMM_MAX_IMAGES; k++) nums.push(n + k);
-    const results = await Promise.all(
-      nums.map(async (num) => ({ num, ok: await probeDmmImage(dmmGalleryUrl(contentId, num)) })),
-    );
-    let anyOk = false;
-    let anyMiss = false;
-    for (const result of results) {
-      if (result.ok) {
-        anyOk = true;
-        const url = dmmGalleryUrl(contentId, result.num);
-        found.push(url);
-        onImage?.(url);
-      } else {
-        anyMiss = true;
-      }
-    }
-    if (!anyOk) return found;
-    batch = anyMiss ? DMM_CONFIRM_BATCH : DMM_PROBE_BATCH;
-    n += nums.length;
-    return step();
-  };
-  return step();
-}
-
-function readEnumeration(contentId: string, onImage?: (url: string) => void): Promise<string[]> {
-  const entry = cacheEntry(contentId);
-  if (entry.enum === undefined) {
-    const dmmId = padDmmContentId(contentId);
-    entry.enum = probeDmmByEnumeration(dmmId, onImage).then((found) => {
-      entry.enumDone = true;
-      entry.enumUrls = found;
-      return found;
-    });
-  }
-  return entry.enum;
-}
-
-export function buildGalleryCover(item: SceneItem): HTMLElement | null {
-  const initial = dedupe(item.images.filter((url) => url !== ""));
-  if (initial.length === 0) return null;
+export function buildGalleryCover(
+  item: SceneItem,
+  options: GalleryOptions = {},
+): HTMLElement | null {
+  const coverImage = coverUrl(item);
+  const surface = options.surface === "tab" ? "tab" : "page";
+  const persist = surface !== "tab";
 
   const cover = document.createElement("div");
   cover.className = "ssd-modal-cover";
@@ -211,6 +72,7 @@ export function buildGalleryCover(item: SceneItem): HTMLElement | null {
   prev.className = "ssd-carousel-nav ssd-carousel-prev";
   prev.innerHTML = "&#10094;";
   prev.setAttribute("aria-label", tc("上一张图片", "Previous image"));
+
   const next = document.createElement("button");
   next.type = "button";
   next.className = "ssd-carousel-nav ssd-carousel-next";
@@ -221,155 +83,379 @@ export function buildGalleryCover(item: SceneItem): HTMLElement | null {
   badgeBox.className = "ssd-carousel-badge";
   badgeBox.dataset.ssdBadge = "";
 
-  hero.append(prev, next, badgeBox);
+  const video = document.createElement("video");
+  video.className = "ssd-carousel-video";
+  video.controls = true;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.hidden = true;
+
+  const overlay = document.createElement("div");
+  overlay.className = "ssd-carousel-overlay";
+  overlay.hidden = true;
+
+  hero.append(video, overlay, prev, next, badgeBox);
   carousel.appendChild(hero);
   cover.appendChild(carousel);
 
-  const state = {
-    cid: null as string | null,
-    loading: false,
-    tried: false,
-    empty: false,
-    found: 0,
-    images: initial.slice(),
-    idx: 0,
-  };
+  let settings: Settings = { ...DEFAULT_SETTINGS };
+  let configured = false;
+  let valid = true;
+  let shotUrls: string[] = [];
+  let slides: Slide[] = [];
+  let index = 0;
+  let probe: MediaProbeResult | null = null;
+  let probeState: "idle" | "loading" | "done" | "error" = "idle";
+  let trailerUrl = "";
+  let trailerState: "idle" | "probing" | "downloading" | "ready" | "none" | "error" = "idle";
+  let trailerBytes = 0;
+  let trailerTotal = 0;
+  let trailerTaskStarted = false;
+  let waitingTaskPolls = 0;
+  let pollTimer = 0;
+  let suppressHeroClick = false;
+  let overlayRetry: HTMLButtonElement | null = null;
 
-  const alive = (): boolean => cover.isConnected;
-  const applyImage = (): void => {
-    const url = state.images[state.idx];
-    if (url !== undefined) {
-      hero.style.backgroundImage = `url('${url.replace(/'/g, "\\'")}')`;
+  const alive = (): boolean => valid && cover.isConnected;
+
+  function imageSlides(): Array<{ url: string; source: "cover" | "shot" }> {
+    const out: Array<{ url: string; source: "cover" | "shot" }> = [];
+    if (!settings.sceneTrailerEnabled && coverImage !== "") {
+      out.push({ url: coverImage, source: "cover" });
     }
-    const multiple = state.images.length > 1;
-    prev.disabled = !multiple;
-    next.disabled = !multiple;
-  };
+    if (settings.sceneShotsEnabled) {
+      for (const url of shotUrls) out.push({ url, source: "shot" });
+    }
+    return out;
+  }
 
-  const startProbe = (): void => {
-    const cid = state.cid;
-    if (cid === null || state.loading || state.tried) return;
-    state.loading = true;
-    state.found = 0;
-    paintBadge();
-    let jumped = false;
-    const onImage = (url: string): void => {
-      if (!alive()) return;
-      state.found++;
-      if (!state.images.includes(url)) {
-        state.images.push(url);
-        if (!jumped) {
-          jumped = true;
-          state.idx = state.images.indexOf(url);
-        }
-      }
-      applyImage();
-      paintBadge();
-    };
-    void readEnumeration(cid, onImage)
-      .then((all) => {
-        if (!alive()) return;
-        state.loading = false;
-        state.tried = true;
-        state.found = all.length;
-        for (const url of all) {
-          if (!state.images.includes(url)) state.images.push(url);
-        }
-        if (!jumped && all.length > 0) {
-          const firstShot = state.images.findIndex((url) => url.includes("awsimgsrc.dmm.com"));
-          if (firstShot >= 0) state.idx = firstShot;
-        }
-        applyImage();
-        if (all.length === 0) {
-          state.empty = true;
-          paintBadge();
-          window.setTimeout(() => {
-            if (!alive()) return;
-            state.empty = false;
-            paintBadge();
-          }, 2500);
-          return;
-        }
-        paintBadge();
-      })
-      .catch((error: unknown) => {
-        console.warn("[SSD] gallery enumeration failed:", error);
-        if (!alive()) return;
-        state.loading = false;
-        state.tried = true;
-        state.empty = true;
-        paintBadge();
-        window.setTimeout(() => {
-          if (!alive()) return;
-          state.empty = false;
-          paintBadge();
-        }, 2500);
+  function rebuildSlides(): void {
+    const nextSlides: Slide[] = [];
+    if (settings.sceneTrailerEnabled) nextSlides.push({ kind: "trailer" });
+    for (const img of imageSlides()) nextSlides.push({ kind: "image", ...img });
+    if (nextSlides.length === 0 && coverImage !== "") {
+      nextSlides.push({ kind: "image", url: coverImage, source: "cover" });
+    }
+    slides = nextSlides;
+    if (index >= slides.length) index = Math.max(0, slides.length - 1);
+  }
+
+  function paintOverlay(): void {
+    overlay.replaceChildren();
+    overlayRetry = null;
+    if (slides[index]?.kind !== "trailer") {
+      overlay.hidden = true;
+      return;
+    }
+    if (trailerState === "probing" || probeState === "loading") {
+      overlay.hidden = false;
+      const spinner = document.createElement("span");
+      spinner.className = "ssd-carousel-spinner";
+      const text = document.createElement("span");
+      text.textContent = tc("正在探测预告片…", "Checking for a trailer…");
+      overlay.append(spinner, text);
+      return;
+    }
+    if (trailerState === "downloading") {
+      overlay.hidden = false;
+      const spinner = document.createElement("span");
+      spinner.className = "ssd-carousel-spinner";
+      const label =
+        trailerTotal > 0 ? `${Math.min(99, Math.round((trailerBytes / trailerTotal) * 100))}%` : "";
+      const text = document.createElement("span");
+      text.textContent = tc("预告片下载中…", "Downloading trailer…") + (label ? ` ${label}` : "");
+      overlay.append(spinner, text);
+      return;
+    }
+    if (trailerState === "none") {
+      overlay.hidden = false;
+      const text = document.createElement("span");
+      text.textContent = tc("没有预告", "No trailer");
+      overlay.appendChild(text);
+      return;
+    }
+    if (trailerState === "error") {
+      overlay.hidden = false;
+      const text = document.createElement("span");
+      text.textContent = tc("预告加载失败，点击重试", "Trailer failed to load — click to retry");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ssd-carousel-retry";
+      btn.textContent = tc("重试", "Retry");
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void ensureTrailer(true);
       });
-  };
+      overlay.append(text, btn);
+      overlayRetry = btn;
+      return;
+    }
+    overlay.hidden = true;
+  }
 
   function paintBadge(): void {
     badgeBox.replaceChildren();
-    const withButton = (state.cid !== null && !state.tried) || state.empty;
-    if (withButton) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "ssd-carousel-shots";
-      const label = state.empty
-        ? tc("暂无剧照", "No screenshots")
-        : state.loading
-          ? tc(
-              `查找中 ${state.found}/${DMM_MAX_IMAGES}`,
-              `Finding ${state.found}/${DMM_MAX_IMAGES}`,
-            )
-          : tc("查找剧照", "Find screenshots");
-      button.innerHTML = `${SHOT_ICON}<span></span>`;
-      const text = button.querySelector("span");
-      if (text !== null) text.textContent = label;
-      button.disabled = state.empty || state.loading;
-      button.setAttribute("aria-label", label);
-      if (state.empty) {
-        button.title = tc("这部片在 DMM 上没有剧照", "No screenshots for this title on DMM");
-      } else {
-        button.title = tc("向 DMM 逐张查找这部片的剧照", "Probe DMM for this title's screenshots");
-        button.addEventListener("click", (event) => {
-          event.stopPropagation();
-          startProbe();
-        });
-      }
-      badgeBox.appendChild(button);
-      return;
-    }
+    if (slides.length === 0) return;
     const counter = document.createElement("span");
     counter.className = "ssd-carousel-counter";
     counter.dataset.ssdCounter = "";
-    counter.textContent = `${state.idx + 1} / ${Math.max(1, state.images.length)}`;
+    counter.textContent = `${index + 1} / ${Math.max(1, slides.length)}`;
     badgeBox.appendChild(counter);
   }
 
-  const stepImage = (delta: number): void => {
-    if (state.images.length <= 1) return;
-    state.idx = (state.idx + delta + state.images.length) % state.images.length;
-    applyImage();
+  function paintNav(): void {
+    const multiple = slides.length > 1;
+    prev.disabled = !multiple;
+    next.disabled = !multiple;
+  }
+
+  function applySlide(): void {
+    if (!alive()) return;
+    const slide = slides[index];
+    prev.disabled = slides.length <= 1;
+    next.disabled = slides.length <= 1;
     paintBadge();
-  };
+    paintNav();
+    paintOverlay();
+    if (slide === undefined) {
+      hero.style.backgroundImage = "";
+      hero.style.backgroundColor = "#000";
+      video.hidden = true;
+      video.pause();
+      cover.hidden = configured;
+      return;
+    }
+    cover.hidden = false;
+    if (slide.kind === "image") {
+      if (!video.hidden) video.pause();
+      video.hidden = true;
+      overlay.hidden = true;
+      hero.style.backgroundImage = cssUrl(slide.url);
+      hero.style.backgroundColor = "#000";
+      hero.style.cursor = "zoom-in";
+      return;
+    }
+    // trailer slide：封面做背景占位
+    hero.style.backgroundImage = coverImage !== "" ? cssUrl(coverImage) : "";
+    hero.style.backgroundColor = "#000";
+    hero.style.cursor = "default";
+    if (trailerState === "ready" && trailerUrl !== "") {
+      video.hidden = false;
+      if (!video.src.endsWith(trailerUrl)) video.src = trailerUrl;
+      const started = video.play();
+      if (started !== undefined) started.catch(() => undefined);
+    } else {
+      if (!video.hidden) video.pause();
+      video.hidden = true;
+    }
+  }
+
+  function step(delta: number): void {
+    if (slides.length <= 1) return;
+    const old = slides[index];
+    if (old?.kind === "trailer" && !video.hidden) video.pause();
+    index = (index + delta + slides.length) % slides.length;
+    applySlide();
+  }
+
+  function imageList(): string[] {
+    return slides
+      .filter((slide): slide is Extract<Slide, { kind: "image" }> => slide.kind === "image")
+      .map((slide) => slide.url);
+  }
+
+  function openViewerForCurrent(): void {
+    const slide = slides[index];
+    if (slide === undefined || slide.kind !== "image") return;
+    const images = imageList();
+    const start = images.indexOf(slide.url);
+    if (images.length === 0) return;
+    openImageViewer({ images, startIndex: Math.max(start, 0) });
+  }
+
+  function stopPolling(): void {
+    if (pollTimer !== 0) {
+      window.clearTimeout(pollTimer);
+      pollTimer = 0;
+    }
+  }
+
+  function trailerErrorText(error?: string): string {
+    return error && error !== "" ? error : VIDEO_ERROR_TEXT;
+  }
+
+  function showTrailerError(error?: string): void {
+    trailerState = "error";
+    stopPolling();
+    trailerUrl = "";
+    video.hidden = true;
+    const text = trailerErrorText(error);
+    if (overlayRetry !== null) overlayRetry.title = text;
+    applySlide();
+  }
+
+  function startPolling(): void {
+    stopPolling();
+    if (!alive()) return;
+    pollTimer = window.setTimeout(() => void ensureTrailer(false), POLL_MS);
+  }
+
+  async function ensureTrailer(force: boolean): Promise<void> {
+    if (!alive() || !settings.sceneTrailerEnabled) return;
+    if (probe === null || probe.trailerStatus !== "ok" || probe.trailerUrl === "") {
+      trailerState = "none";
+      applySlide();
+      return;
+    }
+    const sourceUrl = probe.trailerUrl;
+    if (force) {
+      trailerTaskStarted = false;
+      waitingTaskPolls = 0;
+      trailerState = "probing";
+      applySlide();
+    } else if (trailerState === "idle") {
+      trailerState = "probing";
+      applySlide();
+    }
+    let result: TrailerEnsureResult;
+    try {
+      result = await mediaTrailerEnsure({
+        source: item.host,
+        scene_id: item.id,
+        trailer_url: sourceUrl,
+        persist,
+        ...(force ? { force: true } : {}),
+      });
+    } catch (error) {
+      showTrailerError(error instanceof Error ? error.message : undefined);
+      return;
+    }
+    if (!alive() || probe?.trailerUrl !== sourceUrl) return;
+    if (result.status === "ok" && result.url !== "") {
+      trailerUrl = result.url;
+      trailerState = "ready";
+      applySlide();
+      return;
+    }
+    if (result.status === "none") {
+      trailerState = "none";
+      applySlide();
+      return;
+    }
+    if (result.status === "error") {
+      showTrailerError(result.detail);
+      return;
+    }
+    if (result.status === "downloading") {
+      waitingTaskPolls = 0;
+      trailerState = "downloading";
+      trailerBytes = result.bytes;
+      trailerTotal = result.totalBytes;
+      applySlide();
+      startPolling();
+      return;
+    }
+    // ready：发起 Stash 插件 task（后端下载），随后轮询 ensure
+    trailerState = "downloading";
+    trailerBytes = result.bytes;
+    trailerTotal = result.totalBytes;
+    applySlide();
+    if (trailerTaskStarted) {
+      // 任务刚入队时台账可能还没写入 downloading；多次仍 ready 说明任务没跑起来。
+      waitingTaskPolls += 1;
+      if (waitingTaskPolls >= 10) showTrailerError();
+      else startPolling();
+      return;
+    }
+    waitingTaskPolls = 0;
+    if (!trailerTaskStarted) {
+      trailerTaskStarted = true;
+      try {
+        await startTrailerTask({
+          source: item.host,
+          scene_id: item.id,
+          trailer_url: sourceUrl,
+          persist,
+          ...(force ? { force: true } : {}),
+        });
+      } catch (error) {
+        showTrailerError(error instanceof Error ? error.message : undefined);
+        return;
+      }
+    }
+    startPolling();
+  }
+
+  async function runProbe(): Promise<void> {
+    if (!alive() || probeState !== "idle") return;
+    if (!settings.sceneTrailerEnabled && !settings.sceneShotsEnabled) return;
+    probeState = "loading";
+    if (settings.sceneTrailerEnabled) {
+      trailerState = "probing";
+      applySlide();
+    }
+    const links = item.urls.map((entry) => entry.url).filter((url) => url !== "");
+    try {
+      const result = await mediaProbe({
+        source: item.host,
+        scene_id: item.id,
+        links,
+        enable_trailer: settings.sceneTrailerEnabled,
+        enable_shots: settings.sceneShotsEnabled,
+        persist,
+      });
+      if (!alive()) return;
+      probe = result;
+      probeState = "done";
+      shotUrls = settings.sceneShotsEnabled ? dedupe(result.shots) : [];
+      rebuildSlides();
+      if (!settings.sceneTrailerEnabled) {
+        trailerState = "none";
+        applySlide();
+        return;
+      }
+      if (result.trailerStatus === "ok" && result.trailerUrl !== "") {
+        await ensureTrailer(false);
+      } else if (result.trailerStatus === "error") {
+        trailerState = "error";
+        applySlide();
+      } else {
+        trailerState = "none";
+        applySlide();
+      }
+    } catch {
+      if (!alive()) return;
+      probeState = "error";
+      if (settings.sceneTrailerEnabled) {
+        trailerState = "error";
+      }
+      applySlide();
+    }
+  }
+
   prev.addEventListener("click", (event) => {
     event.stopPropagation();
-    stepImage(-1);
+    step(-1);
   });
   next.addEventListener("click", (event) => {
     event.stopPropagation();
-    stepImage(1);
+    step(1);
   });
 
   let tsx = 0;
   let tsy = 0;
   let tracking = false;
-  let suppressHeroClick = false;
   hero.addEventListener(
     "touchstart",
     (event) => {
       suppressHeroClick = false;
       if (event.touches.length !== 1) {
+        tracking = false;
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target !== null && target.closest("video,button") !== null) {
         tracking = false;
         return;
       }
@@ -397,8 +483,7 @@ export function buildGalleryCover(item: SceneItem): HTMLElement | null {
       const dx = touch.clientX - tsx;
       const dy = touch.clientY - tsy;
       if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-      stepImage(dx < 0 ? 1 : -1);
-      // 触屏横滑切图后紧跟的合成 click 不打开查看器
+      step(dx < 0 ? 1 : -1);
       suppressHeroClick = true;
       window.setTimeout(() => {
         suppressHeroClick = false;
@@ -406,60 +491,53 @@ export function buildGalleryCover(item: SceneItem): HTMLElement | null {
     },
     { passive: true },
   );
+
   hero.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (target !== null && target.closest("button") !== null) return;
+    if (target !== null && target.closest("button,video") !== null) return;
     if (suppressHeroClick) {
       suppressHeroClick = false;
       return;
     }
+    if (slides[index]?.kind !== "image") return;
     event.stopPropagation();
-    openImageViewer({ images: state.images.slice(), startIndex: state.idx });
+    openViewerForCurrent();
   });
 
-  applyImage();
-  paintBadge();
+  video.addEventListener("error", () => {
+    if (slides[index]?.kind === "trailer") showTrailerError();
+  });
 
-  // 自动路径：从 r18 链接或番号推 contentId
-  let contentId: string | null = null;
-  for (const link of item.urls) {
-    const cid = contentIdFromR18Url(link.url);
-    if (cid !== null) {
-      contentId = cid;
-      break;
-    }
-  }
-  if (contentId === null) contentId = deriveContentId(item.code);
-  if (contentId !== null) {
-    const cid = contentId;
-    const entry = cacheEntry(cid);
-    state.cid = cid;
-    if (entry.enumDone === true) {
-      state.tried = true;
-      state.found = (entry.enumUrls ?? []).length;
-      for (const url of entry.enumUrls ?? []) {
-        if (!state.images.includes(url)) state.images.push(url);
-      }
-      applyImage();
-      paintBadge();
-    } else {
-      paintBadge();
-      void fetchGalleryJson(cid).then((galleryUrls) => {
-        if (!alive() || state.cid !== cid) return;
-        if (galleryUrls !== null && galleryUrls.length > 0) {
-          state.tried = true;
-          state.found = galleryUrls.length;
-          for (const url of galleryUrls) {
-            if (!state.images.includes(url)) state.images.push(url);
+  // 初始：未读设置前先不请求；设置到达后决定轮播结构并探测。
+  if (coverImage !== "") hero.style.backgroundImage = cssUrl(coverImage);
+  rebuildSlides();
+  applySlide();
+
+  void readSettings()
+    .catch(() => DEFAULT_SETTINGS)
+    .then((loaded) => {
+      if (!alive()) return;
+      settings = loaded;
+      configured = true;
+      rebuildSlides();
+      applySlide();
+      void runProbe();
+    });
+
+  const observer =
+    typeof MutationObserver === "undefined"
+      ? null
+      : new MutationObserver(() => {
+          if (!cover.isConnected) {
+            valid = false;
+            stopPolling();
+            observer?.disconnect();
           }
-          applyImage();
-          paintBadge();
-        } else {
-          paintBadge();
-        }
-      });
-    }
-  }
+        });
+  observer?.observe(document.body, { childList: true, subtree: true });
 
+  if (!configured && coverImage === "") {
+    // 仍返回节点：查询预告片开启时即使没有封面也能显示预告位与「没有预告」。
+  }
   return cover;
 }

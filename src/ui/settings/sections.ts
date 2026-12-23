@@ -59,6 +59,7 @@ import {
   settingRow,
   switchToggle,
 } from "./common";
+import { mediaSection } from "./media-section";
 import { openLookbackDialog } from "./lookback-dialog";
 import { networkStatusBox } from "./network-status";
 
@@ -1392,6 +1393,9 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   overviewModule(ctx, uiBox);
   badgeBox(ctx, uiBox);
   wrap.appendChild(uiBox);
+
+  wrap.appendChild(sectionTitle(tc("预告和剧照", "Trailers & screenshots")));
+  wrap.appendChild(mediaSection());
 
   wrap.appendChild(sectionTitle(tc("补档", "Backfill")));
   wrap.appendChild(backfillModule());

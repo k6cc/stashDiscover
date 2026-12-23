@@ -1002,6 +1002,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     openSceneDialog(item, {
       ...(anchor === undefined ? {} : { anchor }),
       actions,
+      surface: "tab",
     });
   }
 

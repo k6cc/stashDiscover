@@ -1,0 +1,84 @@
+{
+  "id": "mgstage",
+  "name": "MGStage",
+  "order": 50,
+  "match": ["mgstage\\.com/product/(?:product_detail/)?(?P<code>[A-Za-z0-9][A-Za-z0-9-]*)"],
+  "session": {
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
+    },
+    "cookies": [
+      {
+        "domain": ".mgstage.com",
+        "name": "adc",
+        "value": "1"
+      }
+    ]
+  },
+  "probe": {
+    "backend": {
+      "request": "page"
+    },
+    "frontend": {
+      "url": "https://image.mgstage.com/images/kurofune/326fct/232/cap_e_0_326fct-232.jpg"
+    }
+  },
+  "requests": {
+    "page": {
+      "url": "{url}",
+      "session": true
+    }
+  },
+  "shots": {
+    "from": "page",
+    "extract": {
+      "html_regex": "https://image\\.mgstage\\.com/images/[^\" <>]+/cap_e_\\d+_[^\" <>]+\\.jpg"
+    },
+    "post": {
+      "unique": true,
+      "limit": 30
+    },
+    "hosts": ["mgstage.com"]
+  },
+  "trailer": {
+    "steps": [
+      {
+        "from": "page",
+        "extract": {
+          "html_regex": "pid=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})&type=ppv&sample=true"
+        },
+        "as": "pid"
+      },
+      {
+        "request": {
+          "url": "https://www.mgstage.com/sampleplayer/sampleRespons.php?pid={pid}",
+          "headers": {
+            "Referer": "https://www.mgstage.com/sampleplayer/sampleplayer.php?pid={pid}"
+          },
+          "ajax": true,
+          "session": true
+        },
+        "extract": {
+          "json": "url"
+        },
+        "post": {
+          "replace": [
+            {
+              "regex": "^http://dl",
+              "with": "http://chdl"
+            },
+            {
+              "regex": "\\.ism/request.*$",
+              "with": ".mp4"
+            }
+          ]
+        }
+      }
+    ],
+    "hosts": ["mgstage.com"],
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+      "Referer": "https://www.mgstage.com/"
+    }
+  }
+}

@@ -1,0 +1,159 @@
+/**
+ * 媒体 op 客户端：探测 / 预告片确保与下载 task / 缓存状态 / 预取名单。
+ */
+import type { MediaConfig, PrefetchItem } from "../domain/media";
+import { runPluginOp } from "./plugin-op";
+import { gql } from "./stash";
+
+export const MEDIA_PLUGIN_ID = "stashDiscover";
+
+export interface MediaProbeResult {
+  key: string;
+  trailerUrl: string;
+  trailerStatus: string;
+  shots: string[];
+  shotsStatus: string;
+  checkedAt: number;
+  cached: boolean;
+  sourceRule: string;
+}
+
+export interface TrailerEnsureResult {
+  status: "none" | "ok" | "downloading" | "ready" | "error" | string;
+  url: string;
+  bytes: number;
+  totalBytes: number;
+  detail?: string;
+}
+
+export interface MediaStats {
+  mode: "short" | "persistent";
+  config: MediaConfig;
+  trailerCount: number;
+  trailerBytes: number;
+  shotCount: number;
+  shotBytes: number;
+  totalBytes: number;
+  limitBytes: number;
+  entryCount: number;
+  trailerOkEntries: number;
+  shotsOkEntries: number;
+  prefetch: {
+    createdAt: number;
+    expiresAt: number;
+    total: number;
+    done: number;
+    counts: { ok: number; none: number; error: number; skip: number };
+    current: string;
+  } | null;
+}
+
+export interface PrefetchItemState extends PrefetchItem {
+  key: string;
+  status: string;
+}
+
+export interface PrefetchSnapshot {
+  createdAt: number;
+  expiresAt: number;
+  signature: string;
+  items: PrefetchItemState[];
+}
+
+export async function mediaProbe(args: {
+  source: string;
+  scene_id: string;
+  links: string[];
+  enable_trailer: boolean;
+  enable_shots: boolean;
+  persist: boolean;
+  force?: boolean;
+}): Promise<MediaProbeResult> {
+  return runPluginOp<MediaProbeResult>({ mode: "media_probe", ...args });
+}
+
+export async function mediaTrailerEnsure(args: {
+  source: string;
+  scene_id: string;
+  trailer_url: string;
+  persist: boolean;
+  force?: boolean;
+}): Promise<TrailerEnsureResult> {
+  return runPluginOp<TrailerEnsureResult>({ mode: "media_trailer_ensure", ...args });
+}
+
+export async function mediaCacheStatus(): Promise<MediaStats> {
+  return runPluginOp<MediaStats>({ mode: "media_cache_status" });
+}
+
+export async function mediaConfigGet(): Promise<{ config: MediaConfig }> {
+  return runPluginOp<{ config: MediaConfig }>({ mode: "media_config_get" });
+}
+
+export async function mediaConfigSet(
+  patch: Partial<MediaConfig>,
+): Promise<{ config: MediaConfig }> {
+  return runPluginOp<{ config: MediaConfig }>({ mode: "media_config_set", config: patch });
+}
+
+export async function mediaCacheSweep(
+  refreshAction = false,
+): Promise<MediaStats & { removed: number }> {
+  return runPluginOp<MediaStats & { removed: number }>({
+    mode: "media_cache_sweep",
+    refresh_action: refreshAction,
+  });
+}
+
+export async function mediaPrefetchPrepare(args: {
+  items: PrefetchItem[];
+  signature: string;
+}): Promise<{ status: string; prefetch: PrefetchSnapshot | null; stats: MediaStats }> {
+  return runPluginOp<{ status: string; prefetch: PrefetchSnapshot | null; stats: MediaStats }>({
+    mode: "media_prefetch_prepare",
+    ...args,
+  });
+}
+
+export async function mediaPrefetchMark(
+  key: string,
+  status: "ok" | "none" | "error" | "skip",
+): Promise<{ ok: boolean; stats?: MediaStats; error?: string }> {
+  return runPluginOp<{ ok: boolean; stats?: MediaStats; error?: string }>({
+    mode: "media_prefetch_mark",
+    key,
+    status,
+  });
+}
+
+export async function mediaPrefetchGet(): Promise<{
+  prefetch: PrefetchSnapshot | null;
+  stats: MediaStats;
+}> {
+  return runPluginOp<{ prefetch: PrefetchSnapshot | null; stats: MediaStats }>({
+    mode: "media_prefetch_get",
+  });
+}
+
+/** 触发 Stash 插件后台任务（与 Lite 相同：runPluginTask mutation）。 */
+export async function runPluginTask(
+  task: string,
+  args: Record<string, unknown> = {},
+): Promise<string | null> {
+  const data = await gql<{ runPluginTask?: string | null }>(
+    "mutation($id:ID!,$t:String,$m:Map){runPluginTask(plugin_id:$id,task_name:$t,args_map:$m)}",
+    { id: MEDIA_PLUGIN_ID, t: task, m: args },
+  );
+  const job = data.runPluginTask;
+  return typeof job === "string" ? job : null;
+}
+
+export async function startTrailerTask(args: {
+  source: string;
+  scene_id: string;
+  trailer_url: string;
+  persist: boolean;
+  force?: boolean;
+}): Promise<string | null> {
+  return runPluginTask("Media: Trailer", args);
+}

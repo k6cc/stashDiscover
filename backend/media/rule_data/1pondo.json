@@ -1,0 +1,39 @@
+{
+  "id": "1pondo",
+  "name": "1Pondo",
+  "order": 40,
+  "match": ["1pondo\\.tv/movies/(?P<id>\\d{6}_\\d{3})"],
+  "probe": {
+    "backend": {
+      "request": "json"
+    },
+    "frontend": {
+      "url": "https://www.1pondo.tv/moviepages/111426_001/images/str.jpg"
+    }
+  },
+  "requests": {
+    "json": {
+      "url": "https://en.1pondo.tv/dyn/phpauto/movie_details/movie_id/{id}.json",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
+      }
+    }
+  },
+  "shots": {
+    "from": "json",
+    "extract": {
+      "json": "ThumbHigh"
+    },
+    "hosts": ["1pondo.tv"]
+  },
+  "trailer": {
+    "from": "json",
+    "extract": {
+      "html_regex": "(?s).*(https://smovie\\.1pondo\\.tv/sample/movies/[0-9_]+/(?:1080p|720p)\\.mp4)"
+    },
+    "hosts": ["1pondo.tv"],
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
+    }
+  }
+}

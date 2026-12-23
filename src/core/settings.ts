@@ -29,6 +29,8 @@ export interface Settings {
   savePath: string;
   stashPath: string;
   saveBackfillMeta: boolean;
+  sceneTrailerEnabled: boolean;
+  sceneShotsEnabled: boolean;
 }
 
 const STRING_KEYS = [
@@ -75,6 +77,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stashPath: "",
   // 默认关：订阅默认只入补档队列，不建库内无文件场景
   saveBackfillMeta: false,
+  sceneTrailerEnabled: true,
+  sceneShotsEnabled: true,
 };
 
 /** 布尔开关：true/"true"/1 为真，false/"false"/0 为假，缺失用默认值 */
@@ -105,5 +109,7 @@ export function normalizeSettings(raw: unknown): Settings {
   out.codeDedupe = toBool(map.codeDedupe, DEFAULT_SETTINGS.codeDedupe);
   out.enableDiscoverPage = toBool(map.enableDiscoverPage, DEFAULT_SETTINGS.enableDiscoverPage);
   out.saveBackfillMeta = toBool(map.saveBackfillMeta, DEFAULT_SETTINGS.saveBackfillMeta);
+  out.sceneTrailerEnabled = toBool(map.sceneTrailerEnabled, DEFAULT_SETTINGS.sceneTrailerEnabled);
+  out.sceneShotsEnabled = toBool(map.sceneShotsEnabled, DEFAULT_SETTINGS.sceneShotsEnabled);
   return out;
 }

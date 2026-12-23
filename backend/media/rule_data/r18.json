@@ -1,0 +1,43 @@
+{
+  "id": "r18",
+  "name": "R18.dev",
+  "order": 10,
+  "match": ["r18\\.dev/videos/vod/movies/detail/-/(?:id|combined)=(?P<id>[A-Za-z0-9_-]+)"],
+  "probe": {
+    "backend": {
+      "request": "json"
+    },
+    "frontend": {
+      "url": "https://pics.dmm.co.jp/digital/video/ssis00001/ssis00001jp-1.jpg"
+    }
+  },
+  "requests": {
+    "json": {
+      "url": "https://r18.dev/videos/vod/movies/detail/-/combined={id}/json",
+      "headers": {
+        "User-Agent": "stashDiscoverLite"
+      }
+    }
+  },
+  "shots": {
+    "from": "json",
+    "extract": {
+      "json": "gallery[*].image_full"
+    },
+    "post": {
+      "unique": true,
+      "limit": 30
+    },
+    "hosts": ["pics.dmm.co.jp"]
+  },
+  "trailer": {
+    "from": "json",
+    "extract": {
+      "json": "sample_url"
+    },
+    "hosts": ["dmm.co.jp"],
+    "headers": {
+      "Referer": "https://www.dmm.co.jp/"
+    }
+  }
+}

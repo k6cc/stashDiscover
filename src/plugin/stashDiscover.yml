@@ -88,6 +88,14 @@ settings:
     displayName: "Backfill: Save metadata-only scene on subscribe"
     description: "Off: subscribing (and batch subscribe) only queues the backfill entry. On: also creates a metadata-only Stash scene through the existing import preview; its metadata is filled in after the file is linked. Default off."
     type: BOOLEAN
+  sceneTrailerEnabled:
+    displayName: "Scene modal: Query trailers"
+    description: "Show the trailer slide in scene detail modals (Discover page and Discover tabs). Off hides the trailer slot and skips trailer probing. Default on."
+    type: BOOLEAN
+  sceneShotsEnabled:
+    displayName: "Scene modal: Query screenshots"
+    description: "Show screenshot slides in scene detail modals (Discover page and Discover tabs). Off skips screenshot probing. Independent of trailers. Default on."
+    type: BOOLEAN
 
 exec:
   - python
@@ -111,6 +119,11 @@ tasks:
     defaultArgs:
       mode: task
       task: BackfillImport
+  - name: "Media: Trailer"
+    description: "Download one preview trailer into the plugin cache (started on demand by the scene modal)."
+    defaultArgs:
+      mode: task
+      task: MediaTrailer
 
 ui:
   javascript:

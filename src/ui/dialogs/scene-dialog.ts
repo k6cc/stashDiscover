@@ -61,6 +61,8 @@ export interface SceneDialogOptions {
   anchor?: HTMLElement;
   /** 翻到相邻场景：调用方负责关旧弹窗 / 重建新弹窗（发现页顺便记已读） */
   onNavigate?: (item: SceneItem, anchor: HTMLElement) => void;
+  /** 弹窗来源：发现页（page）可写持久缓存；发现 Tab（tab）只读/短缓存，不写 30 天持久缓存 */
+  surface?: "page" | "tab";
   /** 关闭后焦点归还目标 */
   returnFocus?: HTMLElement | null;
 }
@@ -218,7 +220,9 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   const body = el("div", "ssd-scene-details");
   const nav = collectModalNav(options.anchor);
 
-  const coverNode = buildGalleryCover(item);
+  const coverNode = buildGalleryCover(item, {
+    ...(options.surface === undefined ? {} : { surface: options.surface }),
+  });
 
   const title = el("h3", "ssd-modal-title");
   title.textContent = item.title || item.code || tc("无标题", "Untitled");

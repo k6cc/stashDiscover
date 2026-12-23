@@ -1,0 +1,104 @@
+{
+  "id": "data18",
+  "name": "DATA18",
+  "order": 20,
+  "match": ["data18\\.com/scenes/(?P<site>\\d)(?P<scene>\\d{2,})"],
+  "session": {
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9"
+    },
+    "cookies": [
+      {
+        "domain": ".data18.com",
+        "name": "data_user_captcha",
+        "value": "1"
+      }
+    ]
+  },
+  "probe": {
+    "backend": {
+      "request": "photos"
+    }
+  },
+  "requests": {
+    "photos": {
+      "url": "https://www.data18.com/sys/load_scenes_photos.php?s={site}&id={scene}&perms=0",
+      "headers": {
+        "Referer": "https://www.data18.com/"
+      },
+      "ajax": true,
+      "session": true
+    },
+    "page": {
+      "url": "{url}",
+      "session": true
+    }
+  },
+  "shots": {
+    "from": "photos",
+    "extract": {
+      "html_regex": "https://(?:cvs\\.dt18\\.com/img/[^\"'\\s<>]+/th8/|imb\\.dt18\\.com/[^\"'\\s<>]+/th8_2/)[^\"'\\s<>]+\\.jpg"
+    },
+    "post": {
+      "replace": [
+        {
+          "regex": "/th8/([^/]+)$",
+          "with": "/$1"
+        },
+        {
+          "regex": "/th8_2/([^/]+)$",
+          "with": "/t$1"
+        }
+      ],
+      "unique": true,
+      "limit": 30
+    },
+    "hosts": ["dt18.com"],
+    "headers": {
+      "Referer": "https://www.data18.com/"
+    },
+    "cache": "always"
+  },
+  "trailer": {
+    "request": {
+      "url": "https://www.data18.com/sys/user.php?player=1&trailer=1&id={scene}&s={site}&big=1&screen=1280",
+      "headers": {
+        "Referer": "{url}"
+      },
+      "ajax": true,
+      "session": true
+    },
+    "extract": {
+      "html_regex": "<source src=\"([^\"]+\\.mp4)"
+    },
+    "fallback": {
+      "capture": {
+        "gallery": [
+          {
+            "from": "page",
+            "regex": "data18\\.com/g/scenes/\\d+/(\\d+)"
+          },
+          {
+            "from": "shots",
+            "regex": "imb\\.dt18\\.com/\\d+/(\\d+)/\\d+/"
+          }
+        ],
+        "shard": {
+          "from": "shots",
+          "regex": "(?:cvs\\.dt18\\.com/img/\\d+/|imb\\.dt18\\.com/)([^/]+)/\\d+/\\d+/"
+        }
+      },
+      "url": "https://cvs.dt18.com/scenes/{site}/{shard}/{gallery}/{scene}.mp4",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+        "Referer": "https://www.data18.com/"
+      }
+    },
+    "hosts": ["dt18.com"],
+    "headers": {
+      "Referer": "https://www.data18.com/"
+    }
+  }
+}

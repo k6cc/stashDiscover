@@ -1,0 +1,71 @@
+{
+  "id": "kink",
+  "name": "Kink.com",
+  "order": 30,
+  "match": ["kink\\.com/shoot/(?P<id>\\d+)"],
+  "session": {
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9"
+    },
+    "cookies": [
+      {
+        "domain": "www.kink.com",
+        "name": "age_gate_accepted",
+        "value": "1"
+      }
+    ]
+  },
+  "probe": {
+    "backend": {
+      "request": "page"
+    },
+    "frontend": {
+      "url": "https://cdnp.kink.com/assets/sitelogos/kink-logo-flat-minimal.png"
+    }
+  },
+  "requests": {
+    "page": {
+      "url": "{url}",
+      "session": true
+    }
+  },
+  "shots": {
+    "from": "page",
+    "extract": {
+      "html_regex": "https://cdnp\\.kink\\.com/(?:v2/imagedb/shoots/\\d+/public/galleryimage/|imagedb/\\d+/galleryImage/)[^\"&<> ]+_full\\.png"
+    },
+    "post": {
+      "unique": true,
+      "limit": 30
+    },
+    "hosts": ["cdnp.kink.com"],
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+      "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      "Referer": "https://www.kink.com/",
+      "Cookie": "age_gate_accepted=1"
+    }
+  },
+  "trailer": {
+    "from": "page",
+    "extract": {
+      "html_regex": "\"contentUrl\":\"(https://[^\"]+\\.mp4)\""
+    },
+    "post": {
+      "replace": [
+        {
+          "regex": "^(https://cdnp\\.kink\\.com/v2/imagedb/shoots/\\d+/public/trailer/\\d+_trailer)_high\\.mp4$",
+          "with": "$1_low.mp4"
+        }
+      ],
+      "unique": true,
+      "limit": 1
+    },
+    "hosts": ["kink.com"],
+    "headers": {
+      "Referer": "https://www.kink.com/"
+    }
+  }
+}
