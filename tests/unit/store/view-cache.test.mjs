@@ -49,17 +49,50 @@ describe("view-cache", () => {
     expect(hit?.age).toBe(VIEW_CACHE_FRESH_MS + 5);
   });
 
-  it("超过 7d 按未命中处理", async () => {
-    const { cache, advance } = setup();
+  it("超过 7d 按未命中处理并物理删除记录", async () => {
+    const { db, cache, advance } = setup();
     await cache.write("k", "host", "trending", { items: [] });
     advance(VIEW_CACHE_MAX_MS + 1);
     expect(await cache.read("k")).toBeNull();
+    expect(await db.get("cache", "k")).toBeNull();
+  });
+
+  it("sweep 只删除过期与坏记录，保留新鲜 / 陈旧未过期记录", async () => {
+    const now = 10 * 24 * 60 * 60 * 1000;
+    const { db, cache } = setup(now);
+    await db.put("cache", {
+      key: "fresh",
+      host: "h",
+      fetchedAt: now - 1,
+      at: now - 1,
+      value: { items: [] },
+    });
+    await db.put("cache", {
+      key: "stale",
+      host: "h",
+      fetchedAt: now - VIEW_CACHE_FRESH_MS - 1,
+      at: now - VIEW_CACHE_FRESH_MS - 1,
+      value: { items: [] },
+    });
+    await db.put("cache", {
+      key: "expired",
+      host: "h",
+      fetchedAt: now - VIEW_CACHE_MAX_MS - 1,
+      at: now - VIEW_CACHE_MAX_MS - 1,
+      value: { items: [] },
+    });
+    await db.put("cache", { key: "bad-missing", host: "h", fetchedAt: now, at: now });
+    await db.put("cache", { key: "bad-time", host: "h", fetchedAt: 0, value: { items: [] } });
+    expect(await cache.sweep()).toBe(3);
+    const remaining = (await db.getAll("cache")).map((row) => row.key).sort();
+    expect(remaining).toEqual(["fresh", "stale"]);
   });
 
   it("缺失 value / 时间戳异常 / 未来时间戳按未命中处理", async () => {
     const { db, cache } = setup();
     await db.put("cache", { key: "missing", host: "h", at: 1_000_000, fetchedAt: 1_000_000 });
     expect(await cache.read("missing")).toBeNull();
+    expect(await db.get("cache", "missing")).toBeNull();
     await db.put("cache", {
       key: "zero",
       host: "h",
@@ -68,6 +101,7 @@ describe("view-cache", () => {
       value: { items: [] },
     });
     expect(await cache.read("zero")).toBeNull();
+    expect(await db.get("cache", "zero")).toBeNull();
     await db.put("cache", {
       key: "future",
       host: "h",
@@ -76,6 +110,7 @@ describe("view-cache", () => {
       value: { items: [] },
     });
     expect(await cache.read("future")).toBeNull();
+    expect(await db.get("cache", "future")).toBeNull();
   });
 
   it("删除键：删除后按未命中处理", async () => {

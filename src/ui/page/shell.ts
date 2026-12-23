@@ -1742,6 +1742,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const sideInfoChains = new Map<string, Promise<void>>();
   /** 原版 CO_AVATAR_CAP：按源累计，超过后淘汰最旧的条目 */
   const CO_AVATAR_CAP = 200;
+  /** 别名按源累计上限；别名数组很小，但同样不能随浏览演员数无限增长 */
+  const CO_ALIAS_CAP = 500;
 
   function portraitCacheKey(endpoint: string): string {
     return "ssd3:" + endpoint + ":coAvatar";
@@ -1765,6 +1767,27 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (keys.length <= CO_AVATAR_CAP) return;
     for (const key of keys.slice(0, keys.length - CO_AVATAR_CAP))
       performerPortraitCache.delete(key);
+  }
+
+  function trimAliasCache(endpoint: string): number {
+    const prefix = endpoint + "|";
+    const keys: string[] = [];
+    for (const key of performerAliasCache.keys()) {
+      if (key.startsWith(prefix)) keys.push(key);
+    }
+    if (keys.length <= CO_ALIAS_CAP) return 0;
+    const stale = keys.slice(0, keys.length - CO_ALIAS_CAP);
+    for (const key of stale) performerAliasCache.delete(key);
+    return stale.length;
+  }
+
+  function aliasMapFor(endpoint: string): Record<string, string[]> {
+    const prefix = endpoint + "|";
+    const map: Record<string, string[]> = {};
+    for (const [key, aliases] of performerAliasCache) {
+      if (key.startsWith(prefix)) map[key.slice(prefix.length)] = aliases;
+    }
+    return map;
   }
 
   /** 当前源的头像缓存只读一次（并发调用共用同一个 Promise）；只接受 12h 新鲜期内数据 */
@@ -1793,7 +1816,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   /** 当前源的演员别名缓存只读一次（与头像同一批 findPerformer 结果） */
-  function loadAliasCache(endpoint: string): Promise<void> {
+  function loadAliasCache(endpoint: string, host: string | null): Promise<void> {
     const existing = aliasCacheLoads.get(endpoint);
     if (existing !== undefined) return existing;
     const task = (async () => {
@@ -1810,6 +1833,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             raw.filter((entry): entry is string => typeof entry === "string" && entry !== ""),
           );
         }
+      }
+      if (trimAliasCache(endpoint) > 0 && host !== null) {
+        void cache.write(aliasCacheKey(endpoint), host, "performerAliases", aliasMapFor(endpoint));
       }
     })().catch(() => {});
     aliasCacheLoads.set(endpoint, task);
@@ -1856,7 +1882,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const host = state.host;
     const endpoint = endpointFor(host).trim().toLowerCase();
     return enqueueSideInfo(endpoint, async () => {
-      await Promise.all([loadPortraitCache(endpoint), loadAliasCache(endpoint)]);
+      await Promise.all([loadPortraitCache(endpoint), loadAliasCache(endpoint, host)]);
       const prefix = endpoint + "|";
       const out: Record<string, PerformerSideInfo> = {};
       const missing: string[] = [];
@@ -1909,11 +1935,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
               void cache.write(portraitCacheKey(endpoint), host, "coAvatar", map);
             }
             if (aliasesChanged) {
-              const map: Record<string, string[]> = {};
-              for (const [key, aliases] of performerAliasCache) {
-                if (key.startsWith(prefix)) map[key.slice(prefix.length)] = aliases;
-              }
-              void cache.write(aliasCacheKey(endpoint), host, "performerAliases", map);
+              trimAliasCache(endpoint);
+              void cache.write(
+                aliasCacheKey(endpoint),
+                host,
+                "performerAliases",
+                aliasMapFor(endpoint),
+              );
             }
           }
         } catch {

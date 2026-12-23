@@ -17,6 +17,8 @@ const DMM_PROBE_BATCH = 6;
 const DMM_CONFIRM_BATCH = 3;
 const DMM_IMG_TIMEOUT = 5000;
 const DMM_JSON_TIMEOUT = 3000;
+/** 会话内按 contentId 缓存的条目上限；超过后按插入顺序淘汰最旧，避免开多个详情后持续累积 */
+const GALLERY_CACHE_CAP = 32;
 
 const SHOT_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
@@ -35,10 +37,14 @@ interface GalleryCacheEntry {
 const galleryCache = new Map<string, GalleryCacheEntry>();
 
 function cacheEntry(contentId: string): GalleryCacheEntry {
-  let entry = galleryCache.get(contentId);
-  if (entry === undefined) {
-    entry = {};
-    galleryCache.set(contentId, entry);
+  const existing = galleryCache.get(contentId);
+  if (existing !== undefined) return existing;
+  const entry: GalleryCacheEntry = {};
+  galleryCache.set(contentId, entry);
+  while (galleryCache.size > GALLERY_CACHE_CAP) {
+    const oldest = galleryCache.keys().next().value;
+    if (oldest === undefined) break;
+    galleryCache.delete(oldest);
   }
   return entry;
 }

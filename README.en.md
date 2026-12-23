@@ -187,8 +187,9 @@ Stash → Settings → Plugins → stashDiscover.
 | Badge cache | `SSD:dp:unread.v1` | carries the counting version; recomputed after an upgrade |
 
 Upgrades and rollbacks need no migration: plugin id, routes, directory names, DB names, and
-keys are unchanged. The retired page-cache DB `ssdDiscoverCache` is only cleared by
-"initialize plugin".
+keys are unchanged. The source dataset cache reuses the original `ssdDiscoverCache` DB
+(7-day read TTL; expired and malformed records are deleted on read, with a startup sweep and an
+hourly throttled sweep on write). "Initialize plugin" clears the whole DB.
 
 ## Architecture and layout
 
@@ -307,8 +308,6 @@ least 180 s.
    window may be treated as removed.
 3. Page preferences are per device; the server `meta-prefs` channel is not wired up yet.
 4. Read marks are merged to local storage after 300 ms; a crash inside that window loses the batch.
-5. Expired records in the source dataset cache `ssdDiscoverCache` currently just read as empty and are not deleted automatically; cleanup is still to be added. Trust
-   `docs/BEHAVIOR.md` and the code.
 
 ## Docs
 

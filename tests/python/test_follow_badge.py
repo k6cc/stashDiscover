@@ -408,5 +408,16 @@ class FollowWorkerTests(FollowBadgeBase):
         self.assertEqual(SD._follow_poll_state_load()["fullAt"], later)
 
 
+class FollowWorkerLogTests(FollowBadgeBase):
+    def test_worker_log_rotates_at_256kb(self):
+        log = Path(SD._follow_data_file("follow-worker.log", self.tmp.name))
+        log.write_text("x" * (SD.FOLLOW_WORKER_LOG_MAX + 10), encoding="utf-8")
+        SD._follow_worker_log("hello rotation", self.tmp.name)
+        rotated = Path(str(log) + ".1")
+        self.assertTrue(rotated.is_file())
+        self.assertGreaterEqual(rotated.stat().st_size, SD.FOLLOW_WORKER_LOG_MAX)
+        self.assertIn("hello rotation", log.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

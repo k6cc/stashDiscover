@@ -169,6 +169,7 @@ needsFullRefetch = !windowCovers
   （性别、番号去重、累计热度日期条件），`trending` 只按源 host 存源站原榜。
   - 新鲜期 12h：直接命中，不请求源站；`latest` / `studios` 仍校验一次本机镜像数据，但不显示加载占位；
   - 陈旧但不超过 7d：先渲染缓存内容，后台静默刷新并回写；刷新失败保留缓存画面，不把模块打成错误框；
+  - 超过 7d 或坏记录：按未命中处理并物理删除记录；启动打开缓存时执行一次 `sweep()`，写入路径距上次清理满 1 小时再节流清理一次（按 `fetchedAt` / `at`，坏数据一并删除）；
   - 手动刷新 / 重试：强制跳过缓存并重新请求；成功后覆盖缓存；
   - 首次渲染前先按 `SSD:dp:viewHint.v1`（`{host, endpoint, codeDedupe}`）异步预填 IDB 缓存，
     同时在渲染前同步垫入本机关注镜像与库内演员锚点缓存，使刷新总览首屏直接呈现缓存内容；
@@ -177,9 +178,10 @@ needsFullRefetch = !windowCovers
     （对齐原版 `discover.js` 的 `trending` 家族 12h / 7d SWR 口径）。
   - **共演头像 `coAvatar`**：独立于别名缓存，只存非空头像 URL，只接受 12h 新鲜期内数据，单源最多 200 条
     （超限淘汰最旧）；`performerPortraits` 用一条 `findPerformer{images{url} aliases}` 批查同时补头像与别名
-    （每批 96 位）；同一源补图串行执行，会话内记录已问过的 id，源站无头像 / 无别名的演员在排序或重绘时
+    （每批 96 位）；别名缓存单源最多 500 条，超限淘汰最旧，读取后超限也会裁剪并回写；同一源补图串行执行，会话内记录已问过的 id，源站无头像 / 无别名的演员在排序或重绘时
     不重复查；失败分块进入 `failed` 并撤销已问标记允许下次重试；不写负缓存；手动刷新 / 重建镜像成功后
     头像缓存作废（内存 + IDB）。
+  - **场景详情剧照 / DMM 探测缓存**：会话内 `galleryCache` 按 contentId 最多保留 32 条，超出按插入顺序淘汰最旧。
   - `ssdDiscoverSync` 镜像的新鲜度与容量规则不变。
 - **批量拉取也受 4MB 预算约束**：发现页 `load / refresh / studios` 走 `mirror_get`，一次 op 同时取多口径 catalog 与变化块，但响应内变化块合计不超过 `maxChunkBytes = 4MB`（至少放行第一块并标记 `more`）；余下变化块由前端按 catalog 体积继续切批，用 `chunk_get` 每批 ≤4MB 补齐。老 `pull` 同样按 4MB 分批。
 
@@ -297,7 +299,7 @@ needsFullRefetch = !windowCovers
   - 无关注：不拉源站，写 `unread=0` 并记 `lastAt=now`，下一次 6 小时后再检查；
   - 网络/源站失败：不写 `lastAt`，5 分钟后重试（`FOLLOW_RETRY_MS`）。
 - **计时重置**：任何 `sync_fetch`（手动刷新、手动重建、静默后台更新）在 perf 选中源成功后，后端 `_follow_handle_sync` 重算未读并写 `lastAt=now`（`nextAt = lastAt + 6h`），同时把 `badge` 放进返回值；发现页 `doRefresh` 用后端快照校正角标并写回本机缓存。切换源会清空旧源的 `lastAt`（`0`），worker 尽快为新源轮询。
-- **失败降级**：`follow_badge_get` 失败只 `warn`，保留本机缓存角标；worker 异常只落日志并退出，下次任意页面打开会被重新拉起。
+- **失败降级**：`follow_badge_get` 失败只 `warn`，保留本机缓存角标；worker 异常只落日志并退出，下次任意页面打开会被重新拉起。`follow-worker.log` 超过 256KB 时轮转到 `.1` 再写新日志。
 
 `poll.genAt` 与角标数字仍是两个口径：前者给页头时间，后者给数字，不互相顶替。
 
@@ -742,7 +744,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 ## 19. 初始化与重置
 
-- **初始化插件**：清本机 `SSD:*`、两个浏览器库（`ssdDiscoverSync`、遗留 `ssdDiscoverCache`）、
+- **初始化插件**：清本机 `SSD:*`、两个浏览器库（`ssdDiscoverSync`、`ssdDiscoverCache`）、
   服务端五份 meta 与 `sync/` 目录；完成后停在设置页，**不发起源站查询**。
 - **重建本源镜像**：只删该源的服务端 sync，再 full 重取 + 整份重拉本机块；其他源不动。
 - **清空已读 / 忽略**：走 `meta_reset`，只能清当前类型，不误删其他 meta。

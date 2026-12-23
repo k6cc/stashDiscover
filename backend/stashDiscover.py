@@ -1800,6 +1800,7 @@ FOLLOW_POLL_STATE_FILE = "follow-poll.json"
 FOLLOW_OWNED_FILE = "follow-owned.json"
 FOLLOW_WORKER_LOCK = "follow-worker"
 FOLLOW_IDLE_SLEEP_S = 60
+FOLLOW_WORKER_LOG_MAX = 256 * 1024
 _FOLLOW_LOCK = threading.RLock()
 
 
@@ -2363,7 +2364,13 @@ def _follow_ensure_worker(payload=None):
 def _follow_worker_log(message, root=None):
     _log("info", message)
     try:
-        with open(_follow_data_file("follow-worker.log", root), "a", encoding="utf-8") as f:
+        path = _follow_data_file("follow-worker.log", root)
+        try:
+            if os.path.isfile(path) and os.path.getsize(path) > FOLLOW_WORKER_LOG_MAX:
+                os.replace(path, path + ".1")
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as f:
             f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), message))
     except OSError:
         pass

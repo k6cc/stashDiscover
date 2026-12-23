@@ -8,7 +8,8 @@
  * 语义对齐旧版 SWR：
  *   · 新鲜期（12h）内直接命中，不查源站；
  *   · 陈旧但未超过 7d：先返回缓存内容，调用方再后台刷新并回写；
- *   · 超过 7d 或坏数据：按未命中处理。
+ *   · 超过 7d 或坏数据：按未命中处理并物理删除。
+ *   · 清理：启动时扫一遍 `sweep()`，写入路径每小时最多再扫一次，避免历史键长期堆积。
  */
 import { type Db, openDb } from "./idb";
 
@@ -17,6 +18,7 @@ export const VIEW_CACHE_DB_VER = 1;
 export const VIEW_CACHE_STORE = "cache";
 export const VIEW_CACHE_FRESH_MS = 12 * 60 * 60 * 1000;
 export const VIEW_CACHE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+export const VIEW_CACHE_SWEEP_MS = 60 * 60 * 1000;
 
 export interface ViewCacheSpec {
   name: string;
@@ -45,6 +47,8 @@ export interface ViewCache {
   read<T>(key: string, now?: number): Promise<ViewCacheHit<T> | null>;
   write<T>(key: string, host: string, family: string, value: T): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /** 扫描并物理删除超过 7d / 坏记录，返回删除条数 */
+  sweep(at?: number): Promise<number>;
 }
 
 interface CacheRecord {
@@ -62,17 +66,31 @@ function recordValue<T>(record: CacheRecord): T | null {
   return record.value === undefined ? null : (record.value as T);
 }
 
+function unusableRecord(record: CacheRecord, at: number): boolean {
+  if (recordValue<unknown>(record) === null) return true;
+  const fetchedAt = Number(record.fetchedAt ?? record.at ?? 0);
+  if (!Number.isFinite(fetchedAt) || fetchedAt <= 0) return true;
+  const age = at - fetchedAt;
+  return age < 0 || age > VIEW_CACHE_MAX_MS;
+}
+
 export function createViewCache(db: Db, now: () => number = Date.now): ViewCache {
-  return {
+  let lastSweepAt = now();
+  const cache: ViewCache = {
     async read<T>(key: string, at?: number): Promise<ViewCacheHit<T> | null> {
       const record = (await db.get(VIEW_CACHE_STORE, key)) as CacheRecord | null;
       if (record === null || record === undefined) return null;
       const value = recordValue<T>(record);
-      if (value === null) return null;
       const fetchedAt = Number(record.fetchedAt ?? record.at ?? 0);
-      if (!Number.isFinite(fetchedAt) || fetchedAt <= 0) return null;
+      if (value === null || !Number.isFinite(fetchedAt) || fetchedAt <= 0) {
+        await db.delete(VIEW_CACHE_STORE, key);
+        return null;
+      }
       const age = (at ?? now()) - fetchedAt;
-      if (age < 0 || age > VIEW_CACHE_MAX_MS) return null;
+      if (age < 0 || age > VIEW_CACHE_MAX_MS) {
+        await db.delete(VIEW_CACHE_STORE, key);
+        return null;
+      }
       return { value, fetchedAt, age, fresh: age <= VIEW_CACHE_FRESH_MS };
     },
 
@@ -84,7 +102,7 @@ export function createViewCache(db: Db, now: () => number = Date.now): ViewCache
       } catch {
         bytes = 0;
       }
-      return db.put(VIEW_CACHE_STORE, {
+      const ok = await db.put(VIEW_CACHE_STORE, {
         key,
         host,
         family,
@@ -93,12 +111,32 @@ export function createViewCache(db: Db, now: () => number = Date.now): ViewCache
         bytes,
         value,
       });
+      if (ok && stamp - lastSweepAt >= VIEW_CACHE_SWEEP_MS) {
+        lastSweepAt = stamp;
+        void cache.sweep(stamp).catch(() => {});
+      }
+      return ok;
     },
 
     async delete(key: string): Promise<void> {
       await db.delete(VIEW_CACHE_STORE, key);
     },
+
+    async sweep(at?: number): Promise<number> {
+      const stamp = at ?? now();
+      const rows = await db.getAll(VIEW_CACHE_STORE);
+      let removed = 0;
+      for (const row of rows) {
+        const record = row as CacheRecord;
+        if (typeof record.key !== "string" || record.key === "") continue;
+        if (!unusableRecord(record, stamp)) continue;
+        await db.delete(VIEW_CACHE_STORE, record.key);
+        removed += 1;
+      }
+      return removed;
+    },
   };
+  return cache;
 }
 
 let shared: Promise<ViewCache | null> | null = null;
@@ -106,9 +144,12 @@ let shared: Promise<ViewCache | null> | null = null;
 /** 真实运行用的默认缓存连接（隐私模式 / 无 IDB 时返回 null，调用方照常直连源站） */
 export function getViewCache(): Promise<ViewCache | null> {
   if (shared === null) {
-    shared = openDb(VIEW_CACHE_DB, VIEW_CACHE_DB_VER, VIEW_CACHE_SPECS).then((db) =>
-      db === null ? null : createViewCache(db),
-    );
+    shared = openDb(VIEW_CACHE_DB, VIEW_CACHE_DB_VER, VIEW_CACHE_SPECS).then((db) => {
+      if (db === null) return null;
+      const cache = createViewCache(db);
+      void cache.sweep().catch(() => {});
+      return cache;
+    });
   }
   return shared;
 }
