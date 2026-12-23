@@ -207,6 +207,7 @@
   background-position: center;
   background-repeat: no-repeat;
   background-color: #000;
+  cursor: zoom-in;
   touch-action: pan-y;
 }
 
@@ -660,5 +661,207 @@ button.ssd-pill-performer {
 
   .ssd-modal-sm .ssd-modal-body {
     padding: 14px;
+  }
+}
+
+/* ─── 图片查看器（场景详情封面 / 剧照；参考 binge ImageLightbox） ─────────── */
+
+.ssd-viewer-open {
+  overflow: hidden;
+}
+
+.ssd-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: rgb(0 0 0 / 92%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: ssd-viewer-fade 0.18s ease-out;
+  touch-action: none;
+}
+
+@keyframes ssd-viewer-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.ssd-viewer-track {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior-x: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+.ssd-viewer-track::-webkit-scrollbar {
+  display: none;
+}
+
+/* 鼠标拖动期间禁用 snap / 平滑滚动，否则每次 scrollLeft 赋值都会被吸附回弹 */
+.ssd-viewer-track.is-dragging {
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+  cursor: grabbing;
+}
+
+.ssd-viewer-slide {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 100%;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  pointer-events: none;
+}
+
+.ssd-viewer-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 65%);
+  pointer-events: auto;
+  -webkit-user-drag: none;
+}
+
+.ssd-viewer-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #fff;
+  cursor: pointer;
+  background: rgb(0 0 0 / 50%);
+  border: 0;
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: background 0.18s ease;
+}
+
+.ssd-viewer-close:hover {
+  background: rgb(255 255 255 / 18%);
+}
+
+.ssd-viewer-close svg {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.ssd-viewer-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  color: #fff;
+  cursor: pointer;
+  background: rgb(0 0 0 / 50%);
+  border: 0;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.18s ease;
+}
+
+.ssd-viewer-nav[hidden] {
+  display: none;
+}
+
+.ssd-viewer-nav:hover {
+  background: rgb(255 255 255 / 18%);
+}
+
+.ssd-viewer-nav:active {
+  background: rgb(0 0 0 / 75%);
+}
+
+.ssd-viewer-nav svg {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
+}
+
+.ssd-viewer-prev {
+  left: 0.75rem;
+}
+
+.ssd-viewer-next {
+  right: 0.75rem;
+}
+
+.ssd-viewer-counter {
+  position: absolute;
+  bottom: 1.25rem;
+  left: 50%;
+  z-index: 2;
+  color: rgb(255 255 255 / 80%);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+@media (max-width: 720px) {
+  .ssd-viewer-nav {
+    width: 36px;
+    height: 36px;
+    background: rgb(0 0 0 / 35%);
+  }
+
+  .ssd-viewer-nav svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ssd-viewer-prev {
+    left: 0.5rem;
+  }
+
+  .ssd-viewer-next {
+    right: 0.5rem;
   }
 }

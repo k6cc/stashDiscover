@@ -11,6 +11,7 @@
 | `verify-capsule-poll.mjs` | 胶囊轮询节流：发现页空闲 / 仅暂停时 17.5s 内只首读 1 次不周期轮询；有活跃下载（`downloading`）时 33s 内 3 次（首读 + 15s + 30s）；补档视图 17.5s 内 capsule 2 次 + list 2 次（自身轮询回传，无外壳重复请求）；无运行时异常 | 否（页面层 mock `backfill_capsule` / 统计 `backfill_list`，其余请求透传） | `node tools/verify/verify-capsule-poll.mjs` |
 | `shot-backfill-ui.mjs` | 同套 mock 的补档 UI 截图：订阅 / 下载 / 记录各一张 | 否 | `node tools/verify/shot-backfill-ui.mjs [输出目录]`（默认系统 temp 下 `ssd-backfill-shots`） |
 | `verify-auto-daemon.mjs` | 自动化守护真链路：设置页弹窗无「启动守护」按钮 → 保存开启自动搜索后自动拉起守护 → 停守护模拟重启后开页自动续起 → 全关保存清掉 `daemon.want` 且无启动意图 → 底部只有「保存」 | **会写真实服务端 control 并起停守护**；`finally` 还原原 control 并停掉测试拉起的守护（起跑时原自动开关若开着会先临时全关） | `node tools/verify/verify-auto-daemon.mjs` |
+| `verify-scene-viewer.mjs` | 场景详情封面 / 剧照图片查看器：点封面打开全屏查看器、层级高于场景弹窗、4 图计数、左右箭头、鼠标拖动翻页、触屏单指划动翻页、键盘 ←/→ 不切下层场景、点图片不关 / 点空白关闭、右上角关闭、Esc 仅关查看器不关场景详情、无运行时异常 | 否（页面层只读打开现有场景详情，mock 仅拦截 r18.dev 剧照接口） | `node tools/verify/verify-scene-viewer.mjs` |
 | `verify-ignore-network.mjs` | 忽略图标（场景弹窗 / 设置页「已忽略管理」实心禁止符 + 固定深红）、已忽略管理场景/演员与搜索/工具同行对齐（宽屏）/不拉满（390 窄屏）、已忽略卡片令牌 `--ssd-bg2` / `--ssd-ui2`、网络状态「失败率」替代「丢包」/近 7 轮上限/累计热门不入占比图例/占比徽章计数、刷新网页与切换页面不新增 `rounds` | 否（只点总览热门卡 `readable:false`；不写真实数据） | `node tools/verify/verify-ignore-network.mjs` |
 
 ## 前置与配置
@@ -27,6 +28,7 @@
 - 第 139/140 轮细修：颜色交原生类名与主题（不再断言年龄色 = 演员名色或固定红心颜色，列表关注断言原生 `favorite` / `not-favorite` 类名与点击切换）；验证脚本兼容主题改写 FontAwesome viewBox 与隐藏原生计数按钮的合成 hover。
 - 第 141 轮细修：工具栏排序按视图收敛（热门保留 `hot`、隐藏 `unread`；其他页面隐藏 `hot`；关注页仅「发布日期 ↓ / 未读场景」、默认 `date-desc`、会话内切换不写全局偏好且刷新回默认；钻取 `unread` 存在且 `hot` 隐藏）；回归脚本同步更新断言并修复 `not-favorite` 子串包含 `favorite` 的类名判断。
 - 镜像新鲜期：`perf` / `studios` 统一 12 小时（`MIRROR_FRESH_MS`，`tests/unit/store/mirror.test.mjs` 断言）；无单独的 6 小时工作室阈值。
+- 第 142 轮细修：场景详情封面 / 剧照点击打开全屏图片查看器（`verify-scene-viewer.mjs` 29 项断言：全屏 / 层级 / 页码 / 箭头 / 鼠标拖动 / 触屏划动 / 键盘隔离 / 空白关闭 / 右上角关闭 / Esc 仅关查看器）；外部演员弹窗头像暂未接入查看器。
 
 ## 新增验证脚本时
 

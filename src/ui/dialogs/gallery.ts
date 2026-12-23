@@ -8,6 +8,7 @@
  */
 import { tc } from "../../core/i18n";
 import type { SceneItem } from "../../domain/scene";
+import { openImageViewer } from "./image-viewer";
 
 const DMM_GALLERY_BASE = "https://awsimgsrc.dmm.com/dig/digital/video";
 const R18_JSON_BASE = "https://r18.dev/videos/vod/movies/detail/-/combined";
@@ -357,9 +358,11 @@ export function buildGalleryCover(item: SceneItem): HTMLElement | null {
   let tsx = 0;
   let tsy = 0;
   let tracking = false;
+  let suppressHeroClick = false;
   hero.addEventListener(
     "touchstart",
     (event) => {
+      suppressHeroClick = false;
       if (event.touches.length !== 1) {
         tracking = false;
         return;
@@ -389,9 +392,24 @@ export function buildGalleryCover(item: SceneItem): HTMLElement | null {
       const dy = touch.clientY - tsy;
       if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
       stepImage(dx < 0 ? 1 : -1);
+      // 触屏横滑切图后紧跟的合成 click 不打开查看器
+      suppressHeroClick = true;
+      window.setTimeout(() => {
+        suppressHeroClick = false;
+      }, 400);
     },
     { passive: true },
   );
+  hero.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target !== null && target.closest("button") !== null) return;
+    if (suppressHeroClick) {
+      suppressHeroClick = false;
+      return;
+    }
+    event.stopPropagation();
+    openImageViewer({ images: state.images.slice(), startIndex: state.idx });
+  });
 
   applyImage();
   paintBadge();

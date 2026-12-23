@@ -20,6 +20,7 @@ import { ICONS } from "../icons";
 import { hidePerformerCard } from "../cards/performer-card";
 import { type DialogHandle, openDialog } from "./base";
 import { buildGalleryCover } from "./gallery";
+import { closeImageViewer } from "./image-viewer";
 
 const PLUS_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
@@ -441,6 +442,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     returnFocus: options.returnFocus ?? options.anchor ?? null,
     ...(options.onClose === undefined ? {} : { onClose: options.onClose }),
     onDestroy: () => {
+      closeImageViewer();
       hidePerformerCard();
       for (const fn of cleanup.splice(0)) fn();
     },

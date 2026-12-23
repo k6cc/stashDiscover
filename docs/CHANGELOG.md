@@ -1219,6 +1219,14 @@ CI 每次推送都红，原因不是测试挂，而是 `pnpm test` 里的第 2 �
 - 关注页：`icons.ts` 新增原版双勾 `checks`，`follow.ts`「全部标记为已读」改用它；`views.css` 把 `.ssd-view-follow` 加入块级流列表，去掉 `.ssd-view` flex gap 与分组 `margin-bottom:12px` 的叠加（组距由约 29.6px 恢复 12px）。
 - 验证：`verify-backfill-ui.mjs` 补 4 项断言（弹窗字重 500/500/600/400、卡片悬停默认角标 opacity 1→0→1 与 0.12s、热门榜列表 24 行标题下横向 `#1` 角标、关注页临时 `?ssdUnread=1` 清临时 profile 已读镜像验证双勾路径与 12px 组距）；门禁 + 全量回归 PASS。未改版本号、未发版。
 
+### 第 142 轮：场景详情图片查看器（2026-12-23）
+
+- 新增 `src/ui/dialogs/image-viewer.ts`：参考 binge `ImageLightbox` 的全屏图片查看器；横向 scroll-snap 轨道，支持左右箭头、鼠标 / 触屏 pointer 拖动翻页、底部 `n / N` 页码、右上角关闭按钮、点击图片外空白关闭；键盘 Esc / ← / → 挂在 window capture，先于场景弹窗消费，避免误关或误翻下层场景；关闭时清理监听并归还焦点；场景弹窗销毁时兜底关闭当前查看器。
+- `src/ui/dialogs/gallery.ts`：场景详情封面 / 剧照 hero 加可点击光标，点击以当前 `state.images` 与 `state.idx` 打开查看器；跳过左右按钮 / 查找剧照按钮点击，触屏横滑切图后 400ms 内屏蔽合成 click，避免误开。
+- `src/css/dialog.css`：新增 `.ssd-viewer-*` 全屏深色模糊遮罩、隐藏滚动条、slide contain 居中、图片圆角阴影、左右箭头 / 关闭 / 计数与 ≤720px 尺寸；层级 `100000` 高于场景弹窗 `99999`；轨道 `touch-action: none` 由统一 pointer 拖动处理触屏划动。
+- 外部演员弹窗（共同出演 / 热门演员榜）：现状是 `detail.images` 多张头像已在弹窗内提供左右翻页；本轮未接入查看器，待确认是否复用同一查看器给头像放大查看。
+- 验证：新增 `tools/verify/verify-scene-viewer.mjs`，无头完成封面打开查看器 / 全屏与层级 / 页码 / 箭头 / 鼠标拖动 / 触屏划动 / 键盘 / 点图片不关 / 点空白关闭 / 右上角关闭 / Esc 仅关查看器，29 项 PASS；`pnpm typecheck / test:unit / build` 通过并部署。未改版本号、未发版。
+
 ### 第 132 轮：演员排序文案简化 + 关注演员详情读缓存 + 查看全部（2026-12-22）
 
 - 发现演员排序文案：`shell.ts` `performerSortOptions` 文案精简为「年龄 ↑ / 新作数 ↓ / 最新作品 ↓ / 作品数 ↓」「同场次数 ↓ / 最新作品 ↓ / 共演人数 ↓」，热门演员榜默认项改为「原榜顺序」；排序键与逻辑不变。
