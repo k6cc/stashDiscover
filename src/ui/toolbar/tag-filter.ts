@@ -41,36 +41,35 @@ const MAX_ROWS = 200;
 
 export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
   const native = events.native === true;
-  const wrap = el("div", "ssd-tagf ssd-tagf-dp" + (native ? " ssd-tagf-native" : ""));
-  const button = el("button", "ssd-dp-tagbtn ssd-tagf-btn" + (native ? " btn btn-secondary" : ""));
+  const wrap = el("div", native ? "ssd-tagf" : "ssd-tagf ssd-tagf-dp");
+  const button = el(
+    "button",
+    native ? "btn btn-secondary ssd-tagf-btn" : "ssd-dp-tagbtn ssd-tagf-btn",
+  );
   button.type = "button";
   button.setAttribute("aria-haspopup", "dialog");
   button.setAttribute("aria-expanded", "false");
   wrap.appendChild(button);
 
-  const panel = el("div", "ssd-tagf-panel" + (native ? " card" : ""));
+  const panel = el("div", "ssd-tagf-panel" + (native ? " dropdown-menu" : ""));
   panel.setAttribute("role", "dialog");
   panel.hidden = true;
 
   const query = document.createElement("input");
   query.type = "text";
-  query.className = "ssd-tagf-q" + (native ? " form-control" : "");
+  query.className = "ssd-tagf-q" + (native ? " text-input form-control" : "");
   const queryWrap = el("div", "ssd-tagf-qwrap");
   queryWrap.appendChild(query);
-  const queryClear = el(
-    "button",
-    "ssd-clear-x" + (native ? " btn btn-secondary clearable-text-field-clear" : ""),
-    ICONS.close,
-  );
+  const queryClear = el("button", "ssd-clear-x", ICONS.close);
   queryClear.type = "button";
   queryClear.tabIndex = -1;
   queryWrap.appendChild(queryClear);
   panel.appendChild(queryWrap);
 
-  const mode = el("label", "ssd-tagf-mode" + (native ? " form-check" : ""));
+  const mode = el("label", "ssd-tagf-mode");
   const modeBox = document.createElement("input");
   modeBox.type = "checkbox";
-  if (native) modeBox.className = "form-check-input";
+
   const modeTrack = el("span", "ssd-tagf-switch");
   const modeText = el("span", "ssd-tagf-modelabel");
   mode.append(modeBox, modeTrack, modeText);
@@ -81,7 +80,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
 
   const foot = el("div", "ssd-tagf-foot");
   const hint = el("div", "ssd-tagf-hint");
-  const clear = el("button", "ssd-tagf-clear" + (native ? " btn btn-secondary" : ""));
+  const clear = el("button", "ssd-tagf-clear" + (native ? " btn btn-secondary btn-sm" : ""));
   clear.type = "button";
   foot.append(hint, clear);
   panel.appendChild(foot);
@@ -257,8 +256,10 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
 
   function setOpen(open: boolean): void {
     panel.hidden = !open;
+    if (native) panel.classList.toggle("show", open);
+    wrap.classList.toggle("is-open", open);
     button.setAttribute("aria-expanded", open ? "true" : "false");
-    button.classList.toggle("on", open);
+    paintButton();
     bindDoc(open);
     bindVp(open);
     if (open) {
@@ -284,6 +285,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
         ? tc("标签筛选：" + count + " 条规则", "Tag filter: " + count + " active")
         : tc("标签筛选", "Tag filter"),
     );
+    button.classList.toggle(native ? "active" : "on", count > 0 || !panel.hidden);
     if (count > 0) {
       const badge = el("span", "ssd-tagf-n");
       badge.textContent = String(count);
@@ -300,12 +302,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
 
     const nodes: HTMLElement[] = [];
     for (const option of rows) {
-      const row = el(
-        "button",
-        "ssd-tagf-row" +
-          (native ? " list-group-item list-group-item-action" : "") +
-          (option.state === "" ? "" : " is-" + option.state),
-      );
+      const row = el("button", "ssd-tagf-row" + (option.state === "" ? "" : " is-" + option.state));
       row.type = "button";
       row.setAttribute("aria-pressed", option.state === "" ? "false" : "true");
       const mark = el("span", "ssd-tagf-mark");
@@ -352,7 +349,9 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
   }
 
   function paintClear(): void {
-    clear.disabled = !isTagActive(state.rules);
+    const active = isTagActive(state.rules);
+    clear.disabled = !active;
+    clear.style.visibility = active ? "" : "hidden";
   }
 
   function relabel(): void {
@@ -360,7 +359,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     query.setAttribute("aria-label", tc("找标签", "Find a tag"));
     queryClear.title = tc("清空", "Clear");
     queryClear.setAttribute("aria-label", tc("清空", "Clear"));
-    modeText.textContent = tc("必须有全部", "Must have all");
+    modeText.textContent = tc("「必须有」要全部满足", "Must have all of them");
     mode.title = tc(
       "关：具备任一个「必须有」的标签即可；开：要全部具备",
       "Off: one must-have tag is enough. On: a scene needs every must-have tag",

@@ -30,8 +30,8 @@ import {
   type LocalEntityStashId,
   type LocalStudioChildDetail,
 } from "../../api/stash";
-import { hostOf, sameBoxEndpoint } from "../../core/endpoints";
-import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
+import { boxBrandName, hostOf, sameBoxEndpoint } from "../../core/endpoints";
+import { AppError, boxErrorText, classifyError, describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import { tabPageTimeout } from "../../core/timeouts";
 import { dedupeByCode } from "../../domain/dedupe";
@@ -95,9 +95,19 @@ export interface PanelLoadOptions {
 /** 详情页 tab 的排序字段（原版 §sortField：热度只能由源端排） */
 export type PanelSort = "DATE" | "TITLE" | "DURATION" | "PERFORMERS" | "POPULARITY";
 
+export interface PanelLoadingSource {
+  /** 在 source 列表里的下标（完成后回传同一下标） */
+  index: number;
+  name: string;
+}
+
 export interface PanelLoadHooks {
   /** 已扫完的源数 / 需要扫的源数 */
   onProgress?: (done: number, total: number) => void;
+  /** 已读完配置、开始并发查询前：本次实际会查的源（用于原版加载态逐源行） */
+  onSources?: (sources: readonly PanelLoadingSource[]) => void;
+  /** 单个源查询完成（成功或失败），更新加载态对应行 */
+  onSourceDone?: (index: number, outcome: { count: number; error: string | null }) => void;
 }
 
 /** 「发现」tab 的标签筛选：规则与「交源站」开关（设置页同一份偏好） */
@@ -145,8 +155,7 @@ function unique(values: readonly string[]): string[] {
 }
 
 function sourceErrorText(error: unknown): string {
-  if (error instanceof AppError && error.kind === "rate-limit") return rateLimitMessage(error);
-  return describeError(error);
+  return boxErrorText(classifyError(error));
 }
 
 function matchedIds(links: readonly LocalEntityStashId[], endpoint: string): string[] {
@@ -436,7 +445,7 @@ export async function loadPanel(
     }
     const state: PanelSourceState = {
       host: boxHost(box),
-      name: box.name || boxHost(box),
+      name: boxBrandName(box.endpoint, box.name || boxHost(box)),
       endpoint: box.endpoint,
       ids,
       items: [],
@@ -469,6 +478,12 @@ export async function loadPanel(
   }
 
   let done = 0;
+  hooks.onSources?.(
+    linked.map(({ index }) => ({
+      index,
+      name: states[index]?.name ?? "",
+    })),
+  );
   hooks.onProgress?.(0, linked.length);
   await Promise.all(
     linked.map(async ({ index, box, ids, tags: criterion }) => {
@@ -490,6 +505,7 @@ export async function loadPanel(
         state.stopped = outcome.stopped;
         state.pages = outcome.pages;
       }
+      hooks.onSourceDone?.(index, { count: outcome.items.length, error: outcome.error });
       done += 1;
       hooks.onProgress?.(done, linked.length);
     }),
@@ -565,7 +581,10 @@ export async function findPerformerCandidates(
     if (row.found !== null) {
       candidates.push({ box: row.box, performer: row.found, already: row.already });
     } else if (row.error !== null) {
-      errors.push({ name: row.box.name || boxHost(row.box), message: row.error });
+      errors.push({
+        name: boxBrandName(row.box.endpoint, row.box.name || boxHost(row.box)),
+        message: row.error,
+      });
     }
   }
   return { candidates, errors };

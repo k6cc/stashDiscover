@@ -109,6 +109,28 @@ export function errorText(kind: ErrorKind): { zh: string; en: string } {
   return TEXTS[kind];
 }
 
+/** 源站查询失败行/提示条用的短标签（原版 BOX_ERR_TEXT 同口径） */
+export function boxErrorText(kind: ErrorKind): string {
+  switch (kind) {
+    case "timeout":
+      return tc("请求超时", "Timed out");
+    case "unreachable":
+      return tc("无法连接", "Unreachable");
+    case "auth":
+      return tc("鉴权失败", "Auth failed");
+    case "rate-limit":
+      return tc("源正在限流", "Rate limited");
+    case "blocked":
+      return tc("请求被拒绝", "Rejected");
+    case "graphql":
+      return tc("接口报错", "API error");
+    case "parse":
+      return tc("响应异常", "Bad response");
+    default:
+      return tc("未知错误", "Unknown error");
+  }
+}
+
 /** 限流文案：源给了 Retry-After 就把秒数带上 */
 export function rateLimitMessage(error: AppError): string {
   if (error.kind !== "rate-limit") return errorMessage(error.kind);

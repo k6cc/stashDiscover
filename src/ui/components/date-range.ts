@@ -69,17 +69,20 @@ function mk<K extends keyof HTMLElementTagNameMap>(
 }
 
 export type DateRangePickerOptions = {
-  /** 当前范围 key：7 / 30 / 365 / all / since */
+  /** 当前范围 key：7 / 30 / 365 / all / since；native 变体还支持空前缀（默认窗口） */
   range: string;
   /** 当前起始日（YYYY-MM-DD），非 since 时为空串 */
   since: string;
   onPick: (key: string, since: string) => void;
   options: readonly RangeOption[];
+  /** dp = 累计热度那套 28px 样式；native = 详情页发现 tab 的原版 Stash 控件 */
+  variant?: "dp" | "native";
 };
 
 /** 复刻 V2 的 [▾][日期][日历] + 自绘 react-datepicker 月历 */
 export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement {
-  const wrap = mk("div", "ssd-range ssd-range-dp");
+  const native = opts.variant === "native";
+  const wrap = mk("div", native ? "ssd-range" : "ssd-range ssd-range-dp");
   const isSince = opts.range === "since";
   // 选「自某日起…」时复用当前相对窗口的起始日（7/30/365 天前），窗口不变就不必重查
   const currentOption = opts.options.find((o) => o.key === opts.range);
@@ -490,7 +493,7 @@ export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement 
       return;
     }
     closeCal();
-    menu = mk("div", "ssd-range-menu");
+    menu = mk("div", "ssd-range-menu" + (native ? " dropdown-menu show" : ""));
     menu.setAttribute("role", "menu");
     const activeKey = isSince ? "since" : opts.range;
     const items: { key: string; label: string }[] = opts.options.map((o) => ({
@@ -500,7 +503,11 @@ export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement 
     items.push({ key: "since", label: tc("自某日起…", "Since a date…") });
     for (const o of items) {
       const on = o.key === activeKey;
-      const item = mk("button", "ssd-range-item" + (on ? " on" : ""), o.label);
+      const item = mk(
+        "button",
+        "ssd-range-item" + (native ? " dropdown-item" : "") + (on ? " on" : ""),
+        o.label,
+      );
       item.type = "button";
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", on ? "true" : "false");
@@ -532,12 +539,19 @@ export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement 
     document.addEventListener("keydown", menuKeyOff, true);
   }
 
-  const select = mk("select", "ssd-range-sel");
-  select.title = tc(
-    "发行时间（热度仍按全时段的匹配人数排）",
-    "Released (popularity counts all-time)",
+  const select = mk(
+    "select",
+    native ? "btn-secondary form-control ssd-range-sel" : "ssd-range-sel",
   );
-  select.setAttribute("aria-label", tc("累计热度的时间范围", "Window for all-time popularity"));
+  select.title = native
+    ? tc("发行时间", "Released")
+    : tc("发行时间（热度仍按全时段的匹配人数排）", "Released (popularity counts all-time)");
+  select.setAttribute(
+    "aria-label",
+    native
+      ? tc("发行时间", "Released")
+      : tc("累计热度的时间范围", "Window for all-time popularity"),
+  );
   for (const o of opts.options) {
     const op = mk("option", "", tc(o.zh, o.en));
     op.value = o.key;
@@ -564,7 +578,7 @@ export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement 
   select.classList.add("is-hidden");
   const sinceGroup = mk("div", "ssd-range-since");
 
-  menuBtn = mk("button", "ssd-range-open");
+  menuBtn = mk("button", native ? "btn btn-secondary ssd-range-open" : "ssd-range-open");
   menuBtn.type = "button";
   menuBtn.innerHTML = '<span class="ssd-range-ico">' + CARET + "</span>";
   menuBtn.title = tc("换发行时间范围", "Change the release range");
@@ -573,7 +587,7 @@ export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement 
   menuBtn.setAttribute("aria-label", tc("换发行时间范围", "Change the release range"));
   menuBtn.addEventListener("click", openMenu);
 
-  dateInput = mk("input", "ssd-range-date");
+  dateInput = mk("input", native ? "btn-secondary form-control ssd-range-date" : "ssd-range-date");
   dateInput.type = "text";
   dateInput.inputMode = "numeric";
   dateInput.autocomplete = "off";
@@ -604,7 +618,7 @@ export function mountDateRangePicker(opts: DateRangePickerOptions): HTMLElement 
     if (e.key === "Enter") commitDate();
   });
 
-  calBtn = mk("button", "ssd-range-cal");
+  calBtn = mk("button", native ? "btn btn-secondary ssd-range-cal" : "ssd-range-cal");
   calBtn.type = "button";
   calBtn.innerHTML = '<span class="ssd-range-ico">' + CAL_ICON + "</span>";
   calBtn.title = tc("选择日期", "Pick a date");
