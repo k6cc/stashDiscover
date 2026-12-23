@@ -27,5 +27,4 @@ tools/local.json
 # 开发笔记：本地保留，不进仓库（文件仍在磁盘上）
 AGENTS.md
 docs/dev/
-docs/HANDOVER.md
 docs/LESSONS.md

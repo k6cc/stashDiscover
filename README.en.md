@@ -307,7 +307,7 @@ least 180 s.
    window may be treated as removed.
 3. Page preferences are per device; the server `meta-prefs` channel is not wired up yet.
 4. Read marks are merged to local storage after 300 ms; a crash inside that window loses the batch.
-5. The old `docs/dev/architecture.md` still mentions the removed page-cache layer; trust
+5. Expired records in the source dataset cache `ssdDiscoverCache` currently just read as empty and are not deleted automatically; cleanup is still to be added. Trust
    `docs/BEHAVIOR.md` and the code.
 
 ## Docs
@@ -315,9 +315,9 @@ least 180 s.
 | Doc | Content |
 |---|---|
 | [Behavior](docs/BEHAVIOR.md) | All decision rules: windows, unread, sorting, cache, timeouts, push |
-| [Changelog](docs/CHANGELOG.md) | What changed, by phase and closeout round |
+| [Changelog](docs/CHANGELOG.md) | Version line, phase table, and recent round summaries |
 
-Handover and lessons docs are kept locally (`docs/HANDOVER.md`, `docs/LESSONS.md`) and are
+Architecture/handover and lessons docs are kept locally (`docs/dev/architecture.md`, `docs/LESSONS.md`) and are
 not committed.
 
 Development notes (`AGENTS.md`, `docs/dev/`) are kept locally and are not committed.

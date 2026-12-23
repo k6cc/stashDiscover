@@ -267,16 +267,16 @@ pnpm dev:install   # 装进本地实例并校验版本
 2. TPDB 返回被截断且跑 full 取数时，截断窗口外的旧块可能被当成「已消失」删掉。
 3. 页面偏好只存本机，不跨设备同步（服务端 `meta-prefs` 通道暂未接）。
 4. 已读的本地合并写有 300 ms 窗口，浏览器在这期间崩溃会丢这一小批。
-5. 旧的 `docs/dev/architecture.md` 仍提到已删除的页面缓存层，以 `docs/BEHAVIOR.md` 与代码为准。
+5. 源站数据集缓存 `ssdDiscoverCache` 的过期记录目前只在读路径返回空、不会自动删除；清理策略待补。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
 | [详细口径](docs/BEHAVIOR.md) | 窗口、未读、排序、缓存、超时、推送等全部判定规则 |
-| [更改记录](docs/CHANGELOG.md) | 按阶段与收口轮次记录改了什么 |
+| [更改记录](docs/CHANGELOG.md) | 版本线、阶段总表与近期轮次摘要 |
 
-交接文档与经验沉淀仅本地保留（`docs/HANDOVER.md`、`docs/LESSONS.md`），不入仓库。
+架构与交接文档、经验沉淀仅本地保留（`docs/dev/architecture.md`、`docs/LESSONS.md`），不入仓库。
 
 开发笔记（`AGENTS.md`、`docs/dev/`）只在本地保留，不提交到本仓库。
 
