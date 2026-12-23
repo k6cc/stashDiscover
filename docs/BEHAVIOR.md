@@ -17,7 +17,7 @@
 | 镜像新鲜期 | 12 小时 | `api/mirror-data.ts` |
 | 角标轮询间隔 | 6 小时（后端 worker；手动刷新 / 静默后台更新重置计时） | `backend/stashDiscover.py` |
 | 已读 TTL | max(7 天, 窗口 + 7 天)；窗口 0 → 10 年 | `store/read.ts` |
-| 已读本机合并写 | 300 ms | 同上 |
+| 已读本机落盘 | `markRead` 立即写（`markReadAll` 整批一次） | 同上 |
 | 已读服务端合并提交 | 1500 ms | 同上 |
 | 忽略合并提交 | 500 ms / 单批 300 KB | `store/ignore.ts` |
 | 每类忽略上限 | 10000 条（按 `at` 淘汰） | `backend/stashDiscover.py` |
@@ -767,6 +767,9 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 | `whisparr_status` 的 `mode` | 3.0 回报真实 `mode`，原版硬写 `"whisparr"`；前端只读 `configured` |
 | 页头 N 个场景里的工作室并集 | 实现路径不同：3.0 工作室数据集未在数据层剪掉已拥有场景，页头事后过滤（最终口径一致） |
 | 历史对齐项 | 页头计数 / 每演员上限 / 总览副标 / 演员卡与工作室 chips 排序 / 工作室钻取头 / 刷新时机等已对齐，具体口径见 §5、§9 与代码单测；历史验收数不再留在本文，需要时查 `git log` |
+| 设备级显示偏好不同步 | **有意设计**：排序 / 每页 / 模式 / 卡片大小 / 角标位置 / 总览布局 / 各项上限只存本机；跨设备仅同步 `meta-prefs` 白名单及性别 / 关注 / 忽略 / 已读 |
+| TPDB 截断保护（搁置） | `SYNC_TRUNC_RATIO = 0.5` / `SYNC_TRUNC_MIN_ROWS = 20` 为保守阈值；暂不优化，等真实截断样本再校准 |
+| Safari 未验证（搁置） | 当前只支持 Chrome/Chromium 系浏览器；Safari 无测试条件，搁置 |
 
 
 ## 22. 补档（订阅 / 下载 / 记录）

@@ -302,12 +302,18 @@ least 180 s.
 
 ## Known limitations
 
-1. Cross-process meta writes only have an in-process lock; two processes writing the same file
-   can still lose an update.
-2. When TPDB truncates its response and a `full` fetch runs, old chunks outside the truncated
-   window may be treated as removed.
-3. Page preferences are per device; the server `meta-prefs` channel is not wired up yet.
-4. Read marks are merged to local storage after 300 ms; a crash inside that window loses the batch.
+1. TPDB truncation protection uses a row-count-ratio heuristic (`SYNC_TRUNC_RATIO = 0.5`) that
+   remains conservative. A `full` fetch that truncates without crossing the threshold may still
+   treat old chunks outside the truncated window as removed. Shelved until real truncation samples
+   are available.
+2. Device-local display preferences (sort order, page size, grid/list mode, card size, badge
+   position, overview layout, and caps) stay on this device by design. Cross-device sync covers the
+   `meta-prefs` whitelist plus gender / follow / ignore / read data and the server-side mirror.
+3. Read marks are persisted to `localStorage` immediately but merged to the server in 1.5 s batches
+   (flushed on `pagehide` / tab hide). A browser crash inside that window can lose the latest batch
+   (≤1.5 s) of server sync; after reload the server mirror can roll those scenes back to unread.
+4. Only Chrome/Chromium-based browsers are supported (Safari is untested; no test environment,
+   shelved).
 
 ## Docs
 
