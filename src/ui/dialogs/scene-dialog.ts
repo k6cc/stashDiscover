@@ -310,10 +310,13 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     });
     synopsis.append(clip, toggle);
     panel.appendChild(synopsis);
-    // 简介本来就不满 5 行：量完把按钮摘掉，不留一个点了没反应的控件
+    // 简介本来就不超过 5 行：量完把按钮摘掉，不留一个点了没反应的控件
     requestAnimationFrame(() => {
       if (!toggle.isConnected) return;
-      if (clip.scrollHeight <= clip.clientHeight + 2) {
+      const style = getComputedStyle(text);
+      const lineHeight = Number.parseFloat(style.lineHeight) || 20.8;
+      const visibleLines = text.getBoundingClientRect().height / lineHeight;
+      if (visibleLines <= 5.05) {
         clip.classList.add("is-fit");
         toggle.remove();
       }
@@ -365,6 +368,8 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
             findNode.disabled = true;
             findNode.setAttribute("aria-busy", "true");
           }
+          // 找资源区只在真正开始找时才挂到 body：未点之前不留空 section 的底部留白
+          if (!searchSection.isConnected) body.appendChild(searchSection);
           actions.find?.(searchSection, (next) => {
             busy = next;
             if (findNode === null || !findNode.isConnected) return;
@@ -436,8 +441,6 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     navHint.append(hintKey, hintSwipe, hintPos);
     body.appendChild(navHint);
   }
-  if (actions.find !== undefined) body.appendChild(searchSection);
-
   const cleanup: (() => void)[] = [];
   const handle = openDialog({
     label: tc("场景详情", "Scene details"),

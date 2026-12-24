@@ -417,9 +417,22 @@
   opacity: 1;
 }
 
-.ssd-scene-card.is-selected {
-  box-shadow: 0 0 0 2px var(--ssd-accent);
-  border-radius: 5px;
+/* 多选态选择框：只保留一个内描边。原版用 `.is-sel`，共享卡片沿用 `.is-selected`，
+   两种类都接住；未读红框在同一位置被选择框覆盖（选择 > 未读）。 */
+.ssd-scene-card.is-selecting.is-selected::before,
+.ssd-scene-card.is-selecting.is-sel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  pointer-events: none;
+  border: 2px solid var(--ssd-sel-acc, var(--ssd-accent));
+  border-radius: inherit;
+}
+
+.ssd-scene-card.ssd-card-new.is-selected::after,
+.ssd-scene-card.ssd-card-new.is-sel::after {
+  content: none;
 }
 
 /* 多选态不翻页（原版同款）：选中集跨页累积，这时翻页会让「已选 N 项」指向另一批 */

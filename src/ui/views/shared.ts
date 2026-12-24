@@ -39,7 +39,7 @@ export interface GridOptions {
 }
 
 function unreadMarker(
-  ctx: ViewContext,
+  ctx: Pick<ViewContext, "isReadScene" | "isFollowUnread">,
   mark: UnreadMark | undefined,
 ): (item: SceneItem) => boolean {
   if (typeof mark === "function") return mark;
@@ -49,7 +49,7 @@ function unreadMarker(
 }
 
 function openHandler(
-  ctx: ViewContext,
+  ctx: Pick<ViewContext, "onOpen">,
   readable: boolean | undefined,
 ): (item: SceneItem, anchor?: HTMLElement) => void {
   if (readable === false)
@@ -266,9 +266,21 @@ function sourceSceneUrl(item: SceneItem): string {
  * 8 列 = 封面 / 标题 / 日期 / 番号 / 时长 / 工作室 / 演员 / 标签。
  * 未读行加 `ssd-row-new`（淡红底 + 封面描边），与原版 `.ssd-scene-table` 同一套标记。
  */
+export type SceneRowsContext = Pick<
+  ViewContext,
+  | "csize"
+  | "selecting"
+  | "isSelected"
+  | "onToggleSelect"
+  | "today"
+  | "isReadScene"
+  | "isFollowUnread"
+  | "onOpen"
+>;
+
 export function sceneRows(
   items: readonly SceneItem[],
-  ctx: ViewContext,
+  ctx: SceneRowsContext,
   showRank = false,
   options: Pick<GridOptions, "unread" | "readable" | "previewDays"> = {},
 ): HTMLElement {

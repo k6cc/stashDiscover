@@ -80,7 +80,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
 
   const foot = el("div", "ssd-tagf-foot");
   const hint = el("div", "ssd-tagf-hint");
-  const clear = el("button", "ssd-tagf-clear" + (native ? " btn btn-secondary btn-sm" : ""));
+  const clear = el("button", "ssd-tagf-clear" + (native ? " btn btn-secondary" : ""));
   clear.type = "button";
   foot.append(hint, clear);
   panel.appendChild(foot);
@@ -349,9 +349,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
   }
 
   function paintClear(): void {
-    const active = isTagActive(state.rules);
-    clear.disabled = !active;
-    clear.style.visibility = active ? "" : "hidden";
+    clear.disabled = !isTagActive(state.rules);
   }
 
   function relabel(): void {

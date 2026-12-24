@@ -5,7 +5,10 @@
  * 关联流程是两步弹窗：先在源站按名字找候选，再确认把哪个编号写到哪个源。
  */
 import { AppError, describeError } from "../../core/errors";
+import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
 import { tc } from "../../core/i18n";
+import { appUrl } from "../../core/url";
+import { ageFromBirth } from "../../domain/format";
 import type { PanelWindow } from "../../domain/panel-window";
 import { windowStart } from "../../domain/window";
 import type { SceneItem } from "../../domain/scene";
@@ -17,6 +20,7 @@ import {
   type TagRules,
   tagMatches,
 } from "../../domain/tags";
+import { localPerformerRows } from "../../api/stash";
 import { readSettings } from "../../api/settings";
 import { readPagePrefs } from "../../store/page-prefs";
 import {
@@ -27,7 +31,8 @@ import {
   sceneIgnoreRecord,
   unignore,
 } from "../../store/ignore";
-import { panelCardGrid, panelSceneTable } from "../components/tab-cards";
+import { panelCardGrid } from "../components/tab-cards";
+import { showPerformerCard } from "../cards/performer-card";
 import { mountDateRangePicker, type RangeOption } from "../components/date-range";
 import { openDialog } from "../dialogs/base";
 import { mountFindSection } from "../dialogs/find-dialog";
@@ -38,7 +43,7 @@ import { showToast } from "../toast";
 import { clear, el } from "../dom";
 import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
 import { type BatchSceneImportResult, importScenesBatch } from "../page/batch-import";
-import { loadingBox, stateBox } from "../views/shared";
+import { loadingBox, sceneRows, stateBox } from "../views/shared";
 import {
   findPerformerCandidates,
   linkPerformerToSource,
@@ -276,6 +281,72 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   let lastPageItems: SceneItem[] = [];
   let showIgnored = false;
 
+  // 本地演员索引：源站演员 id（小写）→ 本地演员档案（回形针 / 头像卡 / 浮窗用）
+  interface PanelLocalPerformer {
+    id: string;
+    birthdate: string;
+    country: string;
+  }
+  let localByEndpoint: Map<string, Map<string, PanelLocalPerformer>> | null = null;
+  let localTask: Promise<void> | null = null;
+
+  const normEndpoint = (value: string): string => value.trim().replace(/\/+$/, "").toLowerCase();
+
+  function loadLocalPerformers(): Promise<void> {
+    if (localTask !== null) return localTask;
+    localTask = localPerformerRows()
+      .then((rows) => {
+        const byEndpoint = new Map<string, Map<string, PanelLocalPerformer>>();
+        for (const row of rows) {
+          const info: PanelLocalPerformer = {
+            id: row.id,
+            birthdate: row.birthdate,
+            country: row.country,
+          };
+          for (const link of row.stashIds) {
+            const ep = normEndpoint(link.endpoint);
+            let map = byEndpoint.get(ep);
+            if (map === undefined) {
+              map = new Map();
+              byEndpoint.set(ep, map);
+            }
+            map.set(link.stashId.toLowerCase(), info);
+          }
+        }
+        localByEndpoint = byEndpoint;
+      })
+      .catch(() => {
+        localByEndpoint = new Map();
+      });
+    return localTask;
+  }
+
+  function localPerformerFor(host: string, performerId: string): PanelLocalPerformer | undefined {
+    const endpoint = endpointOf(host);
+    if (endpoint === "") return undefined;
+    return localByEndpoint?.get(normEndpoint(endpoint))?.get(performerId.toLowerCase());
+  }
+
+  function localIdsFor(item: SceneItem): ReadonlyMap<string, string> | undefined {
+    const endpoint = endpointOf(item.host);
+    if (endpoint === "") return undefined;
+    const map = localByEndpoint?.get(normEndpoint(endpoint));
+    if (map === undefined || map.size === 0) return undefined;
+    const out = new Map<string, string>();
+    for (const [stashId, info] of map) out.set(stashId, info.id);
+    return out;
+  }
+
+  function openLocalPerformer(item: SceneItem, performerId: string): void {
+    const local = localPerformerFor(item.host, performerId);
+    if (local === undefined) return;
+    window.open(
+      appUrl("/performer/" + encodeURIComponent(local.id)),
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
+
   // 标签筛选：按钮显示与「交源站」都读发现页同一份设备偏好（设置页写法在这一页之外）
   const prefs = readPagePrefs();
   const tagButtonOn = prefs.tagButton !== false;
@@ -342,16 +413,9 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         const on = tabSelKeys.has(panelKey(item));
         host.classList.toggle("is-sel", on);
         host.classList.toggle("is-selected", on);
-        let selbox = host.querySelector<HTMLElement>(".ssd-dp-selbox");
-        if (selbox === null && tabSelOn) {
-          selbox = el("span", "ssd-dp-selbox");
-          if (host.tagName === "TR") {
-            const cell = host.querySelector("td");
-            if (cell !== null) cell.appendChild(selbox);
-          } else {
-            host.appendChild(selbox);
-          }
-        }
+        const checkbox = host.querySelector<HTMLElement>(".ssd-scene-card-check");
+        if (checkbox !== null) checkbox.setAttribute("aria-checked", on ? "true" : "false");
+        const selbox = host.querySelector<HTMLElement>(".ssd-dp-selbox");
         if (selbox !== null) selbox.innerHTML = on ? SVG_CHECK : "";
       });
     const count = pane.querySelector<HTMLElement>(".ssd-tabsel-count");
@@ -741,10 +805,40 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         })();
       },
     };
+    const sourceName =
+      result?.sources.find((state) => state.host === item.host)?.name || boxBrandName(endpoint);
+    const source =
+      endpoint !== "" && item.id !== ""
+        ? { url: boxSceneUrl(endpoint, item.id), label: sourceName }
+        : undefined;
     openSceneDialog(item, {
       ...(anchor === undefined ? {} : { anchor }),
       actions,
       surface: "tab",
+      ...(source === undefined ? {} : { source }),
+      isLocalPerformer: (performer) =>
+        performer.localId !== undefined || localPerformerFor(item.host, performer.id) !== undefined,
+      onPerformer: (performer, pill) => {
+        const meta = localPerformerFor(item.host, performer.id);
+        const localId = performer.localId ?? meta?.id;
+        const image =
+          localId === undefined
+            ? ""
+            : appUrl("/performer/" + encodeURIComponent(localId) + "/image");
+        showPerformerCard(pill, {
+          image,
+          url: boxPerformerUrl(endpoint, performer.id),
+          loadInfo: async () => {
+            if (meta === undefined) return { age: "", country: "", image: "" };
+            const age = ageFromBirth(meta.birthdate);
+            return {
+              age: age === null ? "" : tc(age + " 岁", age + "yo"),
+              country: meta.country,
+              image: "",
+            };
+          },
+        });
+      },
     });
   }
 
@@ -859,7 +953,21 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   }
 
   const querySources = (current: PanelResult): PanelSourceState[] =>
-    current.sources.filter((source) => source.ids.length > 0 && !source.unsupported);
+    current.sources.filter((source) => source.queried && !source.unsupported);
+
+  function preferredFallbackText(current: PanelResult): string {
+    if (!current.preferredFallback) return "";
+    const entityZh = kind === "studio" ? "该工作室" : "该演员";
+    const entityEn = kind === "studio" ? "studio" : "performer";
+    return tc(
+      "首选源 " + current.preferredBoxLabel + " 没有" + entityZh + "的编号，已改查其他有编号的源。",
+      "The preferred source " +
+        current.preferredBoxLabel +
+        " has no ID for this " +
+        entityEn +
+        ", so the other sources that did were queried.",
+    );
+  }
   const failedSources = (current: PanelResult): PanelSourceState[] =>
     current.sources.filter((source) => source.error !== null);
 
@@ -1114,6 +1222,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         ),
       );
     }
+    const fallbackLine = preferredFallbackText(current);
+    if (fallbackLine !== "") lines.push(fallbackLine);
     const missing = current.sources.find((source) => source.missingTags.length > 0);
     if (missing !== undefined) {
       lines.push(
@@ -1189,12 +1299,12 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         onClick: () => openFindPanel(),
       });
     }
-    void current;
+    const fallbackNote = preferredFallbackText(current);
     return buildStatePanel({
       variant: "neutral",
       icon: "info",
       title: tc("没有匹配的场景", "No matching scenes"),
-      desc,
+      desc: fallbackNote === "" ? desc : desc + " " + fallbackNote,
       actions,
     });
   }
@@ -1360,12 +1470,22 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       options: rangeOptions,
       variant: "native",
       onPick: (key, since) => {
-        rangeKey = key as typeof rangeKey;
-        if (key === "since") rangeSince = since;
-        else rangeSince = "";
+        const nextKey = key as typeof rangeKey;
+        const nextSince = nextKey === "since" ? since : "";
+        if (nextKey === rangeKey && nextSince === rangeSince) return;
+        const oldCut = (rangeWindow() ?? result?.window ?? baseWindow)?.since ?? null;
+        rangeKey = nextKey;
+        rangeSince = nextSince;
         page = 1;
         renderToolbar();
-        if (key === "since" && rangeSince === "") return;
+        const nextCut = (rangeWindow() ?? baseWindow)?.since ?? null;
+        // 复刻原版 setTabRange：窗口起点没变（例如默认「近 N 天」切到
+        // 「自某日起…」且预填的就是同一天）不重扫源站，只重绘
+        if (baseWindow !== null && oldCut === nextCut) {
+          renderBody();
+          return;
+        }
+        if (nextKey === "since" && rangeSince === "") return;
         void load();
       },
     });
@@ -1739,6 +1859,21 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       });
       metaChips.push(hideBtn);
     }
+    if (current.preferredFallback) {
+      const fbChip = el(
+        "span",
+        "ssd-chip ssd-chip--muted",
+        tc(
+          current.preferredBoxLabel + " 无编号 · 已改查其他源",
+          current.preferredBoxLabel + " has no ID · queried other sources",
+        ),
+      );
+      fbChip.title = tc(
+        "首选源没有编号，改查其他有编号的源。可在插件设置里改「首选源」。",
+        "No ID on the preferred source, so sources that have one were queried. Change it in the plugin settings.",
+      );
+      metaChips.push(fbChip);
+    }
     const missingSource = current.sources.find((source) => source.missingTags.length > 0);
     if (missingSource !== undefined) {
       const chip = el(
@@ -1841,11 +1976,21 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     };
     if (displayMode === "list") {
       pane.appendChild(
-        panelSceneTable(view.pageItems, current.today, {
-          ...selectionOptions,
-          onOpen: openPanelScene,
-          endpointOf: (item) => endpointOf(item.host),
-        }),
+        sceneRows(
+          view.pageItems,
+          {
+            csize: 1,
+            selecting: tabSelOn,
+            isSelected: (item) => tabSelKeys.has(panelKey(item)),
+            onToggleSelect: togglePanelSel,
+            today: current.today,
+            isReadScene: () => true,
+            isFollowUnread: () => false,
+            onOpen: (item, options) => openPanelScene(item, options?.anchor),
+          },
+          false,
+          { unread: false, previewDays: prefs.notifyPreviewScenes === true },
+        ),
       );
     } else {
       pane.appendChild(
@@ -1853,6 +1998,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           ...selectionOptions,
           zoom,
           onOpen: openPanelScene,
+          localIdsOf: localIdsFor,
+          onPerformer: openLocalPerformer,
           ...(sourceNameOf === undefined ? {} : { sourceNameOf }),
         }),
       );
@@ -1875,43 +2022,46 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     renderBody();
 
     try {
-      const next = await loadPanel(
-        kind,
-        id,
-        {
-          onSources: (sources) => {
-            if (current !== seq) return;
-            loadingStartedAt = Date.now();
-            loadingRows = sources.map((source) => ({
-              index: source.index,
-              name: source.name,
-              status: "pending",
-              detail: "",
-            }));
-            if (loading) renderBody();
-          },
-          onSourceDone: (index, outcome) => {
-            if (current !== seq) return;
-            const row = loadingRows.find((entry) => entry.index === index);
-            if (row !== undefined) {
-              if (outcome.error !== null) {
-                row.status = "warn";
-                row.detail = sourceErrText(outcome.error);
-              } else {
-                row.status = "ok";
-                row.detail = tc("已获取 " + outcome.count + " 条", outcome.count + " fetched");
+      const [next] = await Promise.all([
+        loadPanel(
+          kind,
+          id,
+          {
+            onSources: (sources) => {
+              if (current !== seq) return;
+              loadingStartedAt = Date.now();
+              loadingRows = sources.map((source) => ({
+                index: source.index,
+                name: source.name,
+                status: "pending",
+                detail: "",
+              }));
+              if (loading) renderBody();
+            },
+            onSourceDone: (index, outcome) => {
+              if (current !== seq) return;
+              const row = loadingRows.find((entry) => entry.index === index);
+              if (row !== undefined) {
+                if (outcome.error !== null) {
+                  row.status = "warn";
+                  row.detail = sourceErrText(outcome.error);
+                } else {
+                  row.status = "ok";
+                  row.detail = tc("已获取 " + outcome.count + " 条", outcome.count + " fetched");
+                }
               }
-            }
-            if (loading) renderBody();
+              if (loading) renderBody();
+            },
           },
-        },
-        tagFilter === null ? null : { rules, askTags: askTagsOn },
-        {
-          ...(windowOverride === undefined ? {} : { window: windowOverride }),
-          sort: sortField,
-          direction: sortDir,
-        },
-      );
+          tagFilter === null ? null : { rules, askTags: askTagsOn },
+          {
+            ...(windowOverride === undefined ? {} : { window: windowOverride }),
+            sort: sortField,
+            direction: sortDir,
+          },
+        ),
+        loadLocalPerformers(),
+      ]);
       if (current !== seq || destroyed) return;
       result = next;
       baseWindow = next.defaultWindow;

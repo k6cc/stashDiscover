@@ -793,16 +793,6 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   position: relative;
   cursor: pointer;
 }
-/* 同样不能靠 box-shadow：外圈那 2px 会被卡内封面盖掉一半（同场景卡） */
-.ssd-tab-pane.is-selecting .scene-card.is-sel::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 13;
-  pointer-events: none;
-  border: 2px solid var(--ssd-sel-acc);
-  border-radius: inherit;
-}
 .ssd-tab-pane.is-selecting .ssd-scene-table tbody tr {
   cursor: pointer;
 }
@@ -967,7 +957,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   height: 15px;
 }
 /* 规则条数：状态徽章，不可点 */
-.ssd-tagf-n {
+.ssd-tab-pane .ssd-tagf-n {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -975,7 +965,8 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: rgba(127, 127, 127, 0.28);
+  color: var(--ssd-accent-ink);
+  background: var(--ssd-accent);
   font-size: 11px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -1199,24 +1190,10 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   border-color: var(--sx-edge);
   background: var(--sx-ui2);
 }
-/* 「清除」显隐走 visibility: hidden（JS 侧），按钮仍占位，底部这条不会忽高忽低 */
+/* 「清除」始终显示，按钮禁用态由原生控件自己处理 */
 
 /* 发现页工具栏：与多选入口、下拉同一套外观（34px 高、8px 圆角）。
-/* 我们的卡片组件用 is-selected 表示选中，原版 CSS 用 is-sel：两种类都接住 */
-.ssd-tab-pane.is-selecting .scene-card.is-selected::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 13;
-  pointer-events: none;
-  border: 2px solid var(--ssd-sel-acc);
-  border-radius: inherit;
-}
-.ssd-tab-pane .scene-card.is-selected .ssd-dp-selbox,
-.ssd-tab-pane .ssd-scene-table tr.is-selected .ssd-dp-selbox {
-  background: var(--ssd-sel-acc);
-  border-color: var(--ssd-sel-acc);
-}
+   选中框统一由共享卡片的 `.is-selecting.is-selected::before` 绘制。 */
 /* 表格列表 */
 .ssd-tab-pane .ssd-scene-table td:first-child {
   position: relative;
@@ -1230,6 +1207,12 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 .ssd-tab-pane .ssd-scene-table tbody tr.is-sel,
 .ssd-tab-pane .ssd-scene-table tbody tr.is-selected {
   background: color-mix(in srgb, var(--ssd-sel-acc) 16%, transparent);
+}
+.ssd-tab-pane .ssd-scene-card.is-selected .ssd-scene-card-check,
+.ssd-tab-pane .ssd-scene-table tr.is-selected .ssd-scene-card-check,
+.ssd-tab-pane .ssd-scene-table tr.is-sel .ssd-scene-card-check {
+  background: var(--ssd-sel-acc);
+  border-color: var(--ssd-sel-acc);
 }
 .ssd-tab-pane .btn:disabled {
   cursor: not-allowed;

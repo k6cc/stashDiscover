@@ -315,6 +315,11 @@
   outline-offset: -2px;
 }
 
+/* 多选优先于未读：选中行的未读红框改为主色框，只留一个框 */
+.ssd-dp-rows.is-list tbody tr.ssd-row-new.is-selected > td.cover_image-data {
+  outline-color: var(--ssd-accent);
+}
+
 .ssd-dp-rows.is-list tbody tr.is-selected > td {
   background: color-mix(in srgb, var(--ssd-accent) 18%, transparent);
 }

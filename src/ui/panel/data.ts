@@ -63,6 +63,8 @@ export interface PanelSourceState {
   /** 「带标签问源站」时源上缺少的「必须有」标签（这个源被跳过） */
   missingTags: string[];
   pages: number;
+  /** 这一轮实际参与查询（通过首选源规则、标签规则等） */
+  queried: boolean;
 }
 
 export interface PanelResult {
@@ -82,6 +84,9 @@ export interface PanelResult {
   stopped: PanelStop | null;
   /** 已配置的源里没有一条本地关联 */
   unlinked: boolean;
+  /** 首选源没有编号，自动改查了其他有编号的源 */
+  preferredFallback: boolean;
+  preferredBoxLabel: string;
 }
 
 /** 取数选项：窗口覆盖（「发现」tab 的发行时间范围）+ 源端排序 */
@@ -420,7 +425,12 @@ export async function loadPanel(
       .sources()
       .catch(() => [] as DiscoverSource[]),
     readSettings().catch(
-      () => ({ recentDays: "", previewDays: "" }) as { recentDays: string; previewDays: string },
+      () =>
+        ({ recentDays: "", previewDays: "", preferredBox: "" }) as {
+          recentDays: string;
+          previewDays: string;
+          preferredBox: string;
+        },
     ),
     ownedSceneKeys().catch(() => new Set<string>()),
   ]);
@@ -454,6 +464,7 @@ export async function loadPanel(
       unsupported: false,
       missingTags: [],
       pages: 0,
+      queried: false,
     };
     // TPDB 的 stash-box 兼容层没有工作室过滤：有这个源时不报错，只是说明不支持
     if (kind === "studio" && isTpdb(box)) {
@@ -477,16 +488,38 @@ export async function loadPanel(
     if (ids.length > 0) linked.push({ index: states.length - 1, box, ids, tags: criterion });
   }
 
+  // 首选源规则（原版 v2.10.1）：优先只查 endpoint 命中首选源的源；它没有编号时
+  // 回退到其他有编号的源，并在界面上说明是回退结果。
+  const preferred = (settings.preferredBox ?? "").trim().toLowerCase();
+  let queryLinked = linked;
+  let preferredFallback = false;
+  let preferredBoxLabel = "";
+  if (preferred !== "") {
+    const hit = linked.filter((entry) => entry.box.endpoint.toLowerCase().includes(preferred));
+    if (hit.length > 0) {
+      queryLinked = hit;
+    } else if (linked.length > 0) {
+      queryLinked = linked;
+      preferredFallback = true;
+      const matched = states.find((state) => state.endpoint.toLowerCase().includes(preferred));
+      preferredBoxLabel = matched?.name || settings.preferredBox.trim() || preferred;
+    }
+  }
+  for (const entry of queryLinked) {
+    const state = states[entry.index];
+    if (state !== undefined) state.queried = true;
+  }
+
   let done = 0;
   hooks.onSources?.(
-    linked.map(({ index }) => ({
+    queryLinked.map(({ index }) => ({
       index,
       name: states[index]?.name ?? "",
     })),
   );
-  hooks.onProgress?.(0, linked.length);
+  hooks.onProgress?.(0, queryLinked.length);
   await Promise.all(
-    linked.map(async ({ index, box, ids, tags: criterion }) => {
+    queryLinked.map(async ({ index, box, ids, tags: criterion }) => {
       const outcome = await scanSource(
         box,
         kind,
@@ -507,7 +540,7 @@ export async function loadPanel(
       }
       hooks.onSourceDone?.(index, { count: outcome.items.length, error: outcome.error });
       done += 1;
-      hooks.onProgress?.(done, linked.length);
+      hooks.onProgress?.(done, queryLinked.length);
     }),
   );
 
@@ -526,6 +559,8 @@ export async function loadPanel(
       entity.stashIds.length +
         entity.children.reduce((count, child) => count + child.stashIds.length, 0) ===
       0,
+    preferredFallback,
+    preferredBoxLabel,
   };
 }
 
