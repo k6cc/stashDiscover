@@ -253,19 +253,19 @@
     -webkit-line-clamp: 2;
   }
 
-  /* 中档 / 大档复选框与场景卡同大（窄屏 26） */
+  /* 中档 / 大档复选框与场景卡同大（窄屏 22） */
   .ssd-dp-mini.is-poster .ssd-mini-check {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
   }
 
-  /* 中档 / 大档封面保持满宽 2:3；多选角标下移到 26px 复选框下方 */
+  /* 中档 / 大档封面保持满宽 2:3；多选角标下移到复选框下方 */
   .ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
-    top: 37px;
+    top: 33px;
   }
 
   .ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badge {
-    top: 36px;
+    top: 32px;
   }
 }
 
@@ -291,8 +291,8 @@
   }
 
   .ssd-scene-card-check {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
   }
 
   .ssd-dp-selbar {

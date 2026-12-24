@@ -480,18 +480,7 @@
 
 /* ─── 演员卡三档：中档（.is-poster.is-sm 原生卡缩小版） / 大档（.is-poster 原生 Stash 演员卡） ── */
 
-/* 中档 / 大档复选框与场景卡同大（22，窄屏 26 见 mobile.css）；小档保持 18 */
-.ssd-dp-mini.is-poster .ssd-mini-check {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-}
-
-.ssd-dp-mini.is-poster .ssd-mini-check::after {
-  width: 11px;
-  height: 6px;
-}
-
+/* 中档 / 大档复选框沿用场景卡同尺寸（桌面 18，窄屏 22 见 mobile.css）；小档同为 18 */
 .ssd-dp-mini.is-poster {
   display: flex;
   flex-direction: column;
@@ -728,7 +717,7 @@
 }
 
 .ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
-  top: 35px;
+  top: 30px;
 }
 
 /* 中档：大档（原生最小档）再缩小一档；窄屏两列 */
@@ -809,7 +798,7 @@
 }
 
 .ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badge {
-  top: 32px;
+  top: 28px;
 }
 
 /* ─── 工作室筛选 chip 条（原版 .ssd-dp-grpstrip / .ssd-dp-grpchip） ─────── */

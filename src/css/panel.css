@@ -554,9 +554,6 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   margin: 5px;
   cursor: pointer;
 }
-.ssd-tab-pane .ssd-card-grid .ssd-scene-card .card-section-title .TruncatedText {
-  min-height: 0;
-}
 .ssd-tab-pane .ssd-card-grid .ssd-overlay-box {
   position: absolute;
   bottom: 1rem;
@@ -660,12 +657,10 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 /*
    这一页是 Stash 原生网格（.ssd-tab-pane），作用域与发现页不同。
    按钮一律用原生 .btn 类，这里只留勾选圈 / 描边这类插件自己的视觉。
-   注意 --sx-acc 是发现页 .ssd-dp-page 自己那套变量，演员页拿不到 → 这里显式
-   给一份兜底色，否则 `outline: 2px solid var(--sx-acc)` 整条简写失效，
-   选中卡片会完全看不出边框。 */
+   选中态颜色统一跟随主题 --ssd-accent，不写死固定蓝。 */
 
 .ssd-tab-pane {
-  --ssd-sel-acc: #137cbd; /* = 原生 .btn-primary 底色，选中态和按钮同一色系 */
+  --ssd-sel-acc: var(--ssd-accent);
 }
 .ssd-tab-pane .ssd-dp-selbox {
   border-color: #fff;

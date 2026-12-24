@@ -131,7 +131,7 @@
 
 /* 多选复选框优先级最高：左上角勾选圈占位后，默认角标整体下移避让（左下模式不冲突） */
 .ssd-scene-card.is-selecting .ssd-badges {
-  top: 36px;
+  top: 30px;
 }
 
 .ssd-card-grid[data-badge-pos="bl"] .ssd-scene-card.is-selecting .ssd-badges {
@@ -233,31 +233,12 @@
   border-radius: 4px;
 }
 
-/* ─── 大档：自定义角标位置 ─────────────────────────────────────────────── */
-
-.ssd-card-grid[data-csize="2"] .ssd-badges {
-  top: 8px;
-  left: 8px;
-}
-
-.ssd-card-grid[data-csize="2"][data-badge-pos="bl"] .ssd-badges {
-  top: auto;
-  bottom: 8px;
-}
 /* ─── 文字区：全部交给原生 .card-section / .card-section-title / __details ──
    原版标准/大档保持原生标题 17.5px/500、日期与简介 14px、计数按钮原生尺寸；
    小档与窄屏另走窄卡压缩（原版 4960–5001 / 5082–5120）。简介桌面截三行。 */
 
 .ssd-scene-card .card-section-title .TruncatedText {
   -webkit-line-clamp: 2;
-}
-
-/* 桌面标准/大档：标题块统一占两行，避免 1 行 / 2 行标题让同行卡片的日期、
-   简介和底部图标错位；小档与窄屏标题本来就压成一行，不吃这条。 */
-@media (min-width: 761px) {
-  .ssd-card-grid:not([data-csize="0"]) .ssd-scene-card .card-section-title .TruncatedText {
-    min-height: 2lh;
-  }
 }
 
 /* 原生 .TruncatedText 带 white-space:pre-line，源站简介里的 \n / \n\n 会变成
@@ -335,20 +316,20 @@
   display: none;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   background: rgb(0 0 0 / 55%);
   border: 1.5px solid rgb(255 255 255 / 75%);
-  border-radius: 5px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .ssd-scene-card-check::after {
   content: "";
-  width: 11px;
-  height: 6px;
-  border-bottom: 2px solid var(--ssd-accent-ink);
-  border-left: 2px solid var(--ssd-accent-ink);
+  width: 9px;
+  height: 5px;
+  border-bottom: 1.8px solid var(--ssd-accent-ink);
+  border-left: 1.8px solid var(--ssd-accent-ink);
   opacity: 0;
   transform: translateY(-1px) rotate(-45deg);
 }
