@@ -1,17 +1,13 @@
 /**
  * 入库确认弹窗：字段勾选 + 演员/标签/工作室三态 + 封面。
  *
- * 默认值来自 `SSD:dp:import.v1`；在弹窗里切换勾选会写回默认（下次打开沿用），
- * 但确认时临时改的值不额外回写。写库本身在调用方（ui/page/scene-import）。
+ * 默认值来自 `SSD:dp:import.v1`（发现页设置里的「入库默认字段」，服务端
+ * meta-prefs 的镜像）；每次打开都按当前默认值恢复勾选，弹窗里的临时调整
+ * 只作用本次，不回写默认。写库本身在调用方（ui/page/scene-import）。
  */
 import { tc } from "../../core/i18n";
 import type { PerformerPolicy } from "../../domain/import-actor-policy";
-import {
-  type ImportTriState,
-  readSceneImportPrefs,
-  type SceneImportPrefs,
-  writeSceneImportPrefs,
-} from "../../store/import-prefs";
+import { type ImportTriState, readSceneImportPrefs } from "../../store/import-prefs";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
 import type { SceneImportPick, SceneImportPlan } from "../page/scene-import";
@@ -152,7 +148,6 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     checked: options.codeLocked || prefs.code,
     locked: options.codeLocked,
     value: draft.code || tc("（源里没有）", "(none on source)"),
-    onChange: (on) => writeSceneImportPrefs({ code: on }),
   });
   req.appendChild(codeRow.row);
   req.appendChild(
@@ -176,13 +171,9 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
       label,
       checked: empty ? false : prefs[key],
       node: input,
-      onChange: (on) => writeSceneImportPrefs({ [key]: on } as Partial<SceneImportPrefs>),
     });
     input.addEventListener("input", () => {
       if (!handle.checked) handle.setChecked(true);
-    });
-    input.addEventListener("change", () => {
-      writeSceneImportPrefs({ [key]: true } as Partial<SceneImportPrefs>);
     });
     getters[key] = () => (handle.checked ? input.value : "");
     list.appendChild(handle.row);
@@ -196,7 +187,6 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     label: tc("网页链接", "Web link"),
     checked: prefs.urlsWeb,
     value: draft.webUrl || tc("源里没有", "none on source"),
-    onChange: (on) => writeSceneImportPrefs({ urlsWeb: on }),
   });
   list.appendChild(webRow.row);
   const srcRow = row({
@@ -205,7 +195,6 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     value: draft.sourceUrls.length
       ? draft.sourceUrls.map((entry) => entry.site || entry.url).join(" · ")
       : tc("源里没有", "none on source"),
-    onChange: (on) => writeSceneImportPrefs({ urlsSrc: on }),
   });
   list.appendChild(srcRow.row);
 
@@ -248,10 +237,7 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     }
     if (perfRow !== undefined) perfRow.setChecked(mode !== "none");
   };
-  perfSel.addEventListener("change", () => {
-    writeSceneImportPrefs({ performers: perfSel.value as ImportTriState });
-    paintPerf();
-  });
+  perfSel.addEventListener("change", paintPerf);
   paintPerf();
   list.appendChild(perfRow.row);
   if (ambiguous > 0) {
@@ -298,10 +284,7 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     );
     tagRow.setChecked(mode !== "none");
   };
-  tagSel.addEventListener("change", () => {
-    writeSceneImportPrefs({ tags: tagSel.value as ImportTriState });
-    paintTags();
-  });
+  tagSel.addEventListener("change", paintTags);
   paintTags();
   list.appendChild(tagRow.row);
 
@@ -338,10 +321,7 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     }
     stRow.setChecked(plan.studio !== null && mode !== "none");
   };
-  stSel.addEventListener("change", () => {
-    writeSceneImportPrefs({ studio: stSel.value as ImportTriState });
-    paintStudio();
-  });
+  stSel.addEventListener("change", paintStudio);
   paintStudio();
   list.appendChild(stRow.row);
 
@@ -354,7 +334,6 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
           draft.covers.length + " candidate(s) · cover only on failure",
         )
       : tc("没有候选图", "no candidate"),
-    onChange: (on) => writeSceneImportPrefs({ cover: on }),
   });
   list.appendChild(coverRow.row);
 

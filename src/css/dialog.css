@@ -571,37 +571,21 @@ button.ssd-pill-performer {
 }
 
 .ssd-syn-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  width: 100%;
-  height: 32px;
-  margin-top: 0;
-  padding: 0;
-  border: 1px solid var(--ssd-ui3);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ssd-tx);
-  font: inherit;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 2px 4px;
   font-size: 12px;
-  font-weight: 600;
+  color: var(--ssd-accent-text);
+  background: none;
+  border: 0;
   cursor: pointer;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s,
-    color 0.15s;
-}
-
-.ssd-syn-toggle:hover {
-  background: var(--ssd-panel2);
-  border-color: var(--ssd-edge);
-  color: var(--ssd-hi);
 }
 
 .ssd-syn-toggle svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   transition: transform 0.18s;
 }
 

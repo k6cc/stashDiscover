@@ -26,7 +26,6 @@ import {
   PERFORMER_IMPORT_KEYS,
   readPerformerImportPrefs,
   type PerformerImportPrefs,
-  writePerformerImportPrefs,
 } from "../../store/import-prefs";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
@@ -257,9 +256,6 @@ export function openPerformerImport(options: PerformerImportOptions): void {
           label: tc(zh, en),
           checked: prefs[key],
           value: performerFieldText(key, value),
-          onChange: (on) => {
-            writePerformerImportPrefs({ [key]: on });
-          },
         });
         handles.set(key, handle);
         list.appendChild(handle.row);
@@ -270,9 +266,6 @@ export function openPerformerImport(options: PerformerImportOptions): void {
           label: tc("头像", "Image"),
           checked: prefs.image,
           value: performerImageFieldText(avatar, avatarIndex, avatarCount),
-          onChange: (on) => {
-            writePerformerImportPrefs({ image: on });
-          },
         });
         handles.set("image", handle);
         list.appendChild(handle.row);
