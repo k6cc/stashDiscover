@@ -162,7 +162,7 @@ import { ICONS, MODAL_X_ICON } from "../icons";
 import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
 import { readWhisparrProfile } from "../settings/push-profile";
-import { renderSettingsView } from "../settings/sections";
+import { renderSettingsUiModule, renderSettingsView } from "../settings/sections";
 import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
 import { runMediaCacheRefreshAction } from "../media-prefetch";
@@ -183,8 +183,9 @@ import {
   openBackfillSubtab,
   renderBackfillView,
   setBackfillSubFilter,
+  syncBackfillSelection,
 } from "../views/backfill";
-import { renderFollowView } from "../views/follow";
+import { renderFollowBody, renderFollowView } from "../views/follow";
 import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
 import { flushOverviewTrims, renderOverviewModule, renderOverviewView } from "../views/overview";
@@ -682,15 +683,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const data: ViewData = options.data ?? createViewData();
   const watchdog = createWatchdog();
   const picker: SelectionStore = createSelection();
+  let pickerWasOn = picker.isOn();
   picker.subscribe(() => {
-    // 多选切换会全量重绘内容区：同时记住窗口与列表内部滚动容器（.ssd-scene-table
-    // 自带 max-height 内部滚动）的位置，重绘后原位恢复，列表选中不再跳回顶部
-    const keepY = window.scrollY;
-    const keepListTop = content.querySelector<HTMLElement>(".ssd-scene-table")?.scrollTop ?? 0;
-    render();
-    const nextList = content.querySelector<HTMLElement>(".ssd-scene-table");
-    if (nextList !== null && keepListTop > 0) nextList.scrollTop = keepListTop;
-    if (window.scrollY !== keepY) window.scrollTo({ top: keepY, behavior: "auto" });
+    // 多选变化只原地同步节点状态：不重建内容区，列表/页面滚动位置无需再手工恢复
+    syncSelectionUI();
   });
   /** 选中演员的完整信息（键 → 演员）：批量关注 / 入库要用名字和头像 */
   const selectedPerfs = new Map<string, PerformerItem>();
@@ -2507,6 +2503,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return false;
   }
 
+  /** 只替换设置页「界面」模块容器：重置布局/反馈态切换时不动其他模块 DOM 与异步状态。 */
+  function refreshSettingsUiModule(): void {
+    if (state.view !== "settings" || state.drill !== null) {
+      render();
+      return;
+    }
+    const current = content.querySelector(".ssd-set-ui-module");
+    if (current === null) {
+      render();
+      return;
+    }
+    current.replaceWith(renderSettingsUiModule(viewContext()));
+  }
+
   function applySettingsPatch(patch: SettingsPatch): void {
     if (patch.notifyOn !== undefined) {
       if (!setNotifyMuted(!patch.notifyOn)) {
@@ -2560,9 +2570,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       resetLayoutTimer = window.setTimeout(() => {
         resetLayoutTimer = 0;
         state.resetLayoutFace = null;
-        render();
+        refreshSettingsUiModule();
       }, 1400);
-      render();
+      refreshSettingsUiModule();
       return;
     }
     if (patch.wideLayout !== undefined) {
@@ -2970,6 +2980,63 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     render();
   }
 
+  function paintImportFollowButtons(): void {
+    const face = state.followImportFace;
+    const label = state.followImportLabel;
+    for (const button of content.querySelectorAll<HTMLButtonElement>(".ssd-follow-import")) {
+      const isSettings = button.classList.contains("ssd-set-btn");
+      const idle = isSettings
+        ? tc("从收藏导入关注", "Import follows from favorites")
+        : (button.dataset.idleLabel ?? tc("从收藏导入", "Import favorites"));
+      const text = button.querySelector("span");
+      if (text !== null) text.textContent = label ?? idle;
+      button.classList.remove("busy", "ok", "err");
+      if (face !== null) button.classList.add(face);
+      button.disabled = state.followBusy || face === "busy";
+      if (face === "ok") button.setAttribute("aria-disabled", "true");
+      else button.removeAttribute("aria-disabled");
+      button.removeAttribute("title");
+      if (face === "err") {
+        button.title = tc(
+          "关注名单没能保存到服务器，这次修改没有生效",
+          "The follow list could not be saved to the server — the change did not apply",
+        );
+      } else if (face === "ok" && (label ?? idle) === tc("均已关注", "Already followed")) {
+        button.title = tc(
+          "库内收藏均已关注，或未关联当前数据源",
+          "Favorites already followed, or not linked to the current source",
+        );
+      } else if (!isSettings) {
+        button.title = tc(
+          "把库内收藏的演员（已关联当前源）加入关注",
+          "Follow your library favorites that are linked to the current source",
+        );
+      }
+    }
+  }
+
+  function refreshFollowBodyAfterImport(): void {
+    if (state.view !== "follow" || state.drill !== null) {
+      paintImportFollowButtons();
+      return;
+    }
+    const old = content.querySelector(".ssd-follow-body");
+    if (old === null) {
+      paintImportFollowButtons();
+      return;
+    }
+    const ctx = viewContext();
+    old.replaceWith(renderFollowBody(ctx));
+    const count = content.querySelector(".ssd-view-follow .ssd-dp-pcount");
+    if (count !== null) {
+      count.textContent = tc(
+        ctx.follow.groups.length + " 位关注 · " + ctx.follow.unread + " 部未读",
+        ctx.follow.groups.length + " followed · " + ctx.follow.unread + " unread",
+      );
+    }
+    paintImportFollowButtons();
+  }
+
   async function importFollowFavorites(): Promise<void> {
     if (state.followBusy) return;
     state.followBusy = true;
@@ -2980,7 +3047,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearTimeout(followImportTimer);
       followImportTimer = 0;
     }
-    render();
+    paintImportFollowButtons();
     let follow = state.follow;
     if (follow === null) {
       follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
@@ -2993,12 +3060,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const finish = (face: "ok" | "err", label: string, delay: number): void => {
       state.followImportFace = face;
       state.followImportLabel = label;
+      paintImportFollowButtons();
       if (followImportTimer !== 0) window.clearTimeout(followImportTimer);
       followImportTimer = window.setTimeout(() => {
         followImportTimer = 0;
         state.followImportFace = null;
         state.followImportLabel = null;
-        render();
+        paintImportFollowButtons();
       }, delay);
     };
     if (outcome.failed) {
@@ -3009,7 +3077,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       finish("ok", tc("均已关注", "Already followed"), 2000);
     }
     rebuildFollow(true);
-    render();
+    if (outcome.imported > 0) refreshFollowBodyAfterImport();
+    else paintImportFollowButtons();
     if (!outcome.failed && outcome.imported > 0) void doRefresh({ silent: true });
   }
 
@@ -4074,6 +4143,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       showSource: !isBf,
       lockMode: state.view === "overview",
       lockPerPage: state.view === "overview",
+      forceNarrowCollapse: isBf,
       selecting: picker.isOn(),
       sortDisabled: isBf || !sortable,
       bfIndexer: bfFilters?.indexer ?? "",
@@ -4096,6 +4166,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function renderContent(): void {
     // 重绘会换掉卡片节点：先收掉挂在 body 上的徽章浮窗，避免遗留成孤儿。
     for (const pop of document.querySelectorAll(".popover.hover-popover-content")) pop.remove();
+    content.dataset.view = state.view;
     clear(content);
     if (state.drill !== null) {
       content.appendChild(renderDrill(state.drill));
@@ -5288,10 +5359,50 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     scheduleNoteExpiry();
   }
 
+  /** 多选原地同步：内容区卡片/行只切选中相关 class，不重建 DOM（保留滚动位置与节点状态） */
+  function syncSelectionUI(): void {
+    const nextOn = picker.isOn();
+    const modeChanged = nextOn !== pickerWasOn;
+    pickerWasOn = nextOn;
+
+    renderChrome();
+    if (modeChanged) renderHeaderAndToolbar();
+    syncContentSelection();
+    if (state.view === "backfill" && state.drill === null) {
+      syncBackfillSelection(nextOn, new Set(picker.keys()));
+    }
+    if (nextOn) renderSelCount();
+  }
+
+  function syncContentSelection(): void {
+    const on = picker.isOn();
+    content.querySelectorAll<HTMLElement>(".ssd-scene-card, .ssd-dp-row").forEach((node) => {
+      const key = node.dataset.key ?? "";
+      if (key === "") return;
+      const selected = on && picker.has(key);
+      node.classList.toggle("is-selecting", on);
+      node.classList.toggle("is-selected", selected);
+      const check = node.querySelector<HTMLElement>(".ssd-scene-card-check");
+      if (check !== null) check.setAttribute("aria-checked", selected ? "true" : "false");
+    });
+    const endpoint = currentEndpoint();
+    content
+      .querySelectorAll<HTMLElement>(".ssd-dp-mini[data-perf-id], .ssd-perf-row[data-perf-id]")
+      .forEach((node) => {
+        const key = performerKey(endpoint, node.dataset.perfId ?? "");
+        const selected = on && picker.has(key);
+        node.classList.toggle("is-selecting", on);
+        node.classList.toggle("is-selected", selected);
+        const check = node.querySelector<HTMLElement>(".ssd-scene-card-check, .ssd-mini-check");
+        if (check !== null) check.setAttribute("aria-checked", selected ? "true" : "false");
+      });
+  }
+
   function render(): void {
     renderChrome();
     renderHeaderAndToolbar();
     renderContent();
+    pickerWasOn = picker.isOn();
     // 计数依赖本页实际渲染出的卡（本页 N 项），必须在 renderContent 之后算
     if (picker.isOn()) renderSelCount();
     // 总览的行数裁剪在下一帧才真正移除多余卡片；裁剪后再算一次本页键集，

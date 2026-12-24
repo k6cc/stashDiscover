@@ -8,7 +8,9 @@ export interface MediaConfig {
   persistent: boolean;
   shortLimitMb: number;
   persistentLimitMb: number;
+  cacheTtlDays: number;
   prefetchEnabled: boolean;
+  prefetchDownload: boolean;
   prefetchSourceOverview: boolean;
   prefetchSourceFollow: boolean;
   followScope: "all" | "unread";
@@ -20,13 +22,17 @@ export const DEFAULT_MEDIA_CONFIG: MediaConfig = {
   persistent: false,
   shortLimitMb: 512,
   persistentLimitMb: 4096,
+  cacheTtlDays: 30,
   prefetchEnabled: false,
+  prefetchDownload: false,
   prefetchSourceOverview: true,
   prefetchSourceFollow: true,
-  followScope: "all",
+  followScope: "unread",
   prefetchLimit: 24,
   prefetchIntervalSec: 5,
 };
+
+export const CACHE_TTL_DAY_PRESETS = [7, 15, 30, 60, 90] as const;
 
 function clampInt(value: unknown, fallback: number, low: number, high: number): number {
   const num = Number(value);
@@ -45,10 +51,12 @@ export function normalizeMediaConfig(raw: unknown): MediaConfig {
       64,
       65536,
     ),
+    cacheTtlDays: clampInt(map.cacheTtlDays, DEFAULT_MEDIA_CONFIG.cacheTtlDays, 1, 365),
     prefetchEnabled: map.prefetchEnabled === true,
+    prefetchDownload: map.prefetchDownload === true,
     prefetchSourceOverview: map.prefetchSourceOverview !== false,
     prefetchSourceFollow: map.prefetchSourceFollow !== false,
-    followScope: map.followScope === "unread" ? "unread" : "all",
+    followScope: map.followScope === "all" ? "all" : "unread",
     prefetchLimit: clampInt(map.prefetchLimit, DEFAULT_MEDIA_CONFIG.prefetchLimit, 1, 200),
     prefetchIntervalSec: clampInt(
       map.prefetchIntervalSec,
@@ -121,6 +129,7 @@ export function prefetchSignature(config: MediaConfig, items: readonly PrefetchI
     config.prefetchSourceOverview ? 1 : 0,
     config.prefetchSourceFollow ? 1 : 0,
     config.followScope,
+    config.prefetchDownload ? 1 : 0,
     config.prefetchLimit,
   ].join(":");
   let hash = 2166136261;

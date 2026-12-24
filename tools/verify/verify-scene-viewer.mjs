@@ -124,7 +124,7 @@ try {
         if (String(url).includes("/graphql") && typeof init?.body === "string" && init.body.includes("media_probe")) {
           const shots = [1, 2, 3].map((n) => "https://example.invalid/ssd-shot-" + n + ".jpg");
           return new Response(JSON.stringify({ data: { runPluginOperation: {
-            key: "mock|scene", trailerUrl: "", trailerStatus: "none", shots, shotsStatus: "ok",
+            key: "mock|scene", trailerUrl: "", trailerStatus: "none", shots, shotsLocal: [true, true, true], shotsStatus: "ok",
             checkedAt: Date.now(), cached: false, sourceRule: "mock"
           } } }), { status: 200, headers: { "Content-Type": "application/json" } });
         }
@@ -157,17 +157,61 @@ try {
   );
   assert("场景详情存在封面轮播", hasHero);
   const galleryReady = await waitFor(
-    () => ev(`document.querySelector('.ssd-carousel-counter')?.textContent?.includes('/ 4')`),
+    () => ev(`document.querySelector('.ssd-carousel-counter')?.textContent?.includes('/ 5')`),
     5000,
   );
-  assert("封面 + 3 张 mock 剧照全部进入轮播", galleryReady);
+  assert("封面 + 预告位 + 3 张 mock 剧照全部进入轮播", galleryReady);
+  const coverCached = await ev(`(() => {
+    const counter = document.querySelector('.ssd-carousel-counter');
+    return { cls: counter?.className || '', text: counter?.textContent?.trim() || '' };
+  })()`);
+  assert(
+    "存在已落库剧照时封面页码即用主题色标注",
+    coverCached.text === "1 / 5" && coverCached.cls.includes("is-cached"),
+    JSON.stringify(coverCached),
+  );
 
-  // 第 1 张是预告位（无预告），右翻到第 2 张才是首张剧照，再点击打开图片查看器
+  // 第 1 张纯封面：点击打开查看器（封面 + 3 张剧照）
+  await ev(`document.querySelector('.ssd-carousel-hero').click()`);
+  const coverViewerOpen = await waitFor(() => ev(`!!document.querySelector('.ssd-viewer')`), 3000);
+  assert("点击第 1 张纯封面打开图片查看器", coverViewerOpen);
+  const coverViewer = await ev(`(() => ({
+    slides: document.querySelectorAll('.ssd-viewer-slide').length,
+    counter: document.querySelector('.ssd-viewer-counter')?.textContent?.trim() || '',
+  }))()`);
+  assert(
+    "查看器包含封面 + 3 张剧照且从封面开始",
+    coverViewer.slides === 4 && coverViewer.counter === "1 / 4",
+    JSON.stringify(coverViewer),
+  );
+  await ev(`document.querySelector('.ssd-viewer-close').click()`);
+  await sleep(150);
+
+  // 第 2 张是预告位（无预告）：提示没有预告片、点击不打开查看器
+  await ev(`document.querySelector('.ssd-carousel-next').click()`);
+  await sleep(200);
+  const trailerNone = await ev(`(() => ({
+    badge: document.querySelector('[data-ssd-trailer-badge]')?.className || '',
+    overlay: document.querySelector('.ssd-carousel-overlay')?.innerText?.trim() || '',
+    counter: document.querySelector('[data-ssd-counter]')?.textContent?.trim() || '',
+  }))()`);
+  assert(
+    "第 2 张无预告显示置灰徽章与「没有预告片」",
+    trailerNone.counter === "2 / 5" &&
+      trailerNone.badge.includes("is-none") &&
+      trailerNone.overlay.includes("没有预告片"),
+    JSON.stringify(trailerNone),
+  );
+  await ev(`document.querySelector('.ssd-carousel-hero').click()`);
+  await sleep(150);
+  assert("点击预告占位不打开图片查看器", !(await ev(`!!document.querySelector('.ssd-viewer')`)));
+
+  // 第 3 张是首张剧照，点击打开图片查看器
   await ev(`document.querySelector('.ssd-carousel-next').click()`);
   await sleep(200);
   await ev(`document.querySelector('.ssd-carousel-hero').click()`);
   const viewerOpen = await waitFor(() => ev(`!!document.querySelector('.ssd-viewer')`), 3000);
-  assert("点击剧照打开图片查看器", viewerOpen);
+  assert("第 3 张起为剧照，点击剧照打开图片查看器", viewerOpen);
   await sleep(200);
 
   const initial = await ev(`(() => {
@@ -205,9 +249,9 @@ try {
     JSON.stringify(initial),
   );
   assert("查看器层级高于场景弹窗", initial.z > initial.oz, JSON.stringify(initial));
-  assert("查看器包含全部 3 张剧照", initial.slides === 3);
-  assert("初始显示底部页码 1 / 3", initial.counter.trim() === "1 / 3", initial.counter);
-  assert("第一张隐藏上一张按钮、显示下一张", initial.prevHidden && !initial.nextHidden);
+  assert("查看器包含封面 + 3 张剧照共 4 张", initial.slides === 4);
+  assert("从第 1 张剧照进入时页码为 2 / 4", initial.counter.trim() === "2 / 4", initial.counter);
+  assert("第 2 张时左右按钮均可见", !initial.prevHidden && !initial.nextHidden);
   assert("右上角关闭按钮可见", initial.closeTopRight);
   assert("关闭按钮获得焦点且锁定 body 滚动", initial.focusClose && initial.bodyLocked);
 
@@ -217,8 +261,8 @@ try {
       ev(`(() => {
         const track = document.querySelector('.ssd-viewer-track');
         return (
-          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '2 / 3' &&
-          Math.abs(track.scrollLeft - track.clientWidth) <= 2
+          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '3 / 4' &&
+          Math.abs(track.scrollLeft - track.clientWidth * 2) <= 2
         );
       })()`),
     2500,
@@ -233,13 +277,13 @@ try {
       nextHidden: document.querySelector('.ssd-viewer-next')?.hidden === true,
     };
   })()`);
-  assert("下一张按钮翻到 2 / 3", afterNext.counter.trim() === "2 / 3", afterNext.counter);
+  assert("下一张按钮翻到 3 / 4", afterNext.counter.trim() === "3 / 4", afterNext.counter);
   assert(
-    "下一张按钮平滑滚到第二屏",
-    Math.abs(afterNext.scroll - afterNext.width) <= 2,
+    "下一张按钮平滑滚到第三屏",
+    Math.abs(afterNext.scroll - afterNext.width * 2) <= 2,
     JSON.stringify(afterNext),
   );
-  assert("第二张时左右按钮均可见", !afterNext.prevHidden && !afterNext.nextHidden);
+  assert("第三张时左右按钮均可见", !afterNext.prevHidden && !afterNext.nextHidden);
 
   await ev(`document.querySelector('.ssd-viewer-prev').click()`);
   await waitFor(
@@ -247,8 +291,8 @@ try {
       ev(`(() => {
         const track = document.querySelector('.ssd-viewer-track');
         return (
-          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '1 / 3' &&
-          track.scrollLeft <= 2
+          document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '2 / 4' &&
+          Math.abs(track.scrollLeft - track.clientWidth) <= 2
         );
       })()`),
     2500,
@@ -258,8 +302,8 @@ try {
     scroll: Math.round(document.querySelector('.ssd-viewer-track').scrollLeft),
   }))()`);
   assert(
-    "上一张按钮翻回 1 / 3",
-    afterPrev.counter.trim() === "1 / 3" && afterPrev.scroll <= 4,
+    "上一张按钮翻回 2 / 4",
+    afterPrev.counter.trim() === "2 / 4" && afterPrev.scroll <= afterNext.width + 4,
     JSON.stringify(afterPrev),
   );
 
@@ -297,7 +341,7 @@ try {
     dragging: document.querySelector('.ssd-viewer-track')?.classList.contains('is-dragging') === true,
     viewer: !!document.querySelector('.ssd-viewer'),
   }))()`);
-  assert("鼠标向左拖动翻到 2 / 3", afterDrag.counter.trim() === "2 / 3", afterDrag.counter);
+  assert("鼠标向左拖动翻到 3 / 4", afterDrag.counter.trim() === "3 / 4", afterDrag.counter);
   assert("拖动结束恢复 snap 且不误关闭", !afterDrag.dragging && afterDrag.viewer);
 
   await key("ArrowRight", "ArrowRight", 39);
@@ -306,18 +350,25 @@ try {
     counter: document.querySelector('.ssd-viewer-counter')?.textContent || '',
     scene: !!document.querySelector('.ssd-scene-dialog'),
   }))()`);
-  assert("键盘右方向键翻到 3 / 3", afterKey.counter.trim() === "3 / 3", afterKey.counter);
+  assert("键盘右方向键翻到 4 / 4", afterKey.counter.trim() === "4 / 4", afterKey.counter);
   assert("查看器内方向键不切换下层场景", afterKey.scene);
 
   await ev(`document.querySelector('.ssd-viewer-image')?.click()`);
   assert("点击图片本身不关闭查看器", await ev(`!!document.querySelector('.ssd-viewer')`));
   await ev(`document.querySelector('.ssd-viewer-slide')?.click()`);
+  // 点击空白关闭查看器后，场景轮播应定位到最后停留的 4 / 4
   const afterBlank = await ev(`(() => ({
     viewer: !!document.querySelector('.ssd-viewer'),
     scene: !!document.querySelector('.ssd-scene-dialog'),
+    counter: document.querySelector('.ssd-carousel-counter')?.textContent || '',
   }))()`);
   assert("点击图片外空白关闭查看器", !afterBlank.viewer);
   assert("关闭查看器后场景详情保持打开", afterBlank.scene);
+  assert(
+    "关闭查看器后场景轮播定位到最后查看的张",
+    afterBlank.counter.trim() === "5 / 5",
+    afterBlank.counter,
+  );
 
   await ev(`document.querySelector('.ssd-carousel-hero').click()`);
   await waitFor(() => ev(`!!document.querySelector('.ssd-viewer')`), 3000);
@@ -335,12 +386,13 @@ try {
   await ev(`document.querySelector('.ssd-carousel-hero').click()`);
   await waitFor(() => ev(`!!document.querySelector('.ssd-viewer')`), 3000);
   const beforeTouch = await ev(`document.querySelector('.ssd-viewer-counter')?.textContent || ''`);
-  // 触屏横向划动：派发原生单指 touch 序列，验证指针拖动触屏翻页
+  assert("从场景弹窗当前定位重新打开查看器", beforeTouch.trim() === "4 / 4", beforeTouch);
+  // 触屏横向划动：向右划回上一张 4 / 4 -> 3 / 4
   await send("Input.dispatchTouchEvent", {
     type: "touchStart",
-    touchPoints: [{ x: 950, y: 450, id: 1 }],
+    touchPoints: [{ x: 350, y: 450, id: 1 }],
   });
-  for (const x of [800, 650, 500, 350]) {
+  for (const x of [500, 650, 800, 950]) {
     await send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ x, y: 450, id: 1 }],
@@ -349,7 +401,7 @@ try {
   }
   await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await waitFor(
-    () => ev(`document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '2 / 3'`),
+    () => ev(`document.querySelector('.ssd-viewer-counter')?.textContent?.trim() === '3 / 4'`),
     2500,
   );
   const afterTouch = await ev(`(() => ({
@@ -358,8 +410,8 @@ try {
     width: Math.round(document.querySelector('.ssd-viewer-track')?.clientWidth || 0),
   }))()`);
   assert(
-    "触屏向左划动翻页",
-    beforeTouch.trim() === "1 / 3" && afterTouch.counter.trim() === "2 / 3",
+    "触屏向右划动翻回上一张",
+    afterTouch.counter.trim() === "3 / 4",
     `${beforeTouch} -> ${JSON.stringify(afterTouch)}`,
   );
 

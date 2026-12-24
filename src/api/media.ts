@@ -12,6 +12,8 @@ export interface MediaProbeResult {
   trailerUrl: string;
   trailerStatus: string;
   shots: string[];
+  /** 与 shots 对齐：该张是否命中服务端本地缓存文件 */
+  shotsLocal?: boolean[];
   shotsStatus: string;
   checkedAt: number;
   cached: boolean;
@@ -67,6 +69,8 @@ export async function mediaProbe(args: {
   enable_trailer: boolean;
   enable_shots: boolean;
   persist: boolean;
+  /** 预取驱动的探测：是否强制本地化剧照由服务端按 prefetchDownload 配置决定 */
+  prefetch?: boolean;
   force?: boolean;
 }): Promise<MediaProbeResult> {
   return runPluginOp<MediaProbeResult>({ mode: "media_probe", ...args });
@@ -96,13 +100,8 @@ export async function mediaConfigSet(
   return runPluginOp<{ config: MediaConfig }>({ mode: "media_config_set", config: patch });
 }
 
-export async function mediaCacheSweep(
-  refreshAction = false,
-): Promise<MediaStats & { removed: number }> {
-  return runPluginOp<MediaStats & { removed: number }>({
-    mode: "media_cache_sweep",
-    refresh_action: refreshAction,
-  });
+export async function mediaCacheClear(): Promise<MediaStats & { removed: number }> {
+  return runPluginOp<MediaStats & { removed: number }>({ mode: "media_cache_clear" });
 }
 
 export async function mediaPrefetchPrepare(args: {

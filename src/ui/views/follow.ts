@@ -135,6 +135,7 @@ function importButton(ctx: ViewContext, compact: boolean): HTMLButtonElement {
     "button",
     "ssd-dp-btn ghost ssd-follow-import" + (face === null ? "" : " " + face),
   );
+  button.dataset.idleLabel = idle;
   button.type = "button";
   const label = ctx.follow.importLabel ?? idle;
   button.innerHTML = ICONS.heartFill + "<span></span>";
@@ -313,7 +314,18 @@ export function renderFollowView(ctx: ViewContext): HTMLElement {
   acts.appendChild(importButton(ctx, true));
   bar.appendChild(acts);
   wrap.appendChild(bar);
+  wrap.appendChild(renderFollowBody(ctx));
+  return wrap;
+}
 
+/** 关注页动态列表主体：导入关注成功后只替换这一块，不重建顶栏与导入按钮。 */
+export function renderFollowBody(ctx: ViewContext): HTMLElement {
+  const wrap = el("div", "ssd-follow-body");
+  const blocked = blockedBy(ctx, "latest");
+  if (blocked !== null) {
+    wrap.appendChild(blocked);
+    return wrap;
+  }
   if (ctx.follow.groups.length === 0) {
     const empty = el("div", "ssd-follow-empty");
     const text = el("div", "ssd-dp-state");

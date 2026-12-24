@@ -193,7 +193,8 @@ async function selfCheck(version) {
   if (ymlVersion !== version) {
     throw new Error(`dist/yml 版本 ${ymlVersion} ≠ 清单版本 ${version}`);
   }
-  // manifest 的 assets 映射只允许 /assets/（缩进块内逐行取 key，遇同级或更浅缩进即止）
+  // manifest 的 assets 映射只允许根路径 /（映射到 ./assets，对应 /plugin/<id>/assets/...）
+  // 与 3.0 的 /assets/（会多拼一层 /assets/assets/）二选一保留兼容
   const ymlLines = distYml.split(/\r?\n/);
   const assetsAt = ymlLines.findIndex((line) => /^\s*assets:\s*(#.*)?$/.test(line));
   const assetKeys = [];
@@ -208,8 +209,8 @@ async function selfCheck(version) {
       assetKeys.push(line.split(":")[0].trim());
     }
   }
-  if (assetKeys.length === 0 || assetKeys.some((key) => key !== "/assets/")) {
-    throw new Error(`manifest 的 assets 映射只允许 /assets/：${assetKeys.join(", ") || "（空）"}`);
+  if (assetKeys.length === 0 || assetKeys.some((key) => key !== "/" && key !== "/assets/")) {
+    throw new Error(`manifest 的 assets 映射只允许 /：${assetKeys.join(", ") || "（空）"}`);
   }
 
   const bundle = await readFile(path.join(DIST, `${PLUGIN_ID}.js`), "utf8");

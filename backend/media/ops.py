@@ -89,7 +89,7 @@ def _ttl_for(state, persist):
     return store.media_ttl_ms(state, persist)
 
 
-def _shot_plan(state, plugin_dir, source_urls, persist, now):
+def _shot_plan(state, plugin_dir, source_urls, persist, now, force_local=False):
     """检查每张剧照是否需要本地化/是否已有有效本地文件；返回 (计划, 待下载列表)。"""
     plan = []
     downloads = []
@@ -99,7 +99,7 @@ def _shot_plan(state, plugin_dir, source_urls, persist, now):
         if not text:
             continue
         policy = rules.shots_policy(text) or {}
-        needs_local = policy.get("cache") == "always" or bool(policy.get("headers"))
+        needs_local = force_local or policy.get("cache") == "always" or bool(policy.get("headers"))
         if not needs_local:
             plan.append({"url": text, "local": False})
             continue
@@ -133,6 +133,7 @@ def media_probe(args, plugin_dir, data_dir):
     want_shots = args.get("enable_shots") is not False
     persist = args.get("persist") is not False
     force = args.get("force") is True
+    prefetch_mode = args.get("prefetch") is True
     key = _entry_key(source, scene_id)
     if not source or not scene_id:
         return {"ok": False, "error": "missing source or scene_id"}
@@ -142,6 +143,7 @@ def media_probe(args, plugin_dir, data_dir):
             "trailerUrl": "",
             "trailerStatus": "off",
             "shots": [],
+            "shotsLocal": [],
             "shotsStatus": "off",
             "checkedAt": 0,
             "cached": False,
@@ -151,6 +153,12 @@ def media_probe(args, plugin_dir, data_dir):
     now = store.now_ms()
     fingerprint = store.link_hash(links)
     with store.edit_state(data_dir) as state:
+        cfg_now = store.normalize_config(state.get("config"))
+        force_local = bool(
+            persist
+            and cfg_now["persistent"]
+            and ((not prefetch_mode) or cfg_now.get("prefetchDownload") is True)
+        )
         entry = (state.get("entries") or {}).get(key)
         if isinstance(entry, dict) and not force:
             fresh = now - _int(entry.get("checkedAt")) < store.PROBE_TTL_MS
@@ -161,6 +169,7 @@ def media_probe(args, plugin_dir, data_dir):
             )
             if fresh and same_links and covers:
                 shots = []
+                shots_local_flags = []
                 shots_status = str(entry.get("shotsStatus") or "none")
                 missing_local = False
                 if want_shots and shots_status == "ok":
@@ -170,10 +179,15 @@ def media_probe(args, plugin_dir, data_dir):
                         if rel:
                             if os.path.exists(store.asset_path(plugin_dir, str(rel))):
                                 shots.append(store.asset_url(str(rel)))
+                                shots_local_flags.append(True)
                                 continue
                             missing_local = True
                             break
+                        if force_local:
+                            missing_local = True
+                            break
                         shots.append(str(url))
+                        shots_local_flags.append(False)
                 if not missing_local:
                     return {
                         "key": key,
@@ -182,6 +196,7 @@ def media_probe(args, plugin_dir, data_dir):
                         if want_trailer
                         else "off",
                         "shots": shots,
+                        "shotsLocal": shots_local_flags if want_shots else [],
                         "shotsStatus": shots_status if want_shots else "off",
                         "checkedAt": _int(entry.get("checkedAt")),
                         "cached": True,
@@ -216,8 +231,14 @@ def media_probe(args, plugin_dir, data_dir):
     if want_shots and shots_status == "ok":
         with store.lock(data_dir):
             snapshot = store.load_state(data_dir)
+            cfg_now = store.normalize_config(snapshot.get("config"))
+            force_local = bool(
+                persist
+                and cfg_now["persistent"]
+                and ((not prefetch_mode) or cfg_now.get("prefetchDownload") is True)
+            )
             plan, pending_downloads = _shot_plan(
-                snapshot, plugin_dir, shots_src, persist, now
+                snapshot, plugin_dir, shots_src, persist, now, force_local=force_local
             )
         for shot_url, headers in pending_downloads:
             try:
@@ -229,11 +250,13 @@ def media_probe(args, plugin_dir, data_dir):
     with store.edit_state(data_dir) as state:
         shots_local = {}
         shots_final = []
+        shots_local_flags = []
         if want_shots and shots_status == "ok":
             for item in plan:
                 shot_url = item["url"]
                 if not item.get("local"):
                     shots_final.append(shot_url)
+                    shots_local_flags.append(False)
                     continue
                 existing = item.get("existing")
                 if existing:
@@ -242,10 +265,12 @@ def media_probe(args, plugin_dir, data_dir):
                         record["lastAccessAt"] = now
                     shots_local[shot_url] = existing
                     shots_final.append(store.asset_url(existing))
+                    shots_local_flags.append(True)
                     continue
                 pair = downloaded.get(shot_url)
                 if pair is None:
                     shots_final.append(shot_url)
+                    shots_local_flags.append(False)
                     continue
                 data, content_type = pair
                 ext = _ext_for_type(content_type, shot_url)
@@ -259,6 +284,7 @@ def media_probe(args, plugin_dir, data_dir):
                     os.replace(tmp, target)
                 except OSError:
                     shots_final.append(shot_url)
+                    shots_local_flags.append(False)
                     continue
                 ttl = _ttl_for(state, persist)
                 state.setdefault("files", {})[store.file_id("shot", shot_url)] = {
@@ -273,6 +299,7 @@ def media_probe(args, plugin_dir, data_dir):
                 }
                 shots_local[shot_url] = rel_path
                 shots_final.append(store.asset_url(rel_path))
+                shots_local_flags.append(True)
 
         new_entry = {
             "source": source,
@@ -293,6 +320,7 @@ def media_probe(args, plugin_dir, data_dir):
             "trailerUrl": trailer_url,
             "trailerStatus": trailer_status,
             "shots": shots_final,
+            "shotsLocal": shots_local_flags if want_shots else [],
             "shotsStatus": shots_status,
             "checkedAt": now,
             "cached": False,
@@ -527,12 +555,13 @@ def media_config_set(args, plugin_dir, data_dir):
         return {"config": state["config"]}
 
 
-def media_cache_sweep(args, plugin_dir, data_dir):
-    refresh_action = args.get("refresh_action") is True
+def media_cache_clear(args, plugin_dir, data_dir):
     with store.edit_state(data_dir) as state:
-        result = store.sweep(state, plugin_dir, refresh_action=refresh_action)
+        result = store.clear_all(state, plugin_dir)
         result.update(store.stats(state, plugin_dir))
         return result
+
+
 
 
 def media_prefetch_prepare(args, plugin_dir, data_dir):
@@ -630,9 +659,9 @@ def run(args, plugin_dir, data_dir, task=False):
         "media_trailer_ensure": media_trailer_ensure,
         "media_trailer_fetch": trailer_fetch_task,
         "media_cache_status": media_cache_status,
+        "media_cache_clear": media_cache_clear,
         "media_config_get": media_config_get,
         "media_config_set": media_config_set,
-        "media_cache_sweep": media_cache_sweep,
         "media_prefetch_prepare": media_prefetch_prepare,
         "media_prefetch_mark": media_prefetch_mark,
         "media_prefetch_get": media_prefetch_get,

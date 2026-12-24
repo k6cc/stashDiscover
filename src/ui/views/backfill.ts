@@ -937,7 +937,6 @@ interface PickOpts {
   key: string;
   selecting: boolean;
   selected: boolean;
-  onToggle: () => void;
 }
 
 function pickOpts(key: string): PickOpts {
@@ -946,29 +945,62 @@ function pickOpts(key: string): PickOpts {
     key,
     selecting,
     selected: selecting && viewOpts.selected?.has(key) === true,
-    onToggle: () => viewOpts.onToggleSelect?.(key),
   };
 }
 
-function attachPick(node: HTMLElement, pick: PickOpts, placement: "tile" | "row"): void {
-  node.dataset.bfKey = pick.key;
-  node.classList.toggle("is-selecting", pick.selecting);
-  node.classList.toggle("is-selected", pick.selected);
-  if (!pick.selecting) return;
+function ensurePickCheck(node: HTMLElement): HTMLElement {
+  const existing = node.querySelector<HTMLElement>(":scope > .sb-selcheck");
+  if (existing !== null) return existing;
   const check = el("span", "sb-selcheck");
   check.setAttribute("role", "checkbox");
-  check.setAttribute("aria-checked", pick.selected ? "true" : "false");
+  check.setAttribute("aria-checked", "false");
   check.title = tc("多选", "Select");
-  if (placement === "row") check.classList.add("is-row");
+  if (node.classList.contains("sb-row")) check.classList.add("is-row");
   check.addEventListener("click", (event) => {
     event.stopPropagation();
-    pick.onToggle();
+    const key = node.dataset.bfKey;
+    if (key !== undefined) viewOpts.onToggleSelect?.(key);
   });
   node.appendChild(check);
-  node.classList.add("is-pick");
+  return check;
+}
+
+function bindPickClick(node: HTMLElement): void {
+  if (node.dataset.bfPickBound === "1") return;
+  node.dataset.bfPickBound = "1";
   node.addEventListener("click", (event) => {
+    if (!node.classList.contains("is-selecting")) return;
     if ((event.target as Element).closest("button,a,.sb-selcheck")) return;
-    pick.onToggle();
+    const key = node.dataset.bfKey;
+    if (key !== undefined) viewOpts.onToggleSelect?.(key);
+  });
+}
+
+function paintPickNode(node: HTMLElement, selecting: boolean, selected: boolean): void {
+  node.classList.toggle("is-selecting", selecting);
+  node.classList.toggle("is-selected", selecting && selected);
+  node.classList.toggle("is-pick", selecting);
+  if (!selecting) {
+    node.querySelector<HTMLElement>(":scope > .sb-selcheck")?.remove();
+    return;
+  }
+  const check = ensurePickCheck(node);
+  check.setAttribute("aria-checked", selected ? "true" : "false");
+}
+
+function attachPick(node: HTMLElement, pick: PickOpts): void {
+  node.dataset.bfKey = pick.key;
+  bindPickClick(node);
+  paintPickNode(node, pick.selecting, pick.selected);
+}
+
+/** 多选原地更新：进入/退出与勾选变化只切节点状态，不重建补档内容区 */
+export function syncBackfillSelection(selecting: boolean, keys: ReadonlySet<string>): void {
+  viewOpts = { ...viewOpts, selecting, selected: keys };
+  if (viewHost === null) return;
+  viewHost.querySelectorAll<HTMLElement>("[data-bf-key]").forEach((node) => {
+    const key = node.dataset.bfKey ?? "";
+    paintPickNode(node, selecting, selecting && keys.has(key));
   });
 }
 
@@ -1016,7 +1048,7 @@ function tile(
     const title = bodyWrap.querySelector<HTMLElement>(".sb-tile-title");
     if (title) bindOpenTrigger(title, openLabel, onOpen);
   }
-  if (pick !== undefined) attachPick(node, pick, "tile");
+  if (pick !== undefined) attachPick(node, pick);
   return node;
 }
 
@@ -1098,7 +1130,7 @@ function rowOf(spec: RowSpec): HTMLElement {
     bindOpenTrigger(shot, openLabel, spec.onOpen);
     bindOpenTrigger(title, openLabel, spec.onOpen);
   }
-  if (spec.pick !== undefined) attachPick(row, spec.pick, "row");
+  if (spec.pick !== undefined) attachPick(row, spec.pick);
   return row;
 }
 
@@ -1852,7 +1884,7 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
     let done = false;
     const dialog = openDialog({
       label: title,
-      className: "ssd-bf-dialog",
+      className: "ssd-bf-dialog ssd-bf-confirm-dialog",
       body,
       onClose: () => {
         if (!done) resolve(false);

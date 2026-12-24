@@ -14,8 +14,11 @@ import {
   mediaPrefetchMark,
   mediaPrefetchPrepare,
   mediaProbe,
+  mediaTrailerEnsure,
+  startTrailerTask,
   type MediaStats,
   type PrefetchSnapshot,
+  type PrefetchItemState,
 } from "../api/media";
 import { readSettings } from "../api/settings";
 import type { MediaConfig } from "../domain/media";
@@ -80,6 +83,63 @@ function wait(ms: number): Promise<void> {
   });
 }
 
+/** 清空全部缓存后取消正在跑的预取驱动（不把 paused 留在 true），下次刷新重建名单。 */
+export function resetMediaPrefetch(): void {
+  paused = false;
+  generation += 1;
+  activeDrive = 0;
+}
+
+/** 预取开启「下载文件」时：确保预告片完成下载（必要时发起 Stash 任务并逐条等待结果）。 */
+async function ensurePrefetchTrailer(
+  item: PrefetchItemState,
+  trailerUrl: string,
+  mine: number,
+): Promise<{ ok: boolean; cancelled?: boolean }> {
+  let taskStarted = false;
+  let waitingTask = 0;
+  for (let round = 0; round < 600; round += 1) {
+    if (mine !== generation || paused) return { ok: false, cancelled: true };
+    let ensured: Awaited<ReturnType<typeof mediaTrailerEnsure>>;
+    try {
+      ensured = await mediaTrailerEnsure({
+        source: item.source,
+        scene_id: item.scene_id,
+        trailer_url: trailerUrl,
+        persist: true,
+      });
+    } catch {
+      return { ok: false };
+    }
+    if (ensured.status === "ok" && ensured.url !== "") return { ok: true };
+    if (ensured.status === "error") return { ok: false };
+    if (ensured.status === "ready") {
+      if (!taskStarted) {
+        taskStarted = true;
+        waitingTask = 0;
+        try {
+          await startTrailerTask({
+            source: item.source,
+            scene_id: item.scene_id,
+            trailer_url: trailerUrl,
+            persist: true,
+          });
+        } catch {
+          taskStarted = false;
+          return { ok: false };
+        }
+      } else {
+        waitingTask += 1;
+        if (waitingTask >= 10) return { ok: false };
+      }
+    } else if (ensured.status === "downloading") {
+      waitingTask = 0;
+    }
+    await wait(1000);
+  }
+  return { ok: false };
+}
+
 async function drive(
   snapshot: PrefetchSnapshot,
   config: MediaConfig,
@@ -108,13 +168,19 @@ async function drive(
           enable_trailer: enableTrailer,
           enable_shots: enableShots,
           persist: true,
+          prefetch: true,
         });
         const trailerOk = enableTrailer && probe.trailerStatus === "ok";
         const shotsOk = enableShots && probe.shotsStatus === "ok";
-        const hadError =
+        let hadError =
           (enableTrailer && probe.trailerStatus === "error") ||
           (enableShots && probe.shotsStatus === "error");
-        status = trailerOk || shotsOk ? "ok" : hadError ? "error" : "none";
+        if (config.prefetchDownload && trailerOk && probe.trailerUrl !== "") {
+          const downloaded = await ensurePrefetchTrailer(item, probe.trailerUrl, mine);
+          if (downloaded.cancelled) return;
+          if (!downloaded.ok) hadError = true;
+        }
+        status = hadError ? "error" : trailerOk || shotsOk ? "ok" : "none";
       } catch {
         status = "error";
       }

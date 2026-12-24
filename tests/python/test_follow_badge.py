@@ -90,7 +90,8 @@ class FollowBadgeBase(unittest.TestCase):
                 return {"findScenes": {"scenes": owned_rows}}
             if "findPerformers" in query:
                 return {"findPerformers": {"performers": [
-                    {"id": "1", "stash_ids": [{"endpoint": EP, "stash_id": "pb1"}]}
+                    {"id": "1", "stash_ids": [{"endpoint": EP,
+                        "stash_id": "11111111-1111-4111-8111-111111111111"}]}
                 ]}}
             if "findStudios" in query:
                 return {"findStudios": {"studios": []}}

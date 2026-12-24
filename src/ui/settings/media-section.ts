@@ -1,13 +1,14 @@
 /**
  * 设置页「预告和剧照」分组（发现页设置弹窗）：
  * - 基础开关来自 yml（发现页 + 发现 Tab 共用），这里只展示当前状态，不另造覆盖开关；
- * - 持久缓存（30 天）开关 + 「预取设置与状态…」按钮（关闭持久缓存时置灰不可点）。
+ * - 持久缓存开关 + 「预取设置与状态」按钮（关闭持久缓存时置灰不可点）。
  */
 import { mediaConfigGet, mediaConfigSet } from "../../api/media";
 import { readSettings } from "../../api/settings";
 import { tc } from "../../core/i18n";
 import { normalizeMediaConfig } from "../../domain/media";
 import { openPrefetchDialog } from "../dialogs/prefetch-dialog";
+import { ICONS } from "../icons";
 import { actionButton, hint, settingBox, settingRow, switchToggle } from "./common";
 
 export function mediaSection(): HTMLElement {
@@ -23,9 +24,10 @@ export function mediaSection(): HTMLElement {
       "以上两项由插件 yml 设置控制，发现页与发现 Tab 共用；修改请到 Stash 插件设置。",
       "These two switches come from the plugin yml and are shared by the Discover page and Discover tabs. Edit them in Stash plugin settings.",
     ),
+    "ssd-set-yml-note",
   );
 
-  const persistRow = settingRow(tc("持久缓存（30 天）", "Persistent cache (30d)"));
+  const persistRow = settingRow(tc("持久缓存", "Persistent cache"));
   const persistSwitch = switchToggle(
     false,
     (on) => {
@@ -34,7 +36,7 @@ export function mediaSection(): HTMLElement {
         .then(() => refresh())
         .catch(() => refresh());
     },
-    tc("持久缓存（30 天）", "Persistent cache (30d)"),
+    tc("持久缓存", "Persistent cache"),
   );
   persistRow.control.appendChild(persistSwitch);
   const persistNote = hint("");
@@ -48,8 +50,8 @@ export function mediaSection(): HTMLElement {
     persistSwitch.disabled = false;
     persistNote.textContent = config.persistent
       ? tc(
-          "开启：预告片/剧照保留 30 天，可开启预取（默认容量 4GB）。",
-          "On: trailers/shots stay for 30 days; prefetch available (default 4GB).",
+          `开启：预告片/剧照 持久保存到服务端 plugin-data 目录，可开启预取。`,
+          "On: trailers/shots are persisted in the server plugin-data directory; prefetch available.",
         )
       : tc(
           "关闭：只保留 24 小时短时缓存，每次缓存刷新动作清理预告片缓存（默认容量 512MB）；发现 Tab 只读命中/短缓存。",
@@ -71,8 +73,8 @@ export function mediaSection(): HTMLElement {
   }
 
   prefetchButton = actionButton({
-    label: tc("预取设置与状态…", "Prefetch settings & status…"),
-    soft: true,
+    label: tc("预取设置与状态", "Prefetch settings & status"),
+    icon: ICONS.cloud,
     onClick: () => openPrefetchDialog({ onChanged: () => void refresh() }),
   });
   const preRow = settingRow(tc("预取设置与状态", "Prefetch settings & status"));

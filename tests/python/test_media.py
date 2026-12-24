@@ -107,6 +107,53 @@ class MediaStoreTest(unittest.TestCase):
         self.assertEqual(stats["mode"], "short")
         self.assertEqual(stats["trailerCount"], 1)
         self.assertEqual(stats["trailerBytes"], 1)
+        self.assertEqual(stats["config"]["cacheTtlDays"], 30)
+
+    def test_cache_ttl_days_config_and_expiry(self):
+        self.assertEqual(store.normalize_config(None)["cacheTtlDays"], 30)
+        self.assertEqual(store.normalize_config({"cacheTtlDays": 0})["cacheTtlDays"], 1)
+        self.assertEqual(store.normalize_config({"cacheTtlDays": 999})["cacheTtlDays"], 365)
+        now = store.now_ms()
+        state = store.empty_state()
+        state["config"]["persistent"] = True
+        state["config"]["cacheTtlDays"] = 7
+        self.assertEqual(store.media_ttl_ms(state), 7 * store.DAY_MS)
+        self.assertEqual(store.media_ttl_ms(state, persist=False), store.SHORT_TTL_MS)
+        # 旧记录 expiresAt=30 天后，但当前 TTL 改成 7 天后按较小值过期
+        record = {"fetchedAt": now - 8 * store.DAY_MS, "expiresAt": now + 22 * store.DAY_MS}
+        self.assertLessEqual(store.effective_expiry_ms(state, record), now)
+        # 新写入按 7 天过期
+        newer = {"fetchedAt": now, "expiresAt": now + 30 * store.DAY_MS}
+        self.assertEqual(store.effective_expiry_ms(state, newer), now + 7 * store.DAY_MS)
+
+    def test_follow_scope_defaults_unread_and_keeps_explicit_all(self):
+        self.assertEqual(store.DEFAULT_CONFIG["followScope"], "unread")
+        self.assertEqual(store.normalize_config(None)["followScope"], "unread")
+        self.assertEqual(store.normalize_config({"followScope": "weird"})["followScope"], "unread")
+        self.assertEqual(store.normalize_config({"followScope": "all"})["followScope"], "all")
+        self.assertEqual(store.normalize_config({"followScope": "unread"})["followScope"], "unread")
+
+    def test_prefetch_download_default_false(self):
+        self.assertFalse(store.DEFAULT_CONFIG["prefetchDownload"])
+        self.assertFalse(store.normalize_config(None)["prefetchDownload"])
+        self.assertTrue(store.normalize_config({"prefetchDownload": True})["prefetchDownload"])
+
+    def test_clear_all_removes_files_entries_prefetch_and_keeps_config(self):
+        now = store.now_ms()
+        state = store.empty_state()
+        state["config"]["persistent"] = True
+        state["config"]["prefetchDownload"] = True
+        rel = self._put_file(state, "trailer", "https://a/x.mp4", 10, now, now)
+        state["entries"]["h|1"] = {"source": "h", "sceneId": "1"}
+        state["prefetch"] = {"signature": "sig", "items": [], "statuses": {}}
+        result = store.clear_all(state, self.plugin)
+        self.assertEqual(result["removed"], 1)
+        self.assertFalse(os.path.exists(store.asset_path(self.plugin, rel)))
+        self.assertEqual(state["files"], {})
+        self.assertEqual(state["entries"], {})
+        self.assertIsNone(state["prefetch"])
+        self.assertTrue(state["config"]["persistent"])
+        self.assertTrue(state["config"]["prefetchDownload"])
 
 
 class MediaOpsTest(unittest.TestCase):
@@ -183,6 +230,45 @@ class MediaOpsTest(unittest.TestCase):
             self.assertEqual(res["trailerStatus"], "off")
             self.assertEqual(res["shotsStatus"], "ok")
 
+    def test_probe_force_local_shots_only_when_persistent(self):
+        found = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg", "https://pics.dmm.co.jp/b.jpg"],
+            "trailer": "",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        image = (b"jpeg-data", "image/jpeg")
+        args = {
+            "source": "r18",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/videos/vod/movies/detail/-/combined=abc/json"}],
+            "enable_trailer": False,
+            "enable_shots": True,
+            "persist": True,
+        }
+        with mock.patch.object(rules, "find", return_value=found), mock.patch.object(
+            ops, "_download_image", return_value=image
+        ) as dl:
+            # 持久缓存关闭：不强制落盘，保留远程 URL
+            short = ops.media_probe(args, self.plugin, self.data)
+            self.assertEqual(short["shotsLocal"], [False, False])
+            self.assertTrue(all(url.startswith("https://") for url in short["shots"]))
+            self.assertEqual(dl.call_count, 0)
+            # 持久缓存开启 + 手动查看：r18 剧照也下载保存
+            ops.media_config_set({"persistent": True}, self.plugin, self.data)
+            manual = ops.media_probe(args, self.plugin, self.data)
+            self.assertEqual(dl.call_count, 2)
+            self.assertEqual(manual["shotsLocal"], [True, True])
+            self.assertTrue(all(url.startswith("/plugin/stashDiscover/assets/") for url in manual["shots"]))
+            # 预取默认关闭下载文件：即使持久开启也不强制落盘
+            with mock.patch.object(rules, "find", return_value=found), mock.patch.object(
+                ops, "_download_image", return_value=image
+            ) as dl2:
+                prefetch = ops.media_probe({**args, "scene_id": "s2", "prefetch": True}, self.plugin, self.data)
+                self.assertEqual(dl2.call_count, 0)
+                self.assertEqual(prefetch["shotsLocal"], [False, False])
+
     def test_trailer_fetch_downloads_and_resumes(self):
         payload = b"\x00\x00\x00\x18ftypmp42" + b"x" * 4096
 
@@ -247,8 +333,14 @@ class MediaOpsTest(unittest.TestCase):
             self.data,
         )
         self.assertEqual(prepared["status"], "off")
-        # 打开持久缓存 + 预取
-        ops.media_config_set({"persistent": True, "prefetchEnabled": True}, self.plugin, self.data)
+        # 打开持久缓存 + 预取 + 缓存时效 7 天
+        saved = ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True, "cacheTtlDays": 7},
+            self.plugin,
+            self.data,
+        )
+        self.assertEqual(saved["config"]["cacheTtlDays"], 7)
+        self.assertEqual(ops.media_config_get({}, self.plugin, self.data)["config"]["cacheTtlDays"], 7)
         created = ops.media_prefetch_prepare(
             {
                 "items": [

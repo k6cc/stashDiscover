@@ -360,7 +360,7 @@ export function sceneRows(
     cover.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      if (ctx.selecting) ctx.onToggleSelect(item);
+      if (row.classList.contains("is-selecting")) ctx.onToggleSelect(item);
       else onOpen(item, row);
     });
     row.appendChild(cover);
@@ -377,7 +377,7 @@ export function sceneRows(
       link.title = title;
       // 多选模式下点标题仍按「列表任意位置」切换选中，不跳源站
       link.addEventListener("click", (event) => {
-        if (!ctx.selecting) return;
+        if (!row.classList.contains("is-selecting")) return;
         event.preventDefault();
         event.stopPropagation();
         ctx.onToggleSelect(item);
@@ -424,7 +424,7 @@ export function sceneRows(
     // 原版点击热区：非多选时只有封面打开详情弹窗；标题只新标签打开源站；
     // 多选时整行任意位置切换选中（标题/复选框各自拦住默认行为）。
     row.addEventListener("click", () => {
-      if (ctx.selecting) ctx.onToggleSelect(item);
+      if (row.classList.contains("is-selecting")) ctx.onToggleSelect(item);
     });
     tbody.appendChild(row);
   }

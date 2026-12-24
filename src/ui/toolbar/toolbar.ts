@@ -53,6 +53,8 @@ export interface ToolbarState {
   selecting: boolean;
   /** 当前视图没有「排序」这个概念时禁用下拉 */
   sortDisabled?: boolean;
+  /** 窄屏（≤560）强制收起工具组进「更多」：补档页统一版面 */
+  forceNarrowCollapse?: boolean;
   /** 能力开关：补档页只留搜索 / 视图切换 / 卡片大小，其余控件隐藏 */
   showSort?: boolean;
   showPerPage?: boolean;
@@ -431,8 +433,11 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
 
   function syncCollapse(): void {
     if (!bar.isConnected || bar.clientWidth < 1) return;
-    // 原版：多选态在窄屏一律用收起布局（搜索 + 标签 + 更多，多选条落到下一行）
-    const forced = state?.selecting === true && window.innerWidth <= 560;
+    // 原版：多选态在窄屏一律用收起布局（搜索 + 标签 + 更多，多选条落到下一行）；
+    // 补档页窄屏常态也收起，保证搜索 + 更多工具的一行版面统一。
+    const forced =
+      window.innerWidth <= 560 &&
+      (state?.selecting === true || state?.forceNarrowCollapse === true);
     const computed = getComputedStyle(bar);
     const padX =
       (Number.parseFloat(computed.paddingLeft) || 0) +

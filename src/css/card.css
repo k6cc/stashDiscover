@@ -45,13 +45,20 @@
   box-shadow: 0 0 0 2px var(--ssd-accent);
 }
 
-/* 封面：16:9 与原生场景卡一致；圆角跟着卡片走 */
+/* 封面：16:9 与原生场景卡一致；圆角跟着卡片走。
+   原生预览图自带 margin-bottom:5px，会把 video-section 撑高 5px，导致绝对定位的
+   时长角标相对容器底部贴不齐封面；把这段间距移到 video-section 上，整体排版不变。 */
 .ssd-scene-card .scene-card-preview {
   position: relative;
   aspect-ratio: 16 / 9;
+  margin-bottom: 0;
   overflow: hidden;
   background: #000;
   border-radius: 4px;
+}
+
+.ssd-scene-card .video-section {
+  margin-bottom: 5px;
 }
 
 .ssd-scene-card .scene-card-preview-image {
@@ -129,6 +136,27 @@
   pointer-events: none;
 }
 
+/* 发现页小 / 中档：默认徽章更靠边、字号随档位缩小；大档保持默认位置与 10.5px */
+.ssd-card-grid[data-csize="0"] .ssd-badges,
+.ssd-card-grid[data-csize="1"] .ssd-badges {
+  top: 4px;
+  left: 4px;
+}
+
+.ssd-card-grid[data-csize="0"][data-badge-pos="bl"] .ssd-badges,
+.ssd-card-grid[data-csize="1"][data-badge-pos="bl"] .ssd-badges {
+  top: auto;
+  bottom: 4px;
+}
+
+.ssd-card-grid[data-csize="0"] .ssd-badges:not(.ssd-list-badges) > * {
+  font-size: 9px;
+}
+
+.ssd-card-grid[data-csize="1"] .ssd-badges:not(.ssd-list-badges) > * {
+  font-size: 9.5px;
+}
+
 /* 多选复选框优先级最高：左上角勾选圈占位后，默认角标整体下移避让（左下模式不冲突） */
 .ssd-scene-card.is-selecting .ssd-badges {
   top: 30px;
@@ -175,25 +203,40 @@
   background: rgba(12, 166, 120, 0.92);
 }
 
-/* 工作室 / 时长徽章：大档沿用原生与主题样式（放大、内缩居中）；发现页中档 /
-   小档恢复第 151 轮前的口径（10.5px / 6px 内缩 / 工作室两行截断）。 */
+/* 工作室 / 时长徽章：大档沿用原生与主题样式；发现页中 / 小档更靠边、字号更小。 */
 .ssd-scene-card .studio-overlay a {
   text-decoration: none;
 }
 
-/* 发现页中档 / 小档（仅 data-csize=0/1，不影响发现 tab 与大档） */
+/* 发现页中档 / 小档（仅 data-csize=0/1，不影响发现 tab 与大档）：工作室两行截断，
+   高度必须放回 auto —— 原生 height:10% 会把第二行 / 文字底部裁掉。 */
+.ssd-card-grid[data-csize="0"] .studio-overlay,
+.ssd-card-grid[data-csize="1"] .studio-overlay,
+.ssd-card-grid[data-csize="0"] .studio-overlay > a,
+.ssd-card-grid[data-csize="1"] .studio-overlay > a {
+  display: -webkit-box;
+  overflow: hidden;
+  height: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .ssd-card-grid[data-csize="0"] .studio-overlay,
 .ssd-card-grid[data-csize="1"] .studio-overlay {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 2px;
+  right: 4px;
+  max-width: 50%;
   z-index: 8;
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 10.5px;
   line-height: 1.15;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+}
+
+.ssd-card-grid[data-csize="0"] .studio-overlay {
+  font-size: 9px;
+}
+
+.ssd-card-grid[data-csize="1"] .studio-overlay {
+  font-size: 9.5px;
 }
 
 .ssd-card-grid[data-csize="0"] .video-section .scene-specs-overlay,
@@ -201,11 +244,25 @@
   position: absolute;
   top: auto !important;
   left: auto !important;
-  right: 6px !important;
-  bottom: 6px !important;
+  right: 4px !important;
+  bottom: 2px !important;
   z-index: 8;
-  font-size: 10.5px;
   line-height: 1.2;
+}
+
+.ssd-card-grid[data-csize="0"] .video-section .scene-specs-overlay,
+.ssd-card-grid[data-csize="0"] .video-section .scene-specs-overlay .overlay-duration {
+  font-size: 9px;
+}
+
+.ssd-card-grid[data-csize="1"] .video-section .scene-specs-overlay,
+.ssd-card-grid[data-csize="1"] .video-section .scene-specs-overlay .overlay-duration {
+  font-size: 9.5px;
+}
+
+/* 大档时长往下调一点；大档工作室与其他原生位置保持不动 */
+.ssd-card-grid[data-csize="2"] .video-section .scene-specs-overlay {
+  bottom: 10px !important;
 }
 
 .ssd-card-grid[data-csize="0"] .video-section .scene-specs-overlay .overlay-duration,
@@ -256,11 +313,11 @@
   text-align: left;
 }
 
-/* 发现页中档 / 小档：工作室位置开关沿用修改前的 6px 内缩；大档继续跟随原生 */
+/* 发现页中档 / 小档：工作室位置开关沿用更靠边的 4px 内缩；大档继续跟随原生 */
 .ssd-card-grid[data-csize="0"][data-studio-badge="tl"] .studio-overlay,
 .ssd-card-grid[data-csize="1"][data-studio-badge="tl"] .studio-overlay {
   right: auto;
-  left: 6px;
+  left: 4px;
   text-align: left;
 }
 
@@ -269,7 +326,7 @@
   top: auto;
   right: auto;
   bottom: 6px;
-  left: 6px;
+  left: 4px;
   text-align: left;
 }
 

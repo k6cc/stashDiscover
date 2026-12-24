@@ -351,7 +351,7 @@ class SyncFetchTest(unittest.TestCase):
                 ]}}}
             if "findPerformers" in query:
                 rows = [{"id": "1", "stash_ids": [
-                    {"endpoint": "https://stashdb.org/graphql", "stash_id": "pb1"}]}] if linked else []
+                    {"endpoint": "https://stashdb.org/graphql", "stash_id": "11111111-1111-4111-8111-111111111111"}]}] if linked else []
                 return {"findPerformers": {"performers": rows}}
             return {"findStudios": {"studios": []}}
 
@@ -369,6 +369,35 @@ class SyncFetchTest(unittest.TestCase):
         self.assertEqual(out["sources"][0]["rows"], 2)
         cat = SD.do_chunk_get({"host": "stashdb.org"})["catalog"]
         self.assertEqual(cat["windowDays"], 30)
+
+    def test_sync_fetch_skips_invalid_linked_stash_ids(self):
+        valid = "22222222-2222-4222-8222-222222222222"
+
+        def gql(query):
+            if "stashBoxes" in query:
+                return {"configuration": {"general": {"stashBoxes": [
+                    {"name": "javstash", "endpoint": "https://javstash.org/graphql", "api_key": "k"},
+                ]}}}
+            if "findPerformers" in query:
+                return {"findPerformers": {"performers": [
+                    {"id": "269", "name": "Mina Test", "stash_ids": [
+                        {"endpoint": "https://javstash.org/graphql", "stash_id": "p2"},
+                        {"endpoint": "https://javstash.org/graphql", "stash_id": valid},
+                    ]},
+                ]}}
+            return {"findStudios": {"studios": []}}
+
+        seen = []
+
+        def http(url, method, headers, body, timeout_ms):
+            inp = json.loads(body)["variables"]["input"]
+            seen.append(inp["performers"]["value"])
+            return {"data": {"queryScenes": {"count": 1, "scenes": [
+                scene("a1", "2026-12-10")]}}}
+
+        out = SD.do_sync_fetch({"syncMode": "full", "windowDays": 30}, gql=gql, http=http)
+        self.assertTrue(out["sources"][0]["ok"])
+        self.assertEqual(seen, [[valid]])
 
     def test_sync_fetch_failure_keeps_catalog_empty(self):
         def http(url, method, headers, body, timeout_ms):

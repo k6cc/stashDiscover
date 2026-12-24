@@ -8,6 +8,9 @@ import time
 PROBE_TTL_MS = 12 * 60 * 60 * 1000
 SHORT_TTL_MS = 24 * 60 * 60 * 1000
 PERSIST_TTL_MS = 30 * 24 * 60 * 60 * 1000
+DAY_MS = 24 * 60 * 60 * 1000
+CACHE_TTL_DAYS_MIN = 1
+CACHE_TTL_DAYS_MAX = 365
 ERROR_TTL_MS = 60 * 60 * 1000
 DOWNLOADING_STALE_MS = 10 * 60 * 1000
 PREFETCH_TTL_MS = 12 * 60 * 60 * 1000
@@ -22,10 +25,12 @@ DEFAULT_CONFIG = {
     "persistent": False,
     "shortLimitMb": 512,
     "persistentLimitMb": 4096,
+    "cacheTtlDays": 30,
     "prefetchEnabled": False,
+    "prefetchDownload": False,
     "prefetchSourceOverview": True,
     "prefetchSourceFollow": True,
-    "followScope": "all",
+    "followScope": "unread",
     "prefetchLimit": 24,
     "prefetchIntervalSec": 5,
 }
@@ -83,6 +88,7 @@ def normalize_config(raw):
     for key, low, high in (
         ("shortLimitMb", 64, MAX_SHORT_MB),
         ("persistentLimitMb", 64, MAX_PERSIST_MB),
+        ("cacheTtlDays", CACHE_TTL_DAYS_MIN, CACHE_TTL_DAYS_MAX),
         ("prefetchLimit", 1, 200),
         ("prefetchIntervalSec", 1, 60),
     ):
@@ -92,9 +98,10 @@ def normalize_config(raw):
             value = out[key]
         out[key] = max(low, min(high, value))
     out["prefetchEnabled"] = source.get("prefetchEnabled") is True
+    out["prefetchDownload"] = source.get("prefetchDownload") is True
     out["prefetchSourceOverview"] = source.get("prefetchSourceOverview") is not False
     out["prefetchSourceFollow"] = source.get("prefetchSourceFollow") is not False
-    out["followScope"] = "unread" if source.get("followScope") == "unread" else "all"
+    out["followScope"] = "all" if source.get("followScope") == "all" else "unread"
     return out
 
 
@@ -209,17 +216,21 @@ def edit_state(data_dir):
         save_state(data_dir, state)
 
 
-def media_ttl_ms(state, persist=True):
-    cfg = normalize_config(state.get("config"))
+def _ttl_for_config(cfg, persist=True):
     if persist is False or not cfg["persistent"]:
         return SHORT_TTL_MS
-    return PERSIST_TTL_MS
+    return int(cfg["cacheTtlDays"]) * DAY_MS
+
+
+def media_ttl_ms(state, persist=True):
+    cfg = normalize_config(state.get("config"))
+    return _ttl_for_config(cfg, persist)
 
 
 def effective_expiry_ms(state, record):
     """台账记录的实际到期时间：写入时的 expiresAt 与当前模式 TTL 取较小值。"""
     cfg = normalize_config(state.get("config"))
-    ttl = PERSIST_TTL_MS if cfg["persistent"] else SHORT_TTL_MS
+    ttl = _ttl_for_config(cfg)
     fetched = int(record.get("fetchedAt") or 0)
     cap = fetched + ttl if fetched > 0 else 0
     stored = int(record.get("expiresAt") or 0)
@@ -241,11 +252,31 @@ def _remove_file(plugin_dir, rel_path):
         return False
 
 
+def clear_all(state, plugin_dir):
+    """删除全部缓存文件、探测台账与预取名单；保留 config 设置。"""
+    files = state.get("files") or {}
+    removed = 0
+    for fid, record in list(files.items()):
+        if not isinstance(record, dict):
+            files.pop(fid, None)
+            continue
+        rel_path = str(record.get("relPath") or "")
+        if rel_path and not _remove_file(plugin_dir, rel_path):
+            continue
+        if rel_path:
+            _remove_file(plugin_dir, rel_path + ".part")
+        files.pop(fid, None)
+        removed += 1
+    state["entries"] = {}
+    state["prefetch"] = None
+    return {"removed": removed, "freedBytes": 0}
+
+
 def sweep(state, plugin_dir, now=None, refresh_action=False):
     """清理过期/失踪/超限文件；持久缓存关闭时 refresh_action 清空预告片缓存。"""
     now = now_ms() if now is None else now
     cfg = normalize_config(state.get("config"))
-    ttl = PERSIST_TTL_MS if cfg["persistent"] else SHORT_TTL_MS
+    ttl = _ttl_for_config(cfg)
     files = state.get("files") or {}
     removed = []
     for fid, record in list(files.items()):

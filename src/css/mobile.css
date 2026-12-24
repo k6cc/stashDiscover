@@ -64,12 +64,11 @@
     padding: 6px 6px 0;
   }
 
-  /* 发现页中档 / 小档恢复修改前窄屏角标（内缩 3px、9.5px，小档 9px）；
-     大档继续沿用原生尺寸与位置 */
+  /* 发现页小 / 中档窄屏：默认徽章 / 工作室 / 时长更靠边；大档跟随原生位置 */
   .ssd-card-grid[data-csize="0"] .studio-overlay,
   .ssd-card-grid[data-csize="1"] .studio-overlay {
-    top: 3px;
-    right: 3px;
+    top: 1px;
+    right: 2px;
     font-size: 9.5px;
     line-height: 1.1;
   }
@@ -77,7 +76,7 @@
   .ssd-card-grid[data-csize="0"][data-studio-badge="tl"] .studio-overlay,
   .ssd-card-grid[data-csize="1"][data-studio-badge="tl"] .studio-overlay {
     right: auto;
-    left: 3px;
+    left: 2px;
   }
 
   .ssd-card-grid[data-csize="0"][data-studio-badge="bl"] .studio-overlay,
@@ -85,13 +84,13 @@
     top: auto;
     right: auto;
     bottom: 3px;
-    left: 3px;
+    left: 2px;
   }
 
   .ssd-card-grid[data-csize="0"] .video-section .scene-specs-overlay,
   .ssd-card-grid[data-csize="1"] .video-section .scene-specs-overlay {
-    right: 3px !important;
-    bottom: 3px !important;
+    right: 2px !important;
+    bottom: 1px !important;
     font-size: 9.5px;
   }
 
@@ -107,7 +106,7 @@
     font-size: 9px;
   }
 
-  /* 移动端自定义角标仍紧凑 */
+  /* 移动端自定义角标仍紧凑；小 / 中档进一步靠边到 2px */
   .ssd-card-grid[data-csize] .ssd-badges {
     top: 3px;
     left: 3px;
@@ -115,9 +114,21 @@
     max-width: calc(100% - 6px);
   }
 
+  .ssd-card-grid[data-csize="0"] .ssd-badges,
+  .ssd-card-grid[data-csize="1"] .ssd-badges {
+    top: 2px;
+    left: 2px;
+    max-width: calc(100% - 4px);
+  }
+
   .ssd-card-grid[data-csize][data-badge-pos="bl"] .ssd-badges {
     top: auto;
     bottom: 3px;
+  }
+
+  .ssd-card-grid[data-csize="0"][data-badge-pos="bl"] .ssd-badges,
+  .ssd-card-grid[data-csize="1"][data-badge-pos="bl"] .ssd-badges {
+    bottom: 2px;
   }
 
   .ssd-card-grid[data-csize] .ssd-badges > * {
@@ -128,6 +139,19 @@
 
   .ssd-card-grid[data-csize="0"] .ssd-badges > * {
     font-size: 9px;
+  }
+
+  .ssd-card-grid[data-csize="2"] .ssd-badges:not(.ssd-list-badges) > * {
+    font-size: 10.5px;
+  }
+
+  /* 窄屏多选态：默认徽章仍须整体下移到复选框下方 */
+  .ssd-card-grid[data-csize] .ssd-scene-card.is-selecting .ssd-badges {
+    top: 30px;
+  }
+
+  .ssd-card-grid[data-csize][data-badge-pos="bl"] .ssd-scene-card.is-selecting .ssd-badges {
+    top: auto;
   }
 
   /* 工作室钻取：封面收一档、名称 17px（原版窄屏档） */
@@ -296,10 +320,10 @@
     -webkit-line-clamp: 2;
   }
 
-  /* 中档 / 大档复选框与场景卡同大（窄屏 22） */
+  /* 中档 / 大档复选框与场景卡同大（窄屏 16） */
   .ssd-dp-mini.is-poster .ssd-mini-check {
-    width: 22px;
-    height: 22px;
+    width: 16px;
+    height: 16px;
   }
 
   /* 中档 / 大档封面保持满宽 2:3；多选角标下移到复选框下方 */
@@ -334,8 +358,8 @@
   }
 
   .ssd-scene-card-check {
-    width: 22px;
-    height: 22px;
+    width: 16px;
+    height: 16px;
   }
 
   .ssd-dp-selbar {

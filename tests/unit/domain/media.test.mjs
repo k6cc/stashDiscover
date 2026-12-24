@@ -13,14 +13,16 @@ function scene(host, id, urls = []) {
 }
 
 describe("媒体配置归一化", () => {
-  it("缺省值：短时 512MB / 持久 4GB / 预取关 / 关注全部 / 上限 24 / 间隔 5s", () => {
+  it("缺省值：短时 512MB / 持久 4GB / 缓存时效 30 天 / 预取关 / 关注仅未读 / 上限 24 / 间隔 5s", () => {
     const config = normalizeMediaConfig(null);
     expect(config).toEqual(DEFAULT_MEDIA_CONFIG);
     expect(config.persistent).toBe(false);
     expect(config.shortLimitMb).toBe(512);
     expect(config.persistentLimitMb).toBe(4096);
+    expect(config.cacheTtlDays).toBe(30);
     expect(config.prefetchEnabled).toBe(false);
-    expect(config.followScope).toBe("all");
+    expect(config.prefetchDownload).toBe(false);
+    expect(config.followScope).toBe("unread");
     expect(config.prefetchLimit).toBe(24);
     expect(config.prefetchIntervalSec).toBe(5);
   });
@@ -30,7 +32,9 @@ describe("媒体配置归一化", () => {
       persistent: true,
       shortLimitMb: 1,
       persistentLimitMb: 999999999,
+      cacheTtlDays: 999,
       prefetchEnabled: true,
+      prefetchDownload: true,
       followScope: "weird",
       prefetchLimit: 999,
       prefetchIntervalSec: 0,
@@ -39,11 +43,15 @@ describe("媒体配置归一化", () => {
     expect(config.persistent).toBe(true);
     expect(config.shortLimitMb).toBe(64);
     expect(config.persistentLimitMb).toBe(65536);
-    expect(config.followScope).toBe("all");
+    expect(config.cacheTtlDays).toBe(365);
+    expect(normalizeMediaConfig({ cacheTtlDays: 0 }).cacheTtlDays).toBe(1);
+    expect(config.followScope).toBe("unread");
+    expect(normalizeMediaConfig({ followScope: "all" }).followScope).toBe("all");
     expect(config.prefetchLimit).toBe(200);
     expect(config.prefetchIntervalSec).toBe(1);
     expect(config.prefetchSourceOverview).toBe(false);
     expect(config.prefetchSourceFollow).toBe(true);
+    expect(config.prefetchDownload).toBe(true);
   });
 });
 
@@ -77,10 +85,12 @@ describe("预取名单", () => {
       config,
     });
     const a = prefetchSignature(config, items);
-    const b = prefetchSignature({ ...config, followScope: "unread" }, items);
+    const b = prefetchSignature({ ...config, followScope: "all" }, items);
     const c = prefetchSignature(config, items.slice().reverse());
+    const d = prefetchSignature({ ...config, prefetchDownload: true }, items);
     expect(a).not.toBe(b);
     expect(a).not.toBe(c);
+    expect(a).not.toBe(d);
   });
 });
 

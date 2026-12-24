@@ -468,18 +468,30 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     tabSelPaint();
   }
 
+  function paintPanelSelecting(): void {
+    pane.classList.toggle("is-selecting", tabSelOn);
+    pane
+      .querySelectorAll<HTMLElement>(".ssd-scene-card, .ssd-scene-table tbody tr")
+      .forEach((host) => {
+        host.classList.toggle("is-selecting", tabSelOn);
+      });
+    tabSelPaint();
+  }
+
   function exitTabSel(): void {
     if (!tabSelOn || tabSelBusy) return;
     tabSelOn = false;
     tabSelKeys.clear();
     tabSelProg = "";
-    renderBody();
+    renderToolbar();
+    paintPanelSelecting();
   }
 
   function enterTabSel(): void {
     if (tabSelOn) return;
     tabSelOn = true;
-    renderBody();
+    renderToolbar();
+    paintPanelSelecting();
   }
 
   function selectAllPage(): void {

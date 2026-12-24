@@ -131,7 +131,7 @@ ui:
   css:
     - stashDiscover.css
   assets:
-    /assets/: ./assets
+    /: ./assets
   csp:
     connect-src:
       - "https://stashdb.org"

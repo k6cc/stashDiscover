@@ -126,7 +126,7 @@
 }
 
 .ssd-dp-mini-sub.has-unread {
-  color: var(--ssd-re);
+  color: var(--ssd-re-tx);
 }
 
 .ssd-dp-fgrp-acts {

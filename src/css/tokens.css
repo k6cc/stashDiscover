@@ -27,10 +27,18 @@
   );
   /* 压在主色实底上的字色：core/theme.ts 按主色亮度算，白或近黑 */
   --ssd-accent-ink: #fff;
-  /* 原版的浅红（关注未读、取消关注 tonal 按钮），主题无关的常量 */
+  /* 原版的浅红（关注未读、取消关注 tonal 按钮），主题无关的常量。
+     危险语义的正红可能由局部作用域覆盖 --ssd-danger；需要固定浅红的提示/按钮读这个。 */
   --ssd-danger: #ee9285;
+  --ssd-danger-soft: #ee9285;
   /* 原版的成功绿（连接测试 ✓），主题无关的常量 */
   --ssd-success: #37b24d;
+  /* 性别底色：设置页性别偏好选中态与详情弹窗演员名 pill 共用（沿用旧版 V2 色值） */
+  --ssd-gender-female-bg: #ff69b4;
+  --ssd-gender-male-bg: #4169e1;
+  --ssd-gender-trans-bg: #dda0dd;
+  --ssd-gender-nb-bg: #20c997;
+  --ssd-gender-unknown-bg: #6c757d;
 }
 
 /* Stash 给 `.svg-inline--fa` 的图标挂了左右外边距（约 0.4rem），旧插件用的是没有

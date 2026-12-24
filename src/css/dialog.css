@@ -75,6 +75,22 @@
   pointer-events: none;
 }
 
+/* 场景详情关闭按钮：对齐预取/补档弹窗的 30×30 深中性底与 V2 淡 X，无边框、去淡蓝底 */
+.ssd-modal.ssd-scene-dialog > .ssd-modal-close {
+  width: 30px;
+  height: 30px;
+  color: rgb(255 255 255 / 72%);
+  background: rgb(20 20 20 / 70%);
+  border: none;
+  border-radius: 8px;
+}
+
+.ssd-modal.ssd-scene-dialog > .ssd-modal-close:hover {
+  color: #fff;
+  background: #c0392b;
+  border: none;
+}
+
 /* ─── 小弹窗（回看窗口 / 二次确认）：原版 420 宽、radius 14、18px 内边距 ── */
 
 .ssd-modal-sm {
@@ -255,13 +271,77 @@
   right: 14px;
 }
 
-/* 封面右下角：平时页码，可挖剧照时变成按钮 */
+/* 封面右下角：预告状态圆形徽章 + 页码 */
 .ssd-carousel-badge {
   position: absolute;
   right: 12px;
   bottom: 10px;
   z-index: 5;
   display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ssd-carousel-badge[hidden] {
+  display: none;
+}
+
+.ssd-carousel-trailer {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  color: rgb(255 255 255 / 78%);
+  background: rgb(0 0 0 / 65%);
+  border-radius: 50%;
+}
+
+.ssd-carousel-trailer svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.ssd-carousel-trailer-play {
+  margin-left: 1px;
+}
+
+.ssd-carousel-trailer.is-ready {
+  color: var(--ssd-accent);
+}
+
+.ssd-carousel-trailer.is-none {
+  color: rgb(255 255 255 / 36%);
+}
+
+.ssd-carousel-trailer.is-error {
+  color: rgb(255 255 255 / 72%);
+}
+
+.ssd-carousel-trailer.is-error .ssd-carousel-trailer-play {
+  opacity: 0.72;
+}
+
+.ssd-carousel-trailer .ssd-carousel-trailer-x {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  color: var(--ssd-danger-soft, #ee9285);
+}
+
+.ssd-carousel-trailer-spin {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgb(255 255 255 / 28%);
+  border-top-color: rgb(255 255 255 / 88%);
+  border-radius: 50%;
+  animation: ssd-carousel-spin 0.8s linear infinite;
 }
 
 .ssd-carousel-counter {
@@ -273,37 +353,24 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ssd-carousel-shots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #fff;
-  cursor: pointer;
-  background: rgb(0 0 0 / 65%);
-  border: 0;
-  border-radius: 12px;
-  transition:
-    background 0.15s,
-    opacity 0.15s;
+.ssd-carousel-counter.is-cached {
+  color: var(--ssd-accent-text);
 }
 
-.ssd-carousel-shots svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
+/* 预告位：轻微高斯模糊的封面占位层（独立层，不模糊视频与控件） */
+.ssd-carousel-trailer-backdrop {
+  position: absolute;
+  inset: -8px;
+  z-index: 1;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  filter: blur(4px);
+  pointer-events: none;
 }
 
-.ssd-carousel-shots:hover:not(:disabled) {
-  background: rgb(0 0 0 / 85%);
-}
-
-.ssd-carousel-shots:disabled {
-  cursor: default;
-  opacity: 0.72;
+.ssd-carousel-trailer-backdrop[hidden] {
+  display: none;
 }
 
 /* 预告位：视频层 + 探测/下载/无预告/失败占位 */
@@ -336,6 +403,11 @@
 
 .ssd-carousel-overlay[hidden] {
   display: none;
+}
+
+.ssd-carousel-overlay-text {
+  max-width: min(440px, 86%);
+  overflow-wrap: anywhere;
 }
 
 .ssd-carousel-spinner {
@@ -509,20 +581,20 @@ button.ssd-pill-performer {
 }
 
 .ssd-pill-performer.pf-f {
-  background: #ff69b4;
+  background: var(--ssd-gender-female-bg);
 }
 .ssd-pill-performer.pf-m {
-  background: #4169e1;
+  background: var(--ssd-gender-male-bg);
 }
 .ssd-pill-performer.pf-tf,
 .ssd-pill-performer.pf-tm {
-  background: #dda0dd;
+  background: var(--ssd-gender-trans-bg);
 }
 .ssd-pill-performer.pf-nb {
-  background: #20c997;
+  background: var(--ssd-gender-nb-bg);
 }
 .ssd-pill-performer.pf-u {
-  background: #6c757d;
+  background: var(--ssd-gender-unknown-bg);
 }
 .ssd-pill-performer.pf-f:hover:not(:disabled) {
   background: #e05c9e;

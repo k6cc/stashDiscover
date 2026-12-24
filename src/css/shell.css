@@ -143,9 +143,9 @@
   right: 5px;
   width: 7px;
   height: 7px;
-  background: var(--ssd-re);
+  background: var(--ssd-re-tx);
   border-radius: 50%;
-  box-shadow: 0 0 6px var(--ssd-re);
+  box-shadow: 0 0 6px var(--ssd-re-tx);
 }
 
 /* 一级 tab 栏取原版与上一轮放大版之间的折中尺寸：栏高 44px / tab 34px /
@@ -294,8 +294,9 @@
     filter 0.2s ease;
 }
 
-/* 手动刷新失败：画面保留但降暗，页头红字；静默失败不加这个类 */
-.ssd-dp-page.is-refresh-fail .ssd-dp-content {
+/* 手动刷新失败：列表区保留但降暗，页头红字；补档 / 设置页不置灰，静默失败不加这个类 */
+.ssd-dp-page.is-refresh-fail
+  .ssd-dp-content:not([data-view="backfill"]):not([data-view="settings"]) {
   opacity: 0.55;
   filter: saturate(0.8);
 }

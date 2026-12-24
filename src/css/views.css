@@ -312,8 +312,8 @@
   width: 9px;
   height: 5px;
   content: "";
-  border-bottom: 2px solid var(--ssd-accent-ink);
-  border-left: 2px solid var(--ssd-accent-ink);
+  border-bottom: 1.8px solid var(--ssd-accent-ink);
+  border-left: 1.8px solid var(--ssd-accent-ink);
   opacity: 0;
   transform: translateY(-1px) rotate(-45deg);
 }
@@ -323,7 +323,18 @@
 }
 
 .ssd-dp-mini.is-selected {
-  box-shadow: 0 0 0 2px var(--ssd-accent);
+  border-color: var(--ssd-accent);
+}
+
+/* 选中描边走卡内伪元素，避免 hover 的卡片阴影 / 主题悬停底色把边框盖掉 */
+.ssd-dp-mini.is-selected::after {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  content: "";
+  pointer-events: none;
+  border: 2px solid var(--ssd-accent);
+  border-radius: inherit;
 }
 
 .ssd-dp-mini.is-selected .ssd-mini-check {

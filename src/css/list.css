@@ -303,15 +303,15 @@
   background: color-mix(in srgb, var(--ssd-fg) 14%, transparent);
 }
 
-/* 未读：复刻原版 2.10.1（`--ssd-re` 对应原版 `--sx-re`）
+/* 未读：复刻原版 2.10.1（`--ssd-re-tx` 对应原版文字级红色）
    · 整行 td 背景层混合 14%（在文字、封面等内容之下，内容不染色）；
    · 封面列内收 2px 描边；原版无常驻左侧红条。 */
 .ssd-dp-rows.is-list tbody tr.ssd-row-new > td {
-  background: color-mix(in srgb, var(--ssd-re) 14%, transparent);
+  background: color-mix(in srgb, var(--ssd-re-tx) 14%, transparent);
 }
 
 .ssd-dp-rows.is-list tbody tr.ssd-row-new > td.cover_image-data {
-  outline: 2px solid var(--ssd-re);
+  outline: 2px solid var(--ssd-re-tx);
   outline-offset: -2px;
 }
 

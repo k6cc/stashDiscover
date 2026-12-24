@@ -1367,6 +1367,16 @@ function openInitConfirm(ctx: ViewContext): void {
   });
 }
 
+/** 设置页「界面」模块容器：只重置布局时由外壳就地替换这一块，不整页重绘其他模块。 */
+export function renderSettingsUiModule(ctx: ViewContext): HTMLElement {
+  const uiBox = settingBox("ssd-set-ui-module");
+  wideLayoutRow(ctx, uiBox);
+  capsModule(ctx, uiBox);
+  overviewModule(ctx, uiBox);
+  badgeBox(ctx, uiBox);
+  return uiBox;
+}
+
 export function renderSettingsView(ctx: ViewContext): HTMLElement {
   closeSettingSelect();
   const wrap = el("div", "ssd-set");
@@ -1387,12 +1397,7 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   wrap.appendChild(filterBox(ctx));
 
   wrap.appendChild(sectionTitle(tc("界面", "Interface")));
-  const uiBox = settingBox();
-  wideLayoutRow(ctx, uiBox);
-  capsModule(ctx, uiBox);
-  overviewModule(ctx, uiBox);
-  badgeBox(ctx, uiBox);
-  wrap.appendChild(uiBox);
+  wrap.appendChild(renderSettingsUiModule(ctx));
 
   wrap.appendChild(sectionTitle(tc("预告和剧照", "Trailers & screenshots")));
   wrap.appendChild(mediaSection());

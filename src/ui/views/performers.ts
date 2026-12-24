@@ -260,7 +260,7 @@ export function performerCard(
     quick.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      if (quick.disabled || (selectable && ctx.selecting)) return;
+      if (quick.disabled || card.classList.contains("is-selecting")) return;
       quick.disabled = true;
       void Promise.resolve(ctx.onToggleFollowPerformer?.(performer))
         .then((on) => {
@@ -333,7 +333,7 @@ export function performerCard(
     return image === "" ? performer : { ...performer, image };
   };
   const activate = (): void => {
-    if (selectable && ctx.selecting) {
+    if (card.classList.contains("is-selecting")) {
       ctx.onToggleSelectPerformer(currentItem());
       return;
     }
@@ -677,11 +677,11 @@ export function performerTable(
     const activate = (event: Event): void => {
       event.preventDefault();
       event.stopPropagation();
-      if (ctx.selecting) ctx.onToggleSelectPerformer(rowItem());
+      if (row.classList.contains("is-selecting")) ctx.onToggleSelectPerformer(rowItem());
       else entry.onOpen(rowItem());
     };
     row.addEventListener("click", () => {
-      if (ctx.selecting) ctx.onToggleSelectPerformer(rowItem());
+      if (row.classList.contains("is-selecting")) ctx.onToggleSelectPerformer(rowItem());
     });
 
     const selectCell = el("td", "select-col");
@@ -735,7 +735,7 @@ export function performerTable(
       btn.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (ctx.selecting || btn.disabled) return;
+        if (row.classList.contains("is-selecting") || btn.disabled) return;
         btn.disabled = true;
         void Promise.resolve(ctx.onToggleFollowPerformer?.(performer))
           .then((on) => {

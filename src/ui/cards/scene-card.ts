@@ -215,8 +215,9 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
   check.setAttribute("aria-checked", options.selected ? "true" : "false");
 
   // 原版点击热区：非多选时只有封面和标题打开详情弹窗；多选时整卡任意位置切换选中
+  // 读卡片自身的 class 而不是渲染时快照：多选进入/退出可原地切换，不重绘卡片
   card.addEventListener("click", (event) => {
-    if (options.selecting) {
+    if (card.classList.contains("is-selecting")) {
       options.onToggleSelect(item);
       return;
     }
@@ -232,7 +233,7 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
   card.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    if (options.selecting) options.onToggleSelect(item);
+    if (card.classList.contains("is-selecting")) options.onToggleSelect(item);
     else options.onOpen(item, card);
   });
 

@@ -1644,6 +1644,12 @@ def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None, known_ids=None):
     return scenes, skipped, truncated
 
 
+_BOX_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+
+
 def _linked_ids(gql, scope):
     """链接到各源的演员 / 收藏工作室的 stash-box id。"""
     if scope == "studios":
@@ -1655,14 +1661,21 @@ def _linked_ids(gql, scope):
                    "{performers{id name stash_ids{endpoint stash_id}}}}")
         rows = ((data.get("findPerformers") or {}).get("performers")) or []
     out = {}
+    skipped = []
     for row in rows:
         for sid in row.get("stash_ids") or []:
             ep = (sid.get("endpoint") or "").lower()
             box_id = str(sid.get("stash_id") or "").strip()
             if ep and box_id:
+                if not _BOX_UUID_RE.fullmatch(box_id):
+                    skipped.append("%s@%s" % (box_id, ep))
+                    continue
                 bucket = out.setdefault(ep, [])
                 if box_id not in bucket:
                     bucket.append(box_id)
+    if skipped:
+        _log("warn", "忽略 %d 个非法 stash-box 关联 ID: %s" % (
+            len(skipped), ", ".join(skipped[:5])))
     return out
 
 

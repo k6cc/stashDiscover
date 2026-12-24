@@ -311,10 +311,10 @@
 }
 
 @media (hover: hover) {
-  .ssd-bf .sb-tile:hover .sb-shot .sb-pill,
-  .ssd-bf .sb-tile:hover .sb-shot .sb-shot-code,
-  .ssd-bf .sb-tile:hover .sb-shot .sb-shot-date,
-  .ssd-bf .sb-tile:hover .sb-shot .sb-shot-pct {
+  .ssd-bf .sb-tile:not(.is-selecting):hover .sb-shot .sb-pill,
+  .ssd-bf .sb-tile:not(.is-selecting):hover .sb-shot .sb-shot-code,
+  .ssd-bf .sb-tile:not(.is-selecting):hover .sb-shot .sb-shot-date,
+  .ssd-bf .sb-tile:not(.is-selecting):hover .sb-shot .sb-shot-pct {
     opacity: 0;
   }
 }
@@ -698,7 +698,7 @@
 .ssd-bf .sb-row-shot {
   position: relative;
   width: 100%;
-  aspect-ratio: var(--bf-cover-ar, 16 / 9);
+  aspect-ratio: 3 / 2;
   border-radius: 6px;
   overflow: hidden;
   background: var(--bf-sink);
@@ -1177,10 +1177,21 @@
   cursor: pointer;
 }
 
-.ssd-bf .sb-tile.is-selected,
-.ssd-bf .sb-row.is-selected {
-  border-color: var(--bf-or);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bf-or) 40%, transparent);
+/* 多选态默认徽章向下避让复选框，不横向挪动 */
+.ssd-bf .sb-tile.is-selecting .sb-shot .sb-pill {
+  top: 29px;
+}
+
+/* 多选选中：与场景卡一致，只用一层 2px 内描边（不再叠 border-color + 外扩 box-shadow） */
+.ssd-bf .sb-tile.is-selected::after,
+.ssd-bf .sb-row.is-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border: 2px solid var(--bf-or);
+  border-radius: inherit;
 }
 
 .ssd-bf .sb-selcheck {
@@ -1191,12 +1202,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 21px;
-  height: 21px;
-  border-radius: 6px;
-  border: 2px solid rgba(255, 255, 255, 0.86);
-  background: rgba(0, 0, 0, 0.52);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1.5px solid rgb(255 255 255 / 75%);
+  background: rgb(0 0 0 / 55%);
   cursor: pointer;
 }
 
@@ -1209,10 +1219,10 @@
 
 .ssd-bf .sb-selcheck::after {
   content: "";
-  width: 10px;
-  height: 6px;
-  border-left: 2px solid #fff;
-  border-bottom: 2px solid #fff;
+  width: 9px;
+  height: 5px;
+  border-left: 1.8px solid var(--bf-on);
+  border-bottom: 1.8px solid var(--bf-on);
   transform: rotate(-45deg) translate(1px, -1px);
   opacity: 0;
 }
@@ -1226,6 +1236,13 @@
 .ssd-bf .sb-tile.is-selected > .sb-selcheck::after,
 .ssd-bf .sb-row.is-selected > .sb-selcheck::after {
   opacity: 1;
+}
+
+@media (max-width: 480px) {
+  .ssd-bf .sb-selcheck {
+    width: 16px;
+    height: 16px;
+  }
 }
 
 /* ── 列表条 / 分段 / 连接 / 空态 ─────────────────────── */
@@ -2144,6 +2161,10 @@
     padding: 2px 5px;
   }
 
+  .ssd-bf .sb-tile.is-selecting .sb-shot .sb-pill {
+    top: 27px;
+  }
+
   .ssd-bf .sb-shot-code,
   .ssd-bf .sb-shot-date {
     font-size: 9.5px;
@@ -2281,6 +2302,15 @@
   border: 1px solid var(--bf-line);
   border-radius: 14px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.ssd-modal.ssd-bf-dialog.ssd-bf-confirm-dialog {
+  width: min(420px, 100%);
+  max-width: 420px;
+}
+
+.ssd-bf-confirm-dialog > .ssd-modal-body {
+  padding: 18px;
 }
 
 .ssd-modal.ssd-bf-dialog.ssd-bf-detail-dialog {
@@ -3060,7 +3090,7 @@
 }
 
 .ssd-dp-capgroup.has-warn {
-  border-color: color-mix(in srgb, var(--ssd-danger) 55%, var(--ssd-deep));
+  border-color: color-mix(in srgb, var(--ssd-danger-soft) 55%, var(--ssd-deep));
 }
 
 .ssd-dp-capgroup[hidden],
