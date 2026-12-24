@@ -811,8 +811,13 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       endpoint !== "" && item.id !== ""
         ? { url: boxSceneUrl(endpoint, item.id), label: sourceName }
         : undefined;
-    openSceneDialog(item, {
+    let dialog: ReturnType<typeof openSceneDialog> | null = null;
+    dialog = openSceneDialog(item, {
       ...(anchor === undefined ? {} : { anchor }),
+      onNavigate: (nextItem, nextAnchor) => {
+        dialog?.close(true);
+        openPanelScene(nextItem, nextAnchor);
+      },
       actions,
       surface: "tab",
       ...(source === undefined ? {} : { source }),
