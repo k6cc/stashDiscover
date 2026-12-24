@@ -175,10 +175,45 @@
   background: rgba(12, 166, 120, 0.92);
 }
 
-/* 工作室 / 时长徽章完全沿用原生与主题样式（含字号、内缩、响应式），
-   这里只补悬停隐藏与多选态禁用隐藏。 */
+/* 工作室 / 时长徽章：大档沿用原生与主题样式（放大、内缩居中）；发现页中档 /
+   小档恢复第 151 轮前的口径（10.5px / 6px 内缩 / 工作室两行截断）。 */
 .ssd-scene-card .studio-overlay a {
   text-decoration: none;
+}
+
+/* 发现页中档 / 小档（仅 data-csize=0/1，不影响发现 tab 与大档） */
+.ssd-card-grid[data-csize="0"] .studio-overlay,
+.ssd-card-grid[data-csize="1"] .studio-overlay {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 8;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 10.5px;
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ssd-card-grid[data-csize="0"] .video-section .scene-specs-overlay,
+.ssd-card-grid[data-csize="1"] .video-section .scene-specs-overlay {
+  position: absolute;
+  top: auto !important;
+  left: auto !important;
+  right: 6px !important;
+  bottom: 6px !important;
+  z-index: 8;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.ssd-card-grid[data-csize="0"] .video-section .scene-specs-overlay .overlay-duration,
+.ssd-card-grid[data-csize="1"] .video-section .scene-specs-overlay .overlay-duration {
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+  font-kerning: normal;
+  letter-spacing: normal;
 }
 
 @media (hover: hover) {
@@ -221,6 +256,23 @@
   text-align: left;
 }
 
+/* 发现页中档 / 小档：工作室位置开关沿用修改前的 6px 内缩；大档继续跟随原生 */
+.ssd-card-grid[data-csize="0"][data-studio-badge="tl"] .studio-overlay,
+.ssd-card-grid[data-csize="1"][data-studio-badge="tl"] .studio-overlay {
+  right: auto;
+  left: 6px;
+  text-align: left;
+}
+
+.ssd-card-grid[data-csize="0"][data-studio-badge="bl"] .studio-overlay,
+.ssd-card-grid[data-csize="1"][data-studio-badge="bl"] .studio-overlay {
+  top: auto;
+  right: auto;
+  bottom: 6px;
+  left: 6px;
+  text-align: left;
+}
+
 .ssd-card-grid[data-dur-badge="none"] .scene-specs-overlay {
   display: none !important;
 }
@@ -239,6 +291,13 @@
 
 .ssd-scene-card .card-section-title .TruncatedText {
   -webkit-line-clamp: 2;
+}
+
+/* 发现页中档（data-csize=1）保留修改前的标题两行占位；大档跟随原生不再占位 */
+@media (min-width: 761px) {
+  .ssd-card-grid[data-csize="1"] .ssd-scene-card .card-section-title .TruncatedText {
+    min-height: 2lh;
+  }
 }
 
 /* 原生 .TruncatedText 带 white-space:pre-line，源站简介里的 \n / \n\n 会变成
