@@ -89,7 +89,7 @@ const CO_BADGE_ICON =
   'stroke-width="2.2" aria-hidden="true"><circle cx="9" cy="7" r="4.2"/>' +
   '<circle cx="15" cy="7" r="4.2"/></svg>';
 
-/** 共同出演角标：所有档位统一用「双圆相交 + 同场数」，不再用旧文字徽章 */
+/** 共同出演角标：所有档位统一用「双圆相交 + 同场数」 */
 export function coBadgeOptions(group: CoStarGroup): {
   badge: string;
   badgeIcon: string;

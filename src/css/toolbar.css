@@ -250,7 +250,7 @@
   border-radius: 50%;
 }
 
-/* 列表模式下卡片大小没有意义：藏起来（旧实现同款） */
+/* 列表模式下卡片大小没有意义：隐藏 */
 .ssd-dp-toolbar.is-list .ssd-dp-csize {
   display: none;
 }

@@ -1,9 +1,8 @@
 /**
  * 列表口径：排序与分页（纯逻辑）。
  *
- * 顺序规则与旧实现逐条一致；「未读」这一档由调用方注入已读判据，
- * 没注入时全部视为已读 —— 这时它的行为就是
- * 「同档内按发布日期倒序」，与旧实现在没有未读时的表现一致。
+ * 顺序规则固定；「未读」这一档由调用方注入已读判据，
+ * 没注入时全部视为已读 —— 此时「同档内按发布日期倒序」。
  * 搜索 / 标签 / 在库 / 忽略这几层过滤在视图层拼（`ui/views/shared.ts`）。
  */
 import type { OverviewModule } from "./datasets";
@@ -110,7 +109,7 @@ export function sortItems(
       out.sort((a, b) => {
         const na = performerCount(a);
         const nb = performerCount(b);
-        // 没有演员的场景恒沉底，与方向无关（与旧实现一致）
+        // 没有演员的场景恒沉底，与方向无关
         if (na === 0 && nb === 0) return 0;
         if (na === 0) return 1;
         if (nb === 0) return -1;

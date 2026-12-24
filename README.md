@@ -72,7 +72,7 @@
 
 - 关注名单与已读记录存服务端共享 meta，换浏览器 / 换设备可按服务端那份重建。
 - 未读判据：关注演员 + 已发布（或勾选预告计入）+ 未读 + 在回看窗口内。
-- 导航角标按演员分组累加（旧口径，同一部片两位关注演员算两次）；卡片红框按场景去重。
+- 导航角标按演员分组累加（同一部片两位关注演员算两次）；卡片红框按场景去重。
 - 任意页面打开时检查一次，6 小时内至多真拉一次；关闭提醒后角标隐藏、轮询停用，但已读照写。
 
 ## 安装
@@ -205,7 +205,7 @@ ui → domain → store / api → core
 | `pnpm test:unit` / `pnpm test:py` | 只跑单侧测试 |
 | `pnpm dev:install` | 构建 → 覆盖本地插件目录 → `reloadPlugins` → 轮询版本 |
 | `pnpm zip` | 打扁平结构的 `stashDiscover-vX.Y.Z.zip` |
-| `node tools/diff-parity.mjs` | 新旧实现差分对拍（支持复用人工快照） |
+| `node tools/diff-parity.mjs` | 新版本差分对拍（支持复用人工快照） |
 | `node tools/verify/verify-backfill-ui.mjs` | 补档 UI 页面层 mock 无头回归（需先部署当前构建到 9999；脚本索引见 `tools/verify/README.md`） |
 | `node tools/verify/shot-backfill-ui.mjs` | 补档 UI 截图（订阅 / 下载 / 记录，默认写系统 temp） |
 
@@ -273,13 +273,13 @@ pnpm dev:install   # 装进本地实例并校验版本
 | 文档 | 内容 |
 |---|---|
 | [详细口径](docs/BEHAVIOR.md) | 窗口、未读、排序、缓存、超时、推送等全部判定规则 |
-| [更改记录](docs/CHANGELOG.md) | 版本线、阶段总表与近期轮次摘要 |
+| [更改记录](docs/CHANGELOG.md) | 版本线、功能摘要与兼容性说明 |
 
 架构与交接文档、经验沉淀仅本地保留（`docs/dev/architecture.md`、`docs/LESSONS.md`），不入仓库。
 
 开发笔记（`AGENTS.md`、`docs/dev/`）只在本地保留，不提交到本仓库。
 
-V3 自己的沉淀规范见 `AGENTS.md`「经验与脚本沉淀」：经验进 `docs/LESSONS.md`（机制坑）/ `docs/BEHAVIOR.md`（行为口径）/ `docs/CHANGELOG.md`（轮次改动），可复用脚本进 `tools/verify/`（索引 `tools/verify/README.md`）；旧仓库 `stash-jav-tools/stash-testkit` 是 v2 的测试工具集，不混用。
+V3 自己的沉淀规范见 `AGENTS.md`「经验与脚本沉淀」：经验进 `docs/LESSONS.md`（机制坑）/ `docs/BEHAVIOR.md`（行为口径）/ `docs/CHANGELOG.md`（功能摘要），可复用脚本进 `tools/verify/`（索引 `tools/verify/README.md`）；`stash-jav-tools/stash-testkit` 是 v2 的测试工具集，不混用。
 
 ## 许可
 

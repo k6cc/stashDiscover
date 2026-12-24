@@ -209,7 +209,7 @@ export async function submitSceneImport(
         });
         performerIds.push(id);
       } catch (error) {
-        // 单个演员建档失败不中止整条（与旧实现一致）
+        // 单个演员建档失败不中止整条
         console.warn("[SSD] performerCreate failed:", entry.name, error);
       }
     }

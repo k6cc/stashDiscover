@@ -260,7 +260,7 @@
   font-size: 9.5px;
 }
 
-/* 大档时长往下调一点；大档工作室与其他原生位置保持不动 */
+/* 大档时长定位 bottom:10px；大档工作室位置跟随原生 */
 .ssd-card-grid[data-csize="2"] .video-section .scene-specs-overlay {
   bottom: 10px !important;
 }
@@ -350,7 +350,7 @@
   -webkit-line-clamp: 2;
 }
 
-/* 发现页中档（data-csize=1）保留修改前的标题两行占位；大档跟随原生不再占位 */
+/* 发现页中档（data-csize=1）标题保留两行占位；大档跟随原生 */
 @media (min-width: 761px) {
   .ssd-card-grid[data-csize="1"] .ssd-scene-card .card-section-title .TruncatedText {
     min-height: 2lh;
@@ -368,9 +368,8 @@
   -webkit-line-clamp: 3;
 }
 
-/* 分隔线：恢复原生弹性列口径（.card hr margin-top:auto）。details 自带
-   1rem 下边距；hr 顶部 auto 吸收同行拉高的余量，底边距保持 5px。旧写法
-   固定 margin-top:21px 会与 details 的 14px 叠加成 41px，看着像多一空行。 */
+/* 分隔线：原生弹性列口径（.card hr margin-top:auto），
+   hr 顶部 auto 吸收同行拉高余量，底边距 5px，与 details 下边距不叠加。 */
 .ssd-scene-card > hr {
   margin: auto 0 5px;
 }
@@ -545,8 +544,8 @@
   background: var(--ssd-pop-bg);
 }
 
-/* 第三方主题可能隐藏原生卡片浮窗行（只处理带 <a href=/scenes/...> 的卡）：
-   我们的卡片是 div + onclick，用更高特异性把徽章行与分隔线恢复。 */
+/* 第三方主题可能隐藏原生卡片浮窗行：我们的卡片是 div + onclick，
+   用更高特异性保留徽章行与分隔线显示。 */
 .ssd-card-grid .scene-card.ssd-scene-card > .card-popovers {
   display: flex !important;
 }

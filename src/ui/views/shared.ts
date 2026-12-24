@@ -1,6 +1,6 @@
 /**
  * 视图共用件：卡片网格 / 行式列表 / 筛选 / 分页 / 空态与错误框。
- * 视图只组合这些函数，不再各写一份 DOM。
+ * 视图只组合这些函数，共用同一份 DOM 构建。
  */
 import { tc } from "../../core/i18n";
 import type { DatasetKey } from "../../domain/datasets";
@@ -17,7 +17,7 @@ import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { ViewContext } from "./context";
 
-/** 搜索 + 标签（顺序与旧实现一致：先搜索、标签计数以搜索后为准） */
+/** 搜索 + 标签（先搜索，标签计数以搜索后为准） */
 export function filterScenes(items: readonly SceneItem[], ctx: ViewContext): SceneItem[] {
   const visible = items.filter((item) => !ctx.isOwnedScene(item) && !ctx.isIgnoredScene(item));
   const searched = visible.filter((item) => matchesQuery(item, ctx.search));

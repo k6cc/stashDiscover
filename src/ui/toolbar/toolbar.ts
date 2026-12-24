@@ -1,8 +1,8 @@
 /**
  * 筛选行（工具栏）：搜索、标签、排序、每页、视图切换、卡片大小、源下拉、窄屏「更多」。
  *
- * 常驻不重建：数据变化只走 `update()`，否则输入框会在打字中途被换掉（旧实现的坑）。
- * 宽度判定沿用旧实现：先量控件组的自然宽度，装不下就收成「搜索 + 标签 + 更多」，
+ * 常驻不重建：数据变化只走 `update()`，否则输入框会在打字中途被换掉。
+ * 宽度判定：先量控件组的自然宽度，装不下就收成「搜索 + 标签 + 更多」，
  * 点「更多」把控件组落到第二行；点面板外或按 Esc 收回。
  */
 import { boxBrandName } from "../../core/endpoints";
@@ -199,7 +199,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   perPage.addEventListener("change", () => events.onPerPage(Number.parseInt(perPage.value, 10)));
   tools.appendChild(perPage);
 
-  // 多选入口：紧跟「N / 页」，与视图切换语义相邻（旧实现同位置）
+  // 多选入口：紧跟「N / 页」，与视图切换语义相邻
   const selectButton = el("button", "ssd-dp-selbtn");
   selectButton.type = "button";
   selectButton.setAttribute("aria-pressed", "false");

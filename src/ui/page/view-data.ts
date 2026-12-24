@@ -299,7 +299,7 @@ export function createViewData(): ViewData {
   async function trendingRaw(host: string | null): Promise<SceneDataset> {
     const box = await boxOf(host);
     if (!capabilitiesOf(box.endpoint).trendingScenes) {
-      // TPDB 没有热度榜：旧实现把「热门」改名「网站上新」，用全站最新（不限性别先取整页）
+      // TPDB 没有热度榜：把「热门」作为「网站上新」，用全站最新（不限性别先取整页）
       if (!isTpdbHost(box.host)) {
         return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
       }

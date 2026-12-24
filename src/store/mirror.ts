@@ -3,7 +3,7 @@
  *
  * 服务端是写者（按 ISO 周分块 + 算指纹 + 写 catalog），这里是读者：
  * 对指纹 → 只拉变化块 → 存块 → 拼成渲染用结构。只存块，不存「拼好的全量」。
- * 分块键、哈希、catalog 字段名与旧实现逐字一致，换装不需要迁移。
+ * 分块键、哈希、catalog 字段名固定。
  */
 import { runPluginOp } from "../api/plugin-op";
 import { type ByteRecord, estimateQuota, evictOldest, mirrorLimit } from "./capacity";

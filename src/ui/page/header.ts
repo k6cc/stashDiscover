@@ -1,7 +1,7 @@
 /**
  * 页头：标题 + 计数 chips + 状态位 + 刷新按钮。
  *
- * 布局约定（旧实现，2026-10-27）：状态文字在前、刷新按钮贴最右；文字靠
+ * 布局约定：状态文字在前、刷新按钮贴最右；文字靠
  * `margin-left:auto` 吸在按钮左侧，变长时只向左生长，按钮不会被推着跑。
  * 窄屏（≤480px）隐藏刷新按钮，标题与状态文字整块可点刷新。
  */
@@ -96,7 +96,7 @@ export function mountHeader(options: HeaderOptions): HeaderHandle {
 
   let lastModel: HeaderModel | null = null;
 
-  /** chips 里的数字/源名加粗（与旧实现的 `<b>` 同款），文本一律走 textContent */
+  /** chips 里的数字/源名加粗（`<b>`），文本一律走 textContent */
   function chip(prefix: string, bold: string, suffix: string, tip: string): HTMLElement {
     const node = el("span", "ssd-dp-chip");
     if (prefix !== "") node.appendChild(document.createTextNode(prefix));

@@ -1,10 +1,10 @@
 /**
  * 未读判定（纯逻辑）：关注 + 已发布 + 未读 + 在回看窗口内。
  *
- * 口径与旧实现一致：
+ * 口径：
  *   · 预告默认不计入统计 / 未读（设备偏好 `notifyPreviewScenes` 打开后等同已发布）；
  *   · 未关注演员的未读不参与关注页与角标，但点开仍会记已读（记录本身由 store 负责）；
- *   · 角标数字沿用旧口径「按演员分组逐条累加」——同一部片有两位关注演员会算两次；
+ *   · 角标数字「按演员分组逐条累加」——同一部片有两位关注演员会算两次；
  *     卡片红框用去重集合（`followUnreadKeys`），两处不互相顶替。
  */
 import type { SceneItem } from "./scene";
@@ -140,7 +140,7 @@ export function groupFollowedScenes(
   return groups;
 }
 
-/** 角标数字：按组累加（同一部片两位关注演员算两次，旧口径） */
+/** 角标数字：按组累加（同一部片两位关注演员算两次） */
 export function totalUnread(groups: readonly FollowGroup[]): number {
   return groups.reduce((sum, group) => sum + group.unread, 0);
 }

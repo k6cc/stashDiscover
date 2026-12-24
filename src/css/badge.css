@@ -74,7 +74,7 @@
 
 /* 未读卡片：复刻原版 2.10.1 的两层画法（`--ssd-re-tx` 对应原版文字级红色）
    · ::before 是铺在卡片背景之上、内容之下的粉色滤镜（z-index:-1）；
-   · ::after 是卡片内部 2px 描边（z-index:12 高于角标 9），不再用外扩 box-shadow。 */
+   · ::after 是卡片内部 2px 描边（z-index:12 高于角标 9）。 */
 .ssd-scene-card.ssd-card-new {
   position: relative;
   isolation: isolate;

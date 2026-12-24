@@ -815,7 +815,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             .then((settings) => settings.codeDedupe)
             .catch(() => false);
           try {
-            // 与发现页单条入库同一条旧版路径：先判重 + 生成入库预览，
+            // 与发现页单条入库同路径：先判重 + 生成入库预览，
             // 用户确认后 sceneCreate（不连文件，建的是空文件场景）。
             const plan = await planSceneImport(item, endpoint, {
               codeDedupe,
@@ -919,8 +919,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       button.title = tc("第 " + pn + " 页", "Page " + pn);
       button.setAttribute("aria-label", button.title);
       if (pn === page) {
-        // 旧版当前页按钮只是加 .active，不禁用：禁用态会被主题 / 全局 .btn:disabled
-        // 规则压成透明底，压在封面上露出底图（旧版也踩过同款坑）。
+        // 当前页按钮加 .active 而不禁用：禁用态会被主题 / 全局 .btn:disabled
+        // 规则压成透明底，压在封面上露出底图。
         button.setAttribute("aria-current", "page");
         button.addEventListener("click", () => goPage(pn, pages));
       } else {
@@ -1423,7 +1423,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   }
 
   function renderToolbar(): void {
-    // 先决定该不该出现：只有 content / no-match 才渲染工具栏（旧版同口径）
+    // 只有 content / no-match 才渲染工具栏
     const current = result;
     const visible =
       !loading &&
@@ -1644,7 +1644,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     selBtn.title = tabSelOn ? tc("退出多选（Esc）", "Exit selection (Esc)") : tc("多选", "Select");
     selBtn.setAttribute("aria-label", selBtn.title);
     selBtn.addEventListener("click", () => (tabSelOn ? exitTabSel() : enterTabSel()));
-    // 旧版 CSS 用 .active 表示按钮激活态；组件类默认无 active
+    // CSS 用 .active 表示按钮激活态
     if (tabSelOn) selBtn.classList.add("active");
     newBar.appendChild(selBtn);
 

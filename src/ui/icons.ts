@@ -1,5 +1,5 @@
 /**
- * 图标：与旧实现同一套描边 SVG（设计原型同款），保证差分对比时视觉一致。
+ * 图标：统一描边 SVG，保证差分对比时视觉一致。
  * 统一 24×24、`currentColor`，颜色跟着主题走。
  */
 
@@ -92,7 +92,7 @@ export const ICONS = {
     '<rect x="3" y="3" width="18" height="18" rx="3.5"/><path d="M7.5 12.3l3.2 3.2 5.8-6.4"/>',
   ),
   close: svg('<path d="M18 6L6 18M6 6l12 12"/>'),
-  /** 卡片徽章用的实心图标：与旧实现同一套 FontAwesome 路径，尺寸随字号 */
+  /** 卡片徽章用的实心图标：FontAwesome 路径，尺寸随字号 */
   tagFilled:
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 512 512" fill="currentColor" aria-hidden="true"><path d="M32.5 96l0 149.5c0 17 6.7 33.3 18.7 45.3l192 192c25 25 65.5 25 90.5 0L483.2 333.3c25-25 25-65.5 0-90.5l-192-192C279.2 38.7 263 32 246 32L96.5 32c-35.3 0-64 28.7-64 64zm112 16a32 32 0 1 1 0 64 32 32 0 1 1 0-64z"/></svg>',
   userFilled:
@@ -105,7 +105,7 @@ export const ICONS = {
     '<path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2l-6.1 3.4 1.4-6.8L2.2 9.1l6.9-.8z"/>',
     "currentColor",
   ),
-  /** 排序方向：向下 = 降序，CSS 旋转 180° 表示升序（与旧实现同一颗 caret） */
+  /** 排序方向：向下 = 降序，CSS 旋转 180° 表示升序 */
   caretDown:
     '<svg class="svg-inline--fa fa-icon" role="img" viewBox="0 0 320 512" fill="currentColor" aria-hidden="true"><path d="M140.3 376.8c12.6 10.2 31.1 9.5 42.8-2.2l128-128c9.2-9.2 11.9-22.9 6.9-34.9S301.4 192 288.5 192l-256 0c-12.9 0-24.6 7.8-29.6 19.8S.7 237.5 9.9 246.6l128 128 2.4 2.2z"/></svg>',
   /** 外链：方框 + 右上角箭头（「在源站打开」按钮尾随图标） */

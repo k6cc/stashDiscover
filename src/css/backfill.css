@@ -24,8 +24,7 @@
   --bf-or: var(--ssd-acc);
   --bf-or-d: var(--ssd-acc-d, var(--ssd-acc));
   --bf-on: var(--ssd-acc-tx, #fff);
-  /* 语义色取原版 SF 明亮档（暗色），不再用 3.0 主题里偏暗的中档 --ssd-*，
-     且 cy 单独定义，不能像以前那样误映射到蓝 bl */
+  /* 语义色采用原版 SF 明亮档（暗色），cy 单独定义，不复用蓝 bl */
   /* 确定色：跟主题成功绿（与原版 SF 同口径）；采不到才回退原版橄榄绿 */
   --bf-gr: var(--ssd-success, light-dark(#66800b, #a9ba5a));
   --bf-re: light-dark(#af3029, #e8705f);
@@ -39,7 +38,7 @@
 .ssd-bf {
   display: flex;
   flex-direction: column;
-  /* 子 tab 所在 .ssd-dp-headrow 自带 12/10/8 下边距，这里不再叠加 gap */
+  /* 子 tab 所在 .ssd-dp-headrow 自带 12/10/8 下边距，这里 gap 为 0 */
   gap: 0;
   color: var(--bf-tx);
 }
@@ -1177,12 +1176,12 @@
   cursor: pointer;
 }
 
-/* 多选态默认徽章向下避让复选框，不横向挪动 */
+/* 多选态默认徽章向下避让复选框 */
 .ssd-bf .sb-tile.is-selecting .sb-shot .sb-pill {
   top: 29px;
 }
 
-/* 多选选中：与场景卡一致，只用一层 2px 内描边（不再叠 border-color + 外扩 box-shadow） */
+/* 多选选中：与场景卡一致，单层 2px 内描边 */
 .ssd-bf .sb-tile.is-selected::after,
 .ssd-bf .sb-row.is-selected::after {
   content: "";
@@ -1310,7 +1309,7 @@
   display: none;
 }
 
-/* 记录筛选段自带边框底色，宽屏不再套一层左组底框 */
+/* 记录筛选段自带边框底色，宽屏不套外层左组底框 */
 .ssd-bf .sb-listbar--wide > .sb-listbar-meta:has(> .sb-seg) {
   padding: 0;
   border: 0;
@@ -1347,7 +1346,7 @@
   }
 }
 
-/* 窄屏：左右底框合并成一个底框，子组不再单独描边 */
+/* 窄屏：左右底框合并成一个底框，子组不单独描边 */
 @media (max-width: 760px) {
   .ssd-bf .sb-listbar--wide {
     gap: 8px;
@@ -2392,7 +2391,7 @@
 }
 
 /* 桌面端按原版 SF 结构滚动：头部/封面固定，只滚内容区（.sb-modal-body），
-   不再让外层 .ssd-modal-body 出现贯穿整高的原生滚动条；窄屏仍整页滚动。 */
+   外层 .ssd-modal-body 不出现贯穿整高的原生滚动条；窄屏整页滚动。 */
 @media (min-width: 641px) {
   .ssd-bf-detail-dialog > .ssd-modal-body,
   .ssd-bf-download-dialog > .ssd-modal-body {

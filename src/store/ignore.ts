@@ -432,8 +432,8 @@ export interface IgnoreBatch {
 
 /**
  * 按 300KB 切批（反代默认 1MB body，留三倍余量）；删除先发 —— 删比加便宜，
- * 先让「恢复」落地。按每条实际 JSON 的 UTF-8 字节估算（与原版同口径，中文更准），
- * 不再用固定 400 字节。纯函数，供单测与 flush 共用。
+ * 先让「恢复」落地。按每条实际 JSON 的 UTF-8 字节估算（中文更准）。纯函数，
+ * 供单测与 flush 共用。
  */
 export function batchIgnoreOps(ops: PendingOps): IgnoreBatch[] {
   const batches: IgnoreBatch[] = [];
@@ -594,7 +594,7 @@ export function bootstrapIgnore(): Promise<void> {
       if (serverRev === 0) {
         rev = 0;
         if (localCount > 0) {
-          // 服务端没有文件、本地却有：补推一次（之前的写失败或服务器被清）
+          // 服务端没有文件、本地却有：补推一次（写入失败或服务器被清）
           for (const key of Object.keys(local.scenes)) {
             markAdd("scenes", key, { at: Date.now() });
           }

@@ -2532,7 +2532,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     }),
   );
 
-  // 记录列表：每行都有删除记录动作（有/无其他动作），共用同一动作列宽，状态与徽章列不因动作数不同右移
+  // 记录列表：每行都有删除记录动作（有/无其他动作），共用同一动作列宽，状态与徽章列不因动作数不同产生偏移
   await ev(
     `[...document.querySelectorAll('.ssd-dp-viewtoggle button')].find(b=>b.title==='列表')?.click()`,
   );
@@ -4423,7 +4423,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     JSON.stringify({ mobileTrendRecent, mobileTrendPopular }),
   );
 
-  // ── 第 128 轮：未读样式 / 工作室列表与排序 / 钻取页排序与未读 / 排序未读选项禁用 ──
+  // ── 未读样式 / 工作室列表与排序 / 钻取页排序与未读 / 排序未读选项禁用 ──
   await send("Emulation.setDeviceMetricsOverride", {
     width: 1440,
     height: 1000,

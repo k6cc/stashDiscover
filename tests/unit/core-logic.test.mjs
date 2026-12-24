@@ -143,7 +143,7 @@ describe("限流文案", () => {
 });
 
 describe("视图与 ?view=", () => {
-  it("内容视图 + 设置，补档在设置左侧（第八十四轮调整）", () => {
+  it("内容视图 + 设置，补档在设置左侧", () => {
     expect(VIEWS.map((view) => view.id)).toEqual([
       "overview",
       "follow",

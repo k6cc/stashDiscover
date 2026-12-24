@@ -1,11 +1,11 @@
 /**
  * 发现页源站数据集的跨刷新缓存（`ssdDiscoverCache`，store `cache`）。
  *
- * 复用旧实现的 IndexedDB 库名 / store / 索引结构，但记录键统一带 `ssd3:` 前缀，
- * 不与旧插件写入的 `SSD:dp:` 键冲突；记录直接存结构化 value（IDB 原生结构化克隆），
+ * 使用 `ssdDiscoverCache` 的 IndexedDB 库名 / store / 索引结构，记录键统一带
+ * `ssd3:` 前缀，不与 `SSD:dp:` 键冲突；记录直接存结构化 value（IDB 原生结构化克隆），
  * 无需 JSON 字符串化或 gzip。
  *
- * 语义对齐旧版 SWR：
+ * SWR 语义：
  *   · 新鲜期（12h）内直接命中，不查源站；
  *   · 陈旧但未超过 7d：先返回缓存内容，调用方再后台刷新并回写；
  *   · 超过 7d 或坏数据：按未命中处理并物理删除。

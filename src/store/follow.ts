@@ -1,7 +1,7 @@
 /**
  * 关注名单：本机缓存 `SSD:dp:follow.v1` + 服务端 `meta-follow.json`。
  *
- * 数据结构与旧实现逐字一致（换装不需要迁移）：
+ * 数据结构：
  *   { performers: { "<stashId>": { stashId, endpoint, name, image, localId, addedAt } } }
  * 写：先服务器成功、再落本地；stale（别的设备先改）→ 重新拉服务端那份并提示。
  */

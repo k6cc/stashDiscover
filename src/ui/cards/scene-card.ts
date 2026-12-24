@@ -1,5 +1,5 @@
 /**
- * 场景卡：结构与旧实现一致 —— 外套 Stash 原生 `.scene-card.grid-card.card`，
+ * 场景卡：外套 Stash 原生 `.scene-card.grid-card.card`，
  * 主题（Flexoki / Sticky / Refract…）能直接作用到封面、标题、浮层；我们只加
  * `ssd-scene-card` 与自己的角标/徽章。
  *

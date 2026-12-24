@@ -1,5 +1,5 @@
 /**
- * 性别偏好跨设备同步：服务端 `meta-gender.json`，旧实现同款形状 `{ filter: string[] }`。
+ * 性别偏好跨设备同步：服务端 `meta-gender.json`，形状 `{ filter: string[] }`。
  *
  * 本地 `SSD:dp:prefs.genderFilter` 只作镜像（首帧过滤 / 离线回退直接读）。
  * 读：服务端有合法项就以服务端为准并回写本地；服务端为空才把本地当前值上传做一次性迁移。

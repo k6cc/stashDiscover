@@ -9,7 +9,7 @@ import { DB_NAME as MIRROR_DB } from "./mirror";
 import { VIEW_CACHE_DB } from "./view-cache";
 
 export const PLUGIN_PREFIX = "SSD:";
-/** 旧版页面缓存库：3.0 复用同一库名保存发现页源站数据集缓存 */
+/** 页面缓存库：保存发现页源站数据集缓存 */
 export const PLUGIN_DBS = [MIRROR_DB, VIEW_CACHE_DB] as const;
 
 function storages(): Storage[] {

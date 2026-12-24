@@ -196,7 +196,7 @@ export async function tpdbGet(
   options: TpdbOptions,
 ): Promise<unknown> {
   const { ctx } = options;
-  // 每个 TPDB 源固定 900ms 间隔（旧实现对 TPDB 的实测口径）
+  // 每个 TPDB 源固定 900ms 间隔
   if (ctx.gate.gapOf(gateKey(box)) === 0) ctx.gate.setGap(gateKey(box), TPDB_GAP_MS);
 
   const headers: Record<string, string> = { Accept: "application/json" };

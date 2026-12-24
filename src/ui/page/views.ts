@@ -1,7 +1,7 @@
 /**
  * 六个一级视图的定义与空态。
  *
- * id 与旧实现一致（overview/follow/latest/trending/performers/studios），方便差分对比；
+ * id：overview/follow/latest/trending/performers/studios，方便差分对比；
  * `?view=` 深链也按这套 id 解析。
  */
 import { tc } from "../../core/i18n";

@@ -7,8 +7,8 @@
   gap: 1.1rem;
 }
 
-/* 最新 / 热门 / 演员 / 工作室 / 关注：原版内容区是块级流，子 tab / 关注栏 / 分组自带
-   下边距；flex gap 会再叠 1.1rem（关注页组距会从原版 12px 变成约 29.6px），这里改回块布局。 */
+/* 最新 / 热门 / 演员 / 工作室 / 关注：块级流，子 tab / 关注栏 / 分组下边距不与
+   flex gap 叠加（关注页组距保持原生 12px）。 */
 .ssd-view-latest,
 .ssd-view-trending,
 .ssd-view-performers,
@@ -482,7 +482,7 @@
   background: color-mix(in srgb, var(--ssd-or) 18%, transparent);
 }
 
-/* 新作但都读过：中性底，仍能读出数字，不再抢眼 */
+/* 新作但都读过：中性底，数字低调显示 */
 .ssd-dp-mini-badge.is-read {
   color: var(--ssd-tx2);
   background: var(--ssd-ui2);
@@ -1152,7 +1152,7 @@
   color: var(--ssd-tx3);
 }
 
-/* 性别符号贴紧文字：符号上色后不再靠「 · 」分隔 */
+/* 性别符号贴紧文字，无分隔符 */
 .ssd-dp-pfsex {
   display: inline-flex;
   align-items: center;
@@ -1392,7 +1392,7 @@
   align-items: center;
 }
 
-/* 原版 hover：普通 / ghost 按钮换 ui2 底，不再叠 brightness */
+/* 原版 hover：普通 / ghost 按钮换 ui2 底 */
 .ssd-dp-btn:hover:not(:disabled) {
   color: var(--ssd-hi);
   background: var(--ssd-ui2);

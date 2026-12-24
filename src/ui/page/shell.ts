@@ -5010,7 +5010,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     name.textContent = drill.name;
     const meta = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
     const seg = el("span", "ssd-dp-statseg");
-    // 原版工作室头部：`39 部新作品 · 36 部预告 · 最新 2026-12-08`。
+    // 工作室头部：`39 部新作品 · 36 部预告 · 最新 YYYY-MM-DD`。
     // 列表照常给全量，「预告计入统计」开着时不再单列预告段（预告当已发布算）。
     const today = todayIso();
     const published = state.previewCounted
@@ -5146,7 +5146,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   /** 原版同款计数：已选 N · 本页 M 项 / 其中 X 项不在列表里 / 场景 X · 演员 Y */
   function renderSelCount(): void {
-    // 入库进行中：计数位改成进度，别再往外报「已选 N」（原版同款）
+    // 入库进行中：计数位显示进度
     if (importBusy) {
       const prog = el("b", "ssd-dp-selprog");
       prog.textContent = importProg;

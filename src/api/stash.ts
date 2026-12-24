@@ -111,7 +111,7 @@ interface OwnedScenesQuery {
 
 /**
  * 全库已拥有键：`endpoint:stash_id`（小写）。
- * 发现页用它把已入库的场景从列表里摘掉（与旧实现 §4.3 同口径）。
+ * 发现页用它把已入库的场景从列表里摘掉。
  */
 export async function ownedSceneKeys(): Promise<Set<string>> {
   const data = await gql<OwnedScenesQuery>(

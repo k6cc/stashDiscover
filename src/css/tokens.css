@@ -10,7 +10,7 @@
   --ssd-muted: var(--sx-tx2, currentColor);
   --ssd-border: var(--sx-edge, transparent);
   /* 主色按主题插件实际用的变量名依次取：Flexoki 用 --fx-acc，Refract / Sticky
-     用 --accent，其余走 Stash 原生 --primary（旧实现也是 Flexoki 直接读 --fx-acc） */
+     用 --accent，其余走 Stash 原生 --primary */
   --ssd-accent: var(--sx-acc, var(--fx-acc, var(--accent, var(--primary, currentColor))));
   /* 主色当文字用时要够亮：主题各自给了可读档（Flexoki --fx-acc-l、Refract
      --accent-ink、Sticky --accent-bright）；没有可读档时朝正文色混一档，
@@ -33,7 +33,7 @@
   --ssd-danger-soft: #ee9285;
   /* 原版的成功绿（连接测试 ✓），主题无关的常量 */
   --ssd-success: #37b24d;
-  /* 性别底色：设置页性别偏好选中态与详情弹窗演员名 pill 共用（沿用旧版 V2 色值） */
+  /* 性别底色：设置页性别偏好选中态与详情弹窗演员名 pill 共用 */
   --ssd-gender-female-bg: #ff69b4;
   --ssd-gender-male-bg: #4169e1;
   --ssd-gender-trans-bg: #dda0dd;

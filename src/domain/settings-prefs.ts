@@ -2,7 +2,7 @@
  * 设置页的设备偏好（纯逻辑）：回看窗口、五项上限、角标位置、总览模块顺序。
  *
  * 只做「读出来的值怎么归一化」，不碰 localStorage；写回走 store/page-prefs。
- * 键名与旧实现一致，旧 `capPerActor` / `capPerStudio` 只作读取兜底。
+ * 键名固定，`capPerActor` / `capPerStudio` 只作读取兜底。
  */
 import {
   capPref,
@@ -65,7 +65,7 @@ export function capsFromPrefs(prefs: Record<string, unknown>): Caps {
   };
 }
 
-/** 0 = 不限；空/非法回落 30；负数按 0（与旧实现同一套窗口归一化） */
+/** 0 = 不限；空/非法回落 30；负数按 0 */
 export function normalizeLookbackDays(value: unknown): number {
   return normalizeWindowDays(value, DEFAULT_MIRROR_WINDOW_DAYS);
 }
@@ -127,7 +127,7 @@ function isModule(value: unknown): value is OverviewModule {
   return typeof value === "string" && (OVERVIEW_MODULES as readonly string[]).includes(value);
 }
 
-/** 旧版默认顺序（还没有「有新发布的演员」）：命中就迁到新默认 */
+/** 兼容更早的默认顺序：命中就迁到新默认 */
 const LEGACY_OVERVIEW_ORDER: readonly OverviewModule[] = [
   "latest",
   "trending",

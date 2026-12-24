@@ -1,6 +1,6 @@
 /**
- * 轮询状态的本地持久化：`SSD:dp:poll.v1`（lastAt / genAt / host）。
- * 与旧实现同键同形，换装后 6 小时节流不会重置。
+ * 轮询状态的本地持久化：`SSD:dp:poll.v1`（lastAt / genAt / host），
+ * 持久化后 6 小时节流不会重置。
  */
 import { normalizePollState, POLL_EVENT, POLL_KEY, type PollState } from "../core/poll";
 import { readJson, writeJson } from "./prefs-local";

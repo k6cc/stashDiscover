@@ -1,11 +1,11 @@
 /**
  * 五项显示上限（纯函数）。
  *
- * 口径沿用旧实现（2026-12-03 拆成五个）：
+ * 五项显示上限：
  *   · 总览：同一演员最多 2 条、同一工作室最多 2 条、同一共演源头最多 2 位；
  *   · 最新列表：同一演员最多 6 条（让一行里多出现几个人）；
  *   · 工作室视图：每个工作室最多 6 条（硬上限）。
- * 旧键 `capPerActor` / `capPerStudio` 只作读取兜底，新键各自独立。
+ * `capPerActor` / `capPerStudio` 只作读取兜底，新键各自独立。
  */
 import type { SceneItem } from "./scene";
 
@@ -73,7 +73,7 @@ export function capPerStudio(
 /**
  * 只按**库内关联**演员计名额的上限（原版 capByActor 口径）：
  * 没关联到库的演员不占名额；一条片里没有任何库内演员时直接放行。
- * `linked === null`（库内列表还没读到）时退回「所有演员都算」的旧口径。
+ * `linked === null`（库内列表还没读到）时退回「所有演员都算」。
  */
 export function capPerLinkedPerformer(
   items: readonly SceneItem[],

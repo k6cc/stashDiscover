@@ -1,5 +1,5 @@
 /**
- * 发现页的设备偏好：`SSD:dp:prefs`（与旧实现同一个键，一份 JSON）。
+ * 发现页的设备偏好：`SSD:dp:prefs`（一份 JSON）。
  *
  * 只放「这台设备怎么显示」：排序、每页、网格/列表、卡片大小、选中的源、
  * 标签按钮与「带标签问源站」。其中查询源 / 回看窗口 / 标签按钮 / 入库问标签
@@ -16,7 +16,7 @@ export interface PagePrefs {
   csize?: number;
   /** 选中的源：存 endpoint（换 box 名字不影响选择） */
   source?: string;
-  /** 发现演员的子源：local / co / hot（旧实现同名键） */
+  /** 发现演员的子源：local / co / hot */
   perfSrc?: string;
   tagButton?: boolean;
   /** 「发现」tab 把「必须有」的标签交给源站筛选（默认关） */
@@ -25,7 +25,7 @@ export interface PagePrefs {
   popRange?: number;
   /** 累计热度选了「自某日起…」时的起始日（YYYY-MM-DD；空 = 用 popRange） */
   popSince?: string;
-  /** 热门视图子 tab：recent / popular（旧实现同名键，跨会话保留） */
+  /** 热门视图子 tab：recent / popular（跨会话保留） */
   trendSub?: string;
   /** 性别偏好本地镜像（真相在服务端 meta-gender.json，由 store/gender 同步） */
   genderFilter?: string[];
@@ -50,9 +50,9 @@ export interface PagePrefs {
   /** 总览模块开关与顺序（enabled 以 id 为键；order 是 id 数组） */
   overviewModules?: Record<string, boolean>;
   overviewOrder?: string[];
-  /** 热门 ∥ 即将发布相邻时并排一行（默认开；旧实现同名键） */
+  /** 热门 ∥ 即将发布相邻时并排一行（默认开） */
   mergeTrendPreview?: boolean;
-  /** 总览每个模块展示几行（1–3；旧实现同名键） */
+  /** 总览每个模块展示几行（1–3） */
   overviewRows?: Record<string, number>;
   /** 宽屏布局：发现页横向铺满、贴边、工具栏隐藏底框（默认关；仅本机） */
   wideLayout?: boolean;

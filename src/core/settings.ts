@@ -1,7 +1,7 @@
 /**
  * 插件设置：只做「归一化 + 默认值」，不负责取数（取数在 api/settings.ts）。
  *
- * 键名与旧实现 v2.10.1 的 yml 逐字一致。两个历史坑：
+ * 键名与插件 yml 逐字一致。两个兼容点：
  *   · Stash 只记录用户真正动过的设置 —— 新装或从没碰过的开关读出来是 undefined，
  *     必须按 yml 里的默认语义兜住（`enableDiscoverPage` 默认开）；
  *   · 有的 Stash 版本把 BOOLEAN 映射成字符串 "true"/"false"，两种都要认。
@@ -63,7 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   whisparrUrl: "",
   whisparrApiKey: "",
   preferredBox: "",
-  // 默认关：欧美站的 code 不可靠（见旧实现注释），JAV 番号可靠时才值得打开
+  // 默认关：欧美站的 code 不可靠，JAV 番号可靠时才值得打开
   codeDedupe: false,
   // yml 默认开：装上去就该有发现页
   enableDiscoverPage: true,
@@ -101,7 +101,7 @@ export function normalizeSettings(raw: unknown): Settings {
   for (const key of STRING_KEYS) {
     out[key] = toStr(map[key], DEFAULT_SETTINGS[key]);
   }
-  // 旧版独立 Jackett 字段已合并进 Indexer / Network Timeout：新字段没填时回退旧值
+  // 独立 Jackett 字段已合并进 Indexer / Network Timeout：新字段没填时用旧键兜底
   if (out.indexerUrl === "") out.indexerUrl = toStr(map.jackettUrl, "");
   if (out.indexerApiKey === "") out.indexerApiKey = toStr(map.jackettApiKey, "");
   if (out.netTimeout === "") out.netTimeout = toStr(map.jackettTimeout, "");

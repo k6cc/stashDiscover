@@ -34,9 +34,7 @@
 }
 
 /* Per-page selector: keep the native width. 74 是 Stash 原生 select 的宽度，
-   写在 select 身上而不是容器上 —— 主题若把 select 定成 64，容器自然跟着变成
-   64，两者始终同宽（原来容器撑 74、select 64，主题任何画在容器上的东西都会
-   偏出去 10px）。 */
+   写在 select 身上而不是容器上，主题若把 select 定成 64，容器自然跟着同宽。 */
 .ssd-tab-pane .page-size-selector {
   flex-shrink: 0;
 }
@@ -353,9 +351,8 @@
 /* Date input: the calendar glyph plus 6-digit year needs ~135px; the select
    next to it keeps its own auto width. */
 
-/* 「自某日起…」：原生下拉收起来，只留 [▾][日期][日历]（用户 2026-11-26）。
-   ▾ 是原来下拉右侧那个展开箭头，挪到日期框左侧并接管「换范围」；三个控件
-   连成一组（边框叠成一条、只留外圈圆角，观感同「网格/列表」那种 btn-group）。 */
+/* 「自某日起…」：原生下拉隐藏，只留 [▾][日期][日历]。
+   ▾ 负责切换范围，三个控件连成一组（边框叠成一条、只留外圈圆角）。 */
 .ssd-range .ssd-range-sel.is-hidden {
   display: none;
 }
@@ -393,16 +390,13 @@
   height: 33px;
   padding: 0;
   line-height: 1;
-  /* 底色/边框/文字一律交给原生的 .btn btn-secondary（含 :hover、.active），
-     这里不再写死颜色 —— 换主题时才跟得上（2026-11-30） */
+  /* 底色/边框/文字交给原生 .btn.btn-secondary（含 :hover、.active），
+     跟随主题配色 */
 }
 /* 日期那一格：按钮类 + 表单类都由原生给（.btn-secondary.form-control），
-   底色/边框/文字不再写死 */
+   底色/边框/文字由原生控制 */
 .ssd-range .ssd-range-date {
-  /* 94px 是「按 4px 内边距算」的老值：主题给工具栏 .form-control 换上
-     0.75rem 的左右内边距（!important），左右一吃就剩 73px，十位日期要
-     ~72px，正好卡在截断线上（2026-11-29 报「2026-06-02 显示不全」）。
-     104px 把两种内边距都算进去，两边都不截断 */
+  /* 104px 兼容 4px 与 0.75rem 两种左右内边距，日期不被截断 */
   width: 104px;
   min-width: 0;
   height: 33px;
@@ -421,25 +415,14 @@
   width: 18px;
   height: 14px;
 }
-/* ▾ / 日历图标外面那层 span（见 JS：为了不被主题的 :has(> svg:only-child) 认成
-   纯图标按钮）—— 只负责把图标摆正，不改变原来 button 的 40×33 尺寸 */
+/* ▾ / 日历图标外层 span：只负责图标居中，按钮尺寸保持 40×33 */
 .ssd-range .ssd-range-ico {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-/* ── tab（原生按钮外观）三处对齐 ─────────────────────────────────────────
-   1) 圆角：跟原生 .btn 走 —— 没有主题时 0.25rem（Bootstrap .btn 的半径，
-      实测原生按钮 3.5px；这里原来是 --ssd-radius 6px，比同一排所有按钮都
-      圆一档），有主题时吃主题的 --radius-sm（Refract 12px）。
-   2) 组内只留外圈：主题给工具栏每个 .btn-secondary 都写了 12px !important，
-      中间那格也得跟着压平，否则三格各自成胶囊。
-   3) 双三角：Stash 靠 select 的 background-image 画那对三角，Refract 给工具栏
-      控件套 background: var(--glass-bg) !important（简写会连图一起重置），
-      于是「每页个数」只剩右内边距、「近 N 天」连箭头都没了。这里把原生那张
-      图原样补回来：同一份 SVG、同一位置 calc(100% - 2px) 50%、同一尺寸
-      （auto = viewBox 的 4.95×10）。没主题时与原生完全重合。 */
+/* ── tab（原生按钮外观）：使用原生按钮圆角 / 边框 / 背景，不覆盖主题 */
 body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > * {
   border-radius: 0 !important;
 }
@@ -451,16 +434,9 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   border-top-right-radius: var(--radius-sm, 0.25rem) !important;
   border-bottom-right-radius: var(--radius-sm, 0.25rem) !important;
 }
-/* 高度不单独对齐：主题对工具栏按钮统一 2.2rem，偏把「每页个数」「排序」组
-   写成 30px !important，一排差 0.8px —— 那是它对原生页面同样做的事，原生
-   筛选栏也长这样，我们不去抬。自己画的刷新按钮不写死高度，交给主题的
-   .btn-secondary 规则接管就是 2.2rem（用户 2026-11-30：不为某个主题专门写）。 */
-/* 箭头不由我们画：两颗都是原生 select.form-control，那对双三角是 Stash core
-   给 select 的 background-image，我们照原生用、也照原生跟着走。主题若把 select
-   的背景清掉（Refract 就是 `background: ... !important` 简写外加
-   `background-image: none !important`），它对原生页面上的 select 做的是同一件事
-   —— 这里不补图、不抢、也不替它画箭头（用户 2026-11-30：能用原生元素名的必须
-   用原生，不为某个主题专门写规则，对不上就不管）。 */
+/* 高度交给主题 / 原生 .btn-secondary 规则，不为单个主题写死 */
+/* 双三角箭头由原生 select.form-control 的 background-image 提供，
+   不补图、不覆盖主题对 select 的样式 */
 /* 右内边距 = 原生箭头占位：发行时间文案长（英文要「Past 180 days」），
    留 26px，否则文字会排到箭头底下 */
 .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-sel {
@@ -672,10 +648,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   border-color: var(--ssd-sel-acc);
 }
 
-/* 操作组内联进筛选栏：原生 toolbar 本来就是 flex，这组按钮作为同排项即可，
-   不再单独占一行（用户 2026-10-29）。
-   默认态完全交给原生 —— 不 sticky、不改底色，之前那条全局 sticky + #1c1c1c
-   就是「未知黑色底色」与「桌面端被顶栏盖住」两个问题的来源。 */
+/* 操作组内联在筛选栏的 flex 行中，不单独占行；默认态不 sticky、不改底色 */
 .ssd-tabsel {
   display: flex;
   align-items: center;
@@ -686,9 +659,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   flex-wrap: wrap;
 }
 
-/* 多选入口（原生没有这个按钮）：尺寸必须和原生 .btn 一致（实测 33px 高）。
-   只写 inline-flex 会被 svg 的内容高度顶掉 —— svg 14 + padding 10.5×2 + 边框
-   只有 26px，比同排按钮矮 7px，一眼就能看出没对齐（用户 2026-10-29）。 */
+/* 多选入口（原生没有）：尺寸与原生 .btn 一致（36×33） */
 .ssd-tab-pane .btn.ssd-tabsel-btn {
   display: inline-flex;
   align-items: center;
@@ -697,18 +668,16 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   height: 33px;
   padding: 0;
 }
-/* 入口图标与工具栏其它图标同尺寸（15px）。换「三行带勾」后不再需要放大 ——
-   原方框勾的毛病是留白太散，不是太小（用户 2026-10-30）。 */
+/* 入口图标与工具栏其它图标同尺寸（15px） */
 .ssd-tabsel-btn svg {
   width: 15px;
   height: 15px;
 }
-/* 纯图标按钮（退出 × / 全选）给同一宽度：不写的话 × 是 32、全选是 22，
-   一排图标按钮宽窄不一（用户 2026-10-29）。 */
+/* 纯图标按钮（退出 × / 全选）统一 36×33 */
 .ssd-tabsel .ssd-tabsel-x,
 .ssd-tabsel .ssd-tabsel-all {
   width: 36px;
-  height: 33px; /* 不写就是内容高（× 只有 22px），一排按钮高低不齐 */
+  height: 33px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -728,14 +697,9 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   right: 0;
 }
 
-/* 选态：整行居中，收掉会换掉「当前页装的是哪些片」的控件（搜索 / 发行时间 /
-   排序 / 每页 / 刷新 / 卡片大小 / 翻页），只留标签筛选、操作组与网格·列表切换。
-   「发行时间」必须收：一改窗口就会重扫源站，多选集跨状态没意义（用户 2026-11-26）；
-   反过来「标签」按钮要留着 —— 它只筛这一屏的本地缓存，不会打断多选。
-   不加边框、不加圆角、不换底色 —— 整行就是原生筛选栏，按钮也全是原生 .btn。
-   底色也不用自己写：原生 `.filtered-list-toolbar` 规则里本来就带
-   `background-color`（Dark 主题是 rgb(32,43,51)，Light 主题是另一份同值编译
-   产物），不覆盖就天然跟主题走（用户 2026-10-30 指出「写底色」这件事）。 */
+/* 选态：工具栏只保留标签筛选、操作组与网格·列表切换（搜索 / 发行时间 /
+   排序 / 每页 / 刷新 / 卡片大小 / 翻页隐藏），避免跨状态切换窗口或打断多选。
+   底色与边框沿用原生 .filtered-list-toolbar / .btn。 */
 .ssd-tab-pane.is-selecting .filtered-list-toolbar {
   position: sticky;
   /* 桌面端 Stash 顶栏是 fixed 48.75px / z-index 1030，sticky top:0 会被它整个
@@ -756,13 +720,9 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 .ssd-tab-pane.is-selecting .ssd-pager {
   display: none;
 }
-/* 视图切换留在流里跟着居中：抽到右边用绝对定位的话，它和操作组之间会空出
-   一大段，一行看着不像一个整体（用户 2026-10-30）。DOM 顺序本来就是
-   [操作组][网格·列表]，居中之后正好连成一排。 */
+/* 视图切换留在流里并随整行居中，DOM 顺序为 [操作组][网格·列表] */
 
-/* 已选数量：原生就一个数字，不要文案（用户 2026-10-29）。它现在是 btn-group
-   里的一格（span.btn），所以只补「不响应鼠标」+ 居中 + 固定宽度：等宽数字让
-   1 → 12 时组内宽度不变，整排不会左右跳。 */
+/* 已选数量：只显示数字，等宽数字保证 1 → 12 时组内宽度不变 */
 .ssd-tabsel .ssd-tabsel-count {
   display: inline-flex;
   align-items: center;
@@ -784,7 +744,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   cursor: pointer;
 }
 
-/* ─── 插件设置页「测试连接」弹窗（用户 2026-11-02）───────────────────────── */
+/* ─── 插件设置页「测试连接」弹窗 ─────────────────────────────────────────── */
 /* 卡片头部的触发按钮：跟着「禁用 / 编辑」那一排，别被 flex 压扁 */
 .ssd-test-btn {
   flex: 0 0 auto;
@@ -862,7 +822,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 .ssd-test-row.is-bad .ssd-test-mark {
   color: var(--ssd-danger);
 }
-/* 可选集成未配置（Whisparr）：中性短横线 —— 不是通过也不是失败（用户 2026-11-09） */
+/* 可选集成未配置（Whisparr）：中性短横线 */
 .ssd-test-row.is-skip .ssd-test-mark {
   color: var(--ssd-modal-muted);
 }
@@ -915,8 +875,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   gap: 6px;
   white-space: nowrap;
 }
-/* 与同排原生按钮等高（实测 33px），徽章撑不高也压不矮；宽度对齐同排纯图标按钮
-   「多选」的 36×33（原来由 15px 图标 + 左右 8px padding 撑出 32，比邻居窄一截） */
+/* 与同排原生按钮等高（33px），宽度对齐「多选」的 36×33 */
 .ssd-tab-pane .btn.ssd-tagf-btn {
   min-width: 36px;
   height: 33px;
@@ -927,10 +886,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   width: 15px;
   height: 15px;
 }
-/* 「刷新」纯图标（用户 2026-11-26）：33px 见方，与旁边的视图切换按钮同宽。
-   不写 min-height —— 主题给工具栏 .btn-secondary 的 height:2.2rem(=30.8) 没有
-   !important，本来能接管；这里一写 min-height，主题下就只剩它一个 33，其它
-   全是 31（用户 2026-11-29 要求拉齐） */
+/* 「刷新」纯图标：33×33，与视图切换按钮同宽 */
 .ssd-tab-pane .btn.ssd-tab-refresh {
   width: 33px;
   height: 33px;
@@ -968,8 +924,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   max-width: calc(100vw - 16px);
   box-sizing: border-box;
   padding: 8px;
-  /* 底部安全区不再靠这个变量传：env() 经 getComputedStyle 读出来是原始 token，
-     parseFloat 得 NaN，place() 里已改用隐藏探针量真实像素 */
+  /* 底部安全区由 place() 的隐藏探针量真实像素 */
   flex-direction: column;
   gap: 8px;
   text-align: left;
@@ -988,9 +943,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 .ssd-tagf-dp .ssd-tagf-panel {
   display: flex;
 }
-/* 输入框跟同一面板里的标签行等高（原来 27px 明显矮一截，用户 2026-11-26）。
-   flex 列里必须 shrink 0：面板按可用高度限高时，可伸缩的子项会被压扁 ——
-   实测 375 窄屏下 34px 会被挤成 26px */
+/* 输入框与同面板标签行等高（34px）；flex 列里 shrink 0，面板限高时不被压扁 */
 .ssd-tagf-qwrap {
   position: relative;
   display: flex;
@@ -1161,8 +1114,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 }
 .ssd-tagf-clear {
   flex: 0 0 auto;
-  /* 「清除」也要看得出是个按钮（用户 2026-11-26）：描一圈边、留点内边距，
-     深浅主题都用一档中性灰 */
+  /* 「清除」按钮：中性细边 + 内边距，适配深浅主题 */
   height: 26px;
   padding: 0 10px;
   border: 1px solid rgba(127, 127, 127, 0.6);
@@ -1210,7 +1162,6 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   cursor: not-allowed;
 }
 
-/* ─── 关联弹窗：候选列表 + 二次确认（保留本插件原有样式） ─── */
 /* ─── 关联弹窗：候选列表 + 二次确认 ─────────────────────────────────── */
 
 .ssd-panel-dialog {

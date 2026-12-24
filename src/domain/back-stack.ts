@@ -2,7 +2,7 @@
  * 返回原位（纯逻辑）：从发现页浮窗跳去演员详情后，浏览器返回要能回到
  * 原视图、原页码、原滚动位置。
  *
- * 旧实现的坑：返回时 React 重新挂载本页，整页重建会把 `scrollTop` 钳到 0。
+ * 返回时 React 重新挂载本页，整页重建会把 `scrollTop` 钳到 0。
  * 所以「离开前」要把这些状态存进 sessionStorage，「挂载后」按同一个 path 取回并恢复；
  * path 对不上（用户不是返回，而是从别处点进来）就整条作废，别拿旧状态乱套。
  */
@@ -60,7 +60,7 @@ export function saveReturn(
   }
 }
 
-/** 取回并删除；path 不同或超过 TTL 都返回 null（旧记录一并删掉） */
+/** 取回并删除；path 不同或超过 TTL 都返回 null（同时删掉旧记录） */
 export function takeReturn(
   storage: StorageLike | null,
   path: string,

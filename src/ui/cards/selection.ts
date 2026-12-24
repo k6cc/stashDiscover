@@ -2,7 +2,7 @@
  * 多选状态：翻页时选中集累积，场景键用 `host:id`，演员键加 `perf|` 前缀。
  *
  * 只存键与模式，不碰 DOM：卡片按 `has()` 画勾，外壳按 `size()` 写「已选 N 项」。
- * 退出多选清空选中集（旧实现同款）；切视图 / 切 tab 由外壳调用 `setOn(false)` 清空，翻页只重画。
+ * 退出多选清空选中集；切视图 / 切 tab 由外壳调用 `setOn(false)` 清空，翻页只重画。
  */
 import type { SceneItem } from "../../domain/scene";
 

@@ -1163,7 +1163,7 @@ function sceneLine(scene: BackfillScene, noDate: boolean): HTMLElement {
   return line;
 }
 
-/** 封面左下角：与 SB searchBadge 同口径（旧记录退回显示搜索词） */
+/** 封面左下角：与 SB searchBadge 同口径（无搜索词时退回旧记录字段） */
 function searchBadge(scene: BackfillScene): string {
   const q = scene.query ?? "";
   const kind = scene.queryKind ?? "";
