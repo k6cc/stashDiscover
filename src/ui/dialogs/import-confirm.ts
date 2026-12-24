@@ -80,10 +80,11 @@ export function row(options: {
     wrap.classList.toggle("is-off", !box.checked);
     options.onChange?.(box.checked);
   });
-  if (options.locked !== true && options.node === undefined) {
+  if (options.locked !== true) {
     wrap.addEventListener("click", (event) => {
       const target = event.target as HTMLElement | null;
-      if (target === box || target?.closest("input, select, textarea, button, a")) return;
+      if (target === box) return;
+      if (target?.closest("input, select, textarea, button, a, label")) return;
       handle.setChecked(!box.checked);
       options.onChange?.(box.checked);
     });
@@ -109,7 +110,9 @@ function textInput(value: string, multiline: boolean): HTMLInputElement | HTMLTe
   if (node instanceof HTMLInputElement) node.type = "text";
   else node.rows = 3;
   node.className = "ssd-imp-input";
-  node.value = value;
+  const empty = value.trim() === "";
+  node.value = empty ? "" : value;
+  if (empty) node.placeholder = tc("空", "empty");
   return node;
 }
 
@@ -168,9 +171,10 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
     multiline = false,
   ): void => {
     const input = textInput(value, multiline);
+    const empty = value.trim() === "";
     const handle = row({
       label,
-      checked: prefs[key],
+      checked: empty ? false : prefs[key],
       node: input,
       onChange: (on) => writeSceneImportPrefs({ [key]: on } as Partial<SceneImportPrefs>),
     });

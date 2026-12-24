@@ -4611,7 +4611,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const acts = el("div", "ssd-dp-pfactions");
     const addBtn = el("button", "ssd-dp-btn primary");
     addBtn.type = "button";
-    addBtn.textContent = tc("＋ 加入库", "＋ Add to library");
+    addBtn.textContent = tc("＋ 加入库", "Add to library");
     const markAdded = (): void => {
       addBtn.disabled = true;
       addBtn.textContent = tc("在库中", "In Library");

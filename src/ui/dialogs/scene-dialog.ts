@@ -11,7 +11,7 @@
  * `__ssdItem`），两侧箭头贴在弹窗外侧（窄屏隐藏），桌面 ←/→，触屏左右滑（50px、
  * 横向 2 倍纵向、封面轮播区域不接手势），底部提示当前位置 / 总数。
  */
-import { tc } from "../../core/i18n";
+import { isZh, tc } from "../../core/i18n";
 import { formatDuration } from "../../domain/format";
 import { dedupeLinks } from "../../domain/links";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
@@ -34,6 +34,10 @@ const EXTERNAL_ICON =
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>' +
   '<polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+const SYN_CHEV_SVG =
+  '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3 5.2L7 9.2l4-4"/></svg>';
 
 export interface SceneDialogActions {
   want?: () => void;
@@ -196,7 +200,7 @@ function actionButton(
   );
   button.type = "button";
   button.innerHTML =
-    (options.icon === undefined
+    (options.icon === undefined || options.icon === ""
       ? ""
       : `<span class="${iconSlotClass(options.className)}">${options.icon}</span>`) +
     '<span class="ssd-dp-btxt"></span>';
@@ -210,7 +214,9 @@ function actionButton(
 function adoptButton(node: HTMLElement, className: string, icon: string): HTMLElement {
   const label = node.textContent ?? "";
   node.className = "ssd-dp-btn " + className;
-  node.innerHTML = `<span class="${iconSlotClass(className)}">${icon}</span><span class="ssd-dp-btxt"></span>`;
+  node.innerHTML =
+    (icon === "" ? "" : `<span class="${iconSlotClass(className)}">${icon}</span>`) +
+    '<span class="ssd-dp-btxt"></span>';
   const text = node.querySelector(".ssd-dp-btxt");
   if (text) text.textContent = label;
   return node;
@@ -301,12 +307,21 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
     const text = el("div", "ssd-synopsis-text");
     text.textContent = item.details;
     clip.appendChild(text);
-    const toggle = el("button", "ssd-syn-toggle", tc("展开简介", "Show more"));
+    const toggle = el("button", "ssd-syn-toggle");
     toggle.type = "button";
+    toggle.innerHTML = '<span class="ssd-syn-toggle-txt"></span>' + SYN_CHEV_SVG;
+    const toggleText = toggle.querySelector(".ssd-syn-toggle-txt");
+    const setToggleLabel = (open: boolean): void => {
+      if (toggleText !== null) {
+        toggleText.textContent = open ? tc("折叠简介", "Show less") : tc("展开简介", "Show more");
+      }
+    };
+    setToggleLabel(false);
     toggle.addEventListener("click", () => {
       const open = !clip.classList.contains("is-open");
       clip.classList.toggle("is-open", open);
-      toggle.textContent = open ? tc("收起简介", "Show less") : tc("展开简介", "Show more");
+      toggle.classList.toggle("is-open", open);
+      setToggleLabel(open);
     });
     synopsis.append(clip, toggle);
     panel.appendChild(synopsis);
@@ -353,10 +368,10 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   const addNode =
     options.addNode === undefined
       ? actionButton(tc("加入库", "Add to library"), actions.add, {
-          icon: PLUS_ICON,
+          icon: isZh() ? PLUS_ICON : "",
           className: "primary",
         })
-      : adoptButton(options.addNode, "primary", PLUS_ICON);
+      : adoptButton(options.addNode, "primary", isZh() ? PLUS_ICON : "");
   let findNode: HTMLButtonElement | null = null;
   findNode = actionButton(
     tc("找资源", "Find sources"),

@@ -374,7 +374,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         onRules: (next) => {
           rules = next;
           page = 1;
-          renderBody();
+          refreshTagFilterOptions();
+          renderBody({ keepToolbar: true });
           scheduleTagReload();
         },
       })
@@ -385,11 +386,28 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     searchTimer = 0;
   };
 
+  function refreshTagFilterOptions(): void {
+    if (tagFilter === null || result === null) return;
+    const current = result;
+    const needle = search.trim().toLowerCase();
+    const searched = hostFiltered().filter(
+      (item) => needle === "" || matchesPanelQuery(item, needle, current.sources),
+    );
+    tagFilter.update({
+      rules,
+      options: collectTags(
+        searched.map((item) => item.tags),
+        rules,
+      ),
+    });
+  }
+
   function applySearch(): void {
     stopSearchTimer();
     search = activeSearchInput?.value ?? "";
     page = 1;
-    renderBody();
+    refreshTagFilterOptions();
+    renderBody({ keepToolbar: true });
   }
 
   // ── 多选 / 视图 / 刷新 / 缩放 ──────────────────────────────────────────
@@ -1464,19 +1482,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     newBar.appendChild(searchWrap);
 
     if (tagFilter !== null) {
-      // 标签面板的选项与数字跟随搜索结果（原版同口径：搜索先在，标签计数以搜索后为准）
-      const needle = search.trim().toLowerCase();
-      const searched = hostFiltered().filter(
-        (item) =>
-          needle === "" || (result !== null && matchesPanelQuery(item, needle, result.sources)),
-      );
-      tagFilter.update({
-        rules,
-        options: collectTags(
-          searched.map((item) => item.tags),
-          rules,
-        ),
-      });
+      refreshTagFilterOptions();
       newBar.appendChild(tagFilter.el);
     }
 
@@ -1699,12 +1705,27 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     requestAnimationFrame(() => layoutGrid());
   }
 
-  function renderBody(): void {
+  function renderBody(options: { keepToolbar?: boolean } = {}): void {
     stopLoadingClock();
-    clear(pane);
-    bar = null;
-    activeSearchInput = null;
-    activeSortGroup = null;
+    const keepToolbar =
+      options.keepToolbar === true &&
+      bar !== null &&
+      bar.isConnected &&
+      !loading &&
+      result !== null &&
+      (viewKind(result) === "content" || viewKind(result) === "no-match");
+    if (keepToolbar) {
+      // 搜索 / 标签筛选只更新工具栏以下的内容：保留输入框与标签面板本身，
+      // 避免正在输入的光标被重建打断，也避免窄屏点标签时整块工具栏重挂导致页面回顶。
+      for (const child of Array.from(pane.children)) {
+        if (child !== bar) child.remove();
+      }
+    } else {
+      clear(pane);
+      bar = null;
+      activeSearchInput = null;
+      activeSortGroup = null;
+    }
     lastPageItems = [];
     pane.classList.toggle("is-selecting", tabSelOn);
 
@@ -1732,7 +1753,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
     const current = result;
     const kindNow = viewKind(current);
-    if (kindNow === "content" || kindNow === "no-match") renderToolbar();
+    if ((kindNow === "content" || kindNow === "no-match") && !keepToolbar) renderToolbar();
 
     if (kindNow === "no-sources") {
       pane.appendChild(
