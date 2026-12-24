@@ -473,8 +473,6 @@ interface ShellState {
   askTags: boolean;
   pollGenAt: number;
   owned: Set<string>;
-  /** 已订阅补档的键：`host:id` 小写（B 型）/ `endpoint:id` 小写（A 型）/ `id:<localId>` */
-  subscribed: Set<string>;
   ignoredKind: "scenes" | "performers";
   ignoredQ: string;
   ignoredRows: IgnoredRow[];
@@ -642,7 +640,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     askTags: prefs.askTags,
     pollGenAt: readPollState().genAt,
     owned: new Set(),
-    subscribed: new Set(),
     ignoredKind: "scenes",
     ignoredQ: "",
     ignoredRows: [],
@@ -1523,11 +1520,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (ids.length === 0) return;
       try {
         await subscribeBackfill(ids.map((sceneId) => ({ sceneId })));
-        for (const item of items) {
-          if (item.inLib?.id !== undefined && item.inLib.id !== "") rememberSubscribed(item);
-        }
-        rebuildFollow();
-        render();
       } catch (error) {
         showToast({
           text: tc("订阅失败：", "Subscribe failed: ") + describeError(error),
@@ -1558,7 +1550,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         ]);
         if ((out.added ?? []).length > 0) added += 1;
         else skipped += 1;
-        rememberSubscribed(item);
         const endpoint = endpointFor(item.host);
         markRead(endpoint, item.id);
         selectedScenes.delete(sceneKey(item));
@@ -2045,11 +2036,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
    *     同一部片常同时出现在两边，不能相加。预告算不算跟「预告计入统计」开关走。
    *   · 演员 = 本地关联到该源的演员数，不是镜像里出现过的演员数。
    */
-  /** 已入库默认从发现页摘掉；已订阅场景例外，卡片继续显示 */
-  function isOwnedHidden(item: SceneItem): boolean {
-    return isOwnedItem(item) && !isSubscribedItem(item);
-  }
-
   function headerCounts(): { scenes: number | null; performers: number | null } {
     const latest = state.latest;
     if (latest === null) return { scenes: null, performers: null };
@@ -2061,10 +2047,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         seen.add(endpointFor(item.host).toLowerCase() + ":" + item.id.toLowerCase());
       }
     };
-    add(latestItems().filter((item) => !isOwnedHidden(item) && !isIgnoredItem(item)));
-    // 工作室侧同样去已拥有 / 已忽略（已订阅场景保留，原版 buildStudio 在拼数据集时就剪掉了）
+    add(latestItems().filter((item) => !isOwnedItem(item) && !isIgnoredItem(item)));
+    // 工作室侧同样去已拥有 / 已忽略（原版 buildStudio 在拼数据集时就剪掉了）
     for (const group of state.studios?.groups ?? []) {
-      add(group.items.filter((item) => !isOwnedHidden(item) && !isIgnoredItem(item)));
+      add(group.items.filter((item) => !isOwnedItem(item) && !isIgnoredItem(item)));
     }
     return {
       scenes: seen.size,
@@ -2097,7 +2083,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       // 原版 byActor 是在过滤管线（去已拥有 / 已忽略）之后才分组的，
       // 所以「N 人次」「新作 N」里不含已拥有与已忽略的片。
       const anchorItems = latestItems().filter(
-        (item) => !isOwnedHidden(item) && !isIgnoredItem(item),
+        (item) => !isOwnedItem(item) && !isIgnoredItem(item),
       );
       const local = buildLocalPerformers(anchorItems, anchors, buildOptions);
       performerGroups = local.groups;
@@ -2167,7 +2153,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       isFollowed: (performer) => state.follow?.store.performers[performer.id] !== undefined,
       isOwnedScene: (item) => isOwnedItem(item),
       isIgnoredScene: (item) => isIgnoredItem(item),
-      isSubscribedScene: (item) => isSubscribedItem(item),
       isIgnoredPerformer: (id) => isPerformerIgnored(endpointFor(state.host), id),
       follow: {
         groups: state.followGroups,
@@ -2783,7 +2768,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     );
     const options = unreadOptions(endpoint);
     const items = latestItems().filter(
-      (item) => !isOwnedHidden(item) && !isSceneIgnored(endpointFor(item.host), item.id),
+      (item) => !isOwnedItem(item) && !isSceneIgnored(endpointFor(item.host), item.id),
     );
     const followSort = effectiveSortFor(
       "follow",
@@ -3042,74 +3027,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.owned = await ownedSceneKeys();
     } catch {
       // 读不到就按「都不在库」跑，不影响其它功能
-      return;
-    }
-    rebuildFollow();
-    render();
-  }
-
-  function subscribedPairKey(host: string, id: string): string {
-    return `${host}:${id}`.toLowerCase();
-  }
-
-  function rememberSubscribed(item: SceneItem): void {
-    state.subscribed.add(subscribedPairKey(item.host, item.id));
-    const localId = item.inLib?.id;
-    if (localId !== undefined && localId !== "") {
-      state.subscribed.add(`id:${localId.toLowerCase()}`);
-    }
-  }
-
-  function isSubscribedItem(item: SceneItem): boolean {
-    if (state.subscribed.has(subscribedPairKey(item.host, item.id))) return true;
-    if (state.subscribed.has(ignoreKey(endpointFor(item.host), item.id).toLowerCase())) {
-      return true;
-    }
-    const localId = item.inLib?.id;
-    return (
-      localId !== undefined && localId !== "" && state.subscribed.has(`id:${localId.toLowerCase()}`)
-    );
-  }
-
-  function collectSubscribedKeys(list: Awaited<ReturnType<typeof fetchBackfillList>>): Set<string> {
-    const keys = new Set<string>();
-    const addPair = (host: unknown, remoteId: unknown): void => {
-      const h = typeof host === "string" ? host.trim() : "";
-      const rid = typeof remoteId === "string" ? remoteId.trim() : "";
-      if (h !== "" && rid !== "") keys.add(subscribedPairKey(h, rid));
-    };
-    for (const scene of list.scenes ?? []) {
-      addPair(scene.host, scene.remoteId);
-      if (typeof scene.id === "string" && scene.id !== "") {
-        if (scene.id.startsWith("src:")) {
-          const rest = scene.id.slice(4);
-          const cut = rest.indexOf(":");
-          if (cut > 0) addPair(rest.slice(0, cut), rest.slice(cut + 1));
-        } else {
-          keys.add(`id:${scene.id.toLowerCase()}`);
-        }
-      }
-      for (const link of scene.stashIds ?? []) {
-        const endpoint = typeof link.endpoint === "string" ? link.endpoint : "";
-        const stashId = typeof link.stash_id === "string" ? link.stash_id : "";
-        if (endpoint !== "" && stashId !== "") {
-          keys.add(ignoreKey(endpoint, stashId).toLowerCase());
-        }
-      }
-    }
-    for (const snapshot of Object.values(list.subs ?? {})) {
-      if (snapshot === null || typeof snapshot !== "object") continue;
-      const record = snapshot as Record<string, unknown>;
-      addPair(record.host, record.remoteId);
-    }
-    return keys;
-  }
-
-  async function loadSubscribed(): Promise<void> {
-    try {
-      state.subscribed = collectSubscribedKeys(await fetchBackfillList());
-    } catch {
-      // 补档列表取不到就按未订阅跑，不阻塞发现页
       return;
     }
     rebuildFollow();
@@ -3412,10 +3329,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         const hit = (list.scenes ?? []).some(
           (scene) => scene.id === localId || scene.id === backfillKeyOf(item),
         );
-        if (hit) {
-          rememberSubscribed(item);
-          markSubscribed(node);
-        }
+        if (hit) markSubscribed(node);
       } catch {
         // 列表取不到就不抢先改按钮
       }
@@ -3424,10 +3338,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     try {
       const list = await fetchBackfillList();
       const key = backfillKeyOf(item);
-      if ((list.scenes ?? []).some((scene) => scene.id === key)) {
-        rememberSubscribed(item);
-        markSubscribed(node);
-      }
+      if ((list.scenes ?? []).some((scene) => scene.id === key)) markSubscribed(node);
     } catch {
       // 忽略：点击订阅时后端仍会判重
     }
@@ -3443,7 +3354,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (settings.saveBackfillMeta) {
         // 同时保存无文件场景元数据：走现有入库预览建无文件场景，再按 A 型订阅
         await startSceneImport(item, (localId) => {
-          if (localId !== undefined) void subscribeSceneById(localId, node, item);
+          if (localId !== undefined) void subscribeSceneById(localId, node);
         });
         return;
       }
@@ -3462,15 +3373,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       ]);
       if ((out.added ?? []).length > 0) {
         markSubscribed(node);
-        rememberSubscribed(item);
-        rebuildFollow();
-        render();
         showToast({ text: tc("已订阅", "Subscribed") });
       } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
         markSubscribed(node);
-        rememberSubscribed(item);
-        rebuildFollow();
-        render();
         showToast({ text: tc("已在订阅中", "Already subscribed") });
       } else {
         showToast({ text: tc("订阅失败", "Subscribe failed"), duration: 6000 });
@@ -3481,28 +3386,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  async function subscribeSceneById(
-    sceneId: string,
-    node: HTMLButtonElement,
-    item?: SceneItem,
-  ): Promise<void> {
+  async function subscribeSceneById(sceneId: string, node: HTMLButtonElement): Promise<void> {
     try {
       const out = await subscribeBackfill([{ sceneId }]);
       if ((out.added ?? []).length > 0) {
         markSubscribed(node);
-        if (item !== undefined) {
-          rememberSubscribed(item);
-          rebuildFollow();
-          render();
-        }
         showToast({ text: tc("已订阅", "Subscribed") });
       } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
         markSubscribed(node);
-        if (item !== undefined) {
-          rememberSubscribed(item);
-          rebuildFollow();
-          render();
-        }
       }
     } catch (error) {
       const message = error instanceof AppError ? error.message : describeError(error);
@@ -5680,9 +5571,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.follow = follow;
       state.notifyOn = !notifyMuted();
       state.pollGenAt = Math.max(state.pollGenAt, readPollState().genAt);
-      // 库内拥有、订阅与忽略名单：异步对齐，不阻塞首屏
+      // 库内拥有与忽略名单：异步对齐，不阻塞首屏
       void loadOwned();
-      void loadSubscribed();
       void bootstrapIgnore();
       await loadDataset("latest");
       // 页头「M 位演员」= 本地关联演员数：首屏就把这份锚点备好，别等切 tab
@@ -5801,7 +5691,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     const key = performer.id.toLowerCase();
     const items = latestItems()
-      .filter((item) => !isOwnedHidden(item) && !isIgnoredItem(item))
+      .filter((item) => !isOwnedItem(item) && !isIgnoredItem(item))
       .filter((item) => item.performers.some((entry) => entry.id.toLowerCase() === key))
       .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
     const drill: Drill = {

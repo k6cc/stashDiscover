@@ -19,7 +19,6 @@ import {
   previewDaysBadge,
   rankBadge,
   sourceBadge,
-  subscribedBadge,
 } from "./overlays";
 import { attachPerformerPopover, attachTagPopover } from "./performer-pop";
 
@@ -41,8 +40,6 @@ export interface SceneCardOptions {
   previewDays?: boolean;
   /** 关注演员的未读：卡片画红框 */
   unread?: boolean;
-  /** 已加入补档订阅：封面 / 列表显示「订阅」默认徽章 */
-  subscribed?: boolean;
 }
 
 function buildCover(item: SceneItem): HTMLElement {
@@ -75,7 +72,6 @@ export interface SceneBadgeOptions {
   today?: string;
   previewDays?: boolean;
   boxName?: string;
-  subscribed?: boolean;
 }
 
 /** 默认角标：网格卡片放封面左上/左下，列表模式复用挂到标题下方 */
@@ -89,7 +85,6 @@ export function buildBadges(options: SceneBadgeOptions): HTMLElement {
   }
   if (item.ignored === true) stack.appendChild(ignoredBadge());
   if (item.inLib !== undefined) stack.appendChild(libraryBadge());
-  if (options.subscribed === true) stack.appendChild(subscribedBadge());
   const today = options.today ?? localDate();
   if (item.releaseDate !== "" && item.releaseDate > today) {
     if (options.previewDays === true) {

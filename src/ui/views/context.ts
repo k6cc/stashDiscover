@@ -203,11 +203,9 @@ export interface ViewContext {
   /** 场景级已读（「未读」排序用） */
   isReadScene(item: SceneItem): boolean;
   isFollowed(performer: PerformerRef): boolean;
-  /** 库内已拥有 / 已忽略：默认从发现列表里摘掉；已订阅场景在发现页保留 */
+  /** 库内已拥有 / 已忽略：都要从发现列表里摘掉 */
   isOwnedScene(item: SceneItem): boolean;
   isIgnoredScene(item: SceneItem): boolean;
-  /** 已加入补档订阅：发现页保留卡片并显示「订阅」徽章 */
-  isSubscribedScene?(item: SceneItem): boolean;
   /** 演员已忽略（热门榜补位要把它摘掉，原版 `isPerformerIgnored` 同处） */
   isIgnoredPerformer(id: string): boolean;
 

@@ -19,11 +19,7 @@ import type { ViewContext } from "./context";
 
 /** 搜索 + 标签（顺序与旧实现一致：先搜索、标签计数以搜索后为准） */
 export function filterScenes(items: readonly SceneItem[], ctx: ViewContext): SceneItem[] {
-  const visible = items.filter(
-    (item) =>
-      !ctx.isIgnoredScene(item) &&
-      (!ctx.isOwnedScene(item) || ctx.isSubscribedScene?.(item) === true),
-  );
+  const visible = items.filter((item) => !ctx.isOwnedScene(item) && !ctx.isIgnoredScene(item));
   const searched = visible.filter((item) => matchesQuery(item, ctx.search));
   if (!isTagActive(ctx.tags)) return searched;
   return searched.filter((item) => tagMatches(item.tags, ctx.tags));
@@ -92,7 +88,6 @@ export function cardGrid(
       onPerformer: (sceneItem, performerId) => ctx.onPerformer(sceneItem, performerId),
       ...(ctx.libLocalIds === null ? {} : { localIds: ctx.libLocalIds }),
       unread: markUnread(item),
-      ...(ctx.isSubscribedScene?.(item) === true ? { subscribed: true } : {}),
       ...(options.showRank === true ? { showRank: true } : {}),
       ...(options.previewDays === true ? { previewDays: true } : {}),
       today: ctx.today,
@@ -281,10 +276,7 @@ export type SceneRowsContext = Pick<
   | "isReadScene"
   | "isFollowUnread"
   | "onOpen"
-> & {
-  /** 已订阅（发现页列表显示「订阅」默认角标；发现 tab 不传则不显示） */
-  isSubscribedScene?(item: SceneItem): boolean;
-};
+>;
 
 export function sceneRows(
   items: readonly SceneItem[],
@@ -400,7 +392,6 @@ export function sceneRows(
     const badges = buildBadges({
       item,
       today: ctx.today,
-      ...(ctx.isSubscribedScene?.(item) === true ? { subscribed: true } : {}),
       ...(showRank ? { showRank: true } : {}),
       ...(options.previewDays === true ? { previewDays: true } : {}),
     });
