@@ -93,9 +93,9 @@
   transition: opacity 0.12s ease;
 }
 
-/* 鼠标悬停卡片时与原生工作室/时长角标一起淡出，露出完整封面 */
+/* 鼠标悬停卡片时与原生工作室/时长角标一起淡出，露出完整封面；多选态不隐藏 */
 @media (hover: hover) {
-  .ssd-scene-card:hover .ssd-badges {
+  .ssd-scene-card:not(.is-selecting):hover .ssd-badges {
     opacity: 0;
   }
 }
@@ -175,42 +175,24 @@
   background: rgba(12, 166, 120, 0.92);
 }
 
-/* 工作室（原生 .studio-overlay 在右上角；原版只改了位置与字号） */
-.ssd-scene-card .studio-overlay {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 8;
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 10.5px;
-  line-height: 1.15;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
+/* 工作室 / 时长徽章完全沿用原生与主题样式（含字号、内缩、响应式），
+   这里只补悬停隐藏与多选态禁用隐藏。 */
 .ssd-scene-card .studio-overlay a {
   text-decoration: none;
 }
 
-/* 时长（原生 .scene-specs-overlay 在右下角）。Sticky 用 !important 把它挪到右上角，
-   会和我们的「忽略」按钮叠在一起，所以这里只能同样用 !important 钉回右下角。 */
-.ssd-scene-card .video-section .scene-specs-overlay .overlay-duration {
-  font-variant-numeric: normal;
-  font-feature-settings: normal;
-  font-kerning: normal;
-  letter-spacing: normal;
-}
+@media (hover: hover) {
+  .ssd-scene-card:not(.is-selecting):hover .studio-overlay,
+  .ssd-scene-card:not(.is-selecting):hover .scene-specs-overlay {
+    opacity: 0 !important;
+    transition: opacity 0.5s;
+  }
 
-.ssd-scene-card .video-section .scene-specs-overlay {
-  position: absolute;
-  top: auto !important;
-  left: auto !important;
-  right: 6px !important;
-  bottom: 6px !important;
-  z-index: 8;
-  font-size: 10.5px;
-  line-height: 1.2;
+  .ssd-scene-card.is-selecting .studio-overlay,
+  .ssd-scene-card.is-selecting .scene-specs-overlay {
+    opacity: 1 !important;
+    transition: none;
+  }
 }
 
 /* ─── 角标开关（设置页「场景卡角标」）──────────────────────────────────────
@@ -222,15 +204,15 @@
 
 .ssd-card-grid[data-studio-badge="tl"] .studio-overlay {
   right: auto;
-  left: 6px;
+  left: 0.7rem;
   text-align: left;
 }
 
 .ssd-card-grid[data-studio-badge="bl"] .studio-overlay {
   top: auto;
   right: auto;
-  bottom: 6px;
-  left: 6px;
+  bottom: 0.7rem;
+  left: 0.7rem;
   text-align: left;
 }
 
@@ -251,34 +233,7 @@
   border-radius: 4px;
 }
 
-/* ─── 大档：封面浮层 / 徽章放大（原版 1091–1144）────────────────────────── */
-
-.ssd-card-grid[data-csize="2"] .studio-overlay {
-  top: 8px;
-  right: 8px;
-  font-size: 12px;
-}
-
-.ssd-card-grid[data-csize="2"] .scene-specs-overlay {
-  right: 8px !important;
-  bottom: 8px !important;
-  font-size: 14px;
-}
-
-.ssd-card-grid[data-csize="2"] .scene-specs-overlay .overlay-duration {
-  font-size: 14px;
-}
-
-.ssd-card-grid[data-csize="2"][data-studio-badge="tl"] .studio-overlay,
-.ssd-card-grid[data-csize="2"][data-studio-badge="bl"] .studio-overlay {
-  right: auto;
-  left: 8px;
-}
-
-.ssd-card-grid[data-csize="2"][data-studio-badge="bl"] .studio-overlay {
-  top: auto;
-  bottom: 8px;
-}
+/* ─── 大档：自定义角标位置 ─────────────────────────────────────────────── */
 
 .ssd-card-grid[data-csize="2"] .ssd-badges {
   top: 8px;
@@ -289,12 +244,6 @@
   top: auto;
   bottom: 8px;
 }
-
-.ssd-card-grid[data-csize="2"] .ssd-badges > * {
-  padding: 2px 7px;
-  font-size: 12px;
-}
-
 /* ─── 文字区：全部交给原生 .card-section / .card-section-title / __details ──
    原版标准/大档保持原生标题 17.5px/500、日期与简介 14px、计数按钮原生尺寸；
    小档与窄屏另走窄卡压缩（原版 4960–5001 / 5082–5120）。简介桌面截三行。 */

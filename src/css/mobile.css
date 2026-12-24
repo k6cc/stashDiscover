@@ -64,37 +64,7 @@
     padding: 6px 6px 0;
   }
 
-  /* 移动端角标整体下移一档（原版 5205–5279）：紧凑 9 / 标准 9.5 / 大 10.5，
-     贴边与 gap 收到 3px；桌面大档的 8px 内缩在这里统一被覆盖。 */
-  .ssd-card-grid[data-csize] .studio-overlay {
-    top: 3px;
-    right: 3px;
-    font-size: 9.5px;
-    line-height: 1.1;
-  }
-
-  .ssd-card-grid[data-csize][data-studio-badge="tl"] .studio-overlay {
-    right: auto;
-    left: 3px;
-  }
-
-  .ssd-card-grid[data-csize][data-studio-badge="bl"] .studio-overlay {
-    top: auto;
-    right: auto;
-    bottom: 3px;
-    left: 3px;
-  }
-
-  .ssd-card-grid[data-csize] .scene-specs-overlay {
-    right: 3px !important;
-    bottom: 3px !important;
-    font-size: 9.5px;
-  }
-
-  .ssd-card-grid[data-csize] .scene-specs-overlay .overlay-duration {
-    font-size: 9.5px;
-  }
-
+  /* 移动端自定义角标仍紧凑；工作室 / 时长角标沿用原生尺寸与位置 */
   .ssd-card-grid[data-csize] .ssd-badges {
     top: 3px;
     left: 3px;
@@ -113,18 +83,8 @@
     line-height: 1.2;
   }
 
-  .ssd-card-grid[data-csize="0"] .studio-overlay,
-  .ssd-card-grid[data-csize="0"] .ssd-badges > *,
-  .ssd-card-grid[data-csize="0"] .scene-specs-overlay,
-  .ssd-card-grid[data-csize="0"] .scene-specs-overlay .overlay-duration {
+  .ssd-card-grid[data-csize="0"] .ssd-badges > * {
     font-size: 9px;
-  }
-
-  .ssd-card-grid[data-csize="2"] .studio-overlay,
-  .ssd-card-grid[data-csize="2"] .ssd-badges > *,
-  .ssd-card-grid[data-csize="2"] .scene-specs-overlay,
-  .ssd-card-grid[data-csize="2"] .scene-specs-overlay .overlay-duration {
-    font-size: 10.5px;
   }
 
   /* 工作室钻取：封面收一档、名称 17px（原版窄屏档） */

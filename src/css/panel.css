@@ -573,25 +573,17 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   background: rgba(12, 166, 120, 0.92);
   border-radius: 3px;
   pointer-events: none;
-}
-/* Native hides specs/studio on hover because the preview video fades in;
-   our cards have no video, so keep the overlays visible. */
-.ssd-tab-pane .ssd-card-grid .scene-card:hover .scene-specs-overlay,
-.ssd-tab-pane .ssd-card-grid .scene-card:hover .studio-overlay {
-  transition: none;
-}
-.ssd-tab-pane .ssd-card-grid .scene-card:hover .scene-specs-overlay {
-  opacity: 1;
-}
-.ssd-tab-pane .ssd-card-grid .scene-card:hover .studio-overlay {
-  opacity: 0.75;
+  transition: opacity 0.12s ease;
 }
 
-/* Studio name — native .studio-overlay inherits the card's 14px; shrink it a
-   notch so long studio names take less cover space */
-.ssd-tab-pane .ssd-card-grid .studio-overlay {
-  font-size: 12px;
+/* 悬停隐藏封面徽章（与原生工作室 / 时长角标一起淡出；多选态不隐藏） */
+@media (hover: hover) {
+  .ssd-tab-pane .ssd-card-grid .scene-card:not(.is-selecting):hover .ssd-overlay-box {
+    opacity: 0;
+  }
 }
+
+/* 工作室 / 时长角标沿用原生尺寸与位置；设置页仍可切换工作室位置 / 时长样式 */
 
 /* ─── 分页 ─── */
 /* ─── Pager ──────────────────────────────────────────────────────────────── */

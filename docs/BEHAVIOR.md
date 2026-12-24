@@ -462,7 +462,7 @@ items
 - 按演员分组，未读组置顶，组可展开。
 - 「全部已读」= 把所有组内条目写已读并立即 `flushRead`。
 - 排序按 §6.2；红框按去重集合。工具栏排序只给「发布日期 ↓ / 未读场景」两项，默认 `date-desc`，刷新回默认且不改写全局偏好。
-- 演员组右侧「取消关注」为爱心加斜杠图标；关注 tab 右上角未读点与未读框统一使用 `--ssd-re`。
+- 演员组右侧「取消关注」为爱心加斜杠图标；关注 tab 右上角未读点与未读框统一使用 `--ssd-re`；演员组副文案「N 部新作品 · N 部预告 · N 部未读」同样使用 `--ssd-re`（与未读框同色）。
 - 组头「详情」直接打开关注镜像窗口内的普通本地演员钻取页，不查源站、不拉窗口外作品；组内条数超过「每页个数」时尾部显示 `.ssd-dp-fgrp-more`「仅显示前 N 部，还有 M 部・查看全部 →」，点击进入同一份缓存数据的本地演员钻取。展开组时组头贴到窗口上方并避让固定顶栏 / 吸顶工具栏（§9.4）。
 
 ## 10. 五项显示上限
@@ -653,7 +653,7 @@ items
   - 不要用 `getComputedStyle(dot).right !== "auto"` 判断接管（绝对定位的 used value 也是 px）。
 - 样式必须覆盖：默认、Sticky 与其余四套主题、340–480 窄屏。
 - 窄屏（≤760px / ≤480px）布局：页面两侧内边距 6px / `max(4px, env(safe-area-inset-*))`；≤480 卡片档位直接映射列数 3 / 2 / 1（`data-csize=0/1/2`，排除忽略页 `.ssd-dp-iggrid`）；关注分组网格用 `--ssd-grid-pad`（桌面 14 / 窄屏 6）负 margin 贴齐分组卡内沿；外部演员弹窗窄屏（≤760px）按原版 720 档：overlay padding 10 / body padding 14 / head `padding:12px 36px 12px 12px` / close `top:10px; right:12px`，弹窗内网格 `column-gap:6px; row-gap:10px`。
-- 卡片三档（`data-csize`）：小档正文走窄卡压缩（标题 12px/1.3/1 行、简介 11px/1.35/2 行、日期 11px、计数 10px、分隔线 4px、`.card-section` padding `6px 6px 0`）；标准档保持原生；大档封面浮层/徽章放大（工作室 12px、时长 14px、自定义徽章 12px，内缩 8px），正文仍为原生；窄屏封面浮层整体按档位下移为 9 / 9.5 / 10.5px，贴边/gap 3px、徽章 padding `0 4px`。卡片简介统一 `white-space: normal` 折叠源站文本里的 `\n` / `\n\n`，避免 clamp 把空白行算入行数导致省略号独占一行或简介与图标间多出空行。场景网格 `.ssd-card-grid` 使用 `align-items: stretch`，同一行卡片等高；卡片 `hr` 恢复原生 `margin-top: auto`（底边距 5px），桌面标准/大档标题块预留两行（`min-height: 2lh`），使简介到图标间距稳定为 20px、同行日期/简介/图标对齐。
+- 卡片三档（`data-csize`）：小档正文走窄卡压缩（标题 12px/1.3/1 行、简介 11px/1.35/2 行、日期 11px、计数 10px、分隔线 4px、`.card-section` padding `6px 6px 0`）；标准档保持原生；大档不再放大工作室 / 时长 / 自定义角标，默认与标准档同尺寸（工作室 / 时长不写覆盖，字号、内缩与窄屏响应式完全沿用 Stash 原生及启用主题；发现页大档卡片同样口径），正文仍为原生；设置页仍可调整工作室位置（tr / tl / bl / none）与时长样式（text / badge / none）；自定义 `.ssd-badges` 保留紧凑口径（小档 9px，其余沿用 10.5px 基准）。卡片简介统一 `white-space: normal` 折叠源站文本里的 `\n` / `\n\n`，避免 clamp 把空白行算入行数导致省略号独占一行或简介与图标间多出空行。场景网格 `.ssd-card-grid` 使用 `align-items: stretch`，同一行卡片等高；卡片 `hr` 恢复原生 `margin-top: auto`（底边距 5px），桌面标准/大档标题块预留两行（`min-height: 2lh`），使简介到图标间距稳定为 20px、同行日期/简介/图标对齐。
 - 页面纵向间距按原版三档复刻：`.ssd-dp-page` gap 桌面 `1.1rem`（14px 根字号下 15.4px）/ `≤768px` 10px / `≤720px` 8px；`.ssd-dp-headrow` 与独立 `.ssd-dp-subhead` gap + margin 桌面 `12px / 4px 0 12px`、`≤768px` `10px / 2px 0 10px`、`≤720px` `8px / 2px 0 8px`；独立 `.ssd-dp-subtabs` 下边距 14 / 10 / 8px，嵌在 headrow 内归 0；`.ssd-dp-toolbar` gap 桌面 `0.6rem` / `≤720px` 8px。总览模块 flex gap `0.6rem`、模块下边距 `2.1rem`（末块 0），`.ssd-dp-duo` 下边距 `2.1rem`、内部模块 0、`≤900px` 堆叠 row-gap `2.1rem`；最新/热门/演员/工作室/关注视图改回块级流，避免父级 flex gap 与 headrow 下边距叠加（关注页演员分组间距恢复原版 `.ssd-dp-fgrp` 的 12px）；补档 `.ssd-bf` gap 归 0，子 tab 到内容间距统一走 headrow 12/10/8px。
 - `svg { margin: 0 }` 在五个根容器上统一清零，避免 FontAwesome 运行时写内联 `margin`。
 
@@ -878,7 +878,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 #### 卡片、列表、演员与总览
 
 - 点击热区：卡片仅封面 / 标题打开详情，列表仅封面打开详情、标题新标签打开源站；多选态卡片 / 列表任意位置切换选中（列表标题拦默认跳转）。列表沿用原生 `.table-list.scene-table` 内部滚动并记忆 / 恢复 `scrollTop` 与 `window.scrollY`；表头吸顶，首列 `select-col` 放字段开关（`fa-table-columns`，`z-index:60`）与行复选框；字段开关 8 列写 `ssd3:listColumns`，标题列锁定必须保留；封面列锁 160px、缩略图 `object-fit:contain` 完整居中；表头与字段值左对齐（选择框 / 封面 / 演员头像除外）。
-- 卡片悬停封面时默认角标（名次 / 在库 / 预告等）与原生工作室 / 时长角标 0.12s 淡出（仅 `hover:hover`）；多选复选框在卡片左上角，选中态 `.ssd-scene-card-check` 显示主题色底与对勾。列表未读行 `td` 14% `--ssd-re` 底、封面 2px `--ssd-re` 内描边；卡片未读用 `::before` 9% 底 + `::after` 2px 内描边（`z-index:12`，`pointer-events:none`），不再用卡片根 `box-shadow`。
+- 卡片悬停封面时默认角标（名次 / 在库 / 预告等）、源名角标与工作室 / 时长角标淡出（仅 `hover:hover`；发现页与发现 tab 共用卡片同一口径）；多选态禁用悬停隐藏（`is-selecting` 下上述封面徽章保持可见）；多选复选框在卡片左上角，选中态 `.ssd-scene-card-check` 显示主题色底与对勾。列表未读行 `td` 14% `--ssd-re` 底、封面 2px `--ssd-re` 内描边；卡片未读用 `::before` 9% 底 + `::after` 2px 内描边（`z-index:12`，`pointer-events:none`），不再用卡片根 `box-shadow`。
 - 演员浮窗对齐 Stash 原生：`.hover-popover-content` block 居中限宽 32rem，`.performer-tag-container.row` inline-block（头像在上、名字在下），头像高 100px；本地演员排前、头像点击进入发现页演员钻取，非本地名字排后；同一时刻只保留一个浮窗，重绘清理 body 孤儿；标签 / 演员浮窗 150ms 离开宽限、可悬停、点击不打开弹窗。本地有更新演员卡在视图挂载前直接写 `/performer/<localId>/image`，失败回退首字，不查源站。
 - 演员卡三档：小档现有演员小卡（44 头像，桌面最小列宽 168 / 窄屏 140）；中档 `.is-poster.is-sm`（桌面最小列宽 180px、761–900px 收紧 160px、窄屏两列）；大档 `.is-poster`（原生最小档 2:3 封面、桌面最小列宽 225px、窄屏一张一行）。中 / 大档挂原生 `performer-card` / `thumbnail-section` / `performer-card-image` / `card-section` / `card-section-title` / `performer-name` / `gender-icon` / `performer-card__age` / `performer-card__country-flag fi fi-<cc>` 等类名，颜色交给原生组件与主题；国旗重置绝对定位，与年龄同一行靠右下角；桌面悬停隐藏封面角标 / 信息并显示中性色快捷爱心（仅本地演员，点击切换关注）；移动端无悬停逻辑。共同出演角标用两圆横向相交 SVG（18×11、stroke 2.2）+ 同场数字，距数字 2px，补充共演用中性色 `co-plus`。复选框中 / 大档 22px（窄屏 26px），小档 18px。
 - 演员列表模式：动态生成列，头像 `object-fit:contain` 透明容器 110×100；本地有更新含关注（可点击 `<button>` 原生 `favorite`/`not-favorite` 类名）、出生 / 年龄 / 国家（居中）/ 身高 / 作品等列；别名多个以 `, ` 拼接并 `title` 全量；本地「新作」、共同出演「同场」、热门演员榜「热门榜」值 700 加粗并使用 `var(--ssd-fg)`；列持久化 `ssd3:perfListColumns`，老偏好自动补「关注」列一次，标题列锁定。
