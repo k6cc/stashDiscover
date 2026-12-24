@@ -32,6 +32,8 @@ export interface TagFilterHandle {
   /** 多选态：按钮与面板一并禁用（规则会换掉这一屏） */
   setDisabled(disabled: boolean): void;
   isOpen(): boolean;
+  /** 宿主重挂 / 工具栏重建后按当前按钮位置重新摆放面板 */
+  reposition(): void;
   close(): void;
   relabel(): void;
   destroy(): void;
@@ -357,7 +359,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     query.setAttribute("aria-label", tc("找标签", "Find a tag"));
     queryClear.title = tc("清空", "Clear");
     queryClear.setAttribute("aria-label", tc("清空", "Clear"));
-    modeText.textContent = tc("「必须有」要全部满足", "Must have all of them");
+    modeText.textContent = tc("必须有全部", "Must have all");
     mode.title = tc(
       "关：具备任一个「必须有」的标签即可；开：要全部具备",
       "Off: one must-have tag is enough. On: a scene needs every must-have tag",
@@ -397,6 +399,10 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       if (!panel.hidden) {
         paintRows();
         placePanel();
+        // update() 常在工具栏尚未插回文档时调用（host rect 全 0）；挂载后下一帧再定位。
+        requestAnimationFrame(() => {
+          if (!panel.hidden && wrap.isConnected) placePanel();
+        });
       }
     },
     setDisabled(disabled) {
@@ -404,6 +410,9 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       if (disabled) setOpen(false);
     },
     isOpen: () => !panel.hidden,
+    reposition: () => {
+      if (!panel.hidden && wrap.isConnected) placePanel();
+    },
     close: () => setOpen(false),
     relabel,
     destroy() {

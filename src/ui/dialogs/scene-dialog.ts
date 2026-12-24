@@ -352,7 +352,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   searchSection.dataset.ssdSearch = "";
   const addNode =
     options.addNode === undefined
-      ? actionButton(tc("入库", "Add to library"), actions.add, {
+      ? actionButton(tc("加入库", "Add to library"), actions.add, {
           icon: PLUS_ICON,
           className: "primary",
         })

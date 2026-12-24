@@ -37,12 +37,14 @@ import { mountDateRangePicker, type RangeOption } from "../components/date-range
 import { openDialog } from "../dialogs/base";
 import { mountFindSection } from "../dialogs/find-dialog";
 import { openSceneDialog, type SceneDialogActions } from "../dialogs/scene-dialog";
+import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { ICONS } from "../icons";
 import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
 import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
 import { type BatchSceneImportResult, importScenesBatch } from "../page/batch-import";
+import { planSceneImport, submitSceneImport } from "../page/scene-import";
 import { loadingBox, sceneRows, stateBox } from "../views/shared";
 import {
   findPerformerCandidates,
@@ -75,7 +77,9 @@ const SVG_INFO =
 const SVG_DANGER =
   '<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zm0-384c13.3 0 24 10.7 24 24l0 112c0 13.3-10.7 24-24 24s-24-10.7-24-24l0-112c0-13.3 10.7-24 24-24zM224 352a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"></path></svg>';
 const SVG_CARET =
-  '<svg data-prefix="fas" data-icon="caret-down" class="svg-inline--fa fa-caret-down fa-icon" role="img" viewBox="0 0 16 16" aria-hidden="true" data-fx-vb="0 0 320 512" data-fx-icon="caret-down"><path fill="currentColor" d="M140.3 376.8c12.6 10.2 31.1 9.5 42.8-2.2l128-128c9.2-9.2 11.9-22.9 6.9-34.9S301.4 192 288.5 192l-256 0c-12.9 0-24.6 7.8-29.6 19.8S.7 237.5 9.9 246.6l128 128 2.4 2.2z"></path><g class="fx-ic" fill="currentColor" stroke="none"><path d="M4.5 6.2h7L8 10.2z"></path></g></svg>';
+  '<svg class="svg-inline--fa fa-caret-down fa-icon" role="img" viewBox="0 0 16 16" aria-hidden="true"><g class="fx-ic" fill="currentColor" stroke="none"><path d="M4.5 6.2h7L8 10.2z"></path></g></svg>';
+const SVG_XMARK_FA =
+  '<svg data-prefix="fas" data-icon="xmark" class="svg-inline--fa fa-xmark fa-icon" role="img" viewBox="0 0 384 512" aria-hidden="true"><path fill="currentColor" d="M55.1 73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L147.2 256 9.9 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192.5 301.3 329.9 438.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.8 256 375.1 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192.5 210.7 55.1 73.4z"/></svg>';
 const SVG_CHECK =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>';
 const SVG_BOX =
@@ -370,7 +374,6 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         onRules: (next) => {
           rules = next;
           page = 1;
-          renderToolbar();
           renderBody();
           scheduleTagReload();
         },
@@ -587,7 +590,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     tagFilter?.close();
     showIgnored = false;
     tabSelKeys.clear();
-    void load();
+    void load(true);
   }
 
   /** 卡片列宽：原版 layoutCardGrid 公式（本 tab 的网格是 flex 行，不是 CSS grid） */
@@ -757,6 +760,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   /** 详情页发现 tab 的场景详情弹窗：原版动作（忽略 / 入库 / 找资源）就地接到当前 tab */
   function openPanelScene(item: SceneItem, anchor?: HTMLElement): void {
     const endpoint = endpointOf(item.host);
+    let dialog: ReturnType<typeof openSceneDialog> | null = null;
+    let addBusy = false;
     const actions: SceneDialogActions = {
       ignore: () => {
         if (endpoint === "" || item.id === "") return;
@@ -773,27 +778,38 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           ...(onBusy === undefined ? {} : { onBusy }),
         }),
       add: () => {
-        if (endpoint === "") return;
+        if (endpoint === "" || addBusy) return;
+        addBusy = true;
         void (async () => {
           const codeDedupe = await readSettings()
             .then((settings) => settings.codeDedupe)
             .catch(() => false);
           try {
-            const batch = await importScenesBatch([item], () => endpoint, {
+            // 与发现页单条入库同一条旧版路径：先判重 + 生成入库预览，
+            // 用户确认后 sceneCreate（不连文件，建的是空文件场景）。
+            const plan = await planSceneImport(item, endpoint, {
               codeDedupe,
               ownedKeys: new Set<string>(),
-              onImported: (scene, localId) => {
-                scene.inLib = localId === "" ? {} : { id: localId };
+            });
+            if (plan.existingId !== null) {
+              item.inLib = plan.existingId === "" ? {} : { id: plan.existingId };
+              showToast({
+                text: tc("该场景已在库中，未重复创建", "Already in library — nothing created"),
+              });
+              renderBody();
+              return;
+            }
+            openSceneImportConfirm({
+              plan,
+              codeLocked: codeDedupe,
+              onSubmit: async (pick) => {
+                const result = await submitSceneImport(plan, pick);
+                item.inLib = { id: result.id };
+                renderBody();
+                dialog?.close();
+                showToast({ text: tc("已加入库", "Added to library") });
               },
             });
-            if (batch.ok > 0) {
-              showToast({ text: tc("已入库 1 部", "1 added") });
-            } else if (batch.skip > 0) {
-              showToast({ text: tc("已在库中", "Already linked") });
-            } else {
-              showToast({ text: tc("入库失败", "Import failed"), duration: 7000 });
-            }
-            renderBody();
           } catch (cause) {
             showToast({
               text:
@@ -801,6 +817,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
                 (cause instanceof AppError ? cause.message : describeError(cause)),
               duration: 7000,
             });
+          } finally {
+            addBusy = false;
           }
         })();
       },
@@ -811,7 +829,6 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       endpoint !== "" && item.id !== ""
         ? { url: boxSceneUrl(endpoint, item.id), label: sourceName }
         : undefined;
-    let dialog: ReturnType<typeof openSceneDialog> | null = null;
     dialog = openSceneDialog(item, {
       ...(anchor === undefined ? {} : { anchor }),
       onNavigate: (nextItem, nextAnchor) => {
@@ -872,8 +889,10 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       button.title = tc("第 " + pn + " 页", "Page " + pn);
       button.setAttribute("aria-label", button.title);
       if (pn === page) {
+        // 旧版当前页按钮只是加 .active，不禁用：禁用态会被主题 / 全局 .btn:disabled
+        // 规则压成透明底，压在封面上露出底图（旧版也踩过同款坑）。
         button.setAttribute("aria-current", "page");
-        button.disabled = true;
+        button.addEventListener("click", () => goPage(pn, pages));
       } else {
         button.addEventListener("click", () => goPage(pn, pages));
       }
@@ -1111,7 +1130,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     actions.push({
       label: tc("重试", "Retry"),
       kind: "secondary",
-      onClick: () => void load(),
+      onClick: () => void load(true),
     });
     if (kind === "performer") {
       actions.push({
@@ -1413,7 +1432,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         if (old === null) {
           const btn = el("button", "clearable-text-field-clear btn btn-secondary");
           btn.type = "button";
-          btn.innerHTML = ICONS.xmark;
+          btn.innerHTML = SVG_XMARK_FA;
           btn.title = tc("清除搜索", "Clear search");
           btn.setAttribute("aria-label", btn.title);
           btn.addEventListener("click", (event) => {
@@ -1445,10 +1464,16 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     newBar.appendChild(searchWrap);
 
     if (tagFilter !== null) {
+      // 标签面板的选项与数字跟随搜索结果（原版同口径：搜索先在，标签计数以搜索后为准）
+      const needle = search.trim().toLowerCase();
+      const searched = hostFiltered().filter(
+        (item) =>
+          needle === "" || (result !== null && matchesPanelQuery(item, needle, result.sources)),
+      );
       tagFilter.update({
         rules,
         options: collectTags(
-          hostFiltered().map((item) => item.tags),
+          searched.map((item) => item.tags),
           rules,
         ),
       });
@@ -1663,6 +1688,14 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     if (previous !== null && previous.isConnected) previous.replaceWith(newBar);
     else pane.appendChild(newBar);
     bar = newBar;
+    // 工具栏重建时 tagFilter.update() 发生在挂载前；挂载完成后再按新位置摆一次面板，
+    // 否则窄屏点击标签触发重绘后仍沿用脱离文档时的 0 坐标（面板错位）。
+    if (tagFilter !== null && tagFilter.isOpen()) {
+      tagFilter.reposition();
+      requestAnimationFrame(() => {
+        if (tagFilter !== null && tagFilter.isOpen()) tagFilter.reposition();
+      });
+    }
     requestAnimationFrame(() => layoutGrid());
   }
 
@@ -1689,7 +1722,9 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           icon: "danger",
           title: tc("加载失败", "Loading failed"),
           desc: error ?? tc("未知错误", "Unknown error"),
-          actions: [{ label: tc("重试", "Retry"), kind: "primary", onClick: () => void load() }],
+          actions: [
+            { label: tc("重试", "Retry"), kind: "primary", onClick: () => void load(true) },
+          ],
         }),
       );
       return;
@@ -1710,7 +1745,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             "No stash-box configured — add one in Settings → Metadata Providers, then retry.",
           ),
           actions: [
-            { label: tc("重试", "Retry"), kind: "primary", onClick: () => void load() },
+            { label: tc("重试", "Retry"), kind: "primary", onClick: () => void load(true) },
             { label: tc("打开设置", "Open settings"), kind: "secondary", onClick: openSettings },
           ],
         }),
@@ -1749,7 +1784,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           kind: "secondary",
           onClick: openPerformerEditor,
         },
-        { label: tc("重试", "Retry"), kind: "secondary", onClick: () => void load() },
+        { label: tc("重试", "Retry"), kind: "secondary", onClick: () => void load(true) },
       );
       pane.appendChild(
         buildStatePanel({
@@ -1781,7 +1816,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
               )
             : tc("已关联的源上都没有这个工作室", "None of the linked sources has this studio"),
           actions: [
-            { label: tc("重试", "Retry"), kind: "primary", onClick: () => void load() },
+            { label: tc("重试", "Retry"), kind: "primary", onClick: () => void load(true) },
             { label: tc("打开设置", "Open settings"), kind: "secondary", onClick: openSettings },
           ],
         }),
@@ -1804,7 +1839,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             buildSourceRow(source.name, "warn", sourceErrText(source.error ?? ""), true),
           ),
           actions: [
-            { label: tc("重试", "Retry"), kind: "primary", onClick: () => void load() },
+            { label: tc("重试", "Retry"), kind: "primary", onClick: () => void load(true) },
             { label: tc("打开设置", "Open settings"), kind: "secondary", onClick: openSettings },
           ],
         }),
@@ -1921,7 +1956,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
       noticeBar.appendChild(text);
       const retry = el("button", "ssd-btn ssd-btn-sm ssd-btn-secondary", tc("重试", "Retry"));
       retry.type = "button";
-      retry.addEventListener("click", () => void load());
+      retry.addEventListener("click", () => void load(true));
       noticeBar.appendChild(retry);
       pane.appendChild(noticeBar);
     }
@@ -2014,8 +2049,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     if (tabSelOn) requestAnimationFrame(() => tabSelPaint());
   }
 
-  async function load(keepHost = false): Promise<void> {
-    void keepHost;
+  async function load(force = false): Promise<void> {
     const current = ++seq;
     // 窗口范围要按「上一轮结果」算：下面会把 result 清空
     const windowOverride = rangeWindow();
@@ -2063,6 +2097,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             ...(windowOverride === undefined ? {} : { window: windowOverride }),
             sort: sortField,
             direction: sortDir,
+            ...(force ? { force: true } : {}),
           },
         ),
         loadLocalPerformers(),

@@ -95,6 +95,64 @@ export interface PanelLoadOptions {
   /** 排序字段：照原版 serverSortField，PERFORMERS 下发 DATE 再本地排，其余原样下发 */
   sort?: PanelSort;
   direction?: "ASC" | "DESC";
+  /** 用户主动刷新 / 重试：忽略并清掉会话快照（原版 loadMissingScenes(true)） */
+  force?: boolean;
+}
+
+/**
+ * 发现 tab 会话快照（原版 v2.7.10 起：`TAB_SNAP_TTL_MS = 10 分钟`、`_tabSnap`）。
+ *
+ * 离开演员/工作室页时 Stash 会销毁 tab DOM，单靠面板常驻只能覆盖「本页切原生 tab」。
+ * 这里只留最近一位实体的完整结果：切走其他页面后回到同一位、且窗口/源集合/标签规则
+ * 都没变时直接复用，不碰源站；换到另一位实体后旧快照被替换，再回原实体重新查询。
+ * 恢复时仍按当前本地在库键重新过滤，所以期间刚入库的场景不会重复露出。
+ */
+export const PANEL_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
+
+interface PanelSnapshot {
+  at: number;
+  signature: string;
+  result: PanelResult;
+}
+
+let panelSnapshot: PanelSnapshot | null = null;
+
+function panelPlanSignature(
+  kind: PanelKind,
+  id: string,
+  window: PanelWindow,
+  defaultWindow: PanelWindow,
+  sort: PanelSort,
+  direction: "ASC" | "DESC",
+  preferred: string,
+  tags: PanelTagOptions | null,
+  queryLinked: readonly {
+    box: SourceBox;
+    ids: readonly string[];
+    tags?: SceneQueryInput["tags"];
+  }[],
+): string {
+  const rules = tags?.rules;
+  return JSON.stringify({
+    kind,
+    id,
+    window: [window.since, window.recentDays],
+    defaultWindow: [defaultWindow.since, defaultWindow.recentDays],
+    sort,
+    direction,
+    preferred,
+    tagAsk: tags?.askTags === true,
+    tagAll: rules?.all === true,
+    tagInc: rules === undefined ? [] : Object.keys(rules.inc).sort(),
+    tagExc: rules === undefined ? [] : Object.keys(rules.exc).sort(),
+    plan: queryLinked
+      .map((entry) => ({
+        endpoint: entry.box.endpoint.toLowerCase(),
+        ids: [...entry.ids].sort(),
+        tags: entry.tags === undefined ? null : JSON.stringify(entry.tags),
+      }))
+      .sort((a, b) => a.endpoint.localeCompare(b.endpoint)),
+  });
 }
 
 /** 详情页 tab 的排序字段（原版 §sortField：热度只能由源端排） */
@@ -419,6 +477,7 @@ export async function loadPanel(
   options: PanelLoadOptions = {},
 ): Promise<PanelResult> {
   const today = todayIso();
+  if (options.force === true) panelSnapshot = null;
   const [entity, sources, settings, ownedKeys] = await Promise.all([
     loadEntity(kind, id),
     createMirrorData()
@@ -510,6 +569,59 @@ export async function loadPanel(
     if (state !== undefined) state.queried = true;
   }
 
+  const signature = panelPlanSignature(
+    kind,
+    id,
+    window,
+    defaultWindow,
+    sort,
+    direction,
+    preferred,
+    tags,
+    queryLinked,
+  );
+  if (
+    options.force !== true &&
+    panelSnapshot !== null &&
+    panelSnapshot.signature === signature &&
+    Date.now() - panelSnapshot.at <= PANEL_SNAPSHOT_TTL_MS
+  ) {
+    for (const state of states) {
+      if (!state.queried) continue;
+      const cached = panelSnapshot.result.sources.find((item) =>
+        sameBoxEndpoint(item.endpoint, state.endpoint),
+      );
+      if (cached === undefined) continue;
+      state.items = cached.items.filter((item) => !isOwnedScene(owned, state.endpoint, item.id));
+      state.error = cached.error;
+      state.stopped = cached.stopped;
+      state.pages = cached.pages;
+    }
+    const restored = mergedItems(states, sort);
+    if (restored.length > 0) {
+      return {
+        kind,
+        id,
+        name: entity.name,
+        today,
+        window,
+        defaultWindow,
+        sources: states,
+        items: restored,
+        links: entity.stashIds,
+        stopped: overallStop(states),
+        unlinked:
+          entity.stashIds.length +
+            entity.children.reduce((count, child) => count + child.stashIds.length, 0) ===
+          0,
+        preferredFallback,
+        preferredBoxLabel,
+      };
+    }
+    // 恢复出来全被当前本地库过滤掉了：不再拿旧快照顶着，重新扫一次（原版同口径）
+    panelSnapshot = null;
+  }
+
   let done = 0;
   hooks.onSources?.(
     queryLinked.map(({ index }) => ({
@@ -544,7 +656,7 @@ export async function loadPanel(
     }),
   );
 
-  return {
+  const result: PanelResult = {
     kind,
     id,
     name: entity.name,
@@ -562,6 +674,11 @@ export async function loadPanel(
     preferredFallback,
     preferredBoxLabel,
   };
+  // 空结果与查询失败不存（回来后重扫更实在，原版 saveTabSnapshot 同口径）
+  if (result.items.length > 0 && !states.some((state) => state.queried && state.error !== null)) {
+    panelSnapshot = { at: Date.now(), signature, result };
+  }
+  return result;
 }
 
 /**
