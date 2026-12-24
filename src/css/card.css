@@ -150,6 +150,11 @@
   background: #1d6fa5;
 }
 
+/* 订阅：固定青蓝（已订阅场景继续显示时的默认徽章） */
+.ssd-overlay-subscribed {
+  background: rgba(14, 116, 144, 0.94);
+}
+
 /* 榜单名次：橙棕，跳号是刻意的（本地过滤会剔条目） */
 .ssd-overlay-rank {
   background: #c2410c;

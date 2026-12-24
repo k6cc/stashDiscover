@@ -56,7 +56,8 @@ export function panelCardGrid(
       onToggleSelect: (scene: SceneItem) => options.onToggleSelect?.(scene),
     }) as HTMLElement & { __ssdItem?: SceneItem };
     card.classList.add("zoom-" + String(options.zoom ?? 1));
-    // 详情页发现 tab 复刻原版卡片：源名徽章是 .video-section 的直接子元素（左下角绿色小标）
+    // 详情页发现 tab 复刻原版卡片：源名徽章是 .video-section 的直接子元素（左下角绿色小标）；
+    // 其余默认徽章（预告等）仍留在 .ssd-badges 封面徽章区，不能连容器一起删掉
     const badges = card.querySelector(".ssd-badges");
     if (badges !== null) {
       const badgeSpan = badges.querySelector(".ssd-overlay-box");
@@ -64,7 +65,7 @@ export function panelCardGrid(
       if (badgeSpan !== null && videoSection !== null) {
         videoSection.insertBefore(badgeSpan, videoSection.firstChild);
       }
-      badges.remove();
+      if (badges.childElementCount === 0) badges.remove();
     }
     card.__ssdItem = item;
     grid.appendChild(card);

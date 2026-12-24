@@ -694,10 +694,11 @@
       visibility 0.12s;
   }
 
-  /* 桌面端悬停中/大卡头像：隐藏封面上的徽章 / 年龄国旗 / 已关注爱心，露出中性色快捷爱心 */
-  .ssd-dp-mini.is-poster:hover .ssd-dp-mini-badge,
-  .ssd-dp-mini.is-poster:hover .ssd-mini-heart,
-  .ssd-dp-mini.is-poster:hover .ssd-mini-meta {
+  /* 桌面端悬停中/大卡头像：隐藏封面上的徽章 / 年龄国旗 / 已关注爱心，露出中性色快捷爱心；
+     多选态不隐藏，避免头像元素消失 */
+  .ssd-dp-mini.is-poster:not(.is-selecting):hover .ssd-dp-mini-badge,
+  .ssd-dp-mini.is-poster:not(.is-selecting):hover .ssd-mini-heart,
+  .ssd-dp-mini.is-poster:not(.is-selecting):hover .ssd-mini-meta {
     visibility: hidden;
     opacity: 0;
   }

@@ -25,6 +25,15 @@ export function libraryBadge(): HTMLSpanElement {
   );
 }
 
+/** 已订阅：发现页保留已订阅场景卡片时显示 */
+export function subscribedBadge(): HTMLSpanElement {
+  return badge(
+    "ssd-overlay-subscribed",
+    tc("订阅", "Subscribed"),
+    tc("这部场景已加入订阅队列", "This scene is subscribed"),
+  );
+}
+
 /** 榜单名次：只在热门 / 累计热度视图出现；跳号是刻意的（本地过滤会剔条目） */
 export function rankBadge(rank: number): HTMLSpanElement | null {
   const text = formatRank(rank);

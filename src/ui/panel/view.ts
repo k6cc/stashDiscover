@@ -2050,7 +2050,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             onOpen: (item, options) => openPanelScene(item, options?.anchor),
           },
           false,
-          { unread: false, previewDays: prefs.notifyPreviewScenes === true },
+          { unread: false },
         ),
       );
     } else {

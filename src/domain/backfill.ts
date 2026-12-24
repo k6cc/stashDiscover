@@ -31,6 +31,8 @@ export interface BackfillScene {
   src?: string;
   host?: string;
   remoteId?: string;
+  /** A 型订阅记录的库内场景 stash_id 关联（端点 + 远端编号） */
+  stashIds?: { endpoint?: string; stash_id?: string }[];
   code?: string;
   title?: string;
   studio?: string;
