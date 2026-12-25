@@ -22,6 +22,8 @@ Thumbs.db
 .env.local
 tools/local.json
 *.log
+# runtime/test data
+plugin-data/
 # release artifacts
 *.zip
 # 开发笔记：本地保留，不进仓库（文件仍在磁盘上）

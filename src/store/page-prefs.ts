@@ -41,7 +41,7 @@ export interface PagePrefs {
   studioBadge?: string;
   /** 显示时长角标：none / text（默认）/ badge */
   durationBadge?: string;
-  /** 五项显示上限（P11 设置页写入；旧 capPerActor/capPerStudio 只作读取兜底） */
+  /** 五项显示上限（设置页写入；同时兼容读取旧 capPerActor/capPerStudio） */
   overviewCapPerActor?: number;
   overviewCoStarPerSource?: number;
   overviewCapPerStudio?: number;

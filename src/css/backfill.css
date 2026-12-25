@@ -3208,7 +3208,7 @@
   line-height: 1;
 }
 
-/* 最后一组在右侧贴边，提示框改为右对齐避免溢出视口 */
+/* 最后一组在右侧贴边，提示框右对齐避免溢出视口 */
 .ssd-dp-capgroup .ssd-dp-cap-grp:last-of-type[data-tip]::after {
   left: auto;
   right: 0;

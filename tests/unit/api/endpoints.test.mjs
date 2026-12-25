@@ -1,4 +1,4 @@
-/** 端点归一化：四种旧实现处理过的写法 + 本机/内网不动 */
+/** 端点归一化：四种等价写法 + 本机/内网不动 */
 import { describe, expect, it } from "vitest";
 import {
   boxBrandName,

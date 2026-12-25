@@ -12,7 +12,7 @@ import {
   SourceGate,
 } from "../core/ratelimit";
 
-/** TPDB 的 per_page 上限会变（源站 2026-12-08 起压到 25），所以不写死：学到就记住 */
+/** TPDB 的 per_page 上限会变（目前源站压到 25），所以不写死：学到就记住 */
 export interface PerPageStore {
   get(): number | null;
   learn(value: number): void;

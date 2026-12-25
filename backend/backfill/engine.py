@@ -205,7 +205,7 @@ def _normalize_config(raw):
         cfg["downloader"] = str(cfg.get("downloaderType") or "").strip()
     if not str(cfg.get("downloaderKey") or "").strip():
         cfg["downloaderKey"] = str(cfg.get("downloaderPassword") or "").strip()
-    # 旧版 Jackett 字段已合并进 Indexer / Network Timeout：新字段为空时回退旧值
+    # 兼容旧版 Jackett 字段：新字段为空时回退旧值
     if not _settings_str(cfg, "indexerUrl") and _settings_str(cfg, "jackettUrl"):
         cfg["indexerUrl"] = _settings_str(cfg, "jackettUrl")
     if not _settings_str(cfg, "indexerApiKey") and _settings_str(cfg, "jackettApiKey"):
@@ -324,9 +324,9 @@ def purge_stashbox_fields(st):
 OWN_SCENES = ("scenes", "subs", "content", "lastCapture", "pipeline", "search")
 OWN_CONTROL = ("control",)
 OWN_RULES = ("rules",)
-# `daemon` 故意不在 OWN_SCENES 里（K55）：它是心跳，慢 op（progress 会连着查 qB）
-# 拿着开跑前的整份快照，几秒后再落盘，就把 worker 刚写的心跳盖回旧值——实测
-# 心跳在 3 秒内被改回上一轮的数字，界面据此判活会判错。只允许 patch_daemon 写。
+# `daemon` 故意不在 OWN_SCENES 里：它是心跳，慢 op（progress 会连着查 qB）
+# 拿着开跑前的整份快照，几秒后再落盘会把 worker 刚写的心跳盖回旧值；
+# 只允许 patch_daemon 写。
 
 
 def save_state(ctx, st, own=OWN_SCENES):
@@ -558,14 +558,13 @@ def daemon_status(st, ctx=None):
     # pid that is still set means it was killed rather than stopped.
     stopping = bool(d.get("stopping"))
     if not stopping and ctx is not None:
-        # K54：state 里的 stopping 会被整份回写盖掉（worker 一轮 tick 里带着更早
-        # 的快照存盘），停止信号必须另有落点，否则点停止会被吞掉。
+        # state 里的 stopping 会被整份回写覆盖（worker 一轮 tick 带着更早的
+        # 快照存盘），停止信号必须另有落点，否则点停止会被吞掉。
         stopping = get_stop(ctx)
     alive = bool(pid and last) and (now - last) < DAEMON_STALE
     if alive and ctx is not None and daemon_lock_free(ctx):
-        # K55：心跳还新、守护锁却空着 = 那份 worker 已经没了（退出清理没跑完 /
-        # 被系统杀掉）。原来要等满 300 秒 STALE 窗口，界面上那颗绿按钮会一直
-        # 装作还在跑，点停止也没处停。锁是非阻塞试抢，代价可忽略。
+        # 心跳仍新、守护锁却空着 = worker 已退出（清理未跑完 / 被系统杀掉）。
+        # 锁是非阻塞试抢，代价可忽略；这样界面状态能立即更新，停止请求也能生效。
         alive = False
     return {
         "alive": alive,
@@ -601,7 +600,7 @@ def set_want(ctx, on):
         pass
 
 
-# 「现在要不要停」同理，也走小文件（K54）：state 里的 stopping 会被 worker 一轮
+# 「现在要不要停」同理，也走小文件：state 里的 stopping 会被 worker 一轮
 # tick 里那份更早的快照盖掉，实测点停止后 worker 还在跑、界面又变回「守护中」。
 def stop_file(ctx):
     return os.path.join(data_dir(ctx), "daemon.stop")
@@ -998,8 +997,7 @@ class QB:
     def add_magnet(self, magnet, savepath, tags, stopped=True, category=DEFAULT_CATEGORY):
         h = magnet_hash(magnet)
         if not h:
-            # 之前这句只报「no infohash」，看不出到底是哪种串出了问题：
-            # 把原始串的开头带上，日志和 toast 才有得查
+            # 把原始串开头带进错误，日志和提示可定位是哪种串出问题
             head = (magnet or "").strip()[:90]
             raise QBError(f"magnet has no infohash: {head}" if head else "magnet has no infohash")
         status, text, _ = self._req(
@@ -2141,7 +2139,7 @@ def indexer_search(cfg, query, timeout=60):
 
 class IndexerError(RuntimeError):
     """索引器在 200 里回 <error>：请求成功、结果失败。带码和原因，让调用方
-    能把它和「搜索到 0 条」分开 —— 以前两者都是空列表，密钥错了也显示「没搜到」。"""
+    能把它和「搜索到 0 条」分开，避免空列表掩盖密钥错误。"""
 
     def __init__(self, code, description):
         self.code = (code or "").strip()
@@ -2467,10 +2465,9 @@ _LITERAL_ESC = set(".*+?^$()[]{}|\\/")
 def _literal_word(tok):
     """词 -> 字面量（去掉转义用的反斜杠）；需要当正则时返回 None。
 
-    设置页生成词表时会把 `.` `(` 这些字符转义（`sis001\\.com`），以前的判断是
-    「整行出现反斜杠就退回正则」，于是一个域名词就把整条规则的折叠关掉了，
-    同一行里的中文词连「乐 鱼 体 育」都匹配不上。现在逐词判断：转义过的元字符
-    还原成字面量，未转义的元字符（用户真的在写正则）才放弃折叠。
+    设置页生成词表时会把 `.` `(` 这些字符转义（`sis001\\.com`），所以需要逐词判断：
+    转义过的元字符还原成字面量，未转义的元字符（用户真的在写正则）才放弃折叠。
+    这样同一行里的中文词也能按「乐 鱼 体 育」匹配。
     """
     out, i = [], 0
     while i < len(tok):
@@ -2877,12 +2874,6 @@ def eval_candidate_full(cand, content, parsed):
     return ("unknown" if unknown else "pass"), [], unknown
 
 
-def eval_candidate(cand, content, parsed):
-    """-> (verdict, failed_rule_texts). fail wins over unknown."""
-    verdict, failed, _ = eval_candidate_full(cand, content, parsed)
-    return verdict, failed
-
-
 def candidate_verdict(cand, content, parsed):
     """判定 + 「磁力待复核」升级。筛选和自动推送必须走同一份口径。
 
@@ -2993,8 +2984,7 @@ def get_rules(st):
     # empty list means the user cleared it, which must stay empty.
     suffix = pref_tokens(r["suffixList"] if "suffixList" in r else d["suffixList"])
     adfile = pref_tokens(r["adFileList"] if "adFileList" in r else d["adFileList"])
-    # 默认值换过一次（补了 LTX 并改成有顺序，站址词收窄到 489155 那家）。老配置里
-    # 存的是旧默认，跟上；自己改过词的人不动。
+    # 兼容默认值调整：老配置里存的是旧默认时自动跟进；自己改过词的人不动。
     if "suffixList" in r and len(suffix) == 3 and {x.upper() for x in suffix} == {"C", "U", "UC"}:
         suffix = list(DEFAULT_SUFFIX_LIST)
     if "adFileList" in r and {x.lower() for x in adfile} in (
@@ -4267,7 +4257,7 @@ def do_search(ctx):
     st = load_state(ctx)
     sid = str(ctx.arg("sceneId"))
     status, cands, best = search_scene(ctx, st, sid)
-    # 搜索保持即时；缺清单的候选交给后台队列（K48）：结果先落 job 文件，
+    # 搜索保持即时；缺清单的候选交给后台队列：结果先落 job 文件，
     # 由 worker 的 tick 合并进 state 再重判，前端只看进度条。
     job = enqueue_prefetch(ctx, st, sid)
     save_state(ctx, st)
@@ -4442,7 +4432,7 @@ def search_scene(ctx, st, sid, paced=False):
         }
     )
     # 新一轮搜索＝再给一次机会：上次补取不到清单留下的搁置要解开，否则新资源
-    # 永远进不了自动推送；本轮补取计数也一并清零（用户 2026-12-04 口径）。
+    # 永远进不了自动推送；本轮补取计数也一并清零。
     if rec.get("holdReason"):
         rec.pop("holdAt", None)
     rec.pop("holdReason", None)
@@ -4562,12 +4552,11 @@ def do_rules(ctx):
 MAGNET_PREFETCH = 2  # 手动「补清单」时最多取几颗磁力（按 score 取前几颗）
 MAGNET_PREFETCH_MAX = 5
 
-# ─── 取清单队列（K48）─────────────────────────────────────────────────
+# ─── 取清单队列 ──────────────────────────────────────────────────────────
 # 搜索保持即时，清单交给后台：结果只写 job 文件，由 tick 合并进 state 并重判。
 # 这样既不占 GraphQL 的几十秒预算，也不会和页面手动操作抢 state.json。
 PREFETCH_JOB = "prefetch_jobs.json"
-# 取清单强度：高级筛选里的三档预设。默认 normal 与旧常量完全一致，老配置
-# 升级后行为不变；用户 2026-12-04 定：不给 5 个输入框，只给这一档下拉。
+# 取清单强度：高级筛选里的三档预设；默认 normal 保持既有行为。
 PREFETCH_PRESETS = {
     "light": {"items": 12, "magnets": 4, "itemTimeout": 6.0, "budget": 90},
     "normal": {"items": 24, "magnets": 8, "itemTimeout": 8.0, "budget": 180},
@@ -4878,8 +4867,8 @@ def enqueue_prefetch(ctx, st, sid, retry=False):
     lim = prefetch_limits(get_rules(st))
     for kind, c in rows:
         if len(picked) >= lim["items"] or (kind == "magnet" and nm >= lim["magnets"]):
-            # 名额之外：不排队，但要标出来。以前这里静默跳过，候选就永远停在
-            # 「待确认」里装死，用户也看不出是「没轮到」还是「取不到」。
+            # 名额之外：不排队，但要标出来，避免候选停在「待确认」时
+            # 看不出是「没轮到」还是「取不到」。
             c["overQuota"] = True
             continue
         if kind == "magnet":
@@ -5080,8 +5069,7 @@ def do_prefetch_status(ctx):
 def do_prefetch(ctx):
     """「补清单」按钮：排进队列并拉起后台，结果由 tick 合并。
 
-    以前这里同步取，一圈 10 秒、要前端反复调；现在队列化后页面只轮询进度，
-    关掉页面也不影响取清单。
+    队列化后页面只轮询进度，关掉页面也不影响取清单。
     """
     st = load_state(ctx)
     sid = str(ctx.arg("sceneId"))
@@ -5298,9 +5286,9 @@ def push_scene(ctx, st, sid, idx, file_index="", lock_wait=None):
     qb = make_downloader(cfg)
     qb.login()
 
-    # 候选可能三样都有：可下载的 link、真磁力 magnet、还有一种历史上被写成
-    # magnet 的 http 代理地址（Prowlarr 3 对纯磁力索引器就是这样）。按
-    # 种子 → 链接 → 磁力的顺序试，任何一步拿到结果就停。
+    # 候选可能三样都有：可下载的 link、真磁力 magnet、还有一种以
+    # magnet 字段承载的 http 代理地址（Prowlarr 3 对纯磁力索引器就是这样）。
+    # 按种子 → 链接 → 磁力的顺序试，任何一步拿到结果就停。
     torrent_bytes, magnet = None, None
     # 预取留下的 .torrent：这颗磁力已经解析过，直接上传，不用第二次等元数据
     cached_raw = load_torrent(
@@ -5470,7 +5458,7 @@ def _verify_magnet(ctx, st, sid, rec, cand, qb, rules, parsed, timeout=8):
     返回 `pass` / `fail` / `pending`：
 
     - `pass`：清单到手且全过。顺手把「只下正片」的文件优先级也下发一次——
-      磁力推送前没有清单，这一步以前只能整包全下。
+      磁力推送前没有清单，清单到手后统一按文件优先级重选。
     - `fail`：命中落选规则。删掉下载器里这一颗（只删下载目录，库目录不归这里
       管），退回「待推送」并锁住场景：用户要的是「他自己重选」，不是自动化换
       下一个候选接着推。
@@ -5500,8 +5488,8 @@ def _verify_magnet(ctx, st, sid, rec, cand, qb, rules, parsed, timeout=8):
             failed.append(r["text"])
     cand["hasContent"] = True
     # 排序（后缀 / 站址文件两条偏好）只在推送前算一次，这里不重算：磁力推前
-    # 没有清单，本来就吃不到这两档加分，复核阶段也不补救（用户 2026-12-04 口径：
-    # 偏好只服务「推哪一条」，复核只服务「要不要撤回」）。
+    # 没有清单，吃不到这两档加分，复核阶段也不补救（偏好只服务「推哪一条」，
+    # 复核只服务「要不要撤回」）。
     cand["tag"] = cand_suffix(cand, content, rules)  # 只用于徽章，跟加分无关
     cand["isMagnet"] = cand_is_magnet(cand, content)
     if failed:
@@ -5515,7 +5503,7 @@ def _verify_magnet(ctx, st, sid, rec, cand, qb, rules, parsed, timeout=8):
             "indexer": chosen.get("indexer") or cand.get("indexer") or "",
         }
         # 只删自己建的那一条：同 hash 本来就在下载器里的，是用户自己的任务
-        # （或别的插件推的），撤回候选就够了，不能连文件一起删（K51）。
+        # （或别的插件推的），撤回候选就够了，不能连文件一起删。
         owned = chosen.get("owned")
         if owned is None:
             owned = True
@@ -6433,7 +6421,7 @@ def do_tick(ctx):
         }
     sync_pipeline(ctx, st)
     # 取清单队列也算「有事做」：手动搜索临时拉起的 worker 不能因为三个自动化
-    # 开关全关就立刻空转退出（K48）。
+    # 开关全关就立刻空转退出。
     busy_prefetch = prefetch_pending(ctx)
     idle = not any((ctrl["autoSearch"], ctrl["autoPush"], ctrl["autoImport"])) and not busy_prefetch
     if idle:
@@ -6493,7 +6481,7 @@ def run_tick(ctx, st, ctrl, src):
     except Exception as e:
         actions.append("qb!:" + _safe_text(str(e))[:80])
 
-    # 2.5 取清单队列（K48）。放在 import / push 之前：推送不能对着半份清单
+    # 2.5 取清单队列。放在 import / push 之前：推送不能对着半份清单
     #     做决定。每颗结果先落 job 文件，合并时才写 state 并重判一次。
     try:
         acts = run_prefetch_jobs(ctx, st, left)
@@ -6667,7 +6655,7 @@ def run_tick(ctx, st, ctrl, src):
 
     save_state(ctx, st)
     if src == "worker":
-        # 心跳与「最后一步」单独写，别混进上面那次整份落盘（K55）
+        # 心跳与「最后一步」单独写，别混进上面那次整份落盘
         patch_daemon(
             ctx,
             {"lastTick": int(time.time()), "lastAction": (actions[-1] if actions else "")[:120]},
@@ -6683,7 +6671,7 @@ def run_tick(ctx, st, ctrl, src):
 def auto_push_pick(cands, cache, parsed, policy):
     """Index of the best candidate the rules let through without asking.
 
-    K51 起只收 `pass`：没清单（pending）和判不了（unknown）的一律不自动推。
+    只收 `pass`：没清单（pending）和判不了（unknown）的一律不自动推。
     推一颗判不了的，等于拿「推了再删」去补信息缺口；这类候选交给 topup_step
     先补清单，补不到就搁置留手动。
     """
@@ -6698,7 +6686,7 @@ def auto_push_pick(cands, cache, parsed, policy):
     return best_i
 
 
-# ─── 磁力补取（K51）─────────────────────────────────────────────────────
+# ─── 磁力补取 ────────────────────────────────────────────────────────────
 # 推之前的最后一道：还没清单的候选（磁力推前没有、名额外、预算耗尽、死种
 # 重试）按名次补取 N 颗。只读 export，不建任务、不删任务，零副作用；
 # 补到就重判并当场推送，补不到就搁置场景、留手动（推了必然要二次删除）。
@@ -6939,7 +6927,7 @@ def start_worker(ctx, st, want=True):
             # worker that is not there until the stale window expires. want is
             # cleared too, otherwise every page load would retry a start that
             # already failed.
-            # K54：只有记录还写着我们自己才清空。抢锁失败的那份 child 退得很快，
+            # 只有记录还写着我们自己才清空。抢锁失败的那份 child 退得很快，
             # 而外面本来健康的那份 worker 的 pid 就被这一句抹成 0 过——它还在跑，
             # 界面上却变成「没开」，之后谁都停不掉它。
             fd = load_state(ctx)
@@ -7036,7 +7024,7 @@ def do_worker(ctx):
                 }
             # 心跳/pid 记录坏了但锁还被拿着 = 外面真有一份 worker。它的退出判定认
             # 「pid 为 0 或自己的 pid」，所以照常写 stopping 就能让它下一轮退出
-            # （K54：否则这份看不见的 worker 从界面上再也停不掉）。
+            # 否则这份看不见的 worker 从界面上再也停不掉。
         set_stop(ctx, True)
         set_want(ctx, False)
         # 心跳不动：让界面先显示「正在停止」，而不是 worker 还在收尾时就翻成「已停」。
@@ -7663,8 +7651,8 @@ def do_qb_tag_create(ctx):
 def do_bootstrap(ctx):
     """一次子进程拿回三份纯本地读：控制项、规则、推送设置。
 
-    Stash 每个 op 都要新起一个 Python 进程（实测冷启动 0.4~0.5s），页面挂载时
-    这几份数据原来要发三次，合并成一次能把首访的空等砍掉一半左右。这里刻意
+    Stash 每个 op 都要新起一个 Python 进程（冷启动 0.4~0.5s），合并成一次请求
+    减少首访空等。这里刻意
     只做本地读：Whisparr 的档案列表和 qB 的标签都要连网，仍由前端进设置页时
     各自去取（`settingsProfiles: False` 就是告诉前端这一份没有档案）。"""
     out = {"control": do_control(ctx), "rules": do_rules(ctx)}

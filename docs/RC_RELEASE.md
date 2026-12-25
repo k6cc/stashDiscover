@@ -79,12 +79,12 @@
 
 - [ ] `src/plugin/stashDiscover.yml` 的 `version` 改为 `3.0.0-rcN`，tag 准备为 `stashDiscover-v3.0.0-rcN`（两者一致，都带 `-rcN`）
 - [ ] **不要改包内身份**：yml 文件名、`name:`、`PLUGIN_ID`、路由、`NAV_ID` 全部保持正式版那套
-- [ ] 提交改动并确认工作区干净（`git status`）；`pnpm test` 全绿（release workflow 会再跑一遍）
+- [ ] 提交改动并确认工作区干净（`git status`）；本轮改动涉及的旧注释与失效引用已清理；`pnpm test` 全绿（release workflow 会再跑一遍）
 - [ ] 不改本仓库 `README.md` / `README.en.md`；不改索引仓库 README；不手工往索引 README 写 `-RC`
 - [ ] 需要本地验证包管理器安装 RC 时：测试站的 `stashDiscover/` 若是 `dev-install` 直接放进 `plugins/k6cc/` 的（无 manifest），包管理器安装 `-RC` 会新建 `plugins/k6cc/stashDiscover-RC/`，两目录同 id → 正式版目录先加载；验证前先把脚本部署的目录挪走
 - [ ] 推送 tag：`git tag stashDiscover-v3.0.0-rcN && git push origin stashDiscover-v3.0.0-rcN`；触发 release workflow
 
-**RC 可以跳过的（只对正式版强制）**：正式版发版前的临时文件 / 旧注释 / 死代码清理；发后逐项复核（Pages 状态、README 漂移等）。RC 仍必须过 `pnpm test` 与发布后基础确认。
+**发版检查口径**：RC 与日常正式版都走轻量发版检查（工作区干净、本轮改动注释与引用一致、`pnpm test` 与打包通过）。全仓临时文件 / 旧注释 / 死代码大扫除只在大版本前集中做一次（如 `3.0.0`），不作为每次发版硬门禁。发后逐项复核（Pages 状态、README 漂移等）只对正式版强制；RC 仍必须过 `pnpm test` 与发布后基础确认。
 
 ## 5. 发 RC 后验证
 

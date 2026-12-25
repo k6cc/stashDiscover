@@ -74,7 +74,7 @@ function marksOf(data: unknown): Record<string, number> {
     for (const [key, value] of Object.entries(wrapped as Record<string, unknown>)) {
       add(key, value, false);
     }
-    // 兼容历史错误形状：旧 meta_patch 把扁平 key 写到了 data 顶层
+    // 兼容旧数据形状：扁平 key 可能落在 data 顶层
     for (const [key, value] of Object.entries(obj)) {
       if (key !== "marks") add(key, value, true);
     }

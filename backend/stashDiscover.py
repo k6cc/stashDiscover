@@ -169,7 +169,7 @@ def plugin_data_dir(root=None):
     return os.path.join(base, "plugin-data", PLUGIN_ID)
 
 
-# ─── 镜像：目录、块键、指纹、落盘（2026-12-11 口径，与旧实现逐字一致）─────────
+# ─── 镜像：目录、块键、指纹、落盘（与旧实现逐字一致）─────────────────────────
 # 落盘结构：plugin-data/stashDiscover/sync/<host>/chunk-<ISO周>.json + catalog.json
 # 分块键 = 绝对边界（ISO 周），未来日期单独一块 —— 相对桶/自然月会让老块每周变形。
 SYNC_SUBDIR = "sync"
@@ -957,7 +957,7 @@ def _mark_stamp(value):
 def _split_read_data(data):
     """已读 meta 的规范形状是 data={"marks":{key: ts}}。
 
-    兼容历史错误形状：旧版 meta_patch 把扁平 key 写到了 data 顶层。这里把顶层
+    兼容旧数据形状：扁平 key 可能落在 data 顶层。这里把顶层
     带冒号的数值键也收进 marks（非数值键当杂项保留），旧数据不丢。
     """
     marks, extras = {}, {}
@@ -1520,7 +1520,6 @@ def _norm_meta(value):
 SYNC_BOX_PAGE_SIZE = 500
 SYNC_BOX_MAX_PAGES = 20
 SYNC_PERF_BATCH = 200
-SYNC_BOX_TIMEOUT = 20
 SYNC_BOX_TIMEOUT_HEAVY = 35
 SYNC_BOX_OVERLAP_DAYS = 1
 SYNC_BOX_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -3527,9 +3526,8 @@ def _test_motrix(args):
 
 
 def _test_downloader(args):
-    # 前端总会把没填的项当空串传上来，而原版是从插件配置读、缺省即 qbittorrent
-    # （`stashDiscover.py:1549` 的 `(cfg.get("downloaderType") or "qbittorrent")`）：
-    # 空串不兜底会变成「暂不支持 」（2026-12-15 双实例实测）
+    # 前端会把没填的项当空串传上来；原版缺省即 qbittorrent，
+    # 空串不兜底会变成「暂不支持 」
     dl_type = _arg_text(args, "downloaderType").lower() or "qbittorrent"
     if dl_type in ("motrix", "motrix2", "aria2"):
         return _test_motrix(args)

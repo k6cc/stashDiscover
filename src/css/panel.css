@@ -9,7 +9,6 @@
   --ssd-warning: #f59f00;
   --ssd-danger: #f03e3e;
   --ssd-modal-border: #444;
-  --ssd-modal-text: #e0e0e0;
   --ssd-modal-muted: #999;
   --ssd-radius: 6px;
 }
@@ -82,12 +81,6 @@
   padding: 6px 16px;
   font-size: 13px;
 }
-.ssd-btn-md {
-  padding: 0 13px;
-  font-size: 12px;
-  height: 26px;
-  line-height: 1;
-}
 .ssd-btn-sm {
   padding: 3px 10px;
   font-size: 11px;
@@ -115,14 +108,6 @@
 }
 .ssd-btn-info:hover:not(:disabled) {
   background: var(--ssd-info-hover);
-}
-.ssd-btn-success {
-  background: var(--ssd-success) !important;
-  color: #fff;
-}
-.ssd-btn-danger {
-  background: var(--ssd-danger) !important;
-  color: #fff;
 }
 
 /* ─── 状态框 / 加载条 / 通知条 / 工具栏原生组件（移植自原版 v2.10.1） ─── */
@@ -295,17 +280,8 @@
   line-height: 1;
   white-space: nowrap;
 }
-.ssd-chip--ok {
-  border-color: rgba(55, 178, 77, 0.55);
-  color: var(--ssd-success);
-}
 .ssd-chip--muted {
   opacity: 0.75;
-}
-/* "This source already carries an ID, but a different one" — faded below the
-   plain box chip so a conflict never reads like a plain source label at a glance */
-.ssd-chip--dim {
-  opacity: 0.38;
 }
 
 .ssd-actions {
@@ -604,7 +580,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   position: absolute;
   top: 8px;
   left: 8px;
-  /* 14 高于封面角标(9) 与未读红框(12)：工作室徽章这类角标以前压在这颗勾选圈上面 */
+  /* 14 高于封面角标(9) 与未读红框(12)，避免被角标压住 */
   z-index: 14;
   width: 24px;
   height: 24px;
@@ -742,120 +718,6 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 }
 .ssd-tab-pane.is-selecting .ssd-scene-table tbody tr {
   cursor: pointer;
-}
-
-/* ─── 插件设置页「测试连接」弹窗 ─────────────────────────────────────────── */
-/* 卡片头部的触发按钮：跟着「禁用 / 编辑」那一排，别被 flex 压扁 */
-.ssd-test-btn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: 8px;
-  white-space: nowrap;
-}
-.ssd-test-ico {
-  font-size: 0.92em;
-}
-
-/* 面板结构照 EPL：Bootstrap Modal 的 Header / Body / Footer。
-   Header 下沿与 Footer 上沿各一条细线，X 在右上角（closeButton）。 */
-.modal-dialog.ssd-test-dialog {
-  max-width: 520px;
-}
-.modal-content.ssd-test-content {
-  background: var(--ssd-modal-bg);
-  color: var(--ssd-modal-text);
-  border: 1px solid var(--ssd-modal-border);
-  border-radius: 12px;
-}
-.ssd-test-content .modal-header {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--ssd-modal-border);
-}
-.ssd-test-content .modal-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-.ssd-test-content .modal-footer {
-  padding: 12px 16px;
-  gap: 8px;
-  border-top: 1px solid var(--ssd-modal-border);
-}
-/* Bootstrap 4 的 X 是 .close（深色字 + 白 text-shadow），Bootstrap 5 是 .btn-close；
-   本版 Stash 实测是前者，两个都兜住：反色、去阴影，深底上才看得见。 */
-.ssd-test-content .close,
-.ssd-test-content .btn-close {
-  color: var(--ssd-modal-text);
-  text-shadow: none;
-  opacity: 0.65;
-  font-weight: 400;
-}
-.ssd-test-content .btn-close {
-  filter: invert(1) grayscale(1) brightness(1.6);
-}
-.ssd-test-content .close:hover,
-.ssd-test-content .btn-close:hover {
-  opacity: 1;
-  color: var(--ssd-modal-text);
-}
-
-.ssd-test-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ssd-test-row {
-  display: flex;
-  gap: 10px;
-  padding: 9px 11px;
-  border: 1px solid var(--ssd-modal-border);
-  border-radius: 8px;
-}
-.ssd-test-mark {
-  font-weight: 700;
-  line-height: 1.5;
-}
-.ssd-test-row.is-ok .ssd-test-mark {
-  color: var(--ssd-success);
-}
-.ssd-test-row.is-bad .ssd-test-mark {
-  color: var(--ssd-danger);
-}
-/* 可选集成未配置（Whisparr）：中性短横线 */
-.ssd-test-row.is-skip .ssd-test-mark {
-  color: var(--ssd-modal-muted);
-}
-.ssd-test-body {
-  min-width: 0;
-}
-.ssd-test-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-.ssd-test-detail {
-  font-size: 12px;
-  color: var(--ssd-modal-muted);
-  word-break: break-word;
-}
-.ssd-test-hint {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--ssd-modal-muted);
-  opacity: 0.85;
-}
-.ssd-test-wait {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 2px;
-  font-size: 13px;
-  color: var(--ssd-modal-muted);
-}
-.ssd-test-err {
-  font-size: 12px;
-  color: var(--ssd-danger);
-  word-break: break-word;
 }
 
 /* ─── 标签筛选（演员/工作室 tab 与发现页共用）────────────────────────────────

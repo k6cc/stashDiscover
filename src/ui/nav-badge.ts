@@ -43,14 +43,6 @@ export function readCachedUnread(): number {
   return cache.n;
 }
 
-/**
- * 缓存里记着的口径版本（0 = 没有可用缓存）。
- * 轮询用它判断「换装后缓存口径已过期」——这时要绕开 6h 节流立刻重算。
- */
-export function cachedUnreadVersion(): number {
-  return readCache()?.v ?? 0;
-}
-
 /** 写缓存 + 广播；发现页关注 tab 红点与导航角标都监听同一事件 */
 export function publishUnread(n: number): void {
   const value = Math.max(0, Math.trunc(n));

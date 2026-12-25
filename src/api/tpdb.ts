@@ -18,7 +18,7 @@ export const TPDB_BASE = "https://api.theporndb.net";
 export const TPDB_GAP_MS = 900;
 /** 被掐断后恢复要 ~9.7s，通用的 1.5s 软重试等于原地再撞一次墙 */
 export const TPDB_NET_RETRY_MS = 10_000;
-/** 探测值，也是历史正常值 */
+/** 每页条数上限：探测到的值超过它时回落到默认值 */
 export const PER_PAGE_CEIL = 100;
 /** 探不出来时的保守值 */
 export const PER_PAGE_DEFAULT = 25;

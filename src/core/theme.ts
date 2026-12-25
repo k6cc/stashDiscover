@@ -523,10 +523,10 @@ function computeTokens(): ThemeTokens {
   return derive(sample());
 }
 
-/** 上一轮写出的令牌指纹：避免写 style 触发 observer 再算一遍的死循环 */
+/** 上次写出的令牌指纹：避免写 style 触发 observer 再算一遍的死循环 */
 let lastTokens = "";
 
-/** 把令牌写到 :root；同时给旧的 --ssd-* 别名，弹窗/设置等未迁移样式继续可用 */
+/** 把令牌写到 :root；同时写出 --ssd-* 别名，兼容仍读取这些别名的弹窗 / 设置样式 */
 export function applyThemeTokens(): void {
   if (!document.body) return;
   const tokens = computeTokens();

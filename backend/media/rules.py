@@ -43,12 +43,6 @@ def load_rules():
     return rules
 
 
-def reset_rules_for_tests():
-    global _RULES
-    _RULES = None
-    _MATCHES.clear()
-
-
 def _patterns(rule):
     key = tuple(str(pattern) for pattern in rule.get("match") or [])
     compiled = _MATCHES.get(key)
@@ -466,26 +460,6 @@ def trailer_policy(url):
                 "headers": dict(trailer.get("headers") or {}),
             }
     return None
-
-
-def trailer_only(urls):
-    for rule in load_rules():
-        ctx = _rule_context(rule, urls)
-        if ctx is None or not rule.get("trailer"):
-            continue
-        if not _probe(rule, ctx):
-            continue
-        try:
-            values = _run_media(rule, rule["trailer"], ctx)
-        except Exception:  # noqa: BLE001
-            values = []
-        if values:
-            return values[0]
-        if rule["trailer"].get("fallback"):
-            found = _fallback(rule, rule["trailer"], ctx)
-            if found:
-                return found
-    return ""
 
 
 def now_ms():

@@ -4,7 +4,7 @@
  * 文档结构与原版一致：`{ scene: {…场景字段…}, performer: {…演员字段…} }`
  * （`stashDiscover.js:13205-13252` 的 `importDefaults` / `importStore` / `importWrite`）。
  * 这份文档还会整段同步到 meta-prefs 的 `data.import`，所以结构必须同形；
- * 3.0 开发版曾把场景字段平铺在顶层，读时自动折叠进 `scene`（一次性兼容）。
+ * 读取时兼容旧平铺形态：场景字段在顶层时自动折叠进 `scene`。
  *
  * 弹窗里的临时改动不回写默认；默认字段只在发现页设置里修改，或由服务端
  * meta-prefs 同步覆盖。入库预览每次打开都重新读取这里的当前默认值。
@@ -125,7 +125,7 @@ function plain(value: object): Record<string, unknown> {
   return value as unknown as Record<string, unknown>;
 }
 
-/** 写场景默认值：重建整份文档，顺带把旧的平铺形态收敛成 `{scene, performer}` */
+/** 写场景默认值：写回统一为 `{scene, performer}` 结构 */
 export function writeSceneImportPrefs(patch: Partial<SceneImportPrefs>): boolean {
   return writeImportDoc({
     scene: { ...plain(readSceneImportPrefs()), ...plain(patch) },

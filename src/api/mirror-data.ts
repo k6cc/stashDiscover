@@ -234,8 +234,8 @@ export function createMirrorData(): DiscoverData {
       const target = host ?? (await pickHost());
       if (target === null) return null;
       // 打开页面 = 先对一次 catalog 指纹再拉变化块（原版 readSyncScenes → SSD.sync.refresh）：
-      // 只发 mirror_get、按块哈希取差异，不发源站查询。别的设备或轮询刷新过镜像时，
-      // 这里打开就能跟上，不会像以前那样首屏一直显示上一次的旧镜像。
+      // 只发 mirror_get、按块哈希取差异，不发源站查询；别的设备或轮询刷新过镜像时，
+      // 这里打开就能跟上。
       // 服务端不可达 / 还没建镜像 → 退回纯本机拼装，并标 stale（页头照实说）。
       let stale = false;
       try {

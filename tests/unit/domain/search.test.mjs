@@ -56,7 +56,7 @@ describe("多字段匹配", () => {
     const item = scene({ code: "SSIS-001" });
     expect(matchesQuery(item, "ssis-001")).toBe(true);
     expect(matchesQuery(item, "ssis")).toBe(true);
-    // 去掉连字符就不是子串：与旧实现一致（不做番号归一化）
+    // 去掉连字符就不是子串：不做番号归一化
     expect(matchesQuery(item, "ssis001")).toBe(false);
   });
 

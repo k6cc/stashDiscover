@@ -395,7 +395,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
             findNode.removeAttribute("aria-busy");
           }
           // 滚动交给 find-dialog 自己的原版逻辑：只在 loading 行落到视口外时滚最小一段，
-          // 结果回来再把结果抬头对齐顶部；这里不再把整个搜索区底边推到底部。
+          // 结果回来把结果抬头对齐顶部，不推整个搜索区底边。
         },
     { icon: SEARCH_ICON },
   );

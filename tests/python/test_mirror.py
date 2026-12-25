@@ -292,7 +292,7 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(SD.do_meta_get({"name": "read"})["data"], {})
 
     def test_meta_patch_repairs_legacy_top_level_marks(self):
-        # 历史 bug：do_meta_patch 把扁平 key 写到了 data 顶层；读取/下次写入要收进 marks
+        # 兼容旧数据形状：扁平 key 可能落在 data 顶层；读取 / 下次写入要收进 marks
         SD.meta_save("read", 5, {"marks": {"ep:old": 400}, "ep:legacy": 500, "note": "keep"})
         view = SD.do_meta_get({"name": "read"})["data"]
         self.assertEqual(view["marks"], {"ep:old": 400, "ep:legacy": 500})

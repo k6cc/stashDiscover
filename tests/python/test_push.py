@@ -165,7 +165,7 @@ class QbittorrentTest(unittest.TestCase):
 
     def test_blank_downloader_type_falls_back_to_qbittorrent(self):
         # 前端把没填的项当空串传上来；原版缺省即 qbittorrent，空串不能变成
-        # 「暂不支持 」（2026-12-15 双实例实测踩到）
+        # 「暂不支持 」
         out = SD.do_test({"downloaderType": "", "downloaderUrl": "", "lang": "zh"})
         item = [i for i in out["items"] if i["key"] == "qbittorrent"][0]
         self.assertEqual(item["label"], "qBittorrent")
