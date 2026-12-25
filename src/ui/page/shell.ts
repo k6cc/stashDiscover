@@ -31,7 +31,13 @@ import {
 } from "../../store/backfill-switch";
 import { readRaw } from "../../store/prefs-local";
 import { ownedSceneKeys, performerCreate } from "../../api/stash";
-import { boxBrandName, boxPerformerUrl, boxSceneUrl, boxStudioUrl } from "../../core/endpoints";
+import {
+  boxBrandName,
+  boxPerformerUrl,
+  boxSceneUrl,
+  boxStudioUrl,
+  sameBoxEndpoint,
+} from "../../core/endpoints";
 import { AppError, classifyError, describeError, rateLimitMessage } from "../../core/errors";
 import { isZh, tc } from "../../core/i18n";
 import { POLL_EVENT } from "../../core/poll";
@@ -108,6 +114,7 @@ import {
   type FollowSync,
   importFollowing,
   loadFollow,
+  pruneFollows,
   readFollowLocal,
   toggleFollow,
 } from "../../store/follow";
@@ -427,6 +434,8 @@ interface ShellState {
   /** 同一批关联演员的本地条数（页头「M 位演员」，原版 linkedCount）；null = 还没读到 */
   perfLibTotal: number | null;
   perfLibEndpoint: string;
+  /** 当前源没有已关联演员：旧镜像保留但不展示，发现页走专门空态 */
+  noLinkedPerformers: boolean;
   lookbackDays: number;
   badgePos: BadgePos;
   studioBadge: StudioBadge;
@@ -594,6 +603,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     perfLibMeta: new Map(),
     perfLibTotal: null,
     perfLibEndpoint: "",
+    noLinkedPerformers: false,
     lookbackDays: prefs.lookbackDays,
     badgePos: prefs.badgePos,
     studioBadge: prefs.studioBadge,
@@ -1224,9 +1234,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  /** 当前源 endpoint（多选键与批量写入都用它） */
+  /** 当前源配置的规范 endpoint（只认完整 URL；找不到就返回空，不回退 host） */
+  function canonicalEndpointFor(host: string | null): string {
+    if (host === null || host === "") return "";
+    return state.sources.find((source) => source.host === host)?.endpoint.trim() ?? "";
+  }
+
+  /** 当前源 endpoint（多选键与批量写入都用它；写入必须拿配置里的完整 URL） */
   function currentEndpoint(): string {
-    return endpointFor(state.host) || state.sources[0]?.endpoint || "";
+    return canonicalEndpointFor(state.host) || state.sources[0]?.endpoint.trim() || "";
   }
 
   /** 本页演员卡 / 列表行（发现演员视图与总览模块）：按 DOM 上的 data-* 回读，尊重搜索与分页 */
@@ -1408,13 +1424,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
       await new Promise((resolve) => window.setTimeout(resolve, 120));
     }
-    // 库内锚点变了：下次渲染重读，本地有更新 / 共同出演按新锚点重算
+    // 库内锚点变了：重读本地演员库（失败保留旧映射，冷却后可重试）
     endImport();
-    state.perfLibIds = null;
-    state.perfLibLocal = new Map();
-    state.perfLibAliases = new Map();
-    state.perfLibMeta = new Map();
-    ensurePerformerLibrary();
+    if (ok > 0) invalidatePerformerLibrary();
+    else ensurePerformerLibrary();
     const parts = [tc("入库 " + ok + " 位", ok + " added")];
     if (exist > 0) parts.push(tc("跳过 " + exist + " 位已在库", exist + " already linked"));
     if (failed > 0) parts.push(tc(failed + " 位失败", failed + " failed"));
@@ -1432,7 +1445,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const items: SceneItem[] = [];
     for (const item of selectedScenes.values()) {
       const key = sceneKey(item);
-      if (item.id === "" || endpointFor(item.host) === "" || seen.has(key)) continue;
+      if (item.id === "" || canonicalEndpointFor(item.host) === "" || seen.has(key)) continue;
       seen.add(key);
       items.push(item);
     }
@@ -1441,7 +1454,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     let batch: BatchSceneImportResult;
     try {
-      batch = await importScenesBatch(items, (item) => endpointFor(item.host), {
+      batch = await importScenesBatch(items, (item) => canonicalEndpointFor(item.host), {
         codeDedupe: state.codeDedupe,
         ownedKeys: state.owned,
         onProgress: (done, total) =>
@@ -1449,7 +1462,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             tc(done + "/" + total + " 入库中…", "importing " + done + "/" + total + "…"),
           ),
         onImported: (item, localId) => {
-          const endpoint = endpointFor(item.host);
+          const endpoint = canonicalEndpointFor(item.host);
           state.owned.add(ignoreKey(endpoint, item.id));
           if (localId !== "") item.inLib = { id: localId };
           // 入库成功即视为已读（原版同口径）
@@ -1471,6 +1484,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     endImport();
     void flushRead();
     rebuildFollow();
+    if (batch.ok > 0) invalidatePerformerLibrary();
     if (batch.failed.length === 0) {
       picker.setOn(false);
     } else {
@@ -1538,7 +1552,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             code: item.code,
             title: item.title,
             studio: item.studio,
+            studioId: item.studioId ?? "",
             performers: item.performers.map((p) => p.name),
+            performerIds: Object.fromEntries(
+              item.performers.filter((p) => p.id !== "").map((p) => [p.name, p.id]),
+            ),
             date: item.releaseDate,
             image: item.images[0] ?? "",
             links: item.urls.map((u) => u.url),
@@ -1662,37 +1680,115 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   // ── 发现演员：库内锚点与头像 ─────────────────────────────────────────────
+  const PERF_LIB_RETRY_MS = 15_000;
   let perfLibTask: Promise<void> | null = null;
+  let perfLibQueued = false;
+  let perfLibRetryAt = 0;
+  let perfLibGen = 0;
+
+  function renderAfterPerformerLibrary(): void {
+    // 演员钻取页打开时库内映射刚到：直读新映射重绘本地档案
+    if (state.drill !== null && state.drill.kind === "performer") {
+      renderContent();
+      renderHeaderAndToolbar();
+      return;
+    }
+    // 总览的「有新发布的演员」也吃这份锚点；页头「M 位演员」就是它的条数
+    if (state.view === "overview" && state.drill === null) {
+      renderChrome();
+      renderHeaderAndToolbar();
+      if (!refreshOverviewModules(["latest", "performers"])) renderContent();
+      if (picker.isOn()) renderSelCount();
+      return;
+    }
+    if (state.view === "follow" && state.drill === null) {
+      renderContent();
+      renderHeaderAndToolbar();
+      return;
+    }
+    if (state.view === "performers") renderContent();
+    renderHeaderAndToolbar();
+  }
+
+  function resetPerformerLibrary(): void {
+    perfLibGen += 1;
+    perfLibTask = null;
+    perfLibQueued = false;
+    perfLibRetryAt = 0;
+    state.perfLibIds = null;
+    state.perfLibLocal = new Map();
+    state.perfLibAliases = new Map();
+    state.perfLibMeta = new Map();
+    state.perfLibTotal = null;
+    state.perfLibEndpoint = "";
+    state.noLinkedPerformers = false;
+  }
+
+  async function pruneFollowsForLibrary(
+    host: string,
+    endpoint: string,
+    ids: Set<string>,
+  ): Promise<void> {
+    const current = state.follow;
+    if (current === null) return;
+    const lower = new Set([...ids].map((id) => id.toLowerCase()));
+    try {
+      const outcome = await pruneFollows(current, endpoint, (stashId) =>
+        lower.has(stashId.toLowerCase()),
+      );
+      // 期间换了源或关注名单被别处改写：丢弃这次清理结果，避免覆盖新名单
+      if (state.host !== host || state.follow !== current || outcome.failed) return;
+      if (outcome.sync !== current) {
+        state.follow = outcome.sync;
+        rebuildFollow(outcome.removed > 0);
+      }
+    } catch {
+      // 清理失败不影响本轮演员库结果，下一轮成功重读再重试
+    }
+  }
 
   /** 当前源上关注的演员（未忽略）：共同出演的「强锚点」 */
   function followedPerformerIds(): Set<string> {
-    const endpoint = endpointFor(state.host).trim().toLowerCase();
+    const endpoint = canonicalEndpointFor(state.host);
     const ids = new Set<string>();
+    if (endpoint === "") return ids;
     for (const record of Object.values(state.follow?.store.performers ?? {})) {
-      if (record.endpoint.trim().toLowerCase() !== endpoint) continue;
+      if (!sameBoxEndpoint(record.endpoint, endpoint)) continue;
       if (isPerformerIgnored(record.endpoint, record.stashId)) continue;
       ids.add(record.stashId);
     }
     return ids;
   }
 
-  /** 读一次库内关联演员；失败按空表处理（关注名单仍可当锚点） */
-  function ensurePerformerLibrary(): void {
+  /** 读一次库内关联演员；失败保留旧数据、不写 endpoint，冷却后允许重试 */
+  function ensurePerformerLibrary(force = false): void {
     if (state.host === null) return;
     const endpoint = endpointFor(state.host).trim().toLowerCase();
-    if (state.perfLibIds !== null && state.perfLibEndpoint === endpoint) return;
-    if (perfLibTask !== null) return;
+    if (!force && state.perfLibIds !== null && state.perfLibEndpoint === endpoint) return;
+    if (force) {
+      if (state.perfLibIds !== null) state.perfLibEndpoint = "";
+      perfLibRetryAt = 0;
+      if (perfLibTask !== null) {
+        perfLibQueued = true;
+        return;
+      }
+    } else {
+      if (perfLibTask !== null) return;
+      if (perfLibRetryAt > Date.now()) return;
+    }
     const host = state.host;
+    const myGen = perfLibGen;
     perfLibTask = data
       .libraryPerformers(host)
-      .then((lib) => {
-        if (state.host !== host) return;
+      .then(async (lib) => {
+        if (state.host !== host || myGen !== perfLibGen) return;
         state.perfLibIds = lib.ids;
         state.perfLibLocal = lib.localIds;
         state.perfLibAliases = lib.aliases;
         state.perfLibMeta = lib.meta;
         state.perfLibTotal = lib.total;
         state.perfLibEndpoint = endpoint;
+        state.noLinkedPerformers = lib.ids.size === 0;
         void getViewCache().then((cache) =>
           cache?.write(`ssd3:${host}:perfLib`, host, "perfLib", {
             ids: [...lib.ids],
@@ -1702,40 +1798,29 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             total: lib.total,
           }),
         );
+        await pruneFollowsForLibrary(host, endpointFor(host), lib.ids);
       })
       .catch(() => {
-        if (state.host !== host) return;
-        state.perfLibIds = new Set();
-        state.perfLibLocal = new Map();
-        state.perfLibAliases = new Map();
-        state.perfLibMeta = new Map();
-        state.perfLibTotal = 0;
-        state.perfLibEndpoint = endpoint;
+        if (state.host !== host || myGen !== perfLibGen) return;
+        perfLibRetryAt = Date.now() + PERF_LIB_RETRY_MS;
       })
       .finally(() => {
+        if (myGen !== perfLibGen) return;
         perfLibTask = null;
-        // 演员钻取页打开时库内映射刚到：直读新映射重绘本地档案
-        if (state.drill !== null && state.drill.kind === "performer") {
-          renderContent();
-          renderHeaderAndToolbar();
+        if (perfLibQueued) {
+          perfLibQueued = false;
+          ensurePerformerLibrary(true);
           return;
         }
-        // 总览的「有新发布的演员」也吃这份锚点；页头「M 位演员」就是它的条数
-        if (state.view === "overview" && state.drill === null) {
-          renderChrome();
-          renderHeaderAndToolbar();
-          if (!refreshOverviewModules(["latest", "performers"])) renderContent();
-          if (picker.isOn()) renderSelCount();
-          return;
-        }
-        if (state.view === "follow" && state.drill === null) {
-          renderContent();
-          renderHeaderAndToolbar();
-          return;
-        }
-        if (state.view === "performers") renderContent();
-        renderHeaderAndToolbar();
+        renderAfterPerformerLibrary();
       });
+  }
+
+  function invalidatePerformerLibrary(): void {
+    if (state.host !== null) state.perfLibEndpoint = "";
+    perfLibRetryAt = 0;
+    data?.clearPerformerScenes();
+    ensurePerformerLibrary(true);
   }
 
   /** 外部演员侧信息（头像 + 别名）：同一次 findPerformer 批查，统一 200 条 / 12h 新鲜期 / 按条 at */
@@ -2000,7 +2085,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     items: SceneItem[];
   } | null = null;
 
+  function noLinkedPerformers(): boolean {
+    if (state.noLinkedPerformers) return true;
+    if (state.perfLibIds === null) return false;
+    const endpoint = endpointFor(state.host).trim().toLowerCase();
+    return state.perfLibEndpoint === endpoint && state.perfLibIds.size === 0;
+  }
+
   function latestItems(): SceneItem[] {
+    if (noLinkedPerformers()) return [];
     const latest = state.latest;
     if (latest === null) {
       latestCache = null;
@@ -2107,6 +2200,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       mode: state.mode,
       csize: state.csize,
       latest: state.latest === null ? null : latestItems(),
+      noLinkedPerformers: noLinkedPerformers(),
       trending: state.trending?.items ?? null,
       popular: state.popular?.items ?? null,
       performers: state.performers?.items ?? null,
@@ -2483,11 +2577,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function changeSource(nextHost: string): void {
     if (nextHost === state.host) return;
     state.host = nextHost;
-    state.perfLibIds = null;
-    state.perfLibLocal = new Map();
-    state.perfLibAliases = new Map();
-    state.perfLibMeta = new Map();
-    state.perfLibEndpoint = "";
+    resetPerformerLibrary();
+    data?.clearPerformerScenes();
     const source = state.sources.find((item) => item.host === nextHost);
     if (source !== undefined) writePagePrefs({ source: source.endpoint });
     void switchSource(nextHost);
@@ -2908,7 +2999,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (localId === undefined || localId === "") return false;
     return setFollowFor({
       stashId: performer.id,
-      endpoint: endpointFor(state.host),
+      endpoint: canonicalEndpointFor(state.host),
       name: performer.name,
       image: performer.image === "" ? null : performer.image,
       localId,
@@ -3091,7 +3182,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return isSceneIgnored(endpointFor(item.host), item.id);
   }
 
-  async function loadOwned(): Promise<void> {
+  async function loadOwned(renderAfter = true): Promise<void> {
     try {
       state.owned = await ownedSceneKeys();
     } catch {
@@ -3099,7 +3190,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     rebuildFollow();
-    render();
+    if (renderAfter) render();
   }
 
   function ignoreItem(item: SceneItem): void {
@@ -3434,7 +3525,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           code: item.code,
           title: item.title,
           studio: item.studio,
+          studioId: item.studioId ?? "",
           performers: item.performers.map((p) => p.name),
+          performerIds: Object.fromEntries(
+            item.performers.filter((p) => p.id !== "").map((p) => [p.name, p.id]),
+          ),
           date: item.releaseDate,
           image: item.images[0] ?? "",
           links: item.urls.map((u) => u.url),
@@ -3474,7 +3569,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     item: SceneItem,
     onImported?: (localId?: string) => void,
   ): Promise<void> {
-    const endpoint = endpointFor(item.host);
+    const endpoint = canonicalEndpointFor(item.host);
+    if (endpoint === "") {
+      showToast({
+        text: tc("当前场景没有可用的数据源", "No source is available for this scene"),
+      });
+      return;
+    }
     try {
       const plan = await planSceneImport(item, endpoint, {
         codeDedupe: state.codeDedupe,
@@ -3501,6 +3602,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           markRead(endpoint, item.id);
           void flushRead();
           rebuildFollow();
+          invalidatePerformerLibrary();
           render();
           onImported?.(result.id);
           showToast({ text: tc("已加入库", "Added to library") });
@@ -4067,7 +4169,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   async function loadPerformerScenes(drill: Extract<Drill, { kind: "performer" }>): Promise<void> {
     try {
-      drill.items = await data.performerScenes(state.host, drill.id, genderOptions());
+      drill.items = await data.performerScenes(state.host, drill.id, {
+        ...genderOptions(),
+        windowDays: state.lookbackDays,
+      });
     } catch (error) {
       drill.error = error instanceof AppError ? error.message : describeError(error);
     }
@@ -4480,7 +4585,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
    */
   function openPerformerModal(performer: PerformerItem, items: SceneItem[] | null): void {
     performerModalClose?.();
-    const endpoint = endpointFor(state.host);
+    const endpoint = canonicalEndpointFor(state.host);
     const overlay = el("div", "ssd-dp-modal-overlay");
     const modal = el("div", "ssd-dp-modal");
     modal.setAttribute("role", "dialog");
@@ -4690,7 +4795,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       addBtn.classList.add("ok");
     };
     addBtn.addEventListener("click", () => {
-      if (addBtn.disabled) return;
+      if (addBtn.disabled || endpoint === "") return;
       openPerformerImport({
         endpoint,
         stashId: performer.id,
@@ -4704,6 +4809,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           markAdded();
           state.latest = null;
           state.studios = null;
+          invalidatePerformerLibrary();
           if (mode === "link") {
             showToast({ text: tc("已关联到本地已有档案", "Linked to the existing record") });
           }
@@ -4769,7 +4875,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     } else {
       holder.appendChild(loadingBox(tc("加载中…", "Loading…")));
       void data
-        .performerScenes(state.host, performer.id, genderOptions())
+        .performerScenes(state.host, performer.id, {
+          ...genderOptions(),
+          windowDays: state.lookbackDays,
+        })
         .then((list) => {
           if (!holder.isConnected) return;
           fillStatLine(statLine, statText(list));
@@ -4849,7 +4958,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     // 动作行：关注 / 发现 Tab（库内已关联才给）/ 源站 / 忽略
     const acts = el("div", "ssd-dp-pfactions");
-    const endpoint = endpointFor(state.host);
+    const endpoint = canonicalEndpointFor(state.host);
     const followed = state.follow?.store.performers[drill.id] !== undefined;
     const heartBtn = el("button", "ssd-dp-btn" + (followed ? " loved" : ""), heartLabel(followed));
     heartBtn.type = "button";
@@ -4857,7 +4966,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       ? tc("取消关注这位演员", "Unfollow this performer")
       : tc("关注这位演员", "Follow this performer");
     heartBtn.addEventListener("click", () => {
-      if (heartBtn.disabled) return;
+      if (heartBtn.disabled || endpoint === "") return;
       heartBtn.disabled = true;
       void setFollowFor({
         stashId: drill.id,
@@ -5510,6 +5619,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         generatedAt: outcome.generatedAt,
         host: outcome.host,
       };
+      state.noLinkedPerformers = outcome.noLinkedPerformers === true;
       state.host = state.host ?? outcome.host;
       if (outcome.generatedAt > 0) state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
       rebuildFollow(true);
@@ -5517,12 +5627,25 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       void invalidatePerformerSideCache(endpointFor(state.host).trim().toLowerCase());
       // 手动刷新与静默后台更新都走后端 sync_fetch：计时已在服务端重置，角标用共享快照校正
       applyBackendBadge(outcome.badge);
-      state.note = {
-        text: outcome.added > 0 ? "+" + outcome.added : tc("无新增", "no new"),
-        until: Date.now() + REFRESH_NOTE_MS,
-      };
+      state.note =
+        outcome.noLinkedPerformers === true
+          ? {
+              text: tc("没有关联演员", "No linked performers"),
+              tip: tc(
+                "当前源没有已关联的演员：先在演员库给演员添加这个源的 stash-box 关联，再刷新",
+                "No linked performers on this source: link performers to this source in your library, then refresh",
+              ),
+              until: Date.now() + REFRESH_NOTE_MS,
+            }
+          : {
+              text: outcome.added > 0 ? "+" + outcome.added : tc("无新增", "no new"),
+              until: Date.now() + REFRESH_NOTE_MS,
+            };
       host.classList.remove("is-refresh-fail");
       if (options.silent !== true) {
+        // 手动刷新：重读本地已拥有场景与库内演员锚点，并清掉演员钻取页短缓存
+        await loadOwned(false);
+        invalidatePerformerLibrary();
         // 手动刷新：强制绕过缓存重取当前视图的源站数据集（保留旧卡直到新数据到达）
         for (const key of loadKeys()) {
           if (key === "latest") continue;
@@ -5627,12 +5750,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.popular = null;
         state.performers = null;
         state.studios = null;
-        state.perfLibIds = null;
-        state.perfLibLocal = new Map();
-        state.perfLibAliases = new Map();
-        state.perfLibMeta = new Map();
-        state.perfLibTotal = null;
-        state.perfLibEndpoint = "";
+        resetPerformerLibrary();
+        data?.clearPerformerScenes();
         state.errors = {};
         state.degraded = { trending: false, popular: false, performers: false };
         state.displayAt = 0;
@@ -5733,6 +5852,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.popular = null;
     state.performers = null;
     state.studios = null;
+    resetPerformerLibrary();
+    data?.clearPerformerScenes();
     state.errors = {};
     state.degraded = { trending: false, popular: false, performers: false };
     state.displayAt = 0;

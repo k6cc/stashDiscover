@@ -8,6 +8,7 @@
 import { bootstrapMetaGet } from "../api/bootstrap";
 import { metaGet, metaPut } from "../api/meta";
 import { favoritePerformers } from "../api/stash";
+import { pruneFollowPerformers } from "../domain/follow-prune";
 import { planImport } from "../domain/import-following";
 import { readJson, writeJson } from "./prefs-local";
 
@@ -166,6 +167,53 @@ export async function toggleFollow(
   } catch {
     return { outcome: "fail", sync: current };
   }
+}
+
+export interface PruneOutcome {
+  removed: number;
+  failed: boolean;
+  sync: FollowSync;
+}
+
+/**
+ * 本地演员删除或移除当前源 stash_id 后，清理该源下已失效的关注记录。
+ * 走服务端优先：stale 时取最新名单重算一次；失败不改本地缓存。
+ */
+export async function pruneFollows(
+  current: FollowSync,
+  endpoint: string,
+  hasLocal: (stashId: string) => boolean,
+): Promise<PruneOutcome> {
+  let sync = current;
+  let removed = 0;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const plan = pruneFollowPerformers(sync.store.performers, endpoint, hasLocal);
+    if (plan.removed === 0) return { removed, failed: false, sync };
+    const next: FollowStore = { performers: plan.performers };
+    try {
+      const result = await metaPut("follow", sync.rev, next);
+      if (result.ok) {
+        writeFollowLocal(next);
+        removed += plan.removed;
+        return {
+          removed,
+          failed: false,
+          sync: { store: next, rev: Number(result.rev ?? sync.rev + 1) },
+        };
+      }
+      if (result.stale === true) {
+        const server = await metaGet<FollowStore>("follow");
+        const store = server.data === null ? emptyFollow() : normalize(server.data);
+        writeFollowLocal(store);
+        sync = { store, rev: server.rev };
+        continue;
+      }
+      return { removed, failed: true, sync };
+    } catch {
+      return { removed, failed: true, sync };
+    }
+  }
+  return { removed, failed: true, sync };
 }
 
 export interface ImportOutcome {

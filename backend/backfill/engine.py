@@ -5269,7 +5269,22 @@ def do_push(ctx):
     return out
 
 
+def _ensure_scene_for_push(ctx, st, sid):
+    """Drop a pending push task when its Stash scene was deleted elsewhere."""
+    if _scene_exists(ctx, sid):
+        return True
+    rec = st["scenes"].pop(sid, None)
+    if rec is not None:
+        drop_scene_torrents(ctx, rec)
+    save_state(ctx, st)
+    return False
+
+
 def push_scene(ctx, st, sid, idx, file_index="", lock_wait=None):
+    if not _ensure_scene_for_push(ctx, st, sid):
+        raise RuntimeError(
+            t_(ctx, "该场景已从 Stash 删除，已移除待推送任务", "Scene was deleted from Stash; pending push removed")
+        )
     if pipeline_kind(ctx.config()) == "whisparr":
         return whisparr_push_scene(ctx, st, sid)
     cfg = ctx.config()
@@ -7039,6 +7054,10 @@ def do_worker(ctx):
 
 
 def whisparr_push_scene(ctx, st, sid):
+    if not _ensure_scene_for_push(ctx, st, sid):
+        raise RuntimeError(
+            t_(ctx, "该场景已从 Stash 删除，已移除待推送任务", "Scene was deleted from Stash; pending push removed")
+        )
     rec = st["scenes"].get(sid) or {}
     xid = whisparr_stash_id(rec)
     if not xid:
@@ -7322,7 +7341,40 @@ def _link_scanned_files(ctx, st, sid, targets, found=None):
     new_scenes = sorted(set(new_scenes))
     merged = False
     assigned = False
-    if new_scenes:
+    rehomed = False
+    if new_scenes and not _scene_exists(ctx, sid):
+        # 原空场景被删：直接落到新扫描场景，并接续原补档记录（键与 id 一起迁移）。
+        target = new_scenes[0]
+        extras = new_scenes[1:]
+        old_rec = st["scenes"].pop(sid, None)
+        if old_rec is not None:
+            old_rec["id"] = target
+            st["scenes"][target] = old_rec
+            rec = old_rec
+        else:
+            rec["id"] = target
+            st["scenes"][target] = rec
+        sid = target
+        if extras:
+            try:
+                ctx.gql(
+                    """
+                mutation($src: [ID!]!, $dst: ID!) {
+                  sceneMerge(input: {source: $src, destination: $dst, values: {id: $dst}}) {
+                    id
+                  }
+                }""",
+                    {"src": extras, "dst": sid},
+                )
+            except Exception:
+                _mark_merge_failed(ctx, extras, sid)
+                rec["mergeSources"] = list(extras)
+                save_state(ctx, st)
+                raise
+            merged = True
+        rec.pop("mergeSources", None)
+        rehomed = True
+    elif new_scenes:
         try:
             ctx.gql(
                 """
@@ -7353,7 +7405,11 @@ def _link_scanned_files(ctx, st, sid, targets, found=None):
         assigned = True
     # How the file reached the scene, so a failure report can say which way it
     # went instead of just "imported".
-    link = "merge" if merged else ("assign" if assigned else ("attached" if attached else "none"))
+    link = (
+        "rehome"
+        if rehomed
+        else ("merge" if merged else ("assign" if assigned else ("attached" if attached else "none")))
+    )
     check = ctx.gql("query($id: ID!){findScene(id: $id){id files{id path}}}", {"id": sid})
     files_now = (check.get("findScene") or {}).get("files") or []
     rec["status"] = "imported" if files_now else "downloaded"
@@ -7372,7 +7428,11 @@ def _link_scanned_files(ctx, st, sid, targets, found=None):
         rec.pop("nextImportAt", None)
     else:
         _mark_import_error(
-            ctx, rec, t_(ctx, "合并后原场景仍无文件", "Original scene still has no file")
+            ctx,
+            rec,
+            t_(ctx, "新扫描场景仍无文件", "Scanned scene still has no file")
+            if rehomed
+            else t_(ctx, "合并后原场景仍无文件", "Original scene still has no file"),
         )
     return {
         "ok": bool(files_now),
@@ -7380,6 +7440,7 @@ def _link_scanned_files(ctx, st, sid, targets, found=None):
         "files": len(files_now),
         "merged": merged,
         "link": link,
+        "sceneId": sid,
         "error": rec.get("error") or "",
     }
 

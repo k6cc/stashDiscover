@@ -5,6 +5,7 @@
  * 计入 `noId`，已关注的计入 `skipped`（保留原 addedAt）。
  * 写入由调用方（store/follow）走服务端 meta，成功后才落本地。
  */
+import { sameBoxEndpoint } from "../core/endpoints";
 
 export interface FavoritePerformer {
   /** 库内演员 id */
@@ -37,7 +38,7 @@ export function planImport(
   endpoint: string,
   now = Date.now(),
 ): ImportPlan {
-  const wanted = String(endpoint).toLowerCase();
+  const canonicalEndpoint = String(endpoint).trim();
   const performers: Record<string, FollowRecordLike> = { ...current };
   let imported = 0;
   let skipped = 0;
@@ -46,7 +47,7 @@ export function planImport(
   for (const favorite of favorites) {
     let hit: { endpoint: string; stashId: string } | null = null;
     for (const link of favorite.stashIds) {
-      if (String(link.endpoint).toLowerCase() === wanted && String(link.stashId) !== "") {
+      if (sameBoxEndpoint(link.endpoint, canonicalEndpoint) && String(link.stashId) !== "") {
         hit = link;
         break;
       }
@@ -62,7 +63,7 @@ export function planImport(
     }
     performers[stashId] = {
       stashId,
-      endpoint: hit.endpoint,
+      endpoint: canonicalEndpoint,
       name: favorite.name,
       image: favorite.image,
       localId: favorite.id === "" ? null : favorite.id,

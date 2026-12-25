@@ -60,18 +60,20 @@ describe("从收藏导入关注", () => {
     expect(plan.performers.s2.addedAt).toBe(999);
   });
 
-  it("endpoint 大小写不敏感；空 stashId 不算已关联", () => {
+  it("endpoint 大小写 / 短写不敏感，且写入规范 endpoint；空 stashId 不算已关联", () => {
     const plan = planImport(
       [
         favorite("l1", "A", [["HTTPS://STASHDB.ORG/graphql", "s1"]]),
-        favorite("l2", "B", [[ENDPOINT, ""]]),
+        favorite("l2", "B", [["stashdb", "s2"]]),
+        favorite("l3", "C", [[ENDPOINT, ""]]),
       ],
       {},
-      ENDPOINT.toLowerCase(),
+      ENDPOINT,
       1,
     );
-    expect(plan.imported).toBe(1);
-    expect(plan.performers.s1.endpoint).toBe("HTTPS://STASHDB.ORG/graphql");
+    expect(plan.imported).toBe(2);
+    expect(plan.performers.s1.endpoint).toBe(ENDPOINT);
+    expect(plan.performers.s2.endpoint).toBe(ENDPOINT);
     expect(plan.noId).toBe(1);
   });
 

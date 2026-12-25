@@ -41,7 +41,9 @@ export interface SubscribeItem {
   code?: string;
   title?: string;
   studio?: string;
+  studioId?: string;
   performers?: string[];
+  performerIds?: Record<string, string>;
   date?: string;
   image?: string;
   links?: string[];

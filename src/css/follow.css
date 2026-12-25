@@ -129,6 +129,23 @@
   color: var(--ssd-re-tx);
 }
 
+/* 组副标题窄屏最多两行：短句整段不拆字，换行优先落在「·」之后。 */
+@media (max-width: 760px) {
+  .ssd-dp-fgrp-sub {
+    display: -webkit-box;
+    overflow: hidden;
+    line-height: 1.35;
+    white-space: normal;
+    text-overflow: clip;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .ssd-dp-fgrp-seg {
+    white-space: nowrap;
+  }
+}
+
 .ssd-dp-fgrp-acts {
   display: flex;
   flex: none;

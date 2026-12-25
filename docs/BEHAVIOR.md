@@ -195,7 +195,9 @@ needsFullRefetch = !windowCovers
 | 窗口调大 | `needsFullRefetch` → `sync_fetch full` |
 | 手动刷新 | `refresh(host, { force: true })` → full |
 | 重建镜像 | `maintenance_reset` + full |
-| 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态 |
+| 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态；清空 `perfLib*` 与演员钻取页源站短缓存 |
+| 本地演员库变更（单演员 / 场景 / 批量入库） | 成功后重读库内关联演员锚点 `perfLib`（失败保留旧映射、不写 endpoint、15s 冷却重试）；同时作废演员钻取页源站短缓存 |
+| 手动主刷新 | 重读本地已拥有场景集合 `state.owned` 并重算关注；同时重读 `perfLib` 并作废演员钻取页源站短缓存 |
 | 性别 / 番号去重 / 累计热度条件变化 | `popular` / `performers` / `studios` 缓存键变化，按新键未命中重取（旧键保留供切回命中）；`trending` 原榜缓存键不变，读取时按新偏好本地裁剪重算 |
 | 场景刷新（手动 / 重建镜像） | 共演侧信息 `performerSide`（头像 + 别名）整体作废（内存 + IDB + 旧键；在途回写按 epoch 丢弃），下次重算 |
 | 缓存刷新动作（主刷新 / 页面驱动的后台更新） | 前端 `runMediaCacheRefreshAction` 调 `media_prefetch_prepare`；后端先 `store.sweep(refresh_action=true)`（短时模式清预告片文件；持久模式按 TTL / 容量淘汰），再读/建预取名单 |
@@ -218,6 +220,16 @@ needsFullRefetch = !windowCovers
 - **局部回填（`ingest(partial=true)`）**：关注轮询只查关注演员时使用；保留现有 `windowDays / spillDays / generatedAt / fullAt`（空库 `generatedAt=0` 让发现页立即触发全量刷新），把新场景合并进同周块、不删未出现块、不裁剪窗口，仅递增 `rev` 并写 `partialAt`。
 - **增量早停与 7 天对账**：`incr` 取数若整页（stash-box 500 条 / TPDB 每页条数）场景 id 都已在共享镜像中则停止翻页；共享镜像 `fullAt` 超过 7 天（或旧 catalog 无 `fullAt`）时，下一轮非局部 `incr` 自动升级为 `full` 全窗口对账并刷新 `fullAt`；`full` 不使用早停。
 - `dropped` 只记真正删掉的键；`keptStale` 是「本该删、因为疑似截断而留着」的键，两者不重叠。
+
+### 4.6 关联演员与镜像生命周期
+
+| 场景 | 口径 |
+|---|---|
+| 本地演员删除 / 解绑当前源 `stash_id` | 成功重读 `perfLib` 后，按当前源清理对应关注记录（服务端优先 `meta_put`，stale 时重读服务端名单重算一次；失败不改本地缓存；期间名单被改写则放弃本次清理结果） |
+| 所有已关联演员都被删除 | 保留磁盘分块缓存与 catalog 基线，不清理镜像、不清空 `linkedIds`；`sync_fetch` 返回跳过原因 `no-linked-performers`，发现页列表为空并显示「当前没有已关联演员」空态，页头提示需先给演员添加该源 stash-box 关联；重新关联后下一次刷新恢复 |
+| 增量同步检测演员新增 | catalog 保存 `linkedIds` 基线（首次升级无基线只记录、不追溯增删）；`incr` 下新增演员按完整回看窗口另抓一轮，按场景 id 去重合并进现有镜像 |
+| 增量同步检测演员删除 | 扫描分块：场景演员集合与被删演员有交集、且与当前仍关联 / 关注演员无交集时才移除（共演或其他仍关联演员支撑的场景保留）；只重建实际变化的周块并更新 catalog |
+| 新增演员抓取失败 | 整轮返回失败，不写半截数据、不推进 `linkedIds` 基线，保留原缓存 |
 
 ## 5. 已读
 
@@ -425,7 +437,7 @@ items
 - 演员列表模式：本地有更新 tab 增加「关注」列，爱心按钮应用原生 `favorite` / `not-favorite` 类名与原生颜色（未选中白色由插件样式兜底），主题可覆盖已关注颜色；爱心是可点击 `<button>`，点击切换关注/取关（不触发行钻取/弹窗）；本地「新作」、共同出演「同场」、热门演员榜「热门榜」列值 700 加粗并使用名称值色 `var(--ssd-fg)`；列开关持久化键仍为 `ssd3:perfListColumns`，老偏好首次升级自动补入「关注」列一次。
 - 演员中/大卡封面默认叠加年龄（带单位「岁」）与国旗；桌面端悬停（`hover:hover`）时隐藏封面角标与信息，在原本关注爱心的位置显示中性色爱心，点击一次直接关注/取关（仅本地库内演员，阻止打开卡片）；移动端无悬停逻辑不显示该快捷位。共同出演角标在中/大卡用高对比设计，保证封面可辨认。
 - 关注资格：**只有本地演员才能关注**（演员卡快捷关注、列表关注列、演员钻取关注、库内收藏导入）；外部演员只有入库一个路径，不提供关注入口，批量关注也只处理带本地档映射的选中演员并写入其 `localId`。
-- 演员钻取页：性别行 `.ssd-dp-pfgender` 用 flex 垂直居中，性别 / 年龄 / 生日各段（`.ssd-dp-pfpart`）与分隔点（`.ssd-dp-pfsep`）水平对齐不再基线偏移；本地演员档案在 `ensurePerformerLibrary()` 完成后直接读 `state.perfLibLocal / perfLibAliases / perfLibMeta` 拼装，不再按需二次 `findPerformerById`；库内映射未就绪时触发库内演员表加载并在完成后重绘钻取页。
+- 演员钻取页：性别行 `.ssd-dp-pfgender` 用 flex 垂直居中，性别 / 年龄 / 生日各段（`.ssd-dp-pfpart`）与分隔点（`.ssd-dp-pfsep`）水平对齐不再基线偏移；本地演员档案在 `ensurePerformerLibrary()` 完成后直接读 `state.perfLibLocal / perfLibAliases / perfLibMeta` 拼装，不再按需二次 `findPerformerById`；库内映射未就绪时触发库内演员表加载并在完成后重绘钻取页。本地镜像 / 关注窗口内没有条目时回退源站查询：与镜像同口径（当前回看窗口 `since`、性别偏好、番号去重），结果进内存短缓存（非空 10 分钟、空结果 3 分钟、上限 96 条 LRU、同 key 并发去重）；手动主刷新、切源、本地演员库变更时清空缓存。
 - 关注页演员组头像：优先记录 `localId` 或库内映射拼本地 `/performer/<id>/image`，失败最终回退首字母；库内映射加载完成后重绘关注页以补上头像。
 - 关注页展开演员组：组头贴到窗口上方并避让固定顶栏 / 吸顶工具栏（`--ssd-stick-top` + 吸顶条底部，再留 8px，复刻原版 `stickGroupTop`）；折叠不滚动。
 - 性别偏好默认 `FEMALE + TRANSGENDER_FEMALE`（偏好列表为空时回这套默认）：
@@ -463,7 +475,7 @@ items
 - 按演员分组，未读组置顶，组可展开。
 - 「全部已读」= 把所有组内条目写已读并立即 `flushRead`。
 - 排序按 §6.2；红框按去重集合。工具栏排序只给「发布日期 ↓ / 未读场景」两项，默认 `date-desc`，刷新回默认且不改写全局偏好。
-- 演员组右侧「取消关注」为爱心加斜杠图标；关注 tab 右上角未读点、演员组副文案「N 部新作品 · N 部预告 · N 部未读」及全站未读红框（卡片描边与淡红底、列表行封面描边与淡红底）统一使用 `--ssd-re-tx`（与主题采样的高亮文字红一致）。
+- 演员组右侧「取消关注」为爱心加斜杠图标；关注 tab 右上角未读点、演员组副文案「N 部新作品 · N 部预告 · N 部未读」及全站未读红框（卡片描边与淡红底、列表行封面描边与淡红底）统一使用 `--ssd-re-tx`（与主题采样的高亮文字红一致）。组副文案桌面单行省略；窄屏（≤760px）自动换行、最多两行，每个统计短句整段不拆字，换行优先落在「·」之后（`26 部未读` 作为整体换到下一行）。
 - 组头「详情」直接打开关注镜像窗口内的普通本地演员钻取页，不查源站、不拉窗口外作品；组内条数超过「每页个数」时尾部显示 `.ssd-dp-fgrp-more`「仅显示前 N 部，还有 M 部・查看全部 →」，点击进入同一份缓存数据的本地演员钻取。展开组时组头贴到窗口上方并避让固定顶栏 / 吸顶工具栏（§9.4）。
 
 ## 10. 五项显示上限
@@ -508,6 +520,7 @@ items
 - 预览弹窗支持头像翻页、别名、生日、国籍、性别。
 - 入库策略走 `domain/import-actor-policy.ts`（已有则补字段，不覆盖用户手改）。
 - 默认字段偏好保存在 `store/import-prefs.ts`（场景 / 演员分开）。
+- `stash_ids` 写入统一取本机 stash-box 配置的完整 `endpoint`（`canonicalEndpointFor`），不再回退写 bare host；本地演员查重 / 三态判定 / 关注导入 / 合并 `stash_ids` 均按等价 endpoint 匹配（`sameBoxEndpoint`，如 `javstash` ↔ `https://javstash.org/graphql`）。`javstashAutofill+` 的演员反查与 API Key 匹配遵循同一口径，写回时规范为配置 endpoint 并去重。
 
 ## 13. 忽略
 
@@ -740,7 +753,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - **宽屏布局**：默认关，仅本机 `SSD:dp:prefs.wideLayout`。开启后 `.ssd-dp-page` 挂 `is-wide`（设置页也挂，切开关立刻生效：页头 / tab 栏 / 刷新按钮即时拉开；设置内容 `.ssd-set` 仍保持 860px 限宽居中）：去掉 1600px max-width 与页面左右 padding，但**不**负向吃掉父容器 `.main.container-fluid` 的 15px 左右 padding——左右各保留原生 Stash 页面同款约 15px 留白，页面/ tab 栏 / 子 tab / 刷新按钮 / 卡片网格在留白内侧铺满；工具栏底框在 ≥561px 改为 `width: fit-content; max-width: 100%; align-self: center` 紧贴工具内容并水平居中（未收起时搜索框保持常态 280px / 多选态 240px 原宽；≤560 窄屏收起态不锁搜索宽度，避免把「更多」挤出第一行），不再横向铺满，同时保留底边框透明。关闭后恢复原限宽布局。
 - **配置弹窗**：「总览与列表上限 / 总览模块 / 补档」三个分组分别是一行模块入口（显示上限摘要 `当前 x / x / x / x / x`、总览启用数 `已启用 n/m`、补档「自动化开关与筛选 / 配置」按钮），按钮打开 `.ssd-set-panel-modal`（复用入库字段弹窗的 520 宽 / 14 圆角 / 18 内边距 / 30×30 关闭按钮，底部「完成」）；补档弹窗额外挂 `.ssd-sb-modal`，宽度 `min(820px, calc(100vw - 28px))`，内容区由弹窗高度约束、body `flex:1; min-height:0` 填满并纵向滚动，窄屏三面板保持单列且不横向溢出。上限与总览弹窗内每次 `onSettings` 后同步局部快照并重建内容，保证连续修改不互相覆盖；补档弹窗三面板各走独立异步加载与保存。上限与总览弹窗的说明放在底部 footer 左侧、与「完成」同一行（`.ssd-set-panel-foot` / `.ssd-set-panel-foot-hint`）：上限说明「上限只作用于总览、最新与工作室列表。」，总览说明「关闭的模块不参与总览渲染。」；窄屏说明可换行但按钮不缩且保持同一行。极窄屏（≤560px）弹窗高度随内容收缩并在遮罩内垂直居中（overlay padding 10px / 补档弹窗 14px），内容超长时受 `max-height: calc(100dvh - 16px)` 约束后内部滚动。
 - **补档模块总开关与配置弹窗**：第一行「启用补档功能」开关，第二行「自动化开关与筛选 / 配置」。开关读写服务端 `control.enabled`，本地缓存 `SSD:backfillEnabled` 并广播 `ssd:backfill-enabled`；关闭即停自动 tick / worker，并隐藏补档 tab 与胶囊，重新打开恢复。说明只保留「关闭后隐藏补档页与胶囊，并停止后台自动搜索、自动推送与自动关联。」。「配置」打开 `src/ui/settings/backfill-panels.ts` 挂载的补档弹窗（`.ssd-sb-settings`，脚本、样式均为 3.0 自研 TS/CSS，不加载 SceneBackfill 资源），副标题「配置自动化、筛选规则与推送。」，纵向排列三个强调色面板（自动化橙 / 筛选规则蓝 / 推送绿，`.ssd-sb-panel` 顶边渐变 + 图标块 + 状态胶囊映射 `--ssd-*` 令牌）：
-  - **自动化**（`backfill_control` / `backfill_worker`）：守护自动管理，不提供「启动守护 / 停止守护」按钮；标题右侧只读状态胶囊（守护中 · N 前 / 正在停止 / 守护未运行）。「捕获 → 搜索」「筛选 → 推送」「下载 → 入库」三开关行；总量上限 GB、每日条数、搜索间隔 秒、每小时搜索四个数字框；底部占用与限额、本小时搜索、最近动作与 `保存`（脏态启用，只提交 7 项自动开关与限额，不带 `enabled`）。判定 `enabled && (autoSearch || autoPush || autoImport)`：保存后自动清 stop、置 want、未存活且锁空闲时拉起守护，启动失败在返回里带 `daemonError` 并用 toast 提示但不推翻已保存设置；总开关关闭停守护并清 want；总开关开着但三个自动化全关时不新拉守护、清 want（在跑的按空闲 30 分钟退出）；总开关重新打开且自动化已有开启时自动恢复守护。`backfill_worker` 的 `auto` 动作直接按服务端 control 判断：自动化开启且守护未存活（如 Stash 重启后）时自动拉起；`src/entry/index.ts` 在任意 Stash 页面加载约 3 秒后调用一次 `worker auto` 自愈。Whisparr 模式下隐藏搜索开关与两个搜索限额，文案对齐原版（捕获 → 加片、Whisparr 导入后自动扫描合并）。
+  - **自动化**（`backfill_control` / `backfill_worker`）：守护自动管理，不提供「启动守护 / 停止守护」按钮；标题右侧只读状态胶囊（自动补档中 · N 前 / 正在停止 / 自动补档未运行）。「捕获 → 搜索」「筛选 → 推送」「下载 → 入库」三开关行；总量上限 GB、每日条数、搜索间隔 秒、每小时搜索四个数字框；底部占用与限额、本小时搜索、最近动作与 `保存`（脏态启用，只提交 7 项自动开关与限额，不带 `enabled`）。判定 `enabled && (autoSearch || autoPush || autoImport)`：保存后自动清 stop、置 want、未存活且锁空闲时拉起守护，启动失败在返回里带 `daemonError` 并用 toast 提示但不推翻已保存设置；总开关关闭停守护并清 want；总开关开着但三个自动化全关时不新拉守护、清 want（在跑的按空闲 30 分钟退出）；总开关重新打开且自动化已有开启时自动恢复守护。`backfill_worker` 的 `auto` 动作直接按服务端 control 判断：自动化开启且守护未存活（如 Stash 重启后）时自动拉起；`src/entry/index.ts` 在任意 Stash 页面加载约 3 秒后调用一次 `worker auto` 自愈。Whisparr 模式下隐藏搜索开关与两个搜索限额，文案对齐原版（捕获 → 加片、Whisparr 导入后自动扫描合并）。
   - **筛选规则**（`backfill_rules`）：最低做种、最多文件数、视频最少体积 MB；分辨率 chips、视频格式 chips；标题必须包含、标题排除、整包拉黑关键词；下载哪些文件、样片目录、小文件门槛、规则无法判定四个下拉；「其他规则（高级）」折叠含排序加分表、补档后缀偏好与词表、站址文件偏好与词表、取清单强度、磁力补取开关与每轮颗数、规则原文 textarea；行错误列表；`保存规则` 把表单拼回规则 DSL 并提交数组字段，`恢复默认` 只填回草稿不落盘。
   - **推送**（`backfill_settings` / `backfill_settings_update` / `backfill_qb_tags` / `backfill_qb_tag_create`）：Whisparr 模式显示质量档案下拉（读不到 profiles 显示提示）；Motrix 显示「下载器不支持」且无保存；qB 模式显示下载器分类输入 + 推送标签开关、输入框、已选胶囊与 fixed 悬浮多选层（`z-index:100100`，输入过滤、回车选择或新建缺失标签、上下键、Esc 只关浮层不关弹窗、点击外部关闭）；保存走 `values` 批量结构；qB 标签列表读取失败时字段下方显示错误且保留已保存选择。
   - 「初始化插件？」弹窗副标题为「会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。」，主按钮「初始化」为红底白字（`.ssd-dp-btn-danger`）。
@@ -796,10 +809,12 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 ### 22.2 两类订阅与状态机
 
 - **A 型**（库内无文件场景）：主键为 Stash `sceneId`，沿用 SB merge 链路写 `sb_merge_to` / `sb_merge_at`；存量无文件场景不自动进订阅，需在补档「订阅」页点「导入」手动勾选（`backfill_import_scan` / `backfill_import`），仅扫描、不自动全库 capture。
-- **B 型**（源站订阅，发现页开启时详情弹窗/批量「订阅」产生）：主键 `src:<host>:<remoteId>`，`state["subs"]` 存快照，同一份工作记录落 `state["scenes"]` 复用引擎链路；下载完成后按番号/标题在 Stash 查新场景并 `sceneUpdate` 回填 title/date/code/studio/performers/urls，**不 merge、不写 `sb_merge_to`**；封面图不写入 Stash。
+- **B 型**（源站订阅，发现页开启时详情弹窗/批量「订阅」产生）：主键 `src:<host>:<remoteId>`，`state["subs"]` 存快照（含 `studioId` / `performerIds` 源编号），同一份工作记录落 `state["scenes"]` 复用引擎链路；下载完成后按番号/标题在 Stash 查新场景并 `sceneUpdate` 回填 title/date/code/studio/performers/urls 与场景 `stash_ids`（源完整 endpoint + remoteId），复用的工作室 / 演员缺关联时同步补写源 `stash_ids`，新建时直接带源 `stash_ids`，**不 merge、不写 `sb_merge_to`**；封面图不写入 Stash；历史记录保存 `sceneId / studioId / performerIds`（旧历史缺源编号时只补场景 `stash_ids`）。
 - 状态机：
   - 订阅：待搜索（`captured`/`no_result`）→ 搜索中 → 待判断（`low_confidence`）→ 待推送（`matched`）→ 移入下载；
   - 下载：下载中（`pushed`/`importing`）→ 待关联（`downloaded`）→ 关联成功 → 记录·已关联；
+  - 待关联（`downloaded`）发现原 Stash 场景已被删除：不再反复合并，直接把补档记录迁移到新扫描场景（记录键与 `sceneId` 一起改绑，多个新场景时先合并到第一个再记入该场景），后续按新场景完成导入；已导入（`imported`）记录保留历史不改绑；
+  - 待推送（`matched`）手动推送前先校验 Stash 场景存在：已删则移除待推送任务与关联种子并提示「该场景已从 Stash 删除，已移除待推送任务」；查询异常按存在处理、保留记录；
   - 任意活动态删除（`backfill_delete`）→ 记录·已删除；删除与下载器联动按桶精确匹配本任务（不按 tag / category 批量删，不碰其他任务）：待关联 / 关联失败只删插件任务与仍在的下载器任务、不删磁盘文件；下载中 / 已暂停同时删除下载器任务与磁盘文件；下载器里已无该任务（任务丢失）只删插件任务、不删文件。Whisparr `remove` 传 `deleteFiles` 开关，qB / aria2 / Motrix 仅对选中记录的 `chosen.hash` 调 `delete(hash, delete_files=...)`；历史 `deletedFrom` 写实际桶（下载中 / 已暂停 / 待关联 / 关联失败 / 任务丢失）；
   - 取消/搁置（parked）不写入记录。
 - 发现页开关对按钮的影响：开 →「订阅」（默认只入内嵌队列；全局 `saveBackfillMeta` 开启时先走现有入库预览建无文件场景再按 A 型订阅）；关 →「入库」（原流程不变）。工具栏场景批量同理改「订阅 / 批量订阅」。
@@ -825,7 +840,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 补档视图可见时 15s 刷新（`refreshData` 并行 `backfill_list` + `backfill_capsule`；一次 `backfill_capsule` 同时返回 `status / history / progress`，补档页首刷直接复用其中的 `progress`，不再单独请求 `backfill_progress`），页面隐藏停轮询，结果连续相同两次降到 60s；每轮 `refreshData` 通过 `ssd:backfill-changed` detail 把 capsule 数据回传给发现页外壳直接同步，外壳不额外发 `backfill_capsule`。轮询数据与上次渲染的 UI 指纹一致时跳过整页 `paint()`（不重建 DOM，避免周期性强制刷新）；本地动作与取清单结束走强制刷新分支，数据未变也重绘页面与当前弹窗以恢复按钮状态 / 清理进度条。
 - 子 tab 使用与发现页同款分段胶囊（`.ssd-dp-tabs.ssd-dp-subtabs`），后挂计数（非零才显示）：订阅 = 该页待处理三组全部结果数（push + judge + seek）；下载 = 该页 `progress` 中除「待关联」（awaiting）以外全部结果数（downloading + paused + failed/missing），存在失败/任务丢失时数字徽章改用补档 `BF_ICONS.alert` 红色「三角形 + 感叹号」图标覆盖（`is-warn`，数字移到 aria-label），存在待关联时「下载」标签右上角加蓝点；记录 = 仅已关联增量（`linked` 且 `at > SSD:backfillHistSeen`），打开记录子 tab 即推进基线并归零。页面上方显示发现页同款工具栏：搜索 + 网格/列表 + 卡片大小 + 多选；排序 / 每页 / 标签筛选 / 数据源仍隐藏。订阅页工具栏额外显示「索引器 / 分辨率」两个下拉筛选：选项取自全部待推送（`matched`）场景最佳候选的 `indexer` / `resolution` 去重排序，只过滤待推送组（其余组与搜索词独立），改动即时重绘且不持久化。
 - 补档图标体系：`src/ui/backfill-icons.ts` 移植原版 SceneBackfill 的 16×16 / `stroke-width:1.6` / round cap-join 描边图标集（页面内显示 14px），补档内统一使用该图标集，不复用 3.0 的 24 网格图标；分组头、卡片、列表与弹窗图标语义对齐原版：待推送 `check`、待判断 `alert`、待搜索/无结果 `search`（放大镜）、初始待搜索状态 `clock`、待确认 `alert`、缺清单（磁力）`magnet`、已通过 `check`、已淘汰/任务丢失 `x`、下载中 `download`、推送 `upload`、待关联 `link` 与自动入库 `link`、暂停 `pause`、失败 `alert`、关联失败 `link`（红色）、已搁置 `ban`、已删除/移除/删除任务 `trash`、记录日期组 `calendar`；含 `seed`（做种）、`folder`（来源站）、`hourglass`（ETA）三枚；按钮同步改用 SF 网格（推送 upload / 搜索 search / 删除与移除 trash）；一级 tab「补档」图标为原版 SF 导航同款 FontAwesome 实心磁铁（FA6 solid/magnet，448×512，fill=currentColor）。分组头（页面与详情弹窗折叠组）右侧统一显示折叠箭头（`.sb-gh-caret.sb-ico`，14px，折叠时旋转）；记录列表动作改为纯图标按钮（打开场景为外链图标 `<a class="sb-icb" href="/scenes/<id>">`，重新订阅为 refresh 图标，带 `title/aria-label` 且无文字），桌面/中屏动作列固定 30px、≤640px 固定 27px，有/无动作按钮的行状态与徽章列保持对齐，窄屏内容区不再空出右侧约 1/3。记录网格封面「已关联」pill 与列表同色，取 `var(--bf-gr)`（不再使用草绿 `#a9ba5a`）。`.is-h-cy` 语义色修正为青（`#24837b/#5abdac`），补齐 `pu`、固定亮色封面 pill。
-- 徽章口径对齐 SF：结果卡（待推送）状态列只显示带图标计数徽章——通过 `check`（确定绿）/ 等待筛选 `magnet`（青）/ 待确认 `alert`（黄）/ 淘汰 `x`（灰），`通过筛选` 为 0 时隐藏，附锁（黄锁无框 13px）与搁置（旧数据）、否决提示；待搜索与待判断卡沿用 `pendingBadges`：`搜到 N 个候选`（`search` 图标）放首位，通过筛选 / 缺清单 / 待确认 / 淘汰仅在计数 > 0 时显示，`待自动搜索 / 待手动搜索` 仅在 `attempts === 0` 时显示，已搜过只保留「第 N 次」；候选徽章按 `resBadge`（分辨率默认中性粗体，命中规则分辨率或 VR 才绿 + check）、做种 `seed` + 数字、来源站 `folder`，不带「免比率」徽章，详情 / 下载 / 记录日期徽章统一为 `calendar` + `MM-DD`（跨年 `YYYY/MM-DD`，title 完整时间）。封面 pill：结果卡只显示标签（不显示免比率、不再叠状态 pill）；待搜索卡保留采集状态 pill；封面左下角 `sb-shot-code` 统一表示搜索词（番号显示番号，标题查询显示「标题」两字），待搜索卡片正文不再重复「搜索词：…」。待推送 / 待判断卡片与列表行只保留主操作（推送 / 搜索）与删除，不再显示 refresh「重试」，待判断不含「确认」按钮（对齐原版 SF 的立即搜索，集成版无搁置）；待搜索组中从未搜索过（`attempts === 0` 且 captured）的卡片 / 列表行底部显示带放大镜图标的「搜索」主按钮，不再显示 refresh「重试」；搜过的保持重试。待判断 / 待搜索卡片不渲染绿色「最佳候选」块，仅待推送（`matched`）取 `bestCandidate`。已知后端英文错误（`Indexer URL is empty` → 「索引器地址未填写」、`qBittorrent / Motrix URL is empty`、Whisparr 未配置、qB API key / 登录 / add / export HTTP、Motrix RPC / Web 认证、`Whisparr returned non-JSON`、`torrent fetch HTTP`、连接被拒绝 / 超时 / DNS / 无路由 / 网络不可达等）由 `bfErrorText` 映射为中文，覆盖 `scene.error`、连接失败原因、下载失败行、加载失败与 toast；中文前缀（如「搜索失败：…」）只翻译内层原因，未知错误与英文界面保留原文。
+- 徽章口径对齐 SF：结果卡（待推送）状态列只显示带图标计数徽章——通过 `check`（确定绿）/ 等待筛选 `magnet`（青）/ 待确认 `alert`（黄）/ 淘汰 `x`（灰），`通过筛选` 为 0 时隐藏，附锁（黄锁无框 13px）与搁置（旧数据）、否决提示；待搜索与待判断卡沿用 `pendingBadges`：`搜到 N 个候选`（`search` 图标）放首位，通过筛选 / 缺清单 / 待确认 / 淘汰仅在计数 > 0 时显示，`待自动搜索 / 待手动搜索` 仅在 `attempts === 0` 时显示，已搜过只保留「第 N 次」；候选徽章按 `resBadge`（分辨率默认中性粗体，命中规则分辨率或 VR 才绿 + check）、做种 `seed` + 数字、来源站 `folder`，不带「免比率」徽章，详情 / 下载 / 记录日期徽章统一为 `calendar` + `MM-DD`（跨年 `YYYY/MM-DD`，title 完整时间）。封面 pill：结果卡只显示标签（不显示免比率、不再叠状态 pill）；待搜索卡保留采集状态 pill；封面左下角 `sb-shot-code` 统一表示搜索词（番号显示番号，标题查询显示「标题」两字），待搜索卡片正文不再重复「搜索词：…」。待推送 / 待判断卡片与列表行只保留主操作（推送 / 搜索）与删除，不再显示 refresh「重试」，待判断不含「确认」按钮（对齐原版 SF 的立即搜索，集成版无搁置）；待搜索组中从未搜索过（`attempts === 0` 且 captured）的卡片 / 列表行底部显示带放大镜图标的「搜索」主按钮，不再显示 refresh「重试」；搜过的保持重试。待判断 / 待搜索卡片不渲染绿色「最佳候选」块，仅待推送（`matched`）取 `bestCandidate`。已知后端英文错误（`Indexer URL is empty` → 「索引器地址未填写」、`qBittorrent / Motrix URL is empty`、Whisparr 未配置、qB API key / 登录 / add / export HTTP、Motrix RPC / Web 认证、`Whisparr returned non-JSON`、`torrent fetch HTTP`、连接被拒绝 / 超时 / DNS / 无路由 / 网络不可达等）由 `bfErrorText` 映射为中文，覆盖 `scene.error`、连接失败原因、下载失败行、加载失败与 toast；中文前缀（如「搜索失败：…」）只翻译内层原因，未知错误保留原文，已知错误在英文界面使用对应英文文案。
 - 补档颜色令牌块按 SF 原值使用 `color-scheme: var(--ssd-scheme)` + `light-dark()` 字面值（不走 `--ssd-*` 派生）：线 `rgba(0,0,0,.15)/rgba(255,255,255,.13)`、软线 `.08/.07`、提亮面 `rgba(255,255,255,.68)/.05`、下沉面 `rgba(0,0,0,.055)/.26`、hover `.05/.08`、文字 `#45433e/#c9c7c0`、强调 `#131110/#f6f4ed`、次级 `#78766f/#97958d`、三级 `#a3a199/#6d6b63`、高亮 `#100f0f/#eceae1`、语义色取 SF 明亮档（re `#af3029/#e8705f`、ye `#ad8301/#dfb431`、cy `#24837b/#5abdac`、bl `#205ea6/#66a0c8`、pu `#5e409d/#a699d0`、ma `#a02f6f/#e47da8`）；「确定色」`--bf-gr` 使用 `var(--ssd-success, light-dark(#66800b, #a9ba5a))`——`theme.ts` 采样 Stash 的 `.btn-success` 实底 / `.text-success` 前景（alpha > .5 优先，否则前景，最后回退橄榄绿）并按原版 `fit(gr,[ui,bg],3,dark)` 拟合出 `--ssd-success`。按钮族补 `.hv-warn`（悬停红）、`.hv-acc`（悬停橙）、`.is-risk`（黄描边）、`.sb-btn-link`（链接按钮）；`.sb-btn-sm` 恢复 SF 的 24px 高 / 上下 3 左右 10。补 `.sb-badge--res`（font-weight 600）与 `.sb-lock`。
 - 订阅页列表条：左侧只读展示三个自动化状态（自动搜索(放大镜) / 自动推送(上传) / 自动入库(关联)，Whisparr 隐藏自动搜索、自动推送改「自动加片」仍用上传图标）；状态块为药丸形（高 26px、内边距 0 9px、圆角 999px，圆点在前 + 语义图标在后），只显示圆点与图标、不显示文字，悬停用纯 CSS tooltip 显示名称，不可点击且悬停不变色；未开启为 10% 中性灰半透明底、开启为绿色 12% 底。删除顶部汇总文案；右侧「+ 导入」与齿轮按钮，齿轮与 28px 的「+ 导入」同高并垂直居中（`.sb-listbar-btns .sb-icb { height:28px; min-width:28px; padding:0 }`），打开同一套补档配置弹窗（自动化 / 筛选规则 / 推送），关闭后刷新补档数据。
 - 补档工具行布局：工具行与子 tab 同处 `.ssd-dp-headrow.ssd-bf-headrow`，头部与下方内容统一留 `14px`；宽屏（>760px）不换行，子 tab 在左，工具行 `flex:1` 紧跟其后（左工具与子 tab 间距 12px），左 `.sb-listbar-meta` 与右 `.sb-listbar-btns` 各自独立底框（1px 边框、`--bf-raise` 底、`6px 11px` 内边距、9px 圆角），右组靠右对齐；订阅 / 下载右侧为操作按钮，记录页左侧为筛选分段（宽屏不再给分段套额外底框）。≤760px 子 tab 一行、工具行换行占满整行并恢复单底框：容器本身带边框底色，左右子组去框透明，视觉合并为一个底框。

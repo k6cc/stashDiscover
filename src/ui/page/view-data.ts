@@ -28,13 +28,14 @@ import {
 import { runPluginOp } from "../../api/plugin-op";
 import { favoriteStudioRows, localPerformerRows } from "../../api/stash";
 import { capabilitiesOf } from "../../core/capabilities";
+import { sameBoxEndpoint } from "../../core/endpoints";
 import { AppError } from "../../core/errors";
 import { discoveryTimeout } from "../../core/timeouts";
 import { dedupeByCode } from "../../domain/dedupe";
 import { scenePassesGender } from "../../domain/gender";
 import { rankScenePreferences, rankScenes } from "../../domain/rank";
 import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
-import { addDays } from "../../domain/window";
+import { addDays, windowStart } from "../../domain/window";
 import {
   assemble,
   getSharedDb,
@@ -123,8 +124,10 @@ export interface ViewData {
   performerScenes(
     host: string | null,
     performerId: string,
-    options: { genders: readonly string[]; codeDedupe: boolean },
+    options: { genders: readonly string[]; codeDedupe: boolean; windowDays: number },
   ): Promise<SceneItem[]>;
+  /** 手动刷新 / 切源 / 本地演员库变更时作废演员钻取页源站兜底缓存 */
+  clearPerformerScenes(): void;
   /**
    * 当前源上「库内已关联」的演员：本地有更新 / 共同出演的分组锚点。
    * 只读一次库内演员表（findPerformers）：
@@ -215,11 +218,11 @@ interface FavoriteStudioMeta {
  */
 async function favoriteStudioMeta(endpoint: string): Promise<Map<string, FavoriteStudioMeta>> {
   const out = new Map<string, FavoriteStudioMeta>();
-  const target = endpoint.trim().toLowerCase();
+  const target = endpoint.trim();
   const rows = await favoriteStudioRows();
   for (const row of rows) {
     for (const link of row.stashIds) {
-      if (link.endpoint.trim().toLowerCase() !== target) continue;
+      if (!sameBoxEndpoint(link.endpoint, target)) continue;
       out.set(link.stashId.trim().toLowerCase(), {
         name: row.name.trim(),
         image: row.imagePath,
@@ -257,6 +260,26 @@ export function createViewData(): ViewData {
       deps = { db };
     }
     return deps;
+  }
+
+  // 演员钻取页的源站兜底短缓存：非空 10 分钟、空结果 3 分钟，同 key 并发去重。
+  const PERF_SCENE_TTL_MS = 10 * 60 * 1000;
+  const PERF_SCENE_EMPTY_TTL_MS = 3 * 60 * 1000;
+  const PERF_SCENE_CACHE_MAX = 96;
+  const perfSceneCache = new Map<string, { at: number; items: SceneItem[] }>();
+  const perfSceneInflight = new Map<string, Promise<SceneItem[]>>();
+  let perfSceneGen = 0;
+
+  function clearPerformerScenes(): void {
+    perfSceneGen += 1;
+    perfSceneCache.clear();
+    perfSceneInflight.clear();
+  }
+
+  function todayLocalIso(): string {
+    const now = new Date();
+    const pad = (value: number): string => String(value).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   }
 
   // 演员详情 10 分钟缓存：弹窗补全与「加入库」预览共用一次请求（原版同口径）
@@ -464,18 +487,63 @@ export function createViewData(): ViewData {
 
     async performerScenes(host, performerId, options) {
       const box = await boxOf(host);
-      const page = await boxPerformerScenes(box, performerId, {
-        ctx,
-        timeoutMs: discoveryTimeout(true),
-        perPage: 100,
-      });
-      const deduped = dedupeByCode(page.scenes, (scene) => scene.code ?? "", options.codeDedupe);
-      return deduped.map((scene) => fromSourceScene(scene, box.host, box.name));
+      const since = windowStart(options.windowDays, todayLocalIso());
+      const key = [
+        box.endpoint,
+        performerId,
+        since ?? "",
+        [...options.genders].sort().join(","),
+        options.codeDedupe ? "1" : "0",
+      ].join("|");
+      const hit = perfSceneCache.get(key);
+      if (hit !== undefined) {
+        const ttl = hit.items.length > 0 ? PERF_SCENE_TTL_MS : PERF_SCENE_EMPTY_TTL_MS;
+        if (Date.now() - hit.at < ttl) return hit.items;
+      }
+      const running = perfSceneInflight.get(key);
+      if (running !== undefined) return running;
+      const gen = perfSceneGen;
+      const task = (async (): Promise<SceneItem[]> => {
+        const page = await boxPerformerScenes(box, performerId, {
+          ctx,
+          timeoutMs: discoveryTimeout(true),
+          perPage: 100,
+          ...(since === null ? {} : { since }),
+        });
+        const allowUnknown = isTpdbHost(box.host);
+        const kept = page.scenes.filter((scene) =>
+          scenePassesGender(
+            (scene.performers ?? []).map((entry) => ({
+              gender: entry.performer?.gender ?? "",
+            })),
+            options.genders,
+            allowUnknown,
+          ),
+        );
+        const deduped = dedupeByCode(kept, (scene) => scene.code ?? "", options.codeDedupe);
+        return deduped.map((scene) => fromSourceScene(scene, box.host, box.name));
+      })();
+      perfSceneInflight.set(key, task);
+      try {
+        const items = await task;
+        if (gen === perfSceneGen) {
+          perfSceneCache.delete(key);
+          perfSceneCache.set(key, { at: Date.now(), items });
+          if (perfSceneCache.size > PERF_SCENE_CACHE_MAX) {
+            const oldest = perfSceneCache.keys().next().value;
+            if (oldest !== undefined) perfSceneCache.delete(oldest);
+          }
+        }
+        return items;
+      } finally {
+        if (perfSceneInflight.get(key) === task) perfSceneInflight.delete(key);
+      }
     },
+    clearPerformerScenes,
 
     async libraryPerformers(host) {
       const box = await boxOf(host);
-      const endpoint = box.endpoint.trim().toLowerCase();
+      const endpoint = box.endpoint.trim();
       const rows = await localPerformerRows();
       const ids = new Set<string>();
       const localIds = new Map<string, string>();
@@ -484,7 +552,7 @@ export function createViewData(): ViewData {
       let total = 0;
       for (const row of rows) {
         for (const link of row.stashIds) {
-          if (link.endpoint.trim().toLowerCase() === endpoint) {
+          if (sameBoxEndpoint(link.endpoint, endpoint)) {
             const key = link.stashId.toLowerCase();
             ids.add(link.stashId);
             localIds.set(key, row.id);

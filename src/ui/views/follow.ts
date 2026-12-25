@@ -16,7 +16,7 @@ import { openDialog } from "../dialogs/base";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { ViewContext } from "./context";
-import { blockedBy, cardGrid, filterScenes, sceneRows, stateBox } from "./shared";
+import { blockedBy, cardGrid, filterScenes, noLinkedBox, sceneRows, stateBox } from "./shared";
 
 function initial(name: string): string {
   const text = name.trim();
@@ -59,29 +59,26 @@ function avatarNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
   return wrap;
 }
 
-function subText(group: FollowGroup, previewCounted: boolean): string {
+function subParts(group: FollowGroup, previewCounted: boolean): string[] {
   if (group.items.length === 0) {
-    return tc("回看期内暂无新作品", "No new releases in the lookback window");
+    return [tc("回看期内暂无新作品", "No new releases in the lookback window")];
   }
   const readText =
     group.unread > 0
       ? tc(group.unread + " 部未读", group.unread + " unread")
       : tc("已读", "all read");
   if (previewCounted) {
-    return tc(
-      group.items.length + " 部新作品 · " + readText,
-      group.items.length + " new · " + readText,
-    );
+    return [tc(group.items.length + " 部新作品", group.items.length + " new"), readText];
   }
   if (group.published === 0 && group.preview > 0) {
-    return tc(group.preview + " 部预告", group.preview + " preview");
+    return [tc(group.preview + " 部预告", group.preview + " preview")];
   }
-  const previewPart =
-    group.preview > 0 ? tc(group.preview + " 部预告 · ", group.preview + " preview · ") : "";
-  return tc(
-    group.published + " 部新作品 · " + previewPart + readText,
-    group.published + " new · " + previewPart + readText,
-  );
+  const parts = [tc(group.published + " 部新作品", group.published + " new")];
+  if (group.preview > 0) {
+    parts.push(tc(group.preview + " 部预告", group.preview + " preview"));
+  }
+  parts.push(readText);
+  return parts;
 }
 
 /** 组内场景（先搜索/标签过滤；演员名命中搜索时整组保留） */
@@ -176,8 +173,15 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
   const info = el("div", "ssd-dp-fgrp-info");
   const name = el("div", "ssd-dp-mini-name");
   name.textContent = group.performer.name || tc("未知演员", "Unknown");
-  const sub = el("div", "ssd-dp-mini-sub");
-  sub.textContent = subText(group, ctx.follow.previewCounted);
+  const sub = el("div", "ssd-dp-mini-sub ssd-dp-fgrp-sub");
+  const parts = subParts(group, ctx.follow.previewCounted);
+  parts.forEach((part, index) => {
+    const seg = document.createElement("span");
+    seg.className = "ssd-dp-fgrp-seg";
+    seg.textContent = part + (index < parts.length - 1 ? " ·" : "");
+    sub.appendChild(seg);
+    if (index < parts.length - 1) sub.appendChild(document.createElement("wbr"));
+  });
   if (group.unread > 0) sub.classList.add("has-unread");
   info.append(name, sub);
   head.appendChild(info);
@@ -324,6 +328,10 @@ export function renderFollowBody(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "latest");
   if (blocked !== null) {
     wrap.appendChild(blocked);
+    return wrap;
+  }
+  if (ctx.noLinkedPerformers) {
+    wrap.appendChild(noLinkedBox());
     return wrap;
   }
   if (ctx.follow.groups.length === 0) {

@@ -51,6 +51,8 @@ export interface Dataset {
 export interface RefreshOutcome extends Dataset {
   added: number;
   changed: number;
+  /** 当前源没有关联演员：旧分块缓存保留但不展示，发现页显示空态 */
+  noLinkedPerformers?: boolean;
   /** sync_fetch 成功后后端重算并重置 6 小时计时后的共享角标快照 */
   badge?: BackendBadge;
 }
@@ -303,6 +305,21 @@ export function createMirrorData(): DiscoverData {
     const row = result.sources?.[0];
     if (!row) {
       const skipped = result.skipped?.[0];
+      if (skipped?.reason === "no-linked-performers") {
+        return {
+          host: target,
+          sourceName: await sourceNameOf(target),
+          items: [],
+          generatedAt: 0,
+          stale: false,
+          added: 0,
+          changed: 0,
+          noLinkedPerformers: true,
+          ...(result.badge === undefined || result.badge === null
+            ? {}
+            : { badge: normalizeBackendBadge(result.badge) }),
+        };
+      }
       throw skipped === undefined
         ? new AppError("source", "这个源这一轮没有取到数据")
         : skippedReason(String(skipped.reason ?? ""));

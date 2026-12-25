@@ -27,7 +27,15 @@ import {
   performerCard,
   trendingPool,
 } from "./performers";
-import { blockedBy, cardGrid, filterScenes, loadingBox, sectionHead, stateBox } from "./shared";
+import {
+  blockedBy,
+  cardGrid,
+  filterScenes,
+  loadingBox,
+  noLinkedBox,
+  sectionHead,
+  stateBox,
+} from "./shared";
 
 /** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
 const ROW_CAP = 12;
@@ -157,6 +165,10 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
     body.appendChild(blocked);
     return section;
   }
+  if (ctx.noLinkedPerformers) {
+    body.appendChild(noLinkedBox());
+    return section;
+  }
   if (ctx.performerGroups === null) {
     body.appendChild(loadingBox());
     return section;
@@ -238,6 +250,7 @@ function latestBlock(ctx: ViewContext): HTMLElement {
     ctx.onNavigate("latest"),
   );
   if (blocked !== null) body.appendChild(blocked);
+  else if (ctx.noLinkedPerformers) body.appendChild(noLinkedBox());
   else if (items.length === 0) body.appendChild(stateBox(tc("还没有数据", "No data yet")));
   else {
     const grid = cardGrid(items, ctx, {
@@ -331,6 +344,7 @@ function previewBlock(ctx: ViewContext): HTMLElement {
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (ctx.latest === null) body.appendChild(loadingBox());
+  else if (ctx.noLinkedPerformers) body.appendChild(noLinkedBox());
   else if (items.length === 0) body.appendChild(stateBox(tc("暂无预告", "No upcoming releases")));
   else {
     const grid = cardGrid(items, ctx, {
@@ -377,6 +391,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (blockedLatest !== null) body.appendChild(blockedLatest);
+  else if (ctx.noLinkedPerformers) body.appendChild(noLinkedBox());
   else if (chosenCo.length === 0 && chosenHot.length === 0)
     body.appendChild(
       stateBox(

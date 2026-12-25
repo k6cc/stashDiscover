@@ -4,6 +4,7 @@
  * 判定复用 `domain/import-actor-policy`：同源编号 → 已在库；唯一同名 / 唯一别名 →
  * 关联已有（只补空字段）；重名 → 提示将新建。写入体拼装在 `domain/performer-import`。
  */
+import { sameBoxEndpoint } from "../../core/endpoints";
 import { tc } from "../../core/i18n";
 import type { SourcePerformerDetail } from "../../api/box";
 import {
@@ -83,18 +84,18 @@ function mergeStashIds(
   endpoint: string,
   stashId: string,
 ): { endpoint: string; stash_id: string }[] {
-  const wanted = endpoint.toLowerCase();
+  const canonical = endpoint.trim();
   const out: { endpoint: string; stash_id: string }[] = [];
   let replaced = false;
   for (const link of existing) {
-    if (link.endpoint.toLowerCase() === wanted) {
-      out.push({ endpoint, stash_id: stashId });
+    if (sameBoxEndpoint(link.endpoint, canonical)) {
+      if (!replaced) out.push({ endpoint: canonical, stash_id: stashId });
       replaced = true;
     } else {
       out.push({ endpoint: link.endpoint, stash_id: link.stashId });
     }
   }
-  if (!replaced) out.push({ endpoint, stash_id: stashId });
+  if (!replaced) out.push({ endpoint: canonical, stash_id: stashId });
   return out;
 }
 

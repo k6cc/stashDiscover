@@ -41,6 +41,18 @@ describe("演员认人", () => {
     expect(plan[0].how).toBe("name");
   });
 
+  it("同源 stash_id 用短写 / 完整 endpoint 也能认成同一个人", () => {
+    const plan = planPerformers(
+      "https://javstash.org/graphql",
+      [source("p1", "AIKA")],
+      [local("l1", "AIKA", [{ endpoint: "javstash", stashId: "p1" }])],
+      "all",
+    );
+    expect(plan[0].how).toBe("id");
+    expect(plan[0].localId).toBe("l1");
+    expect(plan[0].create).toBe(false);
+  });
+
   it("同源同名但 stash_id 是另一个人 → 视为不同人（新建）", () => {
     const plan = planPerformers(
       EP,
@@ -91,6 +103,16 @@ describe("演员认人", () => {
       "all",
     );
     expect(conflict[0].how).toBe("new");
+  });
+
+  it("同源冲突按等价 endpoint 判断（短写 / 完整 URL）", () => {
+    const plan = planPerformers(
+      "https://javstash.org/graphql",
+      [source("p1", "AIKA", ["Alias"])],
+      [local("l1", "L1", [{ endpoint: "javstash", stashId: "other" }], ["Alias"])],
+      "all",
+    );
+    expect(plan[0].how).toBe("new");
   });
 
   it("同名不止一份 → ambiguous", () => {

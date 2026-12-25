@@ -545,12 +545,12 @@ function automationState(settingsPromise: Promise<BackfillPushSettings | null>) 
           const tag = el("span", "ssd-sb-panel-tag");
           tag.textContent = alive
             ? tc(
-                "守护中 · " + agoText(Number(d.ago || 0)) + "前",
-                "worker alive · " + agoText(Number(d.ago || 0)) + " ago",
+                "自动补档中 · " + agoText(Number(d.ago || 0)) + "前",
+                "automation running · " + agoText(Number(d.ago || 0)) + " ago",
               )
             : d.stopping === true
               ? tc("正在停止", "stopping")
-              : tc("守护未运行", "worker stopped");
+              : tc("自动补档未运行", "automation stopped");
           return tag;
         })(),
       ),
@@ -680,8 +680,8 @@ function automationState(settingsPromise: Promise<BackfillPushSettings | null>) 
           showToast({
             text: daemonError
               ? tc(
-                  "自动化设置已保存，但守护启动失败：",
-                  "Automation saved, but worker failed to start: ",
+                  "自动化设置已保存，但自动任务启动失败：",
+                  "Automation saved, but the background job failed to start: ",
                 ) + daemonError
               : tc("自动化设置已保存", "Automation saved"),
             ...(daemonError ? { duration: 7000 } : {}),

@@ -160,6 +160,8 @@ export interface ViewContext {
   csize: CardSize;
 
   latest: SceneItem[] | null;
+  /** 当前源没有已关联演员：镜像旧缓存不展示，走专门空态 */
+  noLinkedPerformers: boolean;
   trending: SceneItem[] | null;
   popular: SceneItem[] | null;
   performers: PerformerItem[] | null;

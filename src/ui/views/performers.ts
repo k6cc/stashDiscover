@@ -26,6 +26,7 @@ import {
   createListColumnsMenu,
   type ListColumnDef,
   loadingBox,
+  noLinkedBox,
   stateBox,
   subtabs,
 } from "./shared";
@@ -916,6 +917,10 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
   const blocked = blockedBy(ctx, "latest");
   if (blocked !== null) {
     wrap.appendChild(blocked);
+    return wrap;
+  }
+  if (ctx.noLinkedPerformers) {
+    wrap.appendChild(noLinkedBox());
     return wrap;
   }
   if (ctx.performerGroups === null || ctx.coStars === null) {

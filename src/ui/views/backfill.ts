@@ -185,7 +185,10 @@ function bfErrorExact(text: string, conn: boolean): string {
   let m = /^API key rejected \(HTTP (\d+)\); keys need qB 5\.2\+$/i.exec(text);
   if (m) return tc(`API Key 被拒绝（HTTP ${m[1]}），需要 qBittorrent 5.2 及以上`, text);
   if (/^login returned no session cookie$/i.test(text)) {
-    return tc("登录成功但没有返回会话 Cookie", text);
+    return tc(
+      "登录成功但会话无效，请检查下载器设置",
+      "Logged in, but the session was not accepted — check the downloader settings",
+    );
   }
   m = /^login rejected:\s*(.*)$/i.exec(text);
   if (m) return tc(`登录被拒绝${m[1] ? `：${m[1]}` : ""}`, text);
@@ -210,7 +213,10 @@ function bfErrorExact(text: string, conn: boolean): string {
   m = /^RPC HTTP (\d+)$/i.exec(text);
   if (m) return tc(`Motrix RPC 失败（HTTP ${m[1]}）`, text);
   if (/^Whisparr returned non-JSON \(wrong URL\?\)$/i.test(text)) {
-    return tc("Whisparr 返回的不是 JSON（地址可能填错）", text);
+    return tc(
+      "Whisparr 响应异常，请检查地址与 API Key",
+      "Whisparr returned an unexpected response — check the URL and API key",
+    );
   }
   m = /^torrent fetch HTTP (\d+)$/i.exec(text);
   if (m) return tc(`种子下载失败（HTTP ${m[1]}）`, text);

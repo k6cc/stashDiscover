@@ -683,6 +683,12 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
     if not partial and mode == "full":
         full_at = now
     gen_at = int(cat.get("generatedAt") or 0) if partial else now
+    preserved = {
+        k: v
+        for k, v in cat.items()
+        if k not in ("fm", "host", "scope", "windowDays", "spillDays", "generatedAt", "rev",
+                     "chunks", "fullAt", "partialAt", "truncated")
+    }
     cat = {
         "fm": SYNC_FMT,
         "host": host,
@@ -693,6 +699,7 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
         "rev": int(cat.get("rev") or 0) + 1,
         "chunks": kept,
     }
+    cat.update(preserved)
     if full_at > 0:
         cat["fullAt"] = full_at
     if partial:
@@ -719,6 +726,106 @@ def ingest(host, scenes, mode="full", window=None, spill=None, sweep=False,
         "truncationSuspected": truncated,
         "keptStale": kept_stale,
         "chunks": kept,
+    }
+
+
+def _scene_performer_ids(slim):
+    out = set()
+    for entry in slim.get("performers") or []:
+        if isinstance(entry, dict):
+            pid = (entry.get("performer") or {}).get("id") or entry.get("id")
+        else:
+            pid = entry
+        pid = str(pid or "").strip().lower()
+        if pid:
+            out.add(pid)
+    return out
+
+
+@_serialized(_SYNC_LOCK, "sync")
+def _drop_removed_actor_scenes(host, removed_ids, keep_ids, scope="perf", root=None):
+    """Remove scenes that only removed performers supported, rebuilding only
+    the weekly chunk families whose contents actually changed."""
+    removed = {str(x).strip().lower() for x in (removed_ids or []) if str(x).strip()}
+    keep = {str(x).strip().lower() for x in (keep_ids or []) if str(x).strip()}
+    if not removed:
+        return {"removed": 0, "bases": [], "rev": 0}
+    d = _scope_dir(host, scope, root)
+    cat = _load_catalog(d)
+    old_meta = {m.get("key"): m for m in (cat.get("chunks") or []) if m.get("key")}
+    if not old_meta:
+        return {"removed": 0, "bases": [], "rev": int(cat.get("rev") or 0)}
+    families = {}
+    family_old = {}
+    for key, meta in old_meta.items():
+        if key == SYNC_PREVIEW_KEY:
+            continue
+        base = _base_of(key)
+        family_old.setdefault(base, {})[key] = meta
+        ch = _read_chunk(d, key) or {}
+        bucket = families.setdefault(base, {})
+        for sc in ch.get("scenes") or []:
+            sid = str((sc or {}).get("id") or "").strip()
+            if sid:
+                bucket[sid] = _expand_slim(ch, sc)
+    affected = {}
+    removed_count = 0
+    for base, by_id in families.items():
+        kept = {}
+        changed = False
+        for sid, sc in by_id.items():
+            perfs = _scene_performer_ids(sc)
+            if perfs & removed and not (perfs & keep):
+                removed_count += 1
+                changed = True
+                continue
+            kept[sid] = sc
+        if changed:
+            affected[base] = list(kept.values())
+    if removed_count == 0:
+        return {"removed": 0, "bases": [], "rev": int(cat.get("rev") or 0)}
+    metas = dict(old_meta)
+    written, skipped = [], []
+    for base, raw in affected.items():
+        fam = family_old.get(base) or {}
+        keep_keys = set()
+        if raw:
+            for payload in _parts_for(base, raw):
+                key = payload["key"]
+                keep_keys.add(key)
+                text = _canonical(payload)
+                prev = fam.get(key)
+                old_hash = ""
+                if prev and os.path.isfile(_chunk_path(d, key)):
+                    old_hash = prev.get("hash") or ""
+                if payload["hash"] == old_hash:
+                    skipped.append(key)
+                    metas[key] = prev
+                    continue
+                _write_atomic(_chunk_path(d, key), text)
+                written.append(key)
+                metas[key] = _chunk_meta(payload, text)
+        for key in fam:
+            if key not in keep_keys:
+                metas.pop(key, None)
+                try:
+                    os.remove(_chunk_path(d, key))
+                except OSError:
+                    pass
+    chunks = sorted(
+        metas.values(),
+        key=lambda m: (m.get("key") == SYNC_PREVIEW_KEY, str(m.get("key") or "")),
+    )
+    cat["chunks"] = chunks
+    cat["rev"] = int(cat.get("rev") or 0) + 1
+    cat["generatedAt"] = int(time.time())
+    _write_atomic(_catalog_path(d), _canonical(cat))
+    return {
+        "removed": removed_count,
+        "bases": sorted(affected),
+        "rev": cat["rev"],
+        "written": written,
+        "skipped": skipped,
     }
 
 
@@ -1736,35 +1843,71 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
                     since = floor
         known_ids = _known_scene_ids(d) if box_mode == "incr" else set()
 
-        scenes, seen, batches, failed = [], set(), 0, None
-        skipped_ids, truncated = [], False
-        if is_tpdb:
-            batches = 1
-            try:
-                scenes, skipped_ids, truncated = _tpdb_scenes(
-                    api_key, kind, box_ids, since, http=http, known_ids=known_ids)
-            except Exception as error:  # noqa: BLE001 - 整轮失败要回报，不吞
-                failed = str(error)
-        else:
-            for i in range(0, len(box_ids), SYNC_PERF_BATCH):
-                batches += 1
+        cat_before = _load_catalog(d)
+        prev_raw = cat_before.get("linkedIds")
+        has_prev = isinstance(prev_raw, list)
+        prev_ids = [str(x) for x in prev_raw] if has_prev else []
+        current_norm = {str(x).strip().lower() for x in box_ids}
+        prev_norm = {x.strip().lower() for x in prev_ids}
+        added_ids = [] if partial or not has_prev else [
+            x for x in box_ids if str(x).strip().lower() not in prev_norm
+        ]
+        removed_ids = [] if partial or not has_prev else [
+            x for x in prev_ids if x.strip().lower() not in current_norm
+        ]
+
+        def fetch_rows(ids_sub, since_value, known, box_is_tpdb, box_api_key, box_ep):
+            got_scenes, got_seen, got_batches, got_failed = [], set(), 0, None
+            got_skipped, got_truncated = [], False
+            if box_is_tpdb:
+                got_batches = 1
                 try:
-                    rows = _box_scenes(ep, api_key, box_ids[i:i + SYNC_PERF_BATCH], since,
-                                       timeout, kind=kind, http=http, known_ids=known_ids)
-                except Exception as error:  # noqa: BLE001
-                    failed = str(error)
-                    break
-                for sc in rows:
-                    sid = str((sc or {}).get("id") or "")
-                    if sid and sid not in seen:
-                        seen.add(sid)
-                        scenes.append(sc)
+                    got_scenes, got_skipped, got_truncated = _tpdb_scenes(
+                        box_api_key, kind, ids_sub, since_value, http=http, known_ids=known)
+                except Exception as error:  # noqa: BLE001 - 整轮失败要回报，不吞
+                    got_failed = str(error)
+            else:
+                for i in range(0, len(ids_sub), SYNC_PERF_BATCH):
+                    got_batches += 1
+                    try:
+                        rows = _box_scenes(box_ep, box_api_key, ids_sub[i:i + SYNC_PERF_BATCH], since_value,
+                                           timeout, kind=kind, http=http, known_ids=known)
+                    except Exception as error:  # noqa: BLE001
+                        got_failed = str(error)
+                        break
+                    for sc in rows:
+                        sid = str((sc or {}).get("id") or "")
+                        if sid and sid not in got_seen:
+                            got_seen.add(sid)
+                            got_scenes.append(sc)
+            return got_scenes, got_skipped, got_batches, got_truncated, got_failed
+
+        scenes, skipped_ids, batches, truncated, failed = fetch_rows(
+            box_ids, since, known_ids, is_tpdb, api_key, ep)
         if failed:
             # 一批失败就整轮作废：宁可这一轮空转，也不写半份数据（水位不动，不会丢）
             results.append({"host": host, "scope": scope, "ok": False, "since": since,
                             "batches": batches, "rows": len(scenes), "error": failed,
                             "syncMode": box_mode})
             continue
+
+        if added_ids and box_mode == "incr":
+            more, more_skipped, more_batches, more_trunc, more_failed = fetch_rows(
+                added_ids, floor, None, is_tpdb, api_key, ep)
+            batches += more_batches
+            skipped_ids.extend(more_skipped)
+            truncated = truncated or more_trunc
+            if more_failed:
+                results.append({"host": host, "scope": scope, "ok": False, "since": since,
+                                "batches": batches, "rows": len(scenes), "error": more_failed,
+                                "syncMode": box_mode})
+                continue
+            seen_now = {str(sc.get("id") or "") for sc in scenes}
+            for sc in more:
+                sid = str((sc or {}).get("id") or "")
+                if sid and sid not in seen_now:
+                    seen_now.add(sid)
+                    scenes.append(sc)
 
         today_iso = today().isoformat()
         release_days = [str((sc or {}).get("release_date") or "")[:10] for sc in scenes]
@@ -1773,15 +1916,33 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
         if scope == "studios":
             extra["favSig"] = _fav_sig(box_ids)
             extra["favCount"] = len(box_ids)
+        if not partial:
+            extra["linkedIds"] = sorted(str(x) for x in box_ids)
         if is_tpdb and truncated:
             extra["truncated"] = True
         out = ingest(host, scenes, mode=box_mode, window=window, spill=spill,
                      sweep=not partial, scope=scope, extra=extra, root=root, partial=partial)
+        removed_rows = 0
+        if removed_ids:
+            keep_ids = set(current_norm)
+            if scope == "perf":
+                try:
+                    keep_ids.update(
+                        str(x).strip().lower()
+                        for x in _follow_target_ids(_follow_docs(root), ep)
+                        if str(x).strip()
+                    )
+                except Exception:  # noqa: BLE001 - follow meta missing: linked set is enough
+                    pass
+            cleaned = _drop_removed_actor_scenes(
+                host, removed_ids, keep_ids, scope=scope, root=root)
+            removed_rows = int(cleaned.get("removed") or 0)
         row = {"host": host, "scope": scope, "ok": True, "since": since, "batches": batches,
                "rows": len(scenes), "maxDate": max_date, "syncMode": box_mode,
                "partial": partial, "rev": out["rev"], "written": out["written"],
                "skipped": out["skipped"], "dropped": out["dropped"], "pruned": out["pruned"],
-               "oversized": out["oversized"],
+               "oversized": out["oversized"], "actorAdded": len(added_ids),
+               "actorRemoved": len(removed_ids), "removedRows": removed_rows,
                "totalRows": sum(c.get("rows") or 0 for c in out["chunks"])}
         if is_tpdb:
             row["via"] = "rest"
@@ -3269,11 +3430,11 @@ def _test_qbittorrent(args):
         cookie = _session_cookie(headers)
         if not cookie:
             return _test_item("qbittorrent", "qBittorrent",
-                              _t(args, "登录成功但没有拿到会话 cookie",
-                                 "Logged in but no session cookie came back"),
-                              _t(args, "确认 Web UI 地址完整（含端口），且没有被反向代理吞掉 Set-Cookie",
+                              _t(args, "登录成功但会话无效",
+                                 "Logged in, but the session was not accepted"),
+                              _t(args, "检查 Web UI 地址是否完整（含端口），以及反向代理是否拦截了会话信息",
                                  "Check that the Web UI URL is complete (including the port) and "
-                                 "that no reverse proxy is dropping Set-Cookie"))
+                                 "that no reverse proxy blocks the session"))
         hdr = {"Cookie": cookie}
         status, body, _ = _reach(url + "/api/v2/app/version", headers=hdr,
                                  timeout_ms=10000, max_bytes=1024 * 1024)

@@ -500,7 +500,9 @@ export function pagedScenes(
     wrap.appendChild(row);
   }
   if (pageItems.length === 0) {
-    wrap.appendChild(stateBox(tc("没有匹配的场景", "No matching scenes")));
+    wrap.appendChild(
+      ctx.noLinkedPerformers ? noLinkedBox() : stateBox(tc("没有匹配的场景", "No matching scenes")),
+    );
     return wrap;
   }
   const gridOptions: GridOptions = {
@@ -529,6 +531,15 @@ export function stateBox(text: string): HTMLElement {
   const box = el("div", "ssd-dp-state");
   box.textContent = text;
   return box;
+}
+
+export function noLinkedBox(): HTMLElement {
+  return stateBox(
+    tc(
+      "当前没有已关联的演员：先在演员库给演员添加这个源的 stash-box 关联，再刷新发现页",
+      "No linked performers on this source: link performers to this source in your library, then refresh the discover page",
+    ),
+  );
 }
 
 export function loadingBox(text = tc("加载中…", "Loading…")): HTMLElement {

@@ -5,6 +5,8 @@
  * 同名保护：库里有同名档案、但它的同源 stash_id 是**另一个人**（或同名不止一份）
  * 时标成 ambiguous —— 全写时按新建处理，只关联时跳过，等用户事后合并。
  */
+import { sameBoxEndpoint } from "../core/endpoints";
+
 export type PerformerPolicy = "all" | "existing" | "none";
 export type PerformerHow = "id" | "name" | "alias" | "ambiguous" | "new";
 
@@ -45,13 +47,13 @@ export function planPerformers(
   local: readonly LocalPerformerRef[],
   policy: PerformerPolicy,
 ): PerformerPlanEntry[] {
-  const wanted = String(endpoint).toLowerCase();
+  const wanted = String(endpoint).trim();
   const byStash = new Map<string, LocalPerformerRef>();
   const byName = new Map<string, LocalPerformerRef[]>();
   const byAlias = new Map<string, LocalPerformerRef[]>();
   for (const record of local) {
     for (const link of record.stashIds) {
-      if (String(link.endpoint).toLowerCase() === wanted && link.stashId !== "") {
+      if (sameBoxEndpoint(link.endpoint, wanted) && link.stashId !== "") {
         byStash.set(String(link.stashId).toLowerCase(), record);
       }
     }
@@ -76,7 +78,7 @@ export function planPerformers(
   const sameSourceConflict = (record: LocalPerformerRef, stashId: string): boolean =>
     record.stashIds.some(
       (link) =>
-        String(link.endpoint).toLowerCase() === wanted &&
+        sameBoxEndpoint(link.endpoint, wanted) &&
         String(link.stashId).toLowerCase() !== stashId.toLowerCase(),
     );
 
