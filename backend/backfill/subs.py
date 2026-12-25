@@ -412,6 +412,19 @@ def link_ready(ctx, st, sid):
         readyAt=int(rec.get("readyAt") or 0),
     )
     history.append_history(ctx, entry)
+    try:
+        from . import link_media
+
+        link_media.on_linked(
+            ctx,
+            st,
+            new_id,
+            rec,
+            host=snap.get("host") or rec.get("host") or "",
+            remote_id=snap.get("remoteId") or rec.get("remoteId") or "",
+        )
+    except Exception as exc:  # noqa: BLE001 - 媒体任务失败不影响关联结果
+        history.engine.log_warn("link_media hook failed (%s): %s" % (new_id, exc))
     st["scenes"].pop(sid, None)
     (st.get("subs") or {}).pop(sid, None)
     return {"ok": True, "sceneId": new_id}

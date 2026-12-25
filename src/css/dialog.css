@@ -178,7 +178,9 @@
 }
 
 .ssd-dlg-acts .ssd-dp-btn.primary.ssd-dp-btn-danger:hover:not(:disabled) {
+  color: #fff;
   background: #c0392b;
+  border-color: #c0392b;
   filter: brightness(1.08);
 }
 

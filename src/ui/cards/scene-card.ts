@@ -28,6 +28,12 @@ export interface SceneCardOptions {
   selected: boolean;
   onOpen(item: SceneItem, anchor?: HTMLElement): void;
   onToggleSelect(item: SceneItem): void;
+  /** 已入库蓝标点击：打开本地副本 */
+  onOpenLocal?(item: SceneItem): void;
+  /** 按标题认领的卡片：把当前源编号补写进本地场景 */
+  onAddSourceId?(item: SceneItem): Promise<void>;
+  /** 是否允许补编号（TPDB 不提供） */
+  canAddSourceId?(item: SceneItem): boolean;
   onPerformer?(item: SceneItem, performerId: string): void;
   /** 当前源本地已关联演员：stashId 小写 → 本地演员 id */
   localIds?: ReadonlyMap<string, string>;
@@ -72,6 +78,7 @@ export interface SceneBadgeOptions {
   today?: string;
   previewDays?: boolean;
   boxName?: string;
+  onOpenLocal?: (item: SceneItem) => void;
 }
 
 /** 默认角标：网格卡片放封面左上/左下，列表模式复用挂到标题下方 */
@@ -84,7 +91,25 @@ export function buildBadges(options: SceneBadgeOptions): HTMLElement {
     if (rank !== null) stack.appendChild(rank);
   }
   if (item.ignored === true) stack.appendChild(ignoredBadge());
-  if (item.inLib !== undefined) stack.appendChild(libraryBadge());
+  if (item.inLib !== undefined) {
+    const lib = libraryBadge(item.inLib.how);
+    if (options.onOpenLocal !== undefined) {
+      lib.classList.add("ssd-owned-link");
+      lib.setAttribute("role", "link");
+      lib.tabIndex = 0;
+      const openLocal = (event: Event): void => {
+        event.preventDefault();
+        event.stopPropagation();
+        options.onOpenLocal?.(item);
+      };
+      lib.addEventListener("click", openLocal);
+      lib.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        openLocal(event);
+      });
+    }
+    stack.appendChild(lib);
+  }
   const today = options.today ?? localDate();
   if (item.releaseDate !== "" && item.releaseDate > today) {
     if (options.previewDays === true) {
@@ -113,7 +138,12 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
   card.setAttribute("aria-label", item.title || item.code || tc("场景", "Scene"));
 
   const videoSection = el("div", "video-section thumbnail-section");
-  videoSection.appendChild(buildBadges(options));
+  videoSection.appendChild(
+    buildBadges({
+      ...options,
+      ...(options.onOpenLocal === undefined ? {} : { onOpenLocal: options.onOpenLocal }),
+    }),
+  );
   videoSection.appendChild(buildCover(item));
 
   if (item.studio !== "") {
@@ -156,6 +186,40 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
     details.appendChild(description);
   }
   section.appendChild(details);
+  if (
+    item.inLib?.how === "title" &&
+    options.onAddSourceId !== undefined &&
+    options.canAddSourceId?.(item) !== false
+  ) {
+    const sourceLabel = options.boxName || item.sourceName || "stash-box";
+    const addId = el(
+      "button",
+      "ssd-inlib-add",
+      tc(
+        "把 " + sourceLabel + " 编号加到库里的片",
+        "Add the " + sourceLabel + " ID to the library copy",
+      ),
+    );
+    addId.type = "button";
+    addId.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (addId.disabled) return;
+      addId.disabled = true;
+      addId.textContent = tc("正在添加…", "Adding…");
+      void (async () => {
+        try {
+          await options.onAddSourceId?.(item);
+          addId.textContent = tc("已加上 ✓", "Added ✓");
+          card.classList.add("ssd-inlib-done");
+        } catch {
+          addId.disabled = false;
+          addId.textContent = tc("失败，再试", "Failed, retry");
+        }
+      })();
+    });
+    section.appendChild(addId);
+  }
   card.appendChild(section);
 
   if (item.tags.length > 0 || item.performers.length > 0) {

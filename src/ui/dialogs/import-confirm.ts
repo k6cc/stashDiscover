@@ -10,6 +10,7 @@ import type { PerformerPolicy } from "../../domain/import-actor-policy";
 import { type ImportTriState, readSceneImportPrefs } from "../../store/import-prefs";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
+import { bindBackClose } from "./back-stack";
 import type { SceneImportPick, SceneImportPlan } from "../page/scene-import";
 import type { DialogHandle } from "./base";
 
@@ -351,9 +352,12 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let closed = false;
+  let releaseHistory: (() => void) | null = null;
   function close(): void {
     if (closed) return;
     closed = true;
+    releaseHistory?.();
+    releaseHistory = null;
     window.removeEventListener("keydown", onKeyDown, true);
     overlay.remove();
     document.documentElement.classList.remove("ssd-modal-open");
@@ -375,6 +379,7 @@ export function openSceneImportConfirm(options: SceneImportConfirmOptions): Dial
   window.addEventListener("keydown", onKeyDown, true);
   document.documentElement.classList.add("ssd-modal-open");
   document.body.appendChild(overlay);
+  releaseHistory = bindBackClose(close);
   panel.focus();
 
   let busy = false;

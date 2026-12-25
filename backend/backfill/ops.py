@@ -468,6 +468,14 @@ def do_capsule(ctx):
 
 def do_history(ctx):
     items = history.load_history(ctx)
+    media = engine.link_media_status_map(ctx)
+    if media:
+        for row in items:
+            if not isinstance(row, dict) or row.get("kind") != "linked":
+                continue
+            info = media.get(str(row.get("sceneId") or ""))
+            if info:
+                row["media"] = dict(info)
     items.sort(key=lambda row: int(row.get("at") or 0), reverse=True)
     return {"items": items, "total": len(items)}
 

@@ -68,9 +68,23 @@ export interface BackfillScene {
   pushedAt?: number;
 }
 
+/** 关联后媒体任务状态（后端 link_media 队列按 sceneId 记录） */
+export interface BackfillLinkMedia {
+  status?: string;
+  shots?: { done?: number; total?: number };
+  cover?: string;
+  gallery?: string;
+  group?: string;
+  error?: string;
+  updatedAt?: number;
+  /** 入队时快照的保存项；旧记录缺省时按四项全开启展示 */
+  options?: { cover?: boolean; shots?: boolean; gallery?: boolean; group?: boolean };
+}
+
 export interface BackfillHistoryEntry {
   kind: HistoryKind | string;
   at: number;
+  media?: BackfillLinkMedia;
   host?: string;
   remoteId?: string;
   sceneId?: string;
@@ -130,12 +144,54 @@ export interface BackfillStatusResult {
   pipeline?: string;
 }
 
+export const LINK_SHOT_DIR_DEFAULT = "extrafanart";
+export const LINK_SHOT_LIMIT_DEFAULT = 30;
+export const LINK_SHOT_LIMIT_MAX = 100;
+
+/** 剧照文件夹只收场景目录下的相对单层目录名；空值/非法回退 extrafanart（与后端同口径） */
+export function normalizeLinkShotDir(value: unknown): string {
+  const text = String(value ?? "").trim();
+  if (!text) return LINK_SHOT_DIR_DEFAULT;
+  if (text === "." || text === ".." || text.includes("..") || text.endsWith(".")) {
+    return LINK_SHOT_DIR_DEFAULT;
+  }
+  const bad = '<>:"/\\|?*';
+  for (const ch of text) {
+    if (ch.charCodeAt(0) < 0x20 || bad.includes(ch)) return LINK_SHOT_DIR_DEFAULT;
+  }
+  return text;
+}
+
+/** 最大剧照数：1–100；0/非法回退 30，超过 100 截到 100（与后端同口径） */
+export function normalizeLinkShotLimit(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return LINK_SHOT_LIMIT_DEFAULT;
+  const n = Math.trunc(num);
+  if (n < 1) return LINK_SHOT_LIMIT_DEFAULT;
+  return Math.min(n, LINK_SHOT_LIMIT_MAX);
+}
+
+/** 图库必须有海报或剧照作为素材 */
+export function linkGalleryAllowed(control: { linkCover?: boolean; linkShots?: boolean }): boolean {
+  return control.linkCover === true || control.linkShots === true;
+}
+
 export interface BackfillControl {
   /** 补档总开关；缺省 / true = 开启 */
   enabled?: boolean;
   autoSearch?: boolean;
   autoPush?: boolean;
   autoImport?: boolean;
+  /** 关联后保存：海报 / 剧照 / 图库 / 合集（补档配置，默认关） */
+  linkCover?: boolean;
+  linkShots?: boolean;
+  /** 需要 linkCover 或 linkShots 至少一项开启才生效 */
+  linkGallery?: boolean;
+  linkGroup?: boolean;
+  /** 剧照文件夹，默认 extrafanart */
+  linkShotDir?: string;
+  /** 最大剧照数，默认 30，范围 1–100 */
+  linkShotLimit?: number;
   maxTotalGB?: number;
   maxPerDay?: number;
   searchGap?: number;
@@ -454,6 +510,31 @@ export function isAlreadySubscribed(
   return scenes.some(
     (scene) => (key !== "" && scene.id === key) || (sceneId !== "" && scene.id === sceneId),
   );
+}
+
+/** 记录卡片/详情上的媒体任务状态徽章文案与色档；未知状态不显示徽章。 */
+export interface LinkMediaBadgeMeta {
+  status: string;
+  hue: string;
+  zh: string;
+  en: string;
+}
+
+export function linkMediaBadge(status: string | undefined): LinkMediaBadgeMeta | null {
+  switch (status ?? "") {
+    case "queued":
+      return { status: "queued", hue: "cy", zh: "媒体排队", en: "Media queued" };
+    case "running":
+      return { status: "running", hue: "cy", zh: "媒体保存中", en: "Saving media" };
+    case "done":
+      return { status: "done", hue: "gr", zh: "媒体已保存", en: "Media saved" };
+    case "skipped":
+      return { status: "skipped", hue: "tx3", zh: "无可保存媒体", en: "No saveable media" };
+    case "failed":
+      return { status: "failed", hue: "re", zh: "媒体保存失败", en: "Media save failed" };
+    default:
+      return null;
+  }
 }
 
 export type DownloadBucket = "downloading" | "paused" | "awaiting" | "failed" | "missing";

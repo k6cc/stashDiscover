@@ -8,6 +8,7 @@
 import { tc } from "../../core/i18n";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
+import { bindBackClose } from "./back-stack";
 
 export interface DialogOptions {
   /** 读屏用的标题（不显示；面板里的标题由调用方自己画） */
@@ -57,9 +58,12 @@ export function openDialog(options: DialogOptions): DialogHandle {
   overlay.appendChild(modal);
 
   let closed = false;
+  let releaseHistory: (() => void) | null = null;
   function close(silent = false): void {
     if (closed) return;
     closed = true;
+    releaseHistory?.();
+    releaseHistory = null;
     document.removeEventListener("keydown", onKeyDown, true);
     overlay.remove();
     document.documentElement.classList.remove("ssd-modal-open");
@@ -134,6 +138,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
   document.documentElement.classList.add("ssd-modal-open");
 
   document.body.appendChild(overlay);
+  releaseHistory = bindBackClose(() => close());
   // 首帧把焦点放进面板：读屏与键盘用户不会还停在背景卡片上
   const firstFocusable = focusables()[0];
   (firstFocusable ?? modal).focus();

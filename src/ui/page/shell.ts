@@ -30,7 +30,15 @@ import {
   readBackfillEnabled,
 } from "../../store/backfill-switch";
 import { readRaw } from "../../store/prefs-local";
-import { ownedSceneKeys, performerCreate } from "../../api/stash";
+import {
+  addSceneSourceId,
+  findExistingScene,
+  localSceneTitleRows,
+  type OwnedSceneSummary,
+  ownedSceneIndex,
+  performerCreate,
+} from "../../api/stash";
+import { sourceKind } from "../../core/capabilities";
 import {
   boxBrandName,
   boxPerformerUrl,
@@ -49,6 +57,8 @@ import {
   OVERVIEW_MODULES,
   type OverviewModule,
 } from "../../domain/datasets";
+import { dedupeByCode, isOwnedScene, normalizeCodeKey } from "../../domain/dedupe";
+import { type LocalSceneTitleRow, matchLocalSceneByTitle } from "../../domain/in-library";
 import { ageFromBirth, countryIso } from "../../domain/format";
 import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../domain/gender";
 import {
@@ -160,6 +170,7 @@ import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
 import { mountFindSection } from "../dialogs/find-dialog";
 import { closeImageViewer, openImageViewer } from "../dialogs/image-viewer";
+import { bindBackClose } from "../dialogs/back-stack";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { openPerformerImport } from "../dialogs/performer-import";
 import { openSceneDialog } from "../dialogs/scene-dialog";
@@ -169,7 +180,11 @@ import { ICONS, MODAL_X_ICON } from "../icons";
 import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
 import { readWhisparrProfile } from "../settings/push-profile";
-import { renderSettingsUiModule, renderSettingsView } from "../settings/sections";
+import {
+  renderSettingsGenderModule,
+  renderSettingsUiModule,
+  renderSettingsView,
+} from "../settings/sections";
 import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
 import { runMediaCacheRefreshAction } from "../media-prefetch";
@@ -201,10 +216,14 @@ import {
   cardGrid,
   errorBox,
   filterScenes,
+  inLibraryRow,
   type ItemNode,
   loadingBox,
+  scenePage,
+  SEARCH_LIMIT,
   sceneRows,
   stateBox,
+  titleMatchedCount,
 } from "../views/shared";
 import { renderStudiosView } from "../views/studios";
 import { renderTrendingView } from "../views/trending";
@@ -380,6 +399,9 @@ type Drill =
       image: string;
       localId: string;
       items: SceneItem[];
+      /** undefined = 还没查本地场景；null = 查询中；[] = 无 */
+      titleRows?: LocalSceneTitleRow[] | null;
+      showInLib?: boolean;
     }
   | {
       kind: "performer";
@@ -394,6 +416,8 @@ type Drill =
       local?: PerformerLocalInfo | null;
       /** 从「本地有更新 / 共同出演」进来：统计行说「新作品」 */
       fresh?: boolean;
+      titleRows?: LocalSceneTitleRow[] | null;
+      showInLib?: boolean;
     };
 
 export interface ShellOptions {
@@ -482,7 +506,7 @@ interface ShellState {
   tagButton: boolean;
   askTags: boolean;
   pollGenAt: number;
-  owned: Set<string>;
+  owned: OwnedSceneSummary;
   ignoredKind: "scenes" | "performers";
   ignoredQ: string;
   ignoredRows: IgnoredRow[];
@@ -650,7 +674,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     tagButton: prefs.tagButton,
     askTags: prefs.askTags,
     pollGenAt: readPollState().genAt,
-    owned: new Set(),
+    owned: {
+      ids: new Set<string>(),
+      codes: new Set<string>(),
+      sceneIds: new Map<string, string>(),
+      codeSceneIds: new Map<string, string>(),
+    },
     ignoredKind: "scenes",
     ignoredQ: "",
     ignoredRows: [],
@@ -702,6 +731,38 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const selectedPerfs = new Map<string, PerformerItem>();
   /** 选中场景的完整信息（键 → 场景）：批量忽略 / 已读要用快照与源编号 */
   const selectedScenes = new Map<string, SceneItem>();
+  /** 发现页多选上限（一页 + 搜索命中，v2 同口径） */
+  const SEL_MAX = 192;
+  function selToastOverflow(keepN: number, addN: number): void {
+    showToast({
+      text: keepN
+        ? tc(
+            "已选 " + keepN + " 项，再加 " + addN + " 项会超过上限 " + SEL_MAX + "，请先取消一些",
+            "Selected " + keepN + ", adding " + addN + " would exceed the limit of " + SEL_MAX,
+          )
+        : tc(
+            "最多选 " + SEL_MAX + " 项，请先取消一些再继续",
+            "At most " + SEL_MAX + " items — deselect some first",
+          ),
+      duration: 5000,
+    });
+  }
+  /** 全选本页前校验：保留页外已选 + 本页新增不超过上限；超限整次失败 */
+  function canSelectAll(keys: readonly string[]): boolean {
+    if (keys.length === 0) return false;
+    let add = 0;
+    let onPage = 0;
+    for (const key of keys) {
+      if (picker.has(key)) onPage += 1;
+      else add += 1;
+    }
+    const keep = picker.size() - onPage;
+    if (keep + keys.length > SEL_MAX) {
+      selToastOverflow(keep, keys.length);
+      return false;
+    }
+    return add >= 0;
+  }
   type DrillReturn = { view: ViewId; page: number; scrollY: number };
   /** 进入钻取前的原视图 / 页码 / 滚动位置；返回按钮原地恢复 */
   let drillReturn: DrillReturn | null = null;
@@ -730,7 +791,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         noteExpiryAt = 0;
         if (state.note?.until !== until) return;
         state.note = null;
-        render();
+        renderAfterDataChange();
       },
       Math.max(0, until - Date.now()),
     );
@@ -880,6 +941,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       picker.unselectAll(keys);
       return;
     }
+    if (!canSelectAll(keys)) return;
     for (const item of items) selectedScenes.set(sceneKey(item), item);
     picker.selectAll(keys);
   });
@@ -1279,6 +1341,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       picker.unselectAll(keys);
       return;
     }
+    if (!canSelectAll(keys)) return;
     for (const item of items) selectedPerfs.set(performerKey(endpoint, item.id), item);
     picker.selectAll(keys);
   }
@@ -1298,6 +1361,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       picker.unselectAll(keys);
       return;
     }
+    if (!canSelectAll(keys)) return;
     for (const item of items) selectedScenes.set(sceneKey(item), item);
     for (const item of perfs) selectedPerfs.set(performerKey(endpoint, item.id), item);
     picker.selectAll(keys);
@@ -1456,14 +1520,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     try {
       batch = await importScenesBatch(items, (item) => canonicalEndpointFor(item.host), {
         codeDedupe: state.codeDedupe,
-        ownedKeys: state.owned,
+        ownedKeys: state.owned.ids,
         onProgress: (done, total) =>
           setImportProgress(
             tc(done + "/" + total + " 入库中…", "importing " + done + "/" + total + "…"),
           ),
         onImported: (item, localId) => {
           const endpoint = canonicalEndpointFor(item.host);
-          state.owned.add(ignoreKey(endpoint, item.id));
+          rememberOwned(endpoint, item);
           if (localId !== "") item.inLib = { id: localId };
           // 入库成功即视为已读（原版同口径）
           markRead(endpoint, item.id);
@@ -2119,6 +2183,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return items;
   }
 
+  /** 演员侧当前可见列表：先摘掉已拥有 / 已忽略，再按 codeDedupe 决定是否按番号去重 */
+  function visibleLatestItems(): SceneItem[] {
+    const visible = latestItems().filter((item) => !isOwnedItem(item) && !isIgnoredItem(item));
+    return dedupeByCode(visible, (item) => item.code, state.codeDedupe);
+  }
+
   /**
    * 页头计数（原版 headerSceneCount + d.linkedCount）：
    *   · 场景 = 演员侧（去已拥有/已忽略）∪ 工作室侧，按 `endpoint:id` 去重；
@@ -2130,16 +2200,25 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (latest === null) return { scenes: null, performers: null };
     const today = todayIso();
     const seen = new Set<string>();
+    const seenCodes = new Set<string>();
     const add = (items: readonly SceneItem[]): void => {
       for (const item of items) {
         if (!state.previewCounted && isPreview(item, today)) continue;
+        if (state.codeDedupe) {
+          const code = normalizeCodeKey(item.code);
+          if (code !== "") {
+            if (seenCodes.has(code)) continue;
+            seenCodes.add(code);
+          }
+        }
         seen.add(endpointFor(item.host).toLowerCase() + ":" + item.id.toLowerCase());
       }
     };
-    add(latestItems().filter((item) => !isOwnedItem(item) && !isIgnoredItem(item)));
+    add(visibleLatestItems());
     // 工作室侧同样去已拥有 / 已忽略（原版 buildStudio 在拼数据集时就剪掉了）
     for (const group of state.studios?.groups ?? []) {
-      add(group.items.filter((item) => !isOwnedItem(item) && !isIgnoredItem(item)));
+      const visible = group.items.filter((item) => !isOwnedItem(item) && !isIgnoredItem(item));
+      add(dedupeByCode(visible, (item) => item.code, state.codeDedupe));
     }
     return {
       scenes: seen.size,
@@ -2171,9 +2250,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       };
       // 原版 byActor 是在过滤管线（去已拥有 / 已忽略）之后才分组的，
       // 所以「N 人次」「新作 N」里不含已拥有与已忽略的片。
-      const anchorItems = latestItems().filter(
-        (item) => !isOwnedItem(item) && !isIgnoredItem(item),
-      );
+      const anchorItems = visibleLatestItems();
       const local = buildLocalPerformers(anchorItems, anchors, buildOptions);
       performerGroups = local.groups;
       performerPreviewOnly = local.previewOnly;
@@ -2225,15 +2302,31 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onToggleSelect: (item) => {
         const key = sceneKey(item);
         // 与演员同理：先维护快照表，toggle 会同步触发 render
-        if (picker.has(key)) selectedScenes.delete(key);
-        else selectedScenes.set(key, item);
+        if (picker.has(key)) {
+          selectedScenes.delete(key);
+          picker.toggle(key);
+          return;
+        }
+        if (picker.size() >= SEL_MAX) {
+          selToastOverflow(0, 1);
+          return;
+        }
+        selectedScenes.set(key, item);
         picker.toggle(key);
       },
       onToggleSelectPerformer: (item) => {
         const key = performerKey(currentEndpoint(), item.id);
         // 先更新信息表再 toggle：toggle 会同步触发 render，晚一步按钮会短暂为灰
-        if (picker.has(key)) selectedPerfs.delete(key);
-        else selectedPerfs.set(key, item);
+        if (picker.has(key)) {
+          selectedPerfs.delete(key);
+          picker.toggle(key);
+          return;
+        }
+        if (picker.size() >= SEL_MAX) {
+          selToastOverflow(0, 1);
+          return;
+        }
+        selectedPerfs.set(key, item);
         picker.toggle(key);
       },
       isFollowUnread: (item) => state.followUnread.has(sceneKey(item)),
@@ -2242,6 +2335,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         isRead(endpointFor(item.host), item.id),
       isFollowed: (performer) => state.follow?.store.performers[performer.id] !== undefined,
       isOwnedScene: (item) => isOwnedItem(item),
+      ownedInLib: (item) => ownedInLibFor(item),
+      onOpenLocal: (item) => openLocalCopy(item),
+      onAddSourceId: (item) => addSourceIdFor(item),
+      canAddSourceId: (item) => canAddSourceIdFor(item),
       isIgnoredScene: (item) => isIgnoredItem(item),
       isIgnoredPerformer: (id) => isPerformerIgnored(endpointFor(state.host), id),
       follow: {
@@ -2608,6 +2705,47 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     current.replaceWith(renderSettingsUiModule(viewContext()));
   }
 
+  function isSettingsView(): boolean {
+    return state.view === "settings" && state.drill === null;
+  }
+
+  /** 只替换设置页性别偏好模块：保存/失败时恢复按钮状态，不动其他模块 DOM。 */
+  function refreshSettingsGenderModule(): void {
+    if (!isSettingsView()) {
+      render();
+      return;
+    }
+    const current = content.querySelector(".ssd-set-gender-module");
+    if (current === null) {
+      render();
+      return;
+    }
+    current.replaceWith(renderSettingsGenderModule(viewContext()));
+  }
+
+  function refreshSettingsLookbackLabel(): void {
+    if (!isSettingsView()) return;
+    const button = content.querySelector<HTMLButtonElement>(".ssd-set-lookback-btn");
+    const label = button?.querySelector("span");
+    if (label === null || label === undefined) return;
+    label.textContent =
+      state.lookbackDays > 0
+        ? tc(state.lookbackDays + " 天", state.lookbackDays + "d")
+        : tc("不限", "Unlimited");
+  }
+
+  /** 设置页不随数据集/刷新状态整页重建（避免媒体、补档、自检模块反复异步初始化与闪烁）。 */
+  function renderAfterDataChange(): void {
+    renderChrome();
+    renderHeaderAndToolbar();
+    if (isSettingsView()) {
+      refreshSettingsLookbackLabel();
+      return;
+    }
+    renderContent();
+    if (picker.isOn()) renderSelCount();
+  }
+
   function applySettingsPatch(patch: SettingsPatch): void {
     if (patch.notifyOn !== undefined) {
       if (!setNotifyMuted(!patch.notifyOn)) {
@@ -2709,7 +2847,18 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       void applyLookback(patch.lookbackDays);
       return;
     }
-    render();
+    const uiPatch =
+      patch.wideLayout !== undefined ||
+      patch.badgePos !== undefined ||
+      patch.studioBadge !== undefined ||
+      patch.durationBadge !== undefined ||
+      patch.caps !== undefined ||
+      patch.overview !== undefined;
+    if (uiPatch && isSettingsView()) {
+      refreshSettingsUiModule();
+      return;
+    }
+    if (!isSettingsView()) render();
   }
 
   /**
@@ -2745,7 +2894,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           : tc("未知错误", "unknown error")),
       duration: 7000,
     });
-    render();
+    refreshSettingsGenderModule();
   }
 
   function applyGenders(next: string[]): void {
@@ -2767,7 +2916,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (state.follow !== null) rebuildFollow(true);
     state.pageByView[state.view] = 1;
     ensureDatasets();
-    render();
+    refreshSettingsGenderModule();
   }
 
   async function applyLookback(days: number): Promise<void> {
@@ -2781,12 +2930,24 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.drill = null;
     drillReturn = null;
     state.pageByView[state.view] = 1;
-    render();
+    if (isSettingsView()) {
+      refreshSettingsLookbackLabel();
+      renderChrome();
+      renderHeaderAndToolbar();
+    } else {
+      render();
+    }
     await bootstrapRead(days);
     await loadDataset("latest");
     await doRefresh({ silent: true });
     ensureDatasets();
-    render();
+    if (isSettingsView()) {
+      refreshSettingsLookbackLabel();
+      renderChrome();
+      renderHeaderAndToolbar();
+    } else {
+      render();
+    }
   }
 
   async function mirrorInfo(): Promise<MirrorInfo | null> {
@@ -2819,7 +2980,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
     rebuildFollow(true);
     void invalidatePerformerSideCache(endpointFor(state.host).trim().toLowerCase());
-    render();
+    renderAfterDataChange();
     return mirrorInfo();
   }
 
@@ -2868,9 +3029,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         !isPerformerIgnored(record.endpoint, record.stashId),
     );
     const options = unreadOptions(endpoint);
-    const items = latestItems().filter(
-      (item) => !isOwnedItem(item) && !isSceneIgnored(endpointFor(item.host), item.id),
-    );
+    const items = visibleLatestItems();
     const followSort = effectiveSortFor(
       "follow",
       state.sortByView.follow ?? defaultSort("follow", prefs.sort),
@@ -3174,8 +3333,64 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   }
 
   // ── 库内拥有 / 忽略 / 入库 ──────────────────────────────────────────────
+  function rememberOwned(endpoint: string, item: SceneItem): void {
+    state.owned.ids.add(ignoreKey(endpoint, item.id));
+    if (state.codeDedupe) {
+      const code = normalizeCodeKey(item.code);
+      if (code !== "") state.owned.codes.add(code);
+    }
+  }
+
   function isOwnedItem(item: SceneItem): boolean {
-    return state.owned.has(ignoreKey(endpointFor(item.host), item.id));
+    return isOwnedScene(state.owned, endpointFor(item.host), item.id, item.code, state.codeDedupe);
+  }
+
+  function ownedInLibFor(item: SceneItem): { id?: string; how: "id" | "code" } | null {
+    if (!isOwnedItem(item)) return null;
+    const endpoint = endpointFor(item.host);
+    const byId = state.owned.sceneIds.get(`${endpoint.toLowerCase()}:${item.id.toLowerCase()}`);
+    if (byId !== undefined && byId !== "") return { id: byId, how: "id" };
+    if (state.codeDedupe) {
+      const code = normalizeCodeKey(item.code);
+      const byCode = code === "" ? undefined : state.owned.codeSceneIds.get(code);
+      if (byCode !== undefined && byCode !== "") return { id: byCode, how: "code" };
+    }
+    return { how: "id" };
+  }
+
+  function canAddSourceIdFor(item: SceneItem): boolean {
+    return sourceKind(endpointFor(item.host)) !== "tpdb";
+  }
+
+  async function addSourceIdFor(item: SceneItem): Promise<void> {
+    const localId = item.inLib?.id ?? "";
+    if (localId === "") throw new Error("missing local scene id");
+    const endpoint = endpointFor(item.host);
+    await addSceneSourceId(localId, endpoint, item.id);
+    const key = ignoreKey(endpoint, item.id);
+    state.owned.ids.add(key);
+    state.owned.sceneIds.set(key, localId);
+    item.inLib = { id: localId, how: "id" };
+  }
+
+  function openLocalCopy(item: SceneItem): void {
+    const known = item.inLib?.id ?? "";
+    if (known !== "") {
+      window.location.assign(appUrl("/scenes/" + encodeURIComponent(known)));
+      return;
+    }
+    const endpoint = endpointFor(item.host);
+    void findExistingScene(endpoint, item.id, item.code, true)
+      .then((id) => {
+        if (id === null || id === "") {
+          showToast({ text: tc("库里找不到这部片，可能已删除", "Library copy not found") });
+          return;
+        }
+        window.location.assign(appUrl("/scenes/" + encodeURIComponent(id)));
+      })
+      .catch(() => {
+        showToast({ text: tc("库里找不到这部片，可能已删除", "Library copy not found") });
+      });
   }
 
   function isIgnoredItem(item: SceneItem): boolean {
@@ -3184,7 +3399,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   async function loadOwned(renderAfter = true): Promise<void> {
     try {
-      state.owned = await ownedSceneKeys();
+      state.owned = await ownedSceneIndex();
     } catch {
       // 读不到就按「都不在库」跑，不影响其它功能
       return;
@@ -3579,10 +3794,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     try {
       const plan = await planSceneImport(item, endpoint, {
         codeDedupe: state.codeDedupe,
-        ownedKeys: state.owned,
+        ownedKeys: state.owned.ids,
       });
       if (plan.existingId !== null) {
-        state.owned.add(ignoreKey(endpoint, item.id));
+        rememberOwned(endpoint, item);
         item.inLib = { id: plan.existingId };
         rebuildFollow();
         render();
@@ -3597,7 +3812,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         codeLocked: state.codeDedupe,
         onSubmit: async (pick) => {
           const result = await submitSceneImport(plan, pick);
-          state.owned.add(ignoreKey(endpoint, item.id));
+          rememberOwned(endpoint, item);
           item.inLib = { id: result.id };
           markRead(endpoint, item.id);
           void flushRead();
@@ -3728,6 +3943,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function afterDataset(key: DatasetKey): void {
     renderChrome();
     renderHeaderAndToolbar();
+    if (isSettingsView()) return;
     if (state.view === "overview" && state.drill === null && refreshOverviewModules([key])) {
       if (picker.isOn()) {
         renderSelCount();
@@ -4381,6 +4597,44 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     ensurePerformerLibrary();
   }
 
+  function drillTitleLocalId(drill: Drill): string {
+    if (drill.kind === "studio") {
+      return /^\d+$/.test(drill.localId) ? drill.localId : /^\d+$/.test(drill.id) ? drill.id : "";
+    }
+    if (drill.local !== undefined && drill.local !== null && drill.local.localId !== "") {
+      return drill.local.localId;
+    }
+    return state.perfLibLocal.get(drill.id.toLowerCase()) ?? "";
+  }
+
+  function ensureDrillTitleRows(drill: Drill, localId: string): void {
+    if (drill.titleRows !== undefined || localId === "") return;
+    drill.titleRows = null;
+    const kind = drill.kind;
+    void localSceneTitleRows(kind, localId)
+      .then((rows) => {
+        drill.titleRows = rows;
+      })
+      .catch(() => {
+        drill.titleRows = [];
+      })
+      .finally(() => {
+        if (state.drill === drill) renderContent();
+      });
+  }
+
+  /** 给钻取页的源场景补「按标题认领」标记（只在本实体的本地场景集内匹配） */
+  function decorateTitleMatches(
+    items: readonly SceneItem[],
+    rows: readonly LocalSceneTitleRow[],
+  ): SceneItem[] {
+    return items.map((item) => {
+      if (item.inLib !== undefined || isOwnedItem(item)) return item;
+      const hit = matchLocalSceneByTitle(item, rows);
+      return hit === null ? item : { ...item, inLib: { id: hit.id, how: "title" as const } };
+    });
+  }
+
   /** 统计行：`N 部新作品 · M 部预告 · 最新 YYYY-MM-DD`（预告口径跟设置走） */
   function drillStatText(drill: Extract<Drill, { kind: "performer" }>): string {
     if (drill.items === null) {
@@ -4592,7 +4846,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     modal.setAttribute("aria-modal", "true");
     modal.setAttribute("aria-label", performer.name);
 
+    let releaseHistory: (() => void) | null = null;
     const close = (): void => {
+      releaseHistory?.();
+      releaseHistory = null;
       window.removeEventListener("keydown", onKey);
       overlay.remove();
       closeImageViewer();
@@ -4901,6 +5158,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     });
     window.addEventListener("keydown", onKey);
     document.body.appendChild(overlay);
+    releaseHistory = bindBackClose(close);
     performerModalClose = close;
   }
 
@@ -5039,23 +5297,39 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
 
     const ctx = viewContext();
+    const titleLocalId = drillTitleLocalId(drill);
+    if (titleLocalId !== "") {
+      ensureDrillTitleRows(drill, titleLocalId);
+      if (drill.titleRows === null) {
+        wrap.appendChild(loadingBox());
+        return wrap;
+      }
+    }
+    const decorated = decorateTitleMatches(drill.items, drill.titleRows ?? []);
+    const inLibCount = titleMatchedCount(decorated, ctx);
+    const showInLib = drill.showInLib === true;
     // 原版钻取页按当前排序对全量排（未传 unreadMode，未读场景 = 全部未读两档）
-    const items = sortItems(filterScenes(drill.items, ctx), ctx.sort, {
-      mode: "all",
-      isUnread: (item) => !ctx.isReadScene(item),
+    const pageData = scenePage(decorated, ctx, {
+      showInLib,
+      sort: (list) =>
+        sortItems(list, ctx.sort, {
+          mode: "all",
+          isUnread: (item) => !ctx.isReadScene(item),
+        }),
     });
-    const pages = pageCount(items.length, ctx.perPage);
-    const page = clampPage(ctx.page, pages);
-    const start = (page - 1) * ctx.perPage;
-    const pageItems = items.slice(start, start + ctx.perPage);
+    const { pageItems, page, pages, total, searchCapped } = pageData;
 
     if (pages > 1) {
       const row = el("div", "ssd-dp-headrow-pager");
-      row.appendChild(
-        buildPager({ page, pages, total: items.length, onGo: (next) => ctx.onPage(next) }),
-      );
+      row.appendChild(buildPager({ page, pages, total, onGo: (next) => ctx.onPage(next) }));
       acts.appendChild(row);
     }
+    const inLibRow = inLibraryRow(inLibCount, showInLib, () => {
+      drill.showInLib = !showInLib;
+      state.pageByView[state.view] = 1;
+      renderContent();
+    });
+    if (inLibRow !== null) wrap.appendChild(inLibRow);
 
     wrap.appendChild(
       pageItems.length === 0
@@ -5064,6 +5338,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ? sceneRows(pageItems, ctx, false, { unread: true })
           : cardGrid(pageItems, ctx, { unread: true }),
     );
+    if (searchCapped > 0) {
+      const hint = el("div", "ssd-dp-genderhint");
+      hint.textContent = tc(
+        "命中 " + searchCapped + " 部，此处只列前 " + SEARCH_LIMIT + " 部，请细化关键词",
+        searchCapped + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
+      );
+      wrap.appendChild(hint);
+    }
     if (pages > 1) {
       wrap.appendChild(
         buildPager({ page, pages, count: false, dock: true, onGo: (next) => ctx.onPage(next) }),
@@ -5150,15 +5432,26 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     wrap.appendChild(head);
 
     const ctx = viewContext();
+    if (localId !== "") {
+      ensureDrillTitleRows(drill, localId);
+      if (drill.titleRows === null) {
+        wrap.appendChild(loadingBox());
+        return wrap;
+      }
+    }
+    const decorated = decorateTitleMatches(drill.items, drill.titleRows ?? []);
+    const inLibCount = titleMatchedCount(decorated, ctx);
+    const showInLib = drill.showInLib === true;
     // 原版钻取页按当前排序对全量排（未传 unreadMode，未读场景 = 全部未读两档）
-    const items = sortItems(filterScenes(drill.items, ctx), ctx.sort, {
-      mode: "all",
-      isUnread: (item) => !ctx.isReadScene(item),
+    const pageData = scenePage(decorated, ctx, {
+      showInLib,
+      sort: (list) =>
+        sortItems(list, ctx.sort, {
+          mode: "all",
+          isUnread: (item) => !ctx.isReadScene(item),
+        }),
     });
-    const pages = pageCount(items.length, ctx.perPage);
-    const page = clampPage(ctx.page, pages);
-    const start = (page - 1) * ctx.perPage;
-    const pageItems = items.slice(start, start + ctx.perPage);
+    const { pageItems, page, pages, total, searchCapped } = pageData;
 
     const acts = el("div", "ssd-dp-pfactions");
     if (local) {
@@ -5187,10 +5480,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     if (pages > 1) {
       const row = el("div", "ssd-dp-headrow-pager");
-      row.appendChild(buildPager({ page, pages, total: items.length, onGo: ctx.onPage }));
+      row.appendChild(buildPager({ page, pages, total, onGo: ctx.onPage }));
       acts.appendChild(row);
     }
     wrap.appendChild(acts);
+    const inLibRow = inLibraryRow(inLibCount, showInLib, () => {
+      drill.showInLib = !showInLib;
+      state.pageByView[state.view] = 1;
+      renderContent();
+    });
+    if (inLibRow !== null) wrap.appendChild(inLibRow);
 
     wrap.appendChild(
       pageItems.length === 0
@@ -5199,6 +5498,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ? sceneRows(pageItems, ctx, false, { unread: true })
           : cardGrid(pageItems, ctx, { unread: true }),
     );
+    if (searchCapped > 0) {
+      const hint = el("div", "ssd-dp-genderhint");
+      hint.textContent = tc(
+        "命中 " + searchCapped + " 部，此处只列前 " + SEARCH_LIMIT + " 部，请细化关键词",
+        searchCapped + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
+      );
+      wrap.appendChild(hint);
+    }
     if (pages > 1) {
       wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
     }
@@ -5580,7 +5887,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           "Offline: refresh skipped, showing the local mirror",
         ),
       });
-      render();
+      renderAfterDataChange();
       return;
     }
 
@@ -5660,7 +5967,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (myEpoch !== dataEpoch) {
         // 旧源的失败不该写进新源的页头
         cancelNetworkRound(round);
-        render();
+        renderAfterDataChange();
         return;
       }
       finishNetworkRoundMirror(round, Math.max(0, performance.now() - mirrorStartedAt), false);
@@ -5787,7 +6094,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (state.view === "settings") {
         state.notifyOn = !notifyMuted();
         state.pollGenAt = Math.max(state.pollGenAt, readPollState().genAt);
-        void bootstrapIgnore().then(() => render());
+        void bootstrapIgnore().then(() => {
+          if (state.view === "ignored") renderContent();
+          else renderAfterDataChange();
+        });
         state.booting = false;
         watchdog.disarm("boot");
         render();
@@ -5868,7 +6178,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       endpoint: picked?.endpoint ?? "",
       codeDedupe: state.codeDedupe,
     });
-    render();
+    renderAfterDataChange();
     await loadDataset("latest");
     ensurePerformerLibrary();
     if (state.latest === null) await doRefresh({ silent: true });
@@ -5922,8 +6232,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     const key = performer.id.toLowerCase();
-    const items = latestItems()
-      .filter((item) => !isOwnedItem(item) && !isIgnoredItem(item))
+    const items = visibleLatestItems()
       .filter((item) => item.performers.some((entry) => entry.id.toLowerCase() === key))
       .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
     const drill: Drill = {
@@ -5998,7 +6307,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     void loadDataset("latest", true, round)
       .then(() => {
         rebuildFollow(true);
-        render();
+        renderAfterDataChange();
       })
       .finally(() => finishBackgroundRound(round));
   };
@@ -6007,7 +6316,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const onIgnoreChanged = (): void => {
     rebuildFollow();
     if (state.view === "ignored") renderContent();
-    else render();
+    else renderAfterDataChange();
   };
   window.addEventListener(IGNORE_CHANGED, onIgnoreChanged);
 
@@ -6025,7 +6334,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       void applyLookback(state.lookbackDays);
       return;
     }
-    render();
+    renderAfterDataChange();
   };
   window.addEventListener(SHARED_PREFS_EVENT, onSharedPrefs);
 

@@ -105,6 +105,14 @@ describe("设置归一化", () => {
     expect(Object.hasOwn(settings, "nope")).toBe(false);
   });
 
+  it("预告片代理默认空并去掉首尾空白", () => {
+    expect(DEFAULT_SETTINGS.trailerProxy).toBe("");
+    expect(normalizeSettings({}).trailerProxy).toBe("");
+    expect(normalizeSettings({ trailerProxy: "  http://127.0.0.1:7890  " }).trailerProxy).toBe(
+      "http://127.0.0.1:7890",
+    );
+  });
+
   it("旧版 jackett* 字段回退到合并后的 Indexer / Network Timeout", () => {
     const legacy = normalizeSettings({
       jackettUrl: "http://jackett:9117",

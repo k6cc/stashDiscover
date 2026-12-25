@@ -8,7 +8,7 @@
  * - 右下角「圆形预告状态徽章 + 页码」：探测/下载中旋转圆圈、可用主题色
  *   播放三角、无预告置灰三角、失败为中性三角 + 淡红 X；预告位有预告时隐藏，
  *   避免遮挡视频原生控件与进度条。
- * - 页码主题色：当前剧照本地命中，或封面页且场景存在已落库剧照时生效。
+ * - 页码主题色：只要场景存在已落库剧照，所有页码（封面 / 预告位 / 剧照）都生效。
  * - 发现 Tab（surface=tab）复用同一组件与 yml 开关，但 persist=false：允许命中已有缓存/24h 短缓存，
  *   不写入持久缓存。
  */
@@ -26,6 +26,7 @@ import type { SceneItem } from "../../domain/scene";
 import { openImageViewer } from "./image-viewer";
 
 const POLL_MS = 900;
+const PROBE_DELAY_MS = 250;
 
 const PLAY_TRIANGLE_SVG =
   '<svg class="ssd-carousel-trailer-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
@@ -123,6 +124,7 @@ export function buildGalleryCover(
   let index = 0;
   let probe: MediaProbeResult | null = null;
   let probeState: "idle" | "loading" | "done" | "error" = "idle";
+  let shotsProbeState: "idle" | "loading" | "done" | "error" = "idle";
   let trailerUrl = "";
   let trailerState: "idle" | "probing" | "downloading" | "ready" | "none" | "error" = "idle";
   let trailerError = "";
@@ -131,9 +133,35 @@ export function buildGalleryCover(
   let trailerTaskStarted = false;
   let waitingTaskPolls = 0;
   let pollTimer = 0;
+  let probeTimer = 0;
   let suppressHeroClick = false;
+  let disposed = false;
+  const probeAbort = new AbortController();
+  let observer: MutationObserver | null = null;
 
-  const alive = (): boolean => valid && cover.isConnected;
+  const alive = (): boolean => valid && !disposed && cover.isConnected;
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    valid = false;
+    if (probeTimer !== 0) {
+      window.clearTimeout(probeTimer);
+      probeTimer = 0;
+    }
+    stopPolling();
+    probeAbort.abort();
+    observer?.disconnect();
+  }
+
+  function scheduleProbe(): void {
+    if (probeTimer !== 0) window.clearTimeout(probeTimer);
+    probeTimer = window.setTimeout(() => {
+      probeTimer = 0;
+      if (!alive()) return;
+      void runProbe();
+    }, PROBE_DELAY_MS);
+  }
 
   function rebuildSlides(): void {
     const nextSlides: Slide[] = [];
@@ -247,10 +275,7 @@ export function buildGalleryCover(
     const counter = document.createElement("span");
     counter.className = "ssd-carousel-counter";
     const hasLocalShot = slides.some((slide) => slide.kind === "shot" && slide.local);
-    if (
-      (currentSlide?.kind === "shot" && currentSlide.local) ||
-      (currentSlide?.kind === "cover" && hasLocalShot)
-    ) {
+    if (hasLocalShot) {
       counter.classList.add("is-cached");
     }
     counter.dataset.ssdCounter = "";
@@ -400,14 +425,18 @@ export function buildGalleryCover(
     }
     let result: TrailerEnsureResult;
     try {
-      result = await mediaTrailerEnsure({
-        source: item.host,
-        scene_id: item.id,
-        trailer_url: sourceUrl,
-        persist,
-        ...(force ? { force: true } : {}),
-      });
+      result = await mediaTrailerEnsure(
+        {
+          source: item.host,
+          scene_id: item.id,
+          trailer_url: sourceUrl,
+          persist,
+          ...(force ? { force: true } : {}),
+        },
+        { signal: probeAbort.signal },
+      );
     } catch (error) {
+      if (!alive()) return;
       showTrailerError(error instanceof Error ? error.message : undefined);
       return;
     }
@@ -457,14 +486,19 @@ export function buildGalleryCover(
     if (!trailerTaskStarted) {
       trailerTaskStarted = true;
       try {
-        await startTrailerTask({
-          source: item.host,
-          scene_id: item.id,
-          trailer_url: sourceUrl,
-          persist,
-          ...(force ? { force: true } : {}),
-        });
+        await startTrailerTask(
+          {
+            source: item.host,
+            scene_id: item.id,
+            trailer_url: sourceUrl,
+            persist,
+            proxy: settings.trailerProxy.trim(),
+            ...(force ? { force: true } : {}),
+          },
+          { signal: probeAbort.signal },
+        );
       } catch (error) {
+        if (!alive()) return;
         showTrailerError(error instanceof Error ? error.message : undefined);
         return;
       }
@@ -485,48 +519,68 @@ export function buildGalleryCover(
     void ensureTrailer(true);
   }
 
-  async function runProbe(force = false): Promise<void> {
-    if (!alive()) return;
-    if (!force && probeState !== "idle") return;
-    if (!settings.sceneTrailerEnabled && !settings.sceneShotsEnabled) return;
-    probeState = "loading";
-    if (settings.sceneTrailerEnabled) {
-      trailerState = "probing";
-      trailerError = "";
-      applySlide();
-    }
+  async function probeShots(force: boolean): Promise<void> {
+    if (!alive() || !settings.sceneShotsEnabled) return;
+    shotsProbeState = "loading";
     const links = item.urls.map((entry) => entry.url).filter((url) => url !== "");
     try {
-      const result = await mediaProbe({
-        source: item.host,
-        scene_id: item.id,
-        links,
-        enable_trailer: settings.sceneTrailerEnabled,
-        enable_shots: settings.sceneShotsEnabled,
-        persist,
-        ...(force ? { force: true } : {}),
+      const result = await mediaProbe(
+        {
+          source: item.host,
+          scene_id: item.id,
+          links,
+          enable_trailer: false,
+          enable_shots: true,
+          persist,
+          proxy: "",
+          ...(force ? { force: true } : {}),
+        },
+        { signal: probeAbort.signal },
+      );
+      if (!alive()) return;
+      shotsProbeState = "done";
+      shotUrls = [];
+      shotLocals = [];
+      const seenShots = new Set<string>();
+      result.shots.forEach((url, i) => {
+        if (url === "" || seenShots.has(url)) return;
+        seenShots.add(url);
+        shotUrls.push(url);
+        shotLocals.push(Boolean(result.shotsLocal?.[i]) || url.startsWith("/plugin/"));
       });
+      rebuildSlides();
+      // 剧照结果独立到达后立即刷新页码/上色/翻页，不等待预告片探测。
+      applySlide();
+    } catch {
+      if (!alive()) return;
+      shotsProbeState = "error";
+    }
+  }
+
+  async function probeTrailer(force: boolean): Promise<void> {
+    if (!alive() || !settings.sceneTrailerEnabled) return;
+    probeState = "loading";
+    trailerState = "probing";
+    trailerError = "";
+    applySlide();
+    const links = item.urls.map((entry) => entry.url).filter((url) => url !== "");
+    try {
+      const result = await mediaProbe(
+        {
+          source: item.host,
+          scene_id: item.id,
+          links,
+          enable_trailer: true,
+          enable_shots: false,
+          persist,
+          proxy: settings.trailerProxy.trim(),
+          ...(force ? { force: true } : {}),
+        },
+        { signal: probeAbort.signal },
+      );
       if (!alive()) return;
       probe = result;
       probeState = "done";
-      shotUrls = [];
-      shotLocals = [];
-      if (settings.sceneShotsEnabled) {
-        const seenShots = new Set<string>();
-        result.shots.forEach((url, i) => {
-          if (url === "" || seenShots.has(url)) return;
-          seenShots.add(url);
-          shotUrls.push(url);
-          shotLocals.push(Boolean(result.shotsLocal?.[i]) || url.startsWith("/plugin/"));
-        });
-      }
-      rebuildSlides();
-      if (!settings.sceneTrailerEnabled) {
-        trailerState = "none";
-        trailerError = "";
-        applySlide();
-        return;
-      }
       if (result.trailerStatus === "ok" && result.trailerUrl !== "") {
         await ensureTrailer(false);
       } else if (result.trailerStatus === "error") {
@@ -541,12 +595,20 @@ export function buildGalleryCover(
     } catch {
       if (!alive()) return;
       probeState = "error";
-      if (settings.sceneTrailerEnabled) {
-        trailerState = "error";
-        trailerError = tc("探测失败", "Probe failed");
-      }
+      trailerState = "error";
+      trailerError = tc("探测失败", "Probe failed");
       applySlide();
     }
+  }
+
+  async function runProbe(force = false): Promise<void> {
+    if (!alive()) return;
+    if (!settings.sceneTrailerEnabled && !settings.sceneShotsEnabled) return;
+    const runShots = settings.sceneShotsEnabled && (force || shotsProbeState === "idle");
+    const runTrailer = settings.sceneTrailerEnabled && (force || probeState === "idle");
+    if (!runShots && !runTrailer) return;
+    if (runShots) void probeShots(force);
+    if (runTrailer) void probeTrailer(force);
   }
 
   prev.addEventListener("click", (event) => {
@@ -638,20 +700,29 @@ export function buildGalleryCover(
       configured = true;
       rebuildSlides();
       applySlide();
-      void runProbe();
+      scheduleProbe();
     });
 
-  const observer =
+  let mountedPainted = false;
+  observer =
     typeof MutationObserver === "undefined"
       ? null
       : new MutationObserver(() => {
           if (!cover.isConnected) {
-            valid = false;
-            stopPolling();
-            observer?.disconnect();
+            dispose();
+            return;
+          }
+          if (!mountedPainted) {
+            mountedPainted = true;
+            // 挂载后立即画基础轮播 UI，不等 readSettings 查询返回。
+            applySlide();
           }
         });
   observer?.observe(document.body, { childList: true, subtree: true });
+  if (cover.isConnected) {
+    mountedPainted = true;
+    applySlide();
+  }
 
   return cover;
 }

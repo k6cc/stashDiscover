@@ -13,6 +13,7 @@ import { ageFromBirth, countryIso } from "../../domain/format";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
+import { bindBackClose } from "../dialogs/back-stack";
 import type { IgnoredRow, ViewContext } from "./context";
 import { errorBox, loadingBox, stateBox } from "./shared";
 
@@ -231,7 +232,10 @@ function modalShell(label: string): {
   modal.setAttribute("aria-modal", "true");
   modal.setAttribute("aria-label", label);
 
+  let releaseHistory: (() => void) | null = null;
   const close = (): void => {
+    releaseHistory?.();
+    releaseHistory = null;
     window.removeEventListener("keydown", onKey);
     overlay.remove();
   };
@@ -255,6 +259,7 @@ function modalShell(label: string): {
   window.addEventListener("keydown", onKey);
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
+  releaseHistory = bindBackClose(close);
   return { overlay, body, close };
 }
 

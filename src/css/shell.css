@@ -143,9 +143,9 @@
   right: 5px;
   width: 7px;
   height: 7px;
-  background: var(--ssd-re-tx);
+  background: var(--ssd-re);
   border-radius: 50%;
-  box-shadow: 0 0 6px var(--ssd-re-tx);
+  box-shadow: 0 0 6px var(--ssd-re);
 }
 
 /* 一级 tab 栏取原版与上一轮放大版之间的折中尺寸：栏高 44px / tab 34px /

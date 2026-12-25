@@ -5,6 +5,7 @@
  * 被本地规则剔掉的条目会让编号跳号（`#1 #3 #4`），这是「有内容被藏了」的证据。
  * 之后的排序（改排序下拉）不重编号 —— 名次属于数据，不属于展示顺序。
  */
+import { normalizeCodeKey } from "./dedupe";
 import { scenePassesGender } from "./gender";
 
 export interface Ranked<T> {
@@ -39,13 +40,6 @@ export function rankScenes<T>(scenes: readonly T[], options: RankOptions<T> = {}
   });
 
   return out;
-}
-
-/** 番号去重键：去空白 + 小写（空串表示没有番号，不参与去重） */
-export function normalizeCodeKey(code: string): string {
-  return String(code ?? "")
-    .trim()
-    .toLowerCase();
 }
 
 export interface SceneRankLike {

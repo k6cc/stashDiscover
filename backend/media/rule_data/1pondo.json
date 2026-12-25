@@ -26,6 +26,27 @@
     },
     "hosts": ["1pondo.tv"]
   },
+  "cover": {
+    "from": "json",
+    "extract": {
+      "json": "MovieThumb"
+    }
+  },
+  "series": {
+    "lang": "ja",
+    "id": {
+      "from": "json",
+      "extract": {
+        "json": "SeriesID"
+      }
+    },
+    "name": {
+      "from": "json",
+      "extract": {
+        "json": ["Series", "SeriesEn"]
+      }
+    }
+  },
   "trailer": {
     "from": "json",
     "extract": {

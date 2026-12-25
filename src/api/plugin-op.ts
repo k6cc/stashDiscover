@@ -13,7 +13,10 @@ export interface PluginOpArgs {
   [key: string]: unknown;
 }
 
-export async function runPluginOp<T = Record<string, unknown>>(args: PluginOpArgs): Promise<T> {
+export async function runPluginOp<T = Record<string, unknown>>(
+  args: PluginOpArgs,
+  options: { signal?: AbortSignal } = {},
+): Promise<T> {
   const payload = { ...args, lang: isZh() ? "zh" : "en" };
   const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   let ok = true;
@@ -21,6 +24,7 @@ export async function runPluginOp<T = Record<string, unknown>>(args: PluginOpArg
     const data = await gql<{ runPluginOperation?: T }>(
       "mutation($id:ID!,$a:Map!){runPluginOperation(plugin_id:$id,args:$a)}",
       { id: PLUGIN_ID, a: payload },
+      options,
     );
     if (data.runPluginOperation === undefined || data.runPluginOperation === null) {
       throw new Error("runPluginOperation 没有返回结果");

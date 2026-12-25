@@ -40,6 +40,27 @@
     },
     "hosts": ["mgstage.com"]
   },
+  "series": {
+    "lang": "ja",
+    "name": {
+      "from": "page",
+      "extract": {
+        "html_regex": "(?s)<tr[^>]*>(?:(?!</tr>).)*?シリーズ(?:(?!</tr>).)*?<td[^>]*>(.*?)</td>"
+      },
+      "post": {
+        "replace": [
+          {
+            "regex": "(?s)<[^>]+>",
+            "with": " "
+          },
+          {
+            "regex": "\\s+",
+            "with": " "
+          }
+        ]
+      }
+    }
+  },
   "trailer": {
     "steps": [
       {

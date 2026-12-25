@@ -48,10 +48,12 @@ export async function importScenesBatch(
 ): Promise<BatchSceneImportResult> {
   const indexes = await loadPlanIndexes();
   let codes = new Set<string>();
-  try {
-    codes = await localSceneCodes();
-  } catch {
-    // 拉不到就只按 stash_id 判重，不挡入库（原版同口径）
+  if (options.codeDedupe) {
+    try {
+      codes = await localSceneCodes();
+    } catch {
+      // 拉不到就只按 stash_id 判重，不挡入库（原版同口径）
+    }
   }
 
   const gap = options.gapMs ?? 150;
@@ -68,7 +70,7 @@ export async function importScenesBatch(
     options.onProgress?.(index + 1, items.length);
     const endpoint = endpointOf(item);
     const code = item.code.trim().toLowerCase();
-    if (code !== "" && codes.has(code)) {
+    if (options.codeDedupe && code !== "" && codes.has(code)) {
       skip += 1;
       done.push(item);
       await sleep(gap);

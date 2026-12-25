@@ -31,6 +31,7 @@ export interface Settings {
   saveBackfillMeta: boolean;
   sceneTrailerEnabled: boolean;
   sceneShotsEnabled: boolean;
+  trailerProxy: string;
 }
 
 const STRING_KEYS = [
@@ -51,6 +52,7 @@ const STRING_KEYS = [
   "whisparrStashRoot",
   "savePath",
   "stashPath",
+  "trailerProxy",
 ] as const satisfies readonly (keyof Settings)[];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   saveBackfillMeta: false,
   sceneTrailerEnabled: true,
   sceneShotsEnabled: true,
+  trailerProxy: "",
 };
 
 /** 布尔开关：true/"true"/1 为真，false/"false"/0 为假，缺失用默认值 */
@@ -111,5 +114,6 @@ export function normalizeSettings(raw: unknown): Settings {
   out.saveBackfillMeta = toBool(map.saveBackfillMeta, DEFAULT_SETTINGS.saveBackfillMeta);
   out.sceneTrailerEnabled = toBool(map.sceneTrailerEnabled, DEFAULT_SETTINGS.sceneTrailerEnabled);
   out.sceneShotsEnabled = toBool(map.sceneShotsEnabled, DEFAULT_SETTINGS.sceneShotsEnabled);
+  out.trailerProxy = out.trailerProxy.trim();
   return out;
 }

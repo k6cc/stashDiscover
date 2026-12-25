@@ -462,6 +462,37 @@ AUTO_CAPTURE = False
 # B 型源站订阅的「下载完成 → 扫出新场景并回填元数据」钩子，由 ops 在启动时注册。
 EXTRA_LINK = None
 
+LINK_SHOT_DIR_DEFAULT = "extrafanart"
+LINK_SHOT_LIMIT_DEFAULT = 30
+LINK_SHOT_LIMIT_MAX = 100
+_LINK_SHOT_DIR_BAD = set('<>:"/\\|?*')
+
+
+def normalize_link_shot_dir(value):
+    """剧照文件夹只收场景目录下的相对单层目录名；非法/空回退 extrafanart。"""
+    text = str(value or "").strip()
+    if not text:
+        return LINK_SHOT_DIR_DEFAULT
+    if (
+        text in (".", "..")
+        or ".." in text
+        or text.endswith(".")
+        or any(ch in _LINK_SHOT_DIR_BAD or ord(ch) < 32 for ch in text)
+    ):
+        return LINK_SHOT_DIR_DEFAULT
+    return text
+
+
+def normalize_link_shot_limit(value):
+    """最大剧照数：1–100，0/非法回退 30，超过 100 按 100 截断。"""
+    try:
+        n = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return LINK_SHOT_LIMIT_DEFAULT
+    if n < 1:
+        return LINK_SHOT_LIMIT_DEFAULT
+    return min(n, LINK_SHOT_LIMIT_MAX)
+
 
 def get_control(st):
     c = st.get("control") or {}
@@ -482,11 +513,20 @@ def get_control(st):
 
     # 总开关默认开（旧 state 没有这个键 = 保持原行为）；三个自动化开关默认关：
     # 新装后不打开开关就不会自动动文件。
+    link_cover = flag("linkCover", False)
+    link_shots = flag("linkShots", False)
     return {
         "enabled": flag("enabled", True),
         "autoSearch": flag("autoSearch", False),
         "autoPush": flag("autoPush", False),
         "autoImport": flag("autoImport", False),
+        "linkCover": link_cover,
+        "linkShots": link_shots,
+        # 图库必须至少有海报或剧照作为素材；旧状态里孤立的图库开关按关闭处理。
+        "linkGallery": flag("linkGallery", False) and (link_cover or link_shots),
+        "linkGroup": flag("linkGroup", False),
+        "linkShotDir": normalize_link_shot_dir(c.get("linkShotDir")),
+        "linkShotLimit": normalize_link_shot_limit(c.get("linkShotLimit")),
         "maxTotalGB": num("maxTotalGB", 0.0, float),
         "maxPerDay": num("maxPerDay", 0),
         "searchGap": max(0, num("searchGap", SEARCH_GAP)),
@@ -531,7 +571,16 @@ def set_control(st, args):
         v = args.get(k, "")
         return "" if v is None else str(v).strip().lower()
 
-    for k in ("enabled", "autoSearch", "autoPush", "autoImport"):
+    for k in (
+        "enabled",
+        "autoSearch",
+        "autoPush",
+        "autoImport",
+        "linkCover",
+        "linkShots",
+        "linkGallery",
+        "linkGroup",
+    ):
         v = raw_of(k)
         if v in ("1", "true", "yes", "on"):
             cur[k] = True
@@ -544,6 +593,12 @@ def set_control(st, args):
                 cur[k] = float(raw) if k == "maxTotalGB" else int(float(raw))
             except Exception:
                 raise RuntimeError(f"invalid {k}: {raw}")
+    if "linkShotDir" in args:
+        cur["linkShotDir"] = normalize_link_shot_dir(args.get("linkShotDir"))
+    if "linkShotLimit" in args:
+        cur["linkShotLimit"] = normalize_link_shot_limit(args.get("linkShotLimit"))
+    if not (cur.get("linkCover") or cur.get("linkShots")):
+        cur["linkGallery"] = False
     st["control"] = cur
     return cur
 
@@ -660,19 +715,25 @@ def do_control(ctx):
     st = load_state(ctx)
     daemon_error = ""
     if str(ctx.arg("save", "") or "").strip().lower() in ("1", "true", "yes"):
-        set_control(
-            st,
-            {
-                "enabled": ctx.arg("enabled", ""),
-                "autoSearch": ctx.arg("autoSearch", ""),
-                "autoPush": ctx.arg("autoPush", ""),
-                "autoImport": ctx.arg("autoImport", ""),
-                "maxTotalGB": ctx.arg("maxTotalGB", ""),
-                "maxPerDay": ctx.arg("maxPerDay", ""),
-                "searchGap": ctx.arg("searchGap", ""),
-                "searchPerHour": ctx.arg("searchPerHour", ""),
-            },
-        )
+        args = {
+            "enabled": ctx.arg("enabled", ""),
+            "autoSearch": ctx.arg("autoSearch", ""),
+            "autoPush": ctx.arg("autoPush", ""),
+            "autoImport": ctx.arg("autoImport", ""),
+            "linkCover": ctx.arg("linkCover", ""),
+            "linkShots": ctx.arg("linkShots", ""),
+            "linkGallery": ctx.arg("linkGallery", ""),
+            "linkGroup": ctx.arg("linkGroup", ""),
+            "maxTotalGB": ctx.arg("maxTotalGB", ""),
+            "maxPerDay": ctx.arg("maxPerDay", ""),
+            "searchGap": ctx.arg("searchGap", ""),
+            "searchPerHour": ctx.arg("searchPerHour", ""),
+        }
+        for key in ("linkShotDir", "linkShotLimit"):
+            value = ctx.arg(key, None)
+            if value is not None:
+                args[key] = value
+        set_control(st, args)
         save_state(ctx, st, own=OWN_CONTROL)
         ctrl = get_control(st)
         if not ctrl["enabled"]:
@@ -5716,26 +5777,7 @@ def collect_progress(ctx, st):
                 continue
             chosen = rec.get("chosen") or {}
         if status == "imported":
-            rows.append(
-                {
-                    "sceneId": sid,
-                    "code": rec.get("code") or "",
-                    "hash": h,
-                    "name": chosen.get("title") or "",
-                    "state": "done",
-                    "progress": 1,
-                    "size": chosen.get("size") or 0,
-                    "resolution": chosen.get("resolution") or "",
-                    "downloaded": chosen.get("size") or 0,
-                    "dlspeed": 0,
-                    "eta": 0,
-                    "seeders": 0,
-                    "ready": False,
-                    "status": status,
-                    # 已完成页按天分组要用它；没有它只能全堆在一组里。
-                    "at": int(rec.get("importedAt") or 0),
-                }
-            )
+            # 已关联的场景归「记录」子 tab（history），下载列表不再收留。
             continue
         t = live.get(h)
         if not t:
@@ -6401,6 +6443,31 @@ def mark_import_fail(rec):
     return delay is None
 
 
+def link_media_pending(ctx):
+    """队列里还有待办的剧照/封面/合集任务吗（ticker 沿用取清单的短间隔）。"""
+    try:
+        from . import link_media
+
+        return link_media.pending(ctx)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def link_media_status_map(ctx):
+    try:
+        from . import link_media
+
+        return link_media.status_map(ctx)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def run_link_media_jobs(ctx, st, left=None):
+    from . import link_media
+
+    return link_media.run_jobs(ctx, st, left=left, max_jobs=1)
+
+
 def do_tick(ctx):
     """One round of automation, driven either by the page or by the worker.
 
@@ -6423,7 +6490,12 @@ def do_tick(ctx):
     # 取清单队列也算「有事做」：手动搜索临时拉起的 worker 不能因为三个自动化
     # 开关全关就立刻空转退出。
     busy_prefetch = prefetch_pending(ctx)
-    idle = not any((ctrl["autoSearch"], ctrl["autoPush"], ctrl["autoImport"])) and not busy_prefetch
+    busy_media = link_media_pending(ctx)
+    idle = (
+        not any((ctrl["autoSearch"], ctrl["autoPush"], ctrl["autoImport"]))
+        and not busy_prefetch
+        and not busy_media
+    )
     if idle:
         return {
             "ok": True,
@@ -6532,6 +6604,15 @@ def run_tick(ctx, st, ctrl, src):
                 rec["importError"] = rec["error"]
                 actions.append("import!:" + sid)
             save_state(ctx, st)
+
+    # 3.5 关联后的剧照 / 封面 / 合集任务。只吃队列，不占自动化开关：
+    #     关联成功时入队并临时拉起 worker，这里每轮最多消费一条。
+    try:
+        n = run_link_media_jobs(ctx, st, left)
+        if n:
+            actions.append("media")
+    except Exception as e:
+        actions.append("media!:" + _safe_text(str(e))[:80])
 
     # 4. finish screening: a scene waiting on file lists gets them fetched, then
     #    re-judged. Runs regardless of autoPush -- the Results tab has to show
@@ -7126,25 +7207,7 @@ def collect_progress_whisparr(ctx, st):
             continue
         status = rec.get("status")
         if status == "imported":
-            rows.append(
-                {
-                    "sceneId": sid,
-                    "code": rec.get("code") or "",
-                    "hash": h,
-                    "name": chosen.get("title") or "",
-                    "state": "done",
-                    "progress": 1,
-                    "size": chosen.get("size") or 0,
-                    "resolution": chosen.get("resolution") or "",
-                    "downloaded": chosen.get("size") or 0,
-                    "dlspeed": 0,
-                    "eta": 0,
-                    "seeders": 0,
-                    "ready": False,
-                    "status": status,
-                    "at": int(rec.get("importedAt") or 0),
-                }
-            )
+            # 已关联的场景归「记录」子 tab（history），下载列表不再收留。
             continue
         t = live.get(h)
         if not t:
@@ -7288,6 +7351,37 @@ def _clear_merge_mark(ctx, rec):
             pass
 
 
+def _after_link_success(ctx, st, sid, rec, was_imported):
+    """A 型关联成功：补写一条 linked 记录进「记录」，再触发剧照/合集任务。
+
+    记录本身留在 st["scenes"]（status=imported）以保持既有生命周期断言，
+    下载列表（collect_progress）会跳过 imported 行。
+    """
+    if was_imported:
+        return
+    try:
+        from . import history
+
+        chosen = rec.get("chosen") or {}
+        entry = history.history_entry(
+            "linked",
+            rec,
+            sceneId=str(sid),
+            release=str(chosen.get("title") or ""),
+            size=int(chosen.get("size") or 0),
+            resolution=str(chosen.get("resolution") or ""),
+        )
+        history.append_history(ctx, entry)
+    except Exception as e:  # noqa: BLE001
+        log_warn(f"linked history failed ({sid}): {e}")
+    try:
+        from . import link_media
+
+        link_media.on_linked(ctx, st, sid, rec)
+    except Exception as e:  # noqa: BLE001
+        log_warn(f"link_media hook failed ({sid}): {e}")
+
+
 def _link_scanned_files(ctx, st, sid, targets, found=None):
     """Scan the finished files, then merge the scenes Stash made onto the
     original empty scene. Shared by the downloader and Whisparr pipelines.
@@ -7296,6 +7390,7 @@ def _link_scanned_files(ctx, st, sid, targets, found=None):
     entries belonging to this scene are used.
     """
     rec = st["scenes"].get(sid) or {}
+    was_imported = rec.get("status") == "imported"
     if found is None:
         found = scan_and_find_many(ctx, targets)
     # 两边都按 stash_norm 归一：调用方传进来的拼法可能和扫描时不同
@@ -7414,6 +7509,7 @@ def _link_scanned_files(ctx, st, sid, targets, found=None):
         rec.pop("importError", None)
         rec.pop("importFails", None)
         rec.pop("nextImportAt", None)
+        _after_link_success(ctx, st, sid, rec, was_imported)
     else:
         _mark_import_error(
             ctx,
@@ -7480,6 +7576,14 @@ def run_tick_whisparr(ctx, st, ctrl, src):
                 rec["importError"] = rec["error"]
                 actions.append("import!:" + sid)
             save_state(ctx, st)
+
+    # 3.5 关联后的剧照 / 封面 / 合集任务（Whisparr 流水线共用同一队列）
+    try:
+        n = run_link_media_jobs(ctx, st, left)
+        if n:
+            actions.append("media")
+    except Exception as e:
+        actions.append("media!:" + _safe_text(str(e))[:80])
 
     # 4. autoPush: hand captured scenes to Whisparr (no candidates, no rules)
     if ctrl["autoPush"]:

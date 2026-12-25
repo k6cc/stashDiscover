@@ -989,8 +989,8 @@
 
 .ssd-set-btn.err {
   color: #fff;
-  background: var(--ssd-re, var(--ssd-danger));
-  border-color: var(--ssd-re, var(--ssd-danger));
+  background: var(--ssd-danger);
+  border-color: var(--ssd-danger);
 }
 
 .ssd-set-btn.ok,
@@ -1004,19 +1004,28 @@
 }
 
 .ssd-set-btn.is-danger {
-  color: var(--ssd-danger-soft);
-  background: color-mix(in srgb, var(--ssd-danger-soft) 12%, transparent);
-  border-color: color-mix(in srgb, var(--ssd-danger-soft) 45%, var(--ssd-ui3));
+  color: var(--ssd-re-tx);
+  background: color-mix(in srgb, var(--ssd-re) 11%, transparent);
+  border-color: color-mix(in srgb, var(--ssd-re) 38%, transparent);
 }
 
 .ssd-set-btn.is-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ssd-danger-soft) 18%, transparent);
+  background: color-mix(in srgb, var(--ssd-re) 20%, transparent);
+  border-color: var(--ssd-re);
 }
 
 .ssd-set-confirm.is-armed {
   color: #fff;
-  background: #c0392b;
-  border-color: #c0392b;
+  background: var(--ssd-danger);
+  border-color: var(--ssd-danger);
+}
+
+/* 二次确认态 hover：保持正红实心底与白字，只做轻微提亮，不落入 is-danger:hover 的 20% 半透明底和描边 */
+.ssd-set-confirm.is-armed:hover:not(:disabled) {
+  color: #fff;
+  background: var(--ssd-danger);
+  border-color: var(--ssd-danger);
+  filter: brightness(1.08);
 }
 
 .ssd-set-move {
@@ -1680,7 +1689,7 @@
 
 .ssd-set-self {
   --self-ok: var(--ssd-gr, var(--ssd-success));
-  --self-bad: var(--ssd-re, var(--ssd-danger));
+  --self-bad: var(--ssd-danger);
   --self-unk: var(--ssd-ye, #d0a215);
   --self-accent: var(--self-ok);
   position: relative;
@@ -2017,7 +2026,7 @@
   --sb-or: var(--ssd-or, var(--ssd-acc));
   --sb-or-d: color-mix(in srgb, var(--sb-or) 82%, black);
   --sb-gr: var(--ssd-gr, var(--ssd-success));
-  --sb-re: var(--ssd-re, var(--ssd-danger));
+  --sb-re: var(--ssd-danger);
   --sb-bl: var(--ssd-bl, var(--ssd-acc));
   --sb-tx: var(--ssd-tx);
   --sb-tx2: var(--ssd-tx2);
@@ -2512,6 +2521,12 @@
   gap: 6px;
 }
 
+.ssd-sb-link-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .ssd-sb-toggle {
   display: flex;
   gap: 12px;
@@ -2530,6 +2545,20 @@
 .ssd-sb-toggle:hover {
   background: var(--sb-hover);
   border-color: color-mix(in srgb, var(--sb-or) 35%, transparent);
+}
+
+.ssd-sb-toggle.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ssd-sb-toggle.is-disabled:hover {
+  background: var(--sb-sink);
+  border-color: var(--sb-line-soft);
+}
+
+.ssd-sb-toggle.is-disabled input[type="checkbox"] {
+  cursor: not-allowed;
 }
 
 .ssd-sb-toggle--row input[type="checkbox"],
@@ -2597,6 +2626,25 @@
   margin-top: 0;
   line-height: 1.4;
   white-space: normal;
+}
+
+.ssd-sb-toggle--link {
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+}
+
+.ssd-sb-toggle--link .ssd-sb-toggle-text {
+  flex: 1 1 auto;
+}
+
+.ssd-sb-toggle--link .ssd-sb-toggle-text .ssd-sb-meta {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.ssd-sb-toggle--link input[type="checkbox"] {
+  margin: 1px 0 0;
 }
 
 .ssd-sb-errors {
@@ -2767,6 +2815,10 @@
 
   .ssd-sb-grid2 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ssd-sb-link-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ssd-sb-form-row {

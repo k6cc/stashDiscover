@@ -74,7 +74,7 @@
 
 .ssd-imp-close:hover {
   color: #fff;
-  background: var(--ssd-re);
+  background: var(--ssd-danger);
 }
 
 .ssd-imp-body {

@@ -9,15 +9,23 @@ import {
   cycleTag,
   isTagActive,
   setTagsAll,
+  tagKey,
   type TagOption,
   type TagRules,
 } from "../../domain/tags";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 
+export interface TagFilterRemoteState {
+  label: string;
+  search: (term: string) => Promise<readonly { name: string }[]>;
+}
+
 export interface TagFilterState {
   rules: TagRules;
   options: TagOption[];
+  /** 有值时面板底部列「源站上的其他标签」（发现 tab 的标签词典搜索） */
+  remote?: TagFilterRemoteState;
 }
 
 export interface TagFilterEvents {
@@ -79,6 +87,10 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
 
   const list = el("div", "ssd-tagf-list");
   panel.appendChild(list);
+
+  const remote = el("div", "ssd-tagf-remote");
+  remote.hidden = true;
+  panel.appendChild(remote);
 
   const foot = el("div", "ssd-tagf-foot");
   const hint = el("div", "ssd-tagf-hint");
@@ -256,7 +268,21 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     }
   }
 
+  function resetRemote(): void {
+    if (remoteTimer !== 0) window.clearTimeout(remoteTimer);
+    remoteTimer = 0;
+    remoteSeq += 1;
+    remoteTerm = "";
+    remoteLoaded = false;
+    remoteBusy = false;
+    remoteError = false;
+    remoteResults = [];
+    remote.hidden = true;
+    remote.replaceChildren();
+  }
+
   function setOpen(open: boolean): void {
+    if (!open) resetRemote();
     panel.hidden = !open;
     if (native) panel.classList.toggle("show", open);
     wrap.classList.toggle("is-open", open);
@@ -293,6 +319,109 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       badge.textContent = String(count);
       button.appendChild(badge);
     }
+  }
+
+  let remoteSeq = 0;
+  let remoteTimer = 0;
+  let remoteTerm = "";
+  let remoteBusy = false;
+  let remoteLoaded = false;
+  let remoteError = false;
+  let remoteResults: readonly { name: string }[] = [];
+
+  function drawRemote(cfg: TagFilterRemoteState): void {
+    remote.replaceChildren();
+    const label = cfg.label || "stash-box";
+    const head = el("div", "ssd-tagf-rhead");
+    remote.appendChild(head);
+    if (remoteError) {
+      head.textContent = tc("查找失败", "Couldn't search " + label);
+      return;
+    }
+    if (remoteBusy || !remoteLoaded) {
+      head.textContent = tc("在 " + label + " 上查找…", "Looking on " + label + "…");
+      return;
+    }
+    const localKeys = new Set<string>();
+    for (const option of state.options) localKeys.add(tagKey(option.name));
+    for (const key of Object.keys(state.rules.inc)) localKeys.add(key);
+    for (const key of Object.keys(state.rules.exc)) localKeys.add(key);
+    const shown = remoteResults.filter((tag) => {
+      const key = tagKey(tag.name);
+      return key !== "" && !localKeys.has(key);
+    });
+    head.textContent =
+      shown.length > 0
+        ? tc(label + " 上的其他标签", "More tags on " + label)
+        : tc(label + " 上没有别的匹配标签", "No other tag on " + label);
+    for (const tag of shown) {
+      const row = el("button", "ssd-tagf-row ssd-tagf-rrow");
+      row.type = "button";
+      row.title = tc("加为「必须有」", "Add as must have");
+      const mark = el("span", "ssd-tagf-mark");
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = "+";
+      const name = el("span", "ssd-tagf-name");
+      name.textContent = tag.name;
+      row.append(mark, name);
+      row.addEventListener("click", () => {
+        if (remoteTimer !== 0) window.clearTimeout(remoteTimer);
+        remoteTimer = 0;
+        remoteSeq += 1;
+        remoteTerm = "";
+        remoteLoaded = false;
+        remoteBusy = false;
+        remoteError = false;
+        remoteResults = [];
+        remote.hidden = true;
+        remote.replaceChildren();
+        query.value = "";
+        events.onRules(cycleTag(state.rules, tag.name));
+      });
+      remote.appendChild(row);
+    }
+    if (!panel.hidden) requestAnimationFrame(() => placePanel());
+  }
+
+  function scheduleRemote(): void {
+    const cfg = state.remote;
+    const term = query.value.trim();
+    if (cfg === undefined || term.length < 2) {
+      resetRemote();
+      return;
+    }
+    remote.hidden = false;
+    if (term === remoteTerm && (remoteBusy || remoteLoaded)) {
+      drawRemote(cfg);
+      return;
+    }
+    if (remoteTimer !== 0) window.clearTimeout(remoteTimer);
+    const seq = ++remoteSeq;
+    remoteTerm = term;
+    remoteBusy = true;
+    remoteLoaded = false;
+    remoteError = false;
+    remoteResults = [];
+    drawRemote(cfg);
+    remoteTimer = window.setTimeout(() => {
+      remoteTimer = 0;
+      void cfg.search(term).then(
+        (found) => {
+          if (seq !== remoteSeq) return;
+          remoteBusy = false;
+          remoteLoaded = true;
+          remoteResults = found;
+          if (!panel.hidden) drawRemote(cfg);
+        },
+        () => {
+          if (seq !== remoteSeq) return;
+          remoteBusy = false;
+          remoteLoaded = true;
+          remoteError = true;
+          if (!panel.hidden) drawRemote(cfg);
+        },
+      );
+    }, 350);
   }
 
   function paintRows(): void {
@@ -348,6 +477,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
       nodes.push(more);
     }
     list.replaceChildren(...nodes);
+    scheduleRemote();
   }
 
   function paintClear(): void {
@@ -359,10 +489,10 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     query.setAttribute("aria-label", tc("找标签", "Find a tag"));
     queryClear.title = tc("清空", "Clear");
     queryClear.setAttribute("aria-label", tc("清空", "Clear"));
-    modeText.textContent = tc("必须有全部", "Must have all");
+    modeText.textContent = tc("全部满足", "Match all");
     mode.title = tc(
-      "关：具备任一个「必须有」的标签即可；开：要全部具备",
-      "Off: one must-have tag is enough. On: a scene needs every must-have tag",
+      "关：满足任意一个标签即可；开：同时满足全部标签",
+      "Off: match any tag. On: match all tags.",
     );
     clear.textContent = tc("清除", "Clear");
     hint.textContent = tc("点击标签切换", "Click a tag to cycle");
@@ -416,6 +546,7 @@ export function mountTagFilter(events: TagFilterEvents): TagFilterHandle {
     close: () => setOpen(false),
     relabel,
     destroy() {
+      resetRemote();
       bindDoc(false);
       bindVp(false);
       wrap.remove();

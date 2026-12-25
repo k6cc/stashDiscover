@@ -62,28 +62,36 @@ export interface PrefetchSnapshot {
   items: PrefetchItemState[];
 }
 
-export async function mediaProbe(args: {
-  source: string;
-  scene_id: string;
-  links: string[];
-  enable_trailer: boolean;
-  enable_shots: boolean;
-  persist: boolean;
-  /** 预取驱动的探测：是否强制本地化剧照由服务端按 prefetchDownload 配置决定 */
-  prefetch?: boolean;
-  force?: boolean;
-}): Promise<MediaProbeResult> {
-  return runPluginOp<MediaProbeResult>({ mode: "media_probe", ...args });
+export async function mediaProbe(
+  args: {
+    source: string;
+    scene_id: string;
+    links: string[];
+    enable_trailer: boolean;
+    enable_shots: boolean;
+    persist: boolean;
+    /** 预取驱动的探测：是否强制本地化剧照由服务端按 prefetchDownload 配置决定 */
+    prefetch?: boolean;
+    force?: boolean;
+    /** 预告片代理（HTTP/HTTPS）；空串直连 */
+    proxy?: string;
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<MediaProbeResult> {
+  return runPluginOp<MediaProbeResult>({ mode: "media_probe", ...args }, options);
 }
 
-export async function mediaTrailerEnsure(args: {
-  source: string;
-  scene_id: string;
-  trailer_url: string;
-  persist: boolean;
-  force?: boolean;
-}): Promise<TrailerEnsureResult> {
-  return runPluginOp<TrailerEnsureResult>({ mode: "media_trailer_ensure", ...args });
+export async function mediaTrailerEnsure(
+  args: {
+    source: string;
+    scene_id: string;
+    trailer_url: string;
+    persist: boolean;
+    force?: boolean;
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<TrailerEnsureResult> {
+  return runPluginOp<TrailerEnsureResult>({ mode: "media_trailer_ensure", ...args }, options);
 }
 
 export async function mediaCacheStatus(): Promise<MediaStats> {
@@ -138,21 +146,28 @@ export async function mediaPrefetchGet(): Promise<{
 export async function runPluginTask(
   task: string,
   args: Record<string, unknown> = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<string | null> {
   const data = await gql<{ runPluginTask?: string | null }>(
     "mutation($id:ID!,$t:String,$m:Map){runPluginTask(plugin_id:$id,task_name:$t,args_map:$m)}",
     { id: MEDIA_PLUGIN_ID, t: task, m: args },
+    options,
   );
   const job = data.runPluginTask;
   return typeof job === "string" ? job : null;
 }
 
-export async function startTrailerTask(args: {
-  source: string;
-  scene_id: string;
-  trailer_url: string;
-  persist: boolean;
-  force?: boolean;
-}): Promise<string | null> {
-  return runPluginTask("Media: Trailer", args);
+export async function startTrailerTask(
+  args: {
+    source: string;
+    scene_id: string;
+    trailer_url: string;
+    persist: boolean;
+    force?: boolean;
+    /** 预告片代理（HTTP/HTTPS）；空串直连 */
+    proxy?: string;
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<string | null> {
+  return runPluginTask("Media: Trailer", args, options);
 }

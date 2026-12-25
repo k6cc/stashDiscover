@@ -7,7 +7,6 @@
   --ssd-info: #1971c2;
   --ssd-info-hover: #1864ab;
   --ssd-warning: #f59f00;
-  --ssd-danger: #f03e3e;
   --ssd-modal-border: #444;
   --ssd-modal-muted: #999;
   --ssd-radius: 6px;
@@ -1103,4 +1102,22 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 }
 .ssd-panel-status-item.is-error {
   color: var(--ssd-danger);
+}
+
+/* 标签面板底部：源站上的其他标签（标签词典搜索） */
+.ssd-tagf-remote {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.ssd-tagf-rhead {
+  padding: 4px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.72;
+}
+
+.ssd-tagf-rrow .ssd-tagf-mark {
+  opacity: 0.8;
 }

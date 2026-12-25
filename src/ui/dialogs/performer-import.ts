@@ -30,6 +30,7 @@ import {
 } from "../../store/import-prefs";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
+import { bindBackClose } from "./back-stack";
 import { brandName, row, type RowHandle } from "./import-confirm";
 
 const FIELD_LABELS: Record<PerformerFieldKey, [string, string]> = {
@@ -139,9 +140,12 @@ export function openPerformerImport(options: PerformerImportOptions): void {
   foot.append(error, cancel, ok);
 
   let closed = false;
+  let releaseHistory: (() => void) | null = null;
   function close(): void {
     if (closed) return;
     closed = true;
+    releaseHistory?.();
+    releaseHistory = null;
     window.removeEventListener("keydown", onKeyDown, true);
     overlay.remove();
     document.documentElement.classList.remove("ssd-modal-open");
@@ -160,6 +164,7 @@ export function openPerformerImport(options: PerformerImportOptions): void {
   window.addEventListener("keydown", onKeyDown, true);
   document.documentElement.classList.add("ssd-modal-open");
   document.body.appendChild(overlay);
+  releaseHistory = bindBackClose(close);
 
   const loading = el(
     "div",

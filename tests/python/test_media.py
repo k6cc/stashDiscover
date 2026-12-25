@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """媒体规则 / 台账 / 清理 / 预取快照的后端单测。"""
 import http.server
+import json
 import os
 import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -36,12 +38,212 @@ class MediaRulesTest(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertEqual(found[1]["id"], "ssis00001")
 
+    def test_r18_shots_rewrite_jp_and_discover_merges_cover_across_urls(self):
+        bodies = {
+            "combined=41hodv22150/json": {
+                "gallery": [
+                    {
+                        "image_full": "https://pics.dmm.co.jp/digital/video/41hodv22150/41hodv22150-1.jpg"
+                    },
+                    {
+                        "image_full": "https://pics.dmm.co.jp/digital/video/41hodv22150/41hodv22150jp-2.jpg?token=1"
+                    },
+                ],
+                "jacket_full_url": "https://pics.dmm.co.jp/mono/movie/adult/41hodv22150/41hodv22150ps.jpg",
+                "jacket_thumb_url": "https://pics.dmm.co.jp/mono/movie/adult/41hodv22150/41hodv22150ps.jpg",
+                "series_id": "",
+                "series_name_ja": "",
+                "series_name_en": "",
+                "series_name": "",
+                "sample_url": "",
+            },
+            "combined=5642hodv22150/json": {
+                "gallery": [
+                    {
+                        "image_full": "https://pics.dmm.co.jp/digital/video/5642hodv22150/5642hodv22150-1.jpg"
+                    },
+                ],
+                "jacket_full_url": "https://pics.dmm.co.jp/digital/video/5642hodv22150/5642hodv22150pl.jpg",
+                "jacket_thumb_url": "https://pics.dmm.co.jp/digital/video/5642hodv22150/5642hodv22150ps.jpg",
+                "series_id": "",
+                "series_name_ja": "",
+                "series_name_en": "",
+                "series_name": "",
+                "sample_url": "",
+            },
+        }
+
+        def fake_request(url, headers=None, method="GET", timeout=None, proxy=""):
+            for needle, body in bodies.items():
+                if needle in url:
+                    return 200, json.dumps(body).encode("utf-8"), {}
+            return 404, b"", {}
+
+        urls = [
+            "https://r18.dev/videos/vod/movies/detail/-/id=41hodv22150/",
+            "https://r18.dev/videos/vod/movies/detail/-/id=5642hodv22150/",
+        ]
+        with mock.patch.object(rules, "_request", side_effect=fake_request):
+            found = rules.discover(urls)
+            single = rules.find(urls, want_trailer=False)
+        self.assertEqual(
+            found["shots"],
+            [
+                "https://pics.dmm.co.jp/digital/video/41hodv22150/41hodv22150jp-1.jpg",
+                "https://pics.dmm.co.jp/digital/video/41hodv22150/41hodv22150jp-2.jpg?token=1",
+            ],
+        )
+        self.assertEqual(single["shots"], found["shots"])
+        self.assertIn(
+            "https://pics.dmm.co.jp/digital/video/5642hodv22150/5642hodv22150pl.jpg",
+            found["cover"]["candidates"],
+        )
+        self.assertTrue(
+            any(
+                url.endswith("5642hodv22150/5642hodv22150pl.jpg")
+                for url in found["cover"]["landscape"]
+            ),
+            found["cover"]["landscape"],
+        )
+
+    def test_data18_series_uses_site_title_without_synthetic_id(self):
+        html = (
+            '<div><b>Movie:</b> <a href="/movies/1128696" title="Lesbian Love Stories #11">'
+            "Lesbian Love Stories #11</a> | <b>Serie</b>: "
+            '<a href="/studios/girlfriends-films/movie-series-lesbian-love-stories" '
+            'title="Lesbian Love Stories - movie series">11 Movies</a></div>'
+        )
+
+        def fake_request(url, headers=None, method="GET", timeout=None, proxy=""):
+            return 200, html.encode("utf-8"), {}
+
+        with mock.patch.object(rules, "_request", side_effect=fake_request):
+            found = rules.discover(["https://www.data18.com/scenes/3132538"])
+        self.assertEqual(found["series"], {"id": "", "name": "Lesbian Love Stories"})
+
+    def test_mgstage_series_from_detail_table(self):
+        html = (
+            '<div class="detail_data"><table><tr><th>配信開始日：</th><td>2026/12/01</td></tr>'
+            '<tr><th>シリーズ：</th><td><a href="/series/123">  系列 <span>原文</span>  </a></td></tr>'
+            "</table></div>"
+        )
+
+        def fake_request(url, headers=None, method="GET", timeout=None, proxy=""):
+            return 200, html.encode("utf-8"), {}
+
+        with mock.patch.object(rules, "_request", side_effect=fake_request):
+            found = rules.discover(["https://www.mgstage.com/product/product_detail/ABF-398/"])
+        self.assertEqual(found["series"], {"id": "", "name": "系列 原文"})
+
+    def test_series_prefers_japanese_original_across_sites(self):
+        html_by_host = {
+            "data18.com": (
+                '<a href="/studios/x/movie-series-demo" title="English Series - movie series">'
+                "4 Movies</a>"
+            ),
+            "mgstage.com": (
+                "<table><tr><th>シリーズ</th><td>日本語シリーズ</td></tr></table>"
+            ),
+        }
+
+        def fake_request(url, headers=None, method="GET", timeout=None, proxy=""):
+            for host, body in html_by_host.items():
+                if host in url:
+                    return 200, body.encode("utf-8"), {}
+            return 404, b"", {}
+
+        urls = [
+            "https://www.data18.com/scenes/3132538",
+            "https://www.mgstage.com/product/product_detail/ABF-398/",
+        ]
+        with mock.patch.object(rules, "_request", side_effect=fake_request):
+            found = rules.discover(urls)
+        self.assertEqual(found["series"], {"id": "", "name": "日本語シリーズ"})
+
     def test_host_matches_and_policy(self):
         self.assertTrue(rules.host_matches("https://cvs.dt18.com/a.mp4", ["dt18.com"]))
         self.assertFalse(rules.host_matches("https://evil.com/a.mp4", ["dt18.com"]))
         policy = rules.trailer_policy("https://cvs.dt18.com/a.mp4")
         self.assertIsNotNone(policy)
         self.assertIn("headers", policy)
+
+    def test_find_can_skip_trailer_or_shots(self):
+        r18 = next(rule for rule in rules.load_rules() if rule["id"] == "r18")
+        urls = ["https://r18.dev/videos/vod/movies/detail/-/combined=ssis00001/json"]
+
+        def run_shots_only(rule, spec, ctx):
+            self.assertIs(spec, r18["shots"])
+            return ["https://pics.dmm.co.jp/a.jpg"]
+
+        with mock.patch.object(rules, "_probe", return_value=True), mock.patch.object(
+            rules, "_run_media", side_effect=run_shots_only
+        ) as run:
+            found = rules.find(urls, want_trailer=False)
+        self.assertEqual(found["shots"], ["https://pics.dmm.co.jp/a.jpg"])
+        self.assertEqual(found["trailer"], "")
+        self.assertEqual(run.call_count, 1)
+
+        def run_trailer_only(rule, spec, ctx):
+            self.assertIs(spec, r18["trailer"])
+            return ["https://sample.example/t.mp4"]
+
+        with mock.patch.object(rules, "_probe", return_value=True), mock.patch.object(
+            rules, "_run_media", side_effect=run_trailer_only
+        ) as run:
+            found = rules.find(urls, want_shots=False)
+        self.assertEqual(found["shots"], [])
+        self.assertEqual(found["trailer"], "https://sample.example/t.mp4")
+        self.assertEqual(run.call_count, 1)
+
+    def test_normalize_proxy_accepts_http_https_only(self):
+        self.assertEqual(rules.normalize_proxy(""), "")
+        self.assertEqual(rules.normalize_proxy(" 127.0.0.1:7890 "), "http://127.0.0.1:7890")
+        self.assertEqual(rules.normalize_proxy("http://127.0.0.1:7890/"), "http://127.0.0.1:7890")
+        self.assertEqual(rules.normalize_proxy("https://proxy.example:8443"), "https://proxy.example:8443")
+        self.assertEqual(rules.normalize_proxy("socks5://127.0.0.1:1080"), "")
+        self.assertEqual(rules.normalize_proxy("http://"), "")
+        self.assertEqual(rules.normalize_proxy("http://127.0.0.1:notaport"), "")
+
+    def test_request_proxy_failure_falls_back_to_direct(self):
+        class FakeResponse:
+            status = 200
+            headers = {}
+
+            def read(self):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        opener = mock.Mock()
+        opener.open.side_effect = OSError("proxy refused")
+        with mock.patch.object(rules.urllib.request, "build_opener", return_value=opener), mock.patch.object(
+            rules.urllib.request, "urlopen", return_value=FakeResponse()
+        ) as direct:
+            status, body, _headers = rules._request(
+                "https://example.test/a", proxy="127.0.0.1:7890"
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"ok")
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], rules.PROXY_ATTEMPT_TIMEOUT_S)
+        self.assertEqual(direct.call_args.kwargs["timeout"], rules.REQUEST_TIMEOUT_S)
+
+    def test_request_proxy_target_http_error_does_not_retry_direct(self):
+        opener = mock.Mock()
+        opener.open.side_effect = urllib.error.HTTPError(
+            "https://example.test/a", 403, "Forbidden", {}, None
+        )
+        with mock.patch.object(rules.urllib.request, "build_opener", return_value=opener), mock.patch.object(
+            rules.urllib.request, "urlopen"
+        ) as direct:
+            status, _body, _headers = rules._request(
+                "https://example.test/a", proxy="http://127.0.0.1:7890"
+            )
+        self.assertEqual(status, 403)
+        direct.assert_not_called()
 
 
 class MediaStoreTest(unittest.TestCase):
@@ -192,6 +394,7 @@ class MediaOpsTest(unittest.TestCase):
             self.assertEqual(first["trailerStatus"], "ok")
             self.assertEqual(len(first["shots"]), 2)
             self.assertFalse(first["cached"])
+            self.assertEqual(mocked.call_args.kwargs["proxy"], "")
             second = ops.media_probe(
                 {
                     "source": "host",
@@ -229,6 +432,212 @@ class MediaOpsTest(unittest.TestCase):
             self.assertEqual(mocked2.call_count, 1)
             self.assertEqual(res["trailerStatus"], "off")
             self.assertEqual(res["shotsStatus"], "ok")
+
+    def test_split_probe_merges_shots_and_trailer_in_cache(self):
+        found_shots = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg"],
+            "trailer": "",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        found_trailer = {
+            "shots": [],
+            "trailer": "https://sample.example/t.mp4",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        calls = []
+
+        def fake_find(links, proxy="", want_shots=True, want_trailer=True):
+            calls.append((proxy, want_shots, want_trailer))
+            return found_shots if want_shots else found_trailer
+
+        base = {
+            "source": "host",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/x"}],
+            "persist": False,
+        }
+        with mock.patch.object(rules, "find", side_effect=fake_find) as mocked:
+            shots_res = ops.media_probe(
+                {**base, "enable_trailer": False, "enable_shots": True}, self.plugin, self.data
+            )
+            self.assertEqual(shots_res["shots"], ["https://pics.dmm.co.jp/a.jpg"])
+            self.assertEqual(shots_res["trailerStatus"], "off")
+            self.assertEqual(calls[-1], ("", True, False))
+            trailer_res = ops.media_probe(
+                {**base, "enable_trailer": True, "enable_shots": False, "proxy": "127.0.0.1:7890"},
+                self.plugin,
+                self.data,
+            )
+            self.assertEqual(trailer_res["trailerUrl"], "https://sample.example/t.mp4")
+            self.assertEqual(trailer_res["shotsStatus"], "off")
+            self.assertEqual(calls[-1], ("http://127.0.0.1:7890", False, True))
+            combined = ops.media_probe(
+                {**base, "enable_trailer": True, "enable_shots": True}, self.plugin, self.data
+            )
+            self.assertTrue(combined["cached"])
+            self.assertEqual(combined["shots"], ["https://pics.dmm.co.jp/a.jpg"])
+            self.assertEqual(combined["trailerUrl"], "https://sample.example/t.mp4")
+            self.assertEqual(mocked.call_count, 2)
+
+    def test_probe_ttl_follows_persistent_cache_ttl(self):
+        found = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg"],
+            "trailer": "https://sample.example/t.mp4",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        args = {
+            "source": "r18",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/x"}],
+            "enable_trailer": True,
+            "enable_shots": False,
+            "persist": True,
+        }
+        with mock.patch.object(rules, "find", return_value=found):
+            ops.media_probe(args, self.plugin, self.data)
+
+        now = store.now_ms()
+        with store.edit_state(self.data) as state:
+            entry = state["entries"]["r18|s1"]
+            entry["checkedAt"] = now - 20 * 60 * 60 * 1000
+
+        # 持久模式关闭：探测台账仍是 12h，20h 前的记录失效并重新查询
+        with mock.patch.object(rules, "find", return_value=found) as mocked:
+            short = ops.media_probe(args, self.plugin, self.data)
+            self.assertFalse(short["cached"])
+            self.assertEqual(mocked.call_count, 1)
+
+        # 持久模式开启：探测台账跟随 cacheTtlDays，20h 前仍命中且不查源站
+        ops.media_config_set({"persistent": True, "cacheTtlDays": 30}, self.plugin, self.data)
+        with store.edit_state(self.data) as state:
+            state["entries"]["r18|s1"]["checkedAt"] = now - 20 * 60 * 60 * 1000
+        with mock.patch.object(rules, "find", return_value=found) as mocked:
+            cached = ops.media_probe(args, self.plugin, self.data)
+            self.assertTrue(cached["cached"])
+            self.assertEqual(mocked.call_count, 0)
+
+        # 清理同样跟随：持久模式保留，切回短时模式后按 12h 清掉
+        state = store.load_state(self.data)
+        state["config"]["persistent"] = True
+        state["config"]["cacheTtlDays"] = 30
+        store.sweep(state, self.plugin, now=now)
+        self.assertIn("r18|s1", state["entries"])
+        state["config"]["persistent"] = False
+        store.sweep(state, self.plugin, now=now)
+        self.assertNotIn("r18|s1", state["entries"])
+
+    def test_probe_passes_trailer_proxy_only_when_trailer_enabled(self):
+        found = {"shots": [], "trailer": "", "source": "", "matchedRule": "", "errors": []}
+        args = {
+            "source": "host",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/x"}],
+            "enable_trailer": True,
+            "enable_shots": False,
+            "persist": False,
+            "proxy": "127.0.0.1:7890",
+        }
+        with mock.patch.object(rules, "find", return_value=found) as mocked:
+            ops.media_probe(args, self.plugin, self.data)
+            self.assertEqual(mocked.call_args.kwargs["proxy"], "http://127.0.0.1:7890")
+        with mock.patch.object(rules, "find", return_value=found) as mocked:
+            ops.media_probe(
+                {**args, "scene_id": "s2", "enable_trailer": False, "enable_shots": True},
+                self.plugin,
+                self.data,
+            )
+            self.assertEqual(mocked.call_args.kwargs["proxy"], "")
+
+    def test_probe_invalidates_cache_when_rule_signature_changes(self):
+        found = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg"],
+            "trailer": "",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        args = {
+            "source": "r18",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/videos/vod/movies/detail/-/id=41hodv22150/"}],
+            "enable_trailer": False,
+            "enable_shots": True,
+            "persist": True,
+        }
+        with mock.patch.object(rules, "find", return_value=found):
+            ops.media_probe(args, self.plugin, self.data)
+        state = store.load_state(self.data)
+        self.assertEqual(state["entries"]["r18|s1"]["ruleSig"], rules.rules_signature())
+        # 旧版本缓存缺 ruleSig：不命中，重查并写回签名
+        with store.edit_state(self.data) as state:
+            state["entries"]["r18|s1"].pop("ruleSig", None)
+            state["entries"]["r18|s1"]["shots"] = ["https://pics.dmm.co.jp/old.jpg"]
+        with mock.patch.object(rules, "find", return_value=found) as mocked:
+            refreshed = ops.media_probe(args, self.plugin, self.data)
+        self.assertFalse(refreshed["cached"])
+        self.assertEqual(refreshed["shots"], ["https://pics.dmm.co.jp/a.jpg"])
+        self.assertEqual(mocked.call_count, 1)
+        # 仅查预告片时也不能把旧规则签名的剧照结果带进新条目
+        with store.edit_state(self.data) as state:
+            state["entries"]["r18|s1"].pop("ruleSig", None)
+            state["entries"]["r18|s1"]["shots"] = ["https://pics.dmm.co.jp/old.jpg"]
+        with mock.patch.object(rules, "find", return_value=found):
+            trailer = ops.media_probe(
+                {**args, "enable_trailer": True, "enable_shots": False},
+                self.plugin,
+                self.data,
+            )
+        self.assertTrue(trailer["cached"] is False)
+        stored = store.load_state(self.data)["entries"]["r18|s1"]
+        self.assertEqual(stored["ruleSig"], rules.rules_signature())
+        self.assertEqual(stored["shots"], [])
+
+    def test_probe_network_error_is_error_and_not_cached_as_nosource(self):
+        failed = {
+            "shots": [],
+            "trailer": "",
+            "source": "",
+            "matchedRule": "",
+            "errors": ["r18 probe: <urlopen error ssl eof>"],
+        }
+        args = {
+            "source": "r18",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/videos/vod/movies/detail/-/id=41hodv22150/"}],
+            "enable_trailer": False,
+            "enable_shots": True,
+            "persist": True,
+        }
+        with mock.patch.object(rules, "find", return_value=failed):
+            first = ops.media_probe(args, self.plugin, self.data)
+        self.assertEqual(first["shotsStatus"], "error")
+        self.assertFalse(first["cached"])
+        stored = store.load_state(self.data)["entries"]["r18|s1"]
+        self.assertFalse(stored["probed"].get("shots"))
+        good = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg"],
+            "trailer": "",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        with mock.patch.object(rules, "find", return_value=good):
+            second = ops.media_probe(args, self.plugin, self.data)
+        self.assertFalse(second["cached"])
+        self.assertEqual(second["shots"], ["https://pics.dmm.co.jp/a.jpg"])
+
+    def test_probe_records_request_error(self):
+        rule = {"id": "r18", "probe": {"backend": {"request": "json"}}}
+        ctx = {"url": "https://r18.dev/x", "id": "41hodv22150", "_proxy": None}
+        with mock.patch.object(rules, "_fetch", side_effect=ValueError("ssl eof")):
+            self.assertFalse(rules._probe(rule, ctx))
+        self.assertEqual(ctx.get("_probeError"), "ssl eof")
 
     def test_probe_force_local_shots_only_when_persistent(self):
         found = {
@@ -313,9 +722,58 @@ class MediaOpsTest(unittest.TestCase):
             )
             self.assertEqual(ensured["status"], "ok")
             self.assertTrue(ensured["url"].endswith(".mp4"))
+            # 代理不可达：短超时失败后回退直连
+            import socket
+
+            probe = socket.socket()
+            probe.bind(("127.0.0.1", 0))
+            dead_port = probe.getsockname()[1]
+            probe.close()
+            fallback = ops.trailer_fetch_task(
+                {
+                    "trailer_url": url,
+                    "persist": False,
+                    "proxy": "http://127.0.0.1:%d" % dead_port,
+                },
+                self.plugin,
+                self.data,
+            )
+            self.assertTrue(fallback["ok"])
+            self.assertEqual(fallback["bytes"], len(payload))
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_trailer_fetch_failure_logs_locally_without_task_error(self):
+        url = "https://sample.example/forbidden.mp4"
+        denied = urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+        with mock.patch.object(rules, "open_url", side_effect=denied):
+            result = ops.trailer_fetch_task(
+                {
+                    "trailer_url": url,
+                    "persist": False,
+                    "source": "r18",
+                    "scene_id": "s403",
+                },
+                self.plugin,
+                self.data,
+            )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["detail"], "HTTP 403")
+        # 不能带顶层 error，否则 Stash 任务日志页会记一条 Plugin returned error
+        self.assertNotIn("error", result)
+        ensured = ops.media_trailer_ensure(
+            {"trailer_url": url, "persist": False}, self.plugin, self.data
+        )
+        self.assertEqual(ensured["status"], "error")
+        self.assertEqual(ensured["detail"], "HTTP 403")
+        log_path = os.path.join(self.data, "media.log")
+        self.assertTrue(os.path.exists(log_path))
+        with open(log_path, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("source=r18 scene=s403", text)
+        self.assertIn("detail=HTTP 403", text)
 
     def test_trailer_ensure_and_prefetch_lifecycle(self):
         self.assertEqual(

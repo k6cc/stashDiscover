@@ -78,7 +78,7 @@ settings:
     type: STRING
   codeDedupe:
     displayName: "Scene Code Dedupe"
-    description: "Off: only stash-box scene IDs count as owned. On: matching scene codes also count."
+    description: "Off: only stash-box scene IDs count as owned or merge across sources. On: matching scene codes also count as owned, dedupe lists, and merge sources."
     type: BOOLEAN
   enableDiscoverPage:
     displayName: "Discover Page"
@@ -96,6 +96,10 @@ settings:
     displayName: "Scene Screenshots"
     description: "Query screenshots for scene details on the Discover page and Discover tabs; independent of trailers. Default on."
     type: BOOLEAN
+  trailerProxy:
+    displayName: "Trailer Proxy"
+    description: "HTTP/HTTPS proxy URL for trailer requests (e.g. http://127.0.0.1:7890). Tries the proxy first and falls back to direct on connection failure; empty = direct. SOCKS5 is not supported."
+    type: STRING
 
 exec:
   - python

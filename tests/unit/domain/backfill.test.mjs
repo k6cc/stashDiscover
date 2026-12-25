@@ -17,6 +17,10 @@ import {
   historyDateBucket,
   historySelectId,
   isAlreadySubscribed,
+  linkGalleryAllowed,
+  linkMediaBadge,
+  normalizeLinkShotDir,
+  normalizeLinkShotLimit,
   subGroupOf,
   subsCandidateFilterOptions,
   verdictCounts,
@@ -289,5 +293,34 @@ describe("补档 · 胶囊与导航角标", () => {
     expect(historySelectId({ kind: "deleted", at: 1, host: "a|b", remoteId: "c" })).not.toBe(
       historySelectId({ kind: "deleted", at: 1, host: "a", remoteId: "b|c" }),
     );
+  });
+
+  it("linkMediaBadge 映射五种媒体任务状态，未知/缺省不显示徽章", () => {
+    expect(linkMediaBadge("queued")).toMatchObject({ hue: "cy", zh: "媒体排队" });
+    expect(linkMediaBadge("running")).toMatchObject({ hue: "cy", zh: "媒体保存中" });
+    expect(linkMediaBadge("done")).toMatchObject({ hue: "gr", zh: "媒体已保存" });
+    expect(linkMediaBadge("skipped")).toMatchObject({ hue: "tx3", zh: "无可保存媒体" });
+    expect(linkMediaBadge("failed")).toMatchObject({ hue: "re", zh: "媒体保存失败" });
+    expect(linkMediaBadge("")).toBeNull();
+    expect(linkMediaBadge(undefined)).toBeNull();
+  });
+
+  it("关联后保存参数：剧照文件夹与最大剧照数按后端同口径归一", () => {
+    expect(normalizeLinkShotDir(" shots ")).toBe("shots");
+    expect(normalizeLinkShotDir("")).toBe("extrafanart");
+    expect(normalizeLinkShotDir("../x")).toBe("extrafanart");
+    expect(normalizeLinkShotDir("a/b")).toBe("extrafanart");
+    expect(normalizeLinkShotDir("a\\b")).toBe("extrafanart");
+    expect(normalizeLinkShotDir("C:shots")).toBe("extrafanart");
+    expect(normalizeLinkShotDir("中文目录")).toBe("中文目录");
+    expect(normalizeLinkShotLimit("30")).toBe(30);
+    expect(normalizeLinkShotLimit("")).toBe(30);
+    expect(normalizeLinkShotLimit("0")).toBe(30);
+    expect(normalizeLinkShotLimit("abc")).toBe(30);
+    expect(normalizeLinkShotLimit("150")).toBe(100);
+    expect(normalizeLinkShotLimit(12.9)).toBe(12);
+    expect(linkGalleryAllowed({ linkCover: true })).toBe(true);
+    expect(linkGalleryAllowed({ linkShots: true })).toBe(true);
+    expect(linkGalleryAllowed({ linkCover: false, linkShots: false })).toBe(false);
   });
 });

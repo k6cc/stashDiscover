@@ -21,6 +21,7 @@ import {
   type PrefetchItemState,
 } from "../api/media";
 import { readSettings } from "../api/settings";
+import type { Settings } from "../core/settings";
 import type { MediaConfig } from "../domain/media";
 import { buildPrefetchList, prefetchSignature } from "../domain/media";
 import type { SceneItem } from "../domain/scene";
@@ -94,6 +95,7 @@ export function resetMediaPrefetch(): void {
 async function ensurePrefetchTrailer(
   item: PrefetchItemState,
   trailerUrl: string,
+  proxy: string,
   mine: number,
 ): Promise<{ ok: boolean; cancelled?: boolean }> {
   let taskStarted = false;
@@ -123,6 +125,7 @@ async function ensurePrefetchTrailer(
             scene_id: item.scene_id,
             trailer_url: trailerUrl,
             persist: true,
+            proxy,
           });
         } catch {
           taskStarted = false;
@@ -143,7 +146,7 @@ async function ensurePrefetchTrailer(
 async function drive(
   snapshot: PrefetchSnapshot,
   config: MediaConfig,
-  settings: { sceneTrailerEnabled: boolean; sceneShotsEnabled: boolean } | null,
+  settings: Settings | null,
   mine: number,
 ): Promise<void> {
   if (activeDrive === mine) return;
@@ -151,6 +154,7 @@ async function drive(
   try {
     const enableTrailer = settings?.sceneTrailerEnabled !== false;
     const enableShots = settings?.sceneShotsEnabled !== false;
+    const trailerProxy = (settings?.trailerProxy ?? "").trim();
     const pending = snapshot.items.filter((item) => item.status === "");
     for (const item of pending) {
       if (mine !== generation || paused) return;
@@ -169,6 +173,7 @@ async function drive(
           enable_shots: enableShots,
           persist: true,
           prefetch: true,
+          proxy: enableTrailer ? trailerProxy : "",
         });
         const trailerOk = enableTrailer && probe.trailerStatus === "ok";
         const shotsOk = enableShots && probe.shotsStatus === "ok";
@@ -176,7 +181,12 @@ async function drive(
           (enableTrailer && probe.trailerStatus === "error") ||
           (enableShots && probe.shotsStatus === "error");
         if (config.prefetchDownload && trailerOk && probe.trailerUrl !== "") {
-          const downloaded = await ensurePrefetchTrailer(item, probe.trailerUrl, mine);
+          const downloaded = await ensurePrefetchTrailer(
+            item,
+            probe.trailerUrl,
+            trailerProxy,
+            mine,
+          );
           if (downloaded.cancelled) return;
           if (!downloaded.ok) hadError = true;
         }

@@ -352,7 +352,7 @@ function appendMirrorRows(box: HTMLElement, ctx: ViewContext): void {
 /** 通用第三行：回看窗口 */
 function appendLookbackRows(box: HTMLElement, ctx: ViewContext): void {
   const row = settingRow(tc("回看窗口（天）", "Lookback window (days)"));
-  const button = el("button", "ssd-set-valbtn");
+  const button = el("button", "ssd-set-valbtn ssd-set-lookback-btn");
   button.type = "button";
   button.setAttribute("aria-haspopup", "dialog");
   button.innerHTML =
@@ -741,7 +741,7 @@ const GENDER_OPTS: { value: string; zh: string; en: string }[] = [
 ];
 
 function genderBox(ctx: ViewContext): HTMLElement {
-  const box = settingBox();
+  const box = settingBox("ssd-set-gender-module");
   const row = settingRow(tc("性别偏好", "Gender preference"));
   const set = el("div", "ssd-set-gset");
   let saving = false;
@@ -1365,6 +1365,11 @@ function openInitConfirm(ctx: ViewContext): void {
         });
       });
   });
+}
+
+/** 设置页性别偏好模块：保存/失败时就地替换这一块，不整页重绘其他模块。 */
+export function renderSettingsGenderModule(ctx: ViewContext): HTMLElement {
+  return genderBox(ctx);
 }
 
 /** 设置页「界面」模块容器：只重置布局时由外壳就地替换这一块，不整页重绘其他模块。 */

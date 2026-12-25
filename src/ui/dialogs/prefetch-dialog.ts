@@ -88,6 +88,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
   let config: MediaConfig = normalizeMediaConfig(null);
   let stats: MediaStats | null = null;
   let snapshot: PrefetchSnapshot | null = null;
+  let statusFailed = false;
   let closed = false;
   let refreshTimer = 0;
   let ttlWrap: HTMLElement | null = null;
@@ -126,6 +127,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
   }
 
   async function saveConfig(patch: Partial<MediaConfig>): Promise<void> {
+    const previous = config;
     try {
       const result = await mediaConfigSet(patch);
       config = normalizeMediaConfig(result.config);
@@ -133,7 +135,11 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       options.onChanged?.();
       await refreshStatus();
     } catch {
-      // 保存失败保留旧值；下次打开重新读取
+      // 保存失败回滚表单，不留下“看起来已开启”的假状态
+      config = previous;
+      buildForm();
+      buildCapacity();
+      showToast({ text: tc("保存失败", "Save failed"), duration: 5000 });
     }
   }
 
@@ -510,7 +516,15 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
   function paintStatus(): void {
     statusBox.replaceChildren();
     if (stats === null) {
-      statusBox.appendChild(el("div", "ssd-media-loading", tc("正在读取状态…", "Loading status…")));
+      statusBox.appendChild(
+        el(
+          "div",
+          "ssd-media-loading",
+          statusFailed
+            ? tc("读取状态失败，可点「刷新状态」重试", "Could not load status — use Refresh status to retry")
+            : tc("正在读取状态…", "Loading status…"),
+        ),
+      );
       return;
     }
     const cards = el("div", "ssd-media-cards");
@@ -617,10 +631,14 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       if (closed) return;
       stats = status;
       snapshot = snap.prefetch;
+      statusFailed = false;
       paintStatus();
       paintActions();
     } catch {
-      if (!closed) paintStatus();
+      if (!closed) {
+        statusFailed = true;
+        paintStatus();
+      }
     }
   }
 

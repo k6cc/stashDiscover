@@ -111,6 +111,7 @@ try {
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: `(() => {
       const realFetch = window.fetch.bind(window);
+      window.__probeCalls = [];
       window.fetch = async (url, init) => {
         if (String(url).includes("r18.dev/videos/vod/movies/detail/-/combined=")) {
           const gallery = [1, 2, 3].map((n) => ({
@@ -122,10 +123,33 @@ try {
           });
         }
         if (String(url).includes("/graphql") && typeof init?.body === "string" && init.body.includes("media_probe")) {
-          const shots = [1, 2, 3].map((n) => "https://example.invalid/ssd-shot-" + n + ".jpg");
+          const vars = JSON.parse(init.body)?.variables?.a || {};
+          const trailerOnly = Boolean(vars.enable_trailer) && !vars.enable_shots;
+          const record = { sceneId: String(vars.scene_id ?? ""), trailerOnly, aborted: false };
+          window.__probeCalls.push(record);
+          // 预告探测延迟 4s，验证剧照探测独立返回、不被预告超时阻塞；支持 AbortSignal
+          const delay = trailerOnly ? 4000 : 30;
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, delay);
+            const onAbort = () => {
+              clearTimeout(timer);
+              record.aborted = true;
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (init.signal?.aborted) onAbort();
+            else init.signal?.addEventListener("abort", onAbort, { once: true });
+          });
+          const shots = trailerOnly ? [] : [1, 2, 3].map((n) => "https://example.invalid/ssd-shot-" + n + ".jpg");
           return new Response(JSON.stringify({ data: { runPluginOperation: {
-            key: "mock|scene", trailerUrl: "", trailerStatus: "none", shots, shotsLocal: [true, true, true], shotsStatus: "ok",
-            checkedAt: Date.now(), cached: false, sourceRule: "mock"
+            key: "mock|scene",
+            trailerUrl: "",
+            trailerStatus: trailerOnly ? "none" : "off",
+            shots,
+            shotsLocal: trailerOnly ? [] : [true, true, true],
+            shotsStatus: trailerOnly ? "off" : "ok",
+            checkedAt: Date.now(),
+            cached: false,
+            sourceRule: "mock"
           } } }), { status: 200, headers: { "Content-Type": "application/json" } });
         }
         return realFetch(url, init);
@@ -156,11 +180,16 @@ try {
     8000,
   );
   assert("场景详情存在封面轮播", hasHero);
+  const galleryStarted = Date.now();
   const galleryReady = await waitFor(
     () => ev(`document.querySelector('.ssd-carousel-counter')?.textContent?.includes('/ 5')`),
-    5000,
+    3000,
   );
-  assert("封面 + 预告位 + 3 张 mock 剧照全部进入轮播", galleryReady);
+  assert(
+    "封面 + 预告位 + 3 张 mock 剧照全部进入轮播（预告仍探测中）",
+    galleryReady && Date.now() - galleryStarted < 3000,
+    `elapsed=${Date.now() - galleryStarted}`,
+  );
   const coverCached = await ev(`(() => {
     const counter = document.querySelector('.ssd-carousel-counter');
     return { cls: counter?.className || '', text: counter?.textContent?.trim() || '' };
@@ -186,6 +215,12 @@ try {
   );
   await ev(`document.querySelector('.ssd-viewer-close').click()`);
   await sleep(150);
+
+  const trailerSettled = await waitFor(
+    () => ev(`!!document.querySelector('[data-ssd-trailer-badge].is-none')`),
+    8000,
+  );
+  assert("预告探测稍后独立完成，不阻塞剧照", trailerSettled);
 
   // 第 2 张是预告位（无预告）：提示没有预告片、点击不打开查看器
   await ev(`document.querySelector('.ssd-carousel-next').click()`);
@@ -423,6 +458,38 @@ try {
   }))()`);
   assert("右上角关闭按钮关闭查看器", !afterClose.viewer);
   assert("关闭按钮不关闭场景详情", afterClose.scene);
+
+  // 快速连续切换场景：250ms 探测延迟内关闭的中间场景不发起 media_probe；
+  // 只探测最后停留的场景，关闭弹窗后未完成请求被 abort。
+  await ev(`document.querySelector('.ssd-scene-dialog .ssd-modal-close')?.click()`);
+  await waitFor(() => ev(`!document.querySelector('.ssd-scene-dialog')`), 3000);
+  await ev(`window.__probeCalls = []`);
+  await ev(`(() => {
+    const card = document.querySelector('.ssd-scene-card');
+    const target = card?.querySelector('.card-section-title, a') || card;
+    if (target) target.click();
+  })()`);
+  await waitFor(() => ev(`!!document.querySelector('.ssd-scene-dialog')`), 3000);
+  for (let i = 0; i < 5; i += 1) {
+    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))`);
+    await sleep(70);
+  }
+  await sleep(550);
+  const quickCalls = await ev(`window.__probeCalls.map((call) => ({ ...call }))`);
+  const quickSceneIds = new Set(quickCalls.map((call) => call.sceneId));
+  assert(
+    "快速连续切换场景只发起最后停留场景的探测",
+    quickCalls.length === 2 && quickSceneIds.size === 1 && quickCalls.some((call) => call.trailerOnly),
+    JSON.stringify(quickCalls),
+  );
+  await ev(`document.querySelector('.ssd-scene-dialog .ssd-modal-close')?.click()`);
+  await sleep(120);
+  const abortedCalls = await ev(`window.__probeCalls.map((call) => ({ ...call }))`);
+  assert(
+    "关闭场景弹窗会 abort 未完成的预告探测请求",
+    abortedCalls.some((call) => call.trailerOnly && call.aborted),
+    JSON.stringify(abortedCalls),
+  );
 
   assert("无运行时异常", errors.length === 0, errors.join(" | "));
   console.log(results.map(([name]) => `PASS ${name}`).join("\n"));

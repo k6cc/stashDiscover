@@ -14,6 +14,7 @@
 | `verify-scene-viewer.mjs` | 场景详情图片查看器：点封面打开全屏查看器、层级高于场景弹窗、计数、左右箭头、鼠标拖动、触屏划动、键盘隔离、点图片不关 / 点空白关闭、右上角关闭、Esc 仅关查看器 | 否（页面层只读打开现有场景详情，mock 仅拦截 r18.dev 剧照接口） | `node tools/verify/verify-scene-viewer.mjs` |
 | `verify-performer-avatar-viewer.mjs` | 外部演员弹窗头像查看器与入库预览头像序号：翻页 → 关闭同步弹窗计数 → 重开定位 → 入库预览字段 → `performerCreate` payload；遮罩 / 粗环占位 / 按需预取 | 否（mock stash-box `findPerformer`、本地全量演员查询与 `performerCreate`） | `node tools/verify/verify-performer-avatar-viewer.mjs` |
 | `verify-ignore-network.mjs` | 忽略图标与已忽略管理布局、网络状态失败率与轮次上限、刷新 / 切页不新增 `rounds` | 否（只点总览热门卡 `readable:false`） | `node tools/verify/verify-ignore-network.mjs` |
+| `verify-link-media-e2e.py` | 补档关联后媒体任务拆分项（`linkCover/linkShots/linkGallery/linkGroup`）：A 型关联全链路（写 `ssd_link_media` / 记录 queued / 剧照+封面 / 图库 / 合集 / 记录 done）、B 型 `link_ready` + 12h 缓存复用（剧照 0 下载、复用已有 Group）、C 分项（仅剧照 + 自定义文件夹/上限，不碰封面/图库/合集）、JavShotsAuto 读到标记跳过；注意假 GraphQL 不校验 schema 字段 | 否（进程内假 GraphQL + 本地图片 HTTP 源 + 临时目录，不连真实 Stash、不写用户数据） | `python tools/verify/verify-link-media-e2e.py`（`JSA_DIR` 可指定 JavShotsAuto 目录，找不到会跳过避让项） |
 
 ## 前置与配置
 

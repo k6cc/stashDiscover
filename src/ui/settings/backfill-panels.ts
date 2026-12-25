@@ -1,6 +1,6 @@
 /**
- * 设置页「补档」配置弹窗：移植 SceneBackfill 设置页的三个模块
- * （自动化 / 筛选规则 / 推送）。数据走 backend/backfill 的 backfill_* ops。
+ * 设置页「补档」配置弹窗：四个模块
+ * （自动化 / 筛选规则 / 推送 / 关联后保存）。数据走 backend/backfill 的 backfill_* ops。
  */
 import {
   type BackfillControlResult,
@@ -21,7 +21,13 @@ import {
 } from "../../api/backfill";
 import { describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
-import { type BackfillControl, formatSize } from "../../domain/backfill";
+import {
+  type BackfillControl,
+  formatSize,
+  linkGalleryAllowed,
+  normalizeLinkShotDir,
+  normalizeLinkShotLimit,
+} from "../../domain/backfill";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import { showToast } from "../toast";
@@ -357,7 +363,7 @@ function sameForm(a: RuleForm, b: RuleForm): boolean {
 type CtrlFlag = "autoSearch" | "autoPush" | "autoImport";
 type CtrlNum = "maxTotalGB" | "maxPerDay" | "searchGap" | "searchPerHour";
 
-interface CtrlDraft {
+interface AutoDraft {
   autoSearch: boolean;
   autoPush: boolean;
   autoImport: boolean;
@@ -367,7 +373,7 @@ interface CtrlDraft {
   searchPerHour: number | string;
 }
 
-function ctrlDraftFrom(c: BackfillControl | undefined): CtrlDraft {
+function autoDraftFrom(c: BackfillControl | undefined): AutoDraft {
   return {
     autoSearch: c?.autoSearch === true,
     autoPush: c?.autoPush === true,
@@ -379,10 +385,33 @@ function ctrlDraftFrom(c: BackfillControl | undefined): CtrlDraft {
   };
 }
 
+interface LinkMediaDraft {
+  linkCover: boolean;
+  linkShots: boolean;
+  linkGallery: boolean;
+  linkGroup: boolean;
+  linkShotDir: string;
+  linkShotLimit: number | string;
+}
+
+function linkMediaDraftFrom(c: BackfillControl | undefined): LinkMediaDraft {
+  const linkCover = c?.linkCover === true;
+  const linkShots = c?.linkShots === true;
+  return {
+    linkCover,
+    linkShots,
+    linkGallery: c?.linkGallery === true && linkGalleryAllowed({ linkCover, linkShots }),
+    linkGroup: c?.linkGroup === true,
+    linkShotDir: normalizeLinkShotDir(c?.linkShotDir),
+    linkShotLimit: normalizeLinkShotLimit(c?.linkShotLimit),
+  };
+}
+
 const ACTION_TEXT: Record<string, [string, string, string, string]> = {
   starting: ["未运行", "not running", "", ""],
   capture: ["捕获到新场景", "captured", "捕获失败", "capture failed"],
   import: ["入库", "import", "入库失败", "import failed"],
+  media: ["剧照与合集", "shots & group", "媒体任务失败", "media task failed"],
   screen: ["快照", "screen", "快照失败", "screen failed"],
   push: ["推送", "push", "推送失败", "push failed"],
   search: ["搜索", "search", "搜索失败", "search failed"],
@@ -514,7 +543,7 @@ function loadingPanel(): HTMLElement {
 
 function automationState(settingsPromise: Promise<BackfillPushSettings | null>) {
   let data: BackfillControlResult | null = null;
-  let draft: CtrlDraft | null = null;
+  let draft: AutoDraft | null = null;
   let pipeline = "";
   let saving = false;
 
@@ -744,10 +773,10 @@ function automationState(settingsPromise: Promise<BackfillPushSettings | null>) 
 
   const applyResult = (res: BackfillControlResult): void => {
     data = res;
-    if (draft === null) draft = ctrlDraftFrom(res.control);
+    if (draft === null) draft = autoDraftFrom(res.control);
     else {
       // 保存后以服务端返回为准；未保存的本地草稿在保存时已被提交
-      draft = ctrlDraftFrom(res.control);
+      draft = autoDraftFrom(res.control);
     }
   };
 
@@ -1983,16 +2012,206 @@ function pushState(settingsPromise: Promise<BackfillPushSettings | null>) {
   return { root, reload };
 }
 
-/** 挂载 SceneBackfill 三模块面板到设置弹窗内容区。 */
+// ─── 关联后保存 ───────────────────────────────────────────────────────────
+
+function linkMediaState() {
+  let data: BackfillControlResult | null = null;
+  let draft: LinkMediaDraft | null = null;
+  let saving = false;
+
+  const dirty = (): boolean => {
+    if (draft === null || data === null) return false;
+    const base = data.control ?? {};
+    if (draft.linkCover !== (base.linkCover === true)) return true;
+    if (draft.linkShots !== (base.linkShots === true)) return true;
+    if (draft.linkGroup !== (base.linkGroup === true)) return true;
+    const baseGallery = base.linkGallery === true && linkGalleryAllowed(base);
+    if (draft.linkGallery !== baseGallery) return true;
+    if (normalizeLinkShotDir(draft.linkShotDir) !== normalizeLinkShotDir(base.linkShotDir))
+      return true;
+    return (
+      normalizeLinkShotLimit(draft.linkShotLimit) !== normalizeLinkShotLimit(base.linkShotLimit)
+    );
+  };
+
+  const applyResult = (res: BackfillControlResult): void => {
+    data = res;
+    draft = linkMediaDraftFrom(res.control);
+  };
+
+  const root = el("section", "ssd-sb-panel ssd-sb-panel--linkmedia ssd-sb-panel--wide");
+  root.dataset.sbPanel = "linkmedia";
+
+  const renders = (): void => {
+    root.replaceChildren();
+    root.append(panelHead(ICONS.download, tc("关联后保存", "Save after linking")));
+    if (draft === null) {
+      root.append(loadingPanel());
+      return;
+    }
+    const d = draft;
+
+    const linkToggles = el("div", "ssd-sb-link-grid");
+    const linkRows: {
+      key: "linkCover" | "linkShots" | "linkGallery" | "linkGroup";
+      label: string;
+      hint: string;
+    }[] = [
+      {
+        key: "linkCover",
+        label: tc("海报", "Cover"),
+        hint: tc("保存 -poster.jpg 与 -fanart.jpg", "Saves -poster.jpg and -fanart.jpg"),
+      },
+      {
+        key: "linkShots",
+        label: tc("剧照", "Shots"),
+        hint: tc("保存剧照到剧照文件夹", "Saves shots to the shot folder"),
+      },
+      {
+        key: "linkGallery",
+        label: tc("图库", "Gallery"),
+        hint: tc("需先开启海报或剧照", "Requires cover or shots"),
+      },
+      {
+        key: "linkGroup",
+        label: tc("合集", "Group"),
+        hint: tc("按站点系列创建或复用合集", "Creates or reuses a group from the series"),
+      },
+    ];
+    const linkChecks: Partial<Record<(typeof linkRows)[number]["key"], HTMLInputElement>> = {};
+    const linkRowEls: Partial<Record<(typeof linkRows)[number]["key"], HTMLElement>> = {};
+    const syncLinkage = (): void => {
+      const allowed = linkGalleryAllowed(d);
+      if (!allowed) d.linkGallery = false;
+      const gallery = linkChecks.linkGallery;
+      if (!gallery) return;
+      gallery.checked = d.linkGallery;
+      gallery.disabled = !allowed;
+      linkRowEls.linkGallery?.classList.toggle("is-disabled", !allowed);
+    };
+    for (const sw of linkRows) {
+      const rowLabel = el("label", "ssd-sb-toggle ssd-sb-toggle--row ssd-sb-toggle--link");
+      rowLabel.dataset.sbKey = sw.key;
+      const textWrap = el("span", "ssd-sb-toggle-text");
+      const b = el("b");
+      b.textContent = sw.label;
+      const meta = el("span", "ssd-sb-meta");
+      meta.textContent = sw.hint;
+      textWrap.append(b, meta);
+      const checkbox = el("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = d[sw.key];
+      checkbox.addEventListener("change", () => {
+        d[sw.key] = checkbox.checked;
+        syncLinkage();
+        sync();
+      });
+      linkChecks[sw.key] = checkbox;
+      linkRowEls[sw.key] = rowLabel;
+      rowLabel.append(textWrap, checkbox);
+      linkToggles.append(rowLabel);
+    }
+    syncLinkage();
+    root.append(linkToggles);
+
+    const linkGrid = el("div", "ssd-sb-grid2");
+    const dirInput = inputEl("text", String(d.linkShotDir ?? ""), "extrafanart");
+    dirInput.addEventListener("input", () => {
+      d.linkShotDir = dirInput.value;
+      sync();
+    });
+    const limitInput = inputEl("number", String(d.linkShotLimit ?? ""), "30");
+    limitInput.min = "1";
+    limitInput.max = "100";
+    limitInput.step = "1";
+    limitInput.addEventListener("input", () => {
+      d.linkShotLimit = limitInput.value;
+      sync();
+    });
+    linkGrid.append(
+      fieldBox(
+        tc("剧照文件夹", "Shot folder"),
+        dirInput,
+        tc(
+          "场景目录下的单层文件夹，留空或非法回退 extrafanart",
+          "Single folder under the scene; blank or invalid falls back to extrafanart",
+        ),
+      ),
+      fieldBox(
+        tc("最大剧照数", "Max shots"),
+        limitInput,
+        tc("1–100，仅新下载时生效", "1–100; applies to new downloads only"),
+      ),
+    );
+    root.append(linkGrid);
+
+    const saveBtn = btnEl(tc("保存", "Save"));
+    saveBtn.dataset.sbAction = "save-link-media";
+    saveBtn.addEventListener("click", () => {
+      if (saving) return;
+      saving = true;
+      sync();
+      const payload = {
+        linkCover: d.linkCover,
+        linkShots: d.linkShots,
+        linkGallery: d.linkGallery && linkGalleryAllowed(d),
+        linkGroup: d.linkGroup,
+        linkShotDir: normalizeLinkShotDir(d.linkShotDir),
+        linkShotLimit: normalizeLinkShotLimit(d.linkShotLimit),
+      };
+      void saveBackfillControl(payload)
+        .then((res) => {
+          saving = false;
+          applyResult(res as BackfillControlResult);
+          showToast({ text: tc("关联后保存设置已保存", "Save-after-linking settings saved") });
+          renders();
+        })
+        .catch((error: unknown) => {
+          saving = false;
+          showToast({
+            text: tc("保存失败：", "Save failed: ") + describeError(error),
+            duration: 7000,
+          });
+          sync();
+        });
+    });
+    const actions = el("div", "ssd-sb-actions ssd-sb-actions--foot");
+    actions.append(saveBtn);
+    root.append(actions);
+
+    const sync = (): void => {
+      saveBtn.disabled = saving || !dirty();
+    };
+    sync();
+  };
+
+  const reload = async (): Promise<void> => {
+    try {
+      applyResult(await fetchBackfillControl());
+      renders();
+    } catch (error) {
+      root.replaceChildren(
+        panelHead(ICONS.download, tc("关联后保存", "Save after linking")),
+        el("div", "ssd-sb-empty is-bad", tc("读取失败：", "Read failed: ") + describeError(error)),
+      );
+    }
+  };
+
+  return { root, reload };
+}
+
+/** 挂载 SceneBackfill 四模块面板到设置弹窗内容区。 */
 export function mountBackfillPanels(content: HTMLElement): void {
   const wrap = el("div", "ssd-sb-settings");
   const settingsPromise = fetchBackfillSettings().catch(() => null);
   const auto = automationState(settingsPromise);
   const rules = rulesState();
   const push = pushState(settingsPromise);
-  wrap.append(auto.root, rules.root, push.root);
+  const linkMedia = linkMediaState();
+  wrap.append(auto.root, rules.root, push.root, linkMedia.root);
   content.append(wrap);
   void auto.reload();
   void rules.reload();
   void push.reload();
+  void linkMedia.reload();
 }

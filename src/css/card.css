@@ -178,6 +178,72 @@
   background: #1d6fa5;
 }
 
+/* 已入库蓝标可点（打开本地副本 / 已上架提示） */
+.ssd-badges > .ssd-owned-link {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.ssd-badges > .ssd-owned-link:hover {
+  filter: brightness(1.12);
+}
+
+/* 按标题认领的场景：补当前源编号 */
+.ssd-inlib-add {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ssd-inlib-add:hover:not(:disabled) {
+  color: #1d6fa5;
+  border-color: currentColor;
+}
+
+.ssd-inlib-add:disabled {
+  cursor: default;
+  opacity: 0.8;
+}
+
+.ssd-inlib-done .ssd-inlib-add {
+  color: #2f855a;
+  border-color: currentColor;
+  opacity: 1;
+}
+
+/* “N 个已在库中 · 已隐藏 [显示]” */
+.ssd-inlib-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 10px;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: inherit;
+  background: color-mix(in srgb, #1d6fa5 14%, transparent);
+  border-radius: 6px;
+}
+
+.ssd-inlib-toggle {
+  padding: 0;
+  font: inherit;
+  color: #2b83bd;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 /* 榜单名次：橙棕，跳号是刻意的（本地过滤会剔条目） */
 .ssd-overlay-rank {
   background: #c2410c;

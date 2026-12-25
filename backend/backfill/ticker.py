@@ -80,6 +80,7 @@ def main(argv):
                         not any((ctrl["autoSearch"], ctrl["autoPush"], ctrl["autoImport"]))
                         and not busy
                         and not core.prefetch_pending(ctx)
+                        and not core.link_media_pending(ctx)
                     )
                 )
                 core.patch_daemon(ctx, {"pid": os.getpid(), "lastTick": int(time.time())})
@@ -107,7 +108,11 @@ def main(argv):
             else:
                 idle_since = 0.0
 
-            gap = core.PREFETCH_INTERVAL if core.prefetch_pending(ctx) else core.DAEMON_INTERVAL
+            gap = (
+                core.PREFETCH_INTERVAL
+                if (core.prefetch_pending(ctx) or core.link_media_pending(ctx))
+                else core.DAEMON_INTERVAL
+            )
             until = time.time() + gap
             while time.time() < until:
                 time.sleep(2)

@@ -8,6 +8,7 @@
 import { tc } from "../../core/i18n";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
+import { bindBackClose } from "./back-stack";
 
 const PREV_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -93,6 +94,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
   root.append(track, prev, next, counter, closeBtn);
 
   let closed = false;
+  let releaseHistory: (() => void) | null = null;
   let index = startIndex;
   let raf = 0;
   let suppressClick = false;
@@ -324,6 +326,8 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
   function close(): void {
     if (closed) return;
     closed = true;
+    releaseHistory?.();
+    releaseHistory = null;
     const width = track.clientWidth;
     const finalIndex =
       width > 0
@@ -382,6 +386,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
 
   paint();
   document.body.appendChild(root);
+  releaseHistory = bindBackClose(close);
   document.body.classList.add("ssd-viewer-open");
   const initialWidth = track.clientWidth;
   if (initialWidth > 0) track.scrollLeft = startIndex * initialWidth;

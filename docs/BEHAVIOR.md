@@ -47,7 +47,8 @@
 - **元数据（meta）**：关注、忽略、性别偏好、已读、共享偏好五份，服务端 JSON + 本地副本。
 - **设备偏好**：只影响这台机器显示方式的设置，存 `localStorage`。
 - **已发布 / 预告**：`releaseDate > today` 即预告；日期为空不算预告。
-- **在库 / 未入库**：Stash 本地库是否已有该场景；判据是 stash-box id（可选番号）。发现页与发现 tab 一律剔除此类场景。
+- **在库 / 未入库**：Stash 本地库是否已有该场景；主要判据是 stash-box id（可选番号）；发现页与发现 tab 默认剔除此类场景（热门 / 累计热度保留已入库）。
+- **按标题认领（K7）**：在演员 / 工作室钻取页与发现 tab 内，用该实体自己的本地场景集按标题匹配库里副本（去演员名 → 归一化 → 完全相同；或整词包含 / 词重合 ≥60% 且时长差 ≤90s 或日期差 ≤14 天；含数字词不同直接拒绝）。命中项默认隐藏，可临时显示并给本地场景补写当前源编号（同源只留一条，保留其他源）；TPDB 不提供补编号。
 
 ## 2. 时间与窗口（三套，不许互相顶替）
 
@@ -115,11 +116,11 @@ needsFullRefetch = !windowCovers
 
 ### 3.3 合并与去重
 
-- **多源合并只发生在 tab 页**（详情页「发现」tab：演员 / 工作室）：多个源的结果拼成一份，
-  恒按番号（`code`，小写去空白）去重、先到先得，与原版 `cachedMissing` 合并同口径。
+- **多源合并只发生在 tab 页**（详情页「发现」tab：演员 / 工作室）：多个源的结果拼成一份，先到先得。
 - **发现页是单源设计**：一个视图只认一个源，不做跨源合并。
-- `codeDedupe` 默认**关**（欧美站番号不可靠），JAV 源才建议开；它只影响「是否算在库」
-  （`isSceneOwned`），与 tab 内按番号合并不是一回事。
+- `codeDedupe` 默认**关**（欧美站番号不可靠），JAV 源才建议开；它决定番号能否作为判重键：
+  - 关闭：只认 stash-box 身份（`endpoint + stash_id`）；同番号不隐藏、不合并、不去重。
+  - 打开：番号参与库内已拥有判定、列表去重与发现 tab 多源合并；入库时番号必填并参与判重。
 - 热门榜保留源站位次，不在前端重编号；排序 `hot` 即「保持传入顺序」。
 - 工作室按 `studio id` 分组（不是按名字），母厂牌层级由 box 的 studio 树补。
 
@@ -381,6 +382,8 @@ items
 - 总览固定每页：下拉只显示当前用户偏好一项、置灰禁用并提示「总览页不支持」，不改写偏好；离开总览恢复全部选项。
 - 页数 = `max(1, ceil(total / perPage))`；请求页夹到 `1..pages`。
 - 越界不报错，直接夹取；空列表也有第 1 页。
+- 发现页（含钻取页、发现 tab）带搜索词时不分页，一次显示全部命中并截断到前 192 条（`SEARCH_LIMIT`）；超过时列表下方提示命中总数。翻页后回到列表顶部。
+- 多选上限 192（`SEL_MAX`）：继续勾选或全选超出时拒绝并提示先取消部分。
 
 ### 8.5 列表模式（列表视图的 DOM 与尺寸）
 
@@ -427,6 +430,7 @@ items
 - TPDB：不渲染子 tab（能力不足），直接给「这个源不提供热度榜」；页面仍用全站最新兜底并保留位次。
 - 名次角标语义：源站位次，前端不重排、不重编号。
 - 热门列表不标未读红框（与原版 `unread: false` 同口径）；点开仍按普通场景记已读。
+- 热门 / 累计热度保留已入库场景（仍隐藏已忽略场景）。
 
 ### 9.4 发现演员
 
@@ -460,7 +464,7 @@ items
 | 卡副标 | `N 部作品`（原版 `trendingPerfMini` 只留作品数；不带性别前缀） |
 
 标签筛选按钮出现的位置（原版 `TAG_VIEWS`）：关注 / 最新 / 热门 / 工作室 / 演员钻取 / 工作室钻取；
-总览与设置页不挂（规则仍生效时不藏，否则取消入口找不到）。切到总览 / 发现演员这类不承载场景数据集的视图时，已选标签保留、只显示已选标签且计数为 0、其他标签消失；切回场景视图恢复当前 tab 统计。标签数字只统计当前 tab 数据集。未选标签时「清除」置灰不可点但保持默认指针（不改禁用指针），悬停不改变边框 / 背景；已有选择后可点；弹窗内「必须有全部」下方有分割线，「点击标签切换」提示为提亮后的灰色（~78% 不透明度）。关注分组默认全折叠，展开态由用户点击决定。标签筛选弹窗打开时，点击面板外部（document 捕获阶段 `pointerdown`）或按 `Esc` 会关闭面板；关闭或组件销毁时解绑监听。面板定位按原版 `place()` 口径读取 `visualViewport` 与底部固定导航高度（另用探针量 `env(safe-area-inset-bottom)`，纯触屏且无底栏时留 20px 余量），下方装不下先翻到按钮上方 `.is-above`，仍不够再 `position: fixed` 兜底并按剩余空间收紧标签列表高度（60–320px）；打开期间监听 window / visualViewport 的 resize、scroll、orientationchange 重新摆放，面板底边不压到底部导航 / 安全区。
+总览与设置页不挂（规则仍生效时不藏，否则取消入口找不到）。切到总览 / 发现演员这类不承载场景数据集的视图时，已选标签保留、只显示已选标签且计数为 0、其他标签消失；切回场景视图恢复当前 tab 统计。标签数字只统计当前 tab 数据集。未选标签时「清除」置灰不可点但保持默认指针（不改禁用指针），悬停不改变边框 / 背景；已有选择后可点；弹窗内「全部满足」下方有分割线（悬停说明：关＝满足任意一个标签即可，开＝同时满足全部标签），「点击标签切换」提示为提亮后的灰色（~78% 不透明度）。关注分组默认全折叠，展开态由用户点击决定。标签筛选弹窗打开时，点击面板外部（document 捕获阶段 `pointerdown`）或按 `Esc` 会关闭面板；关闭或组件销毁时解绑监听。面板定位按原版 `place()` 口径读取 `visualViewport` 与底部固定导航高度（另用探针量 `env(safe-area-inset-bottom)`，纯触屏且无底栏时留 20px 余量），下方装不下先翻到按钮上方 `.is-above`，仍不够再 `position: fixed` 兜底并按剩余空间收紧标签列表高度（60–320px）；打开期间监听 window / visualViewport 的 resize、scroll、orientationchange 重新摆放，面板底边不压到底部导航 / 安全区。
 
 ### 9.5 工作室
 
@@ -475,7 +479,7 @@ items
 - 按演员分组，未读组置顶，组可展开。
 - 「全部已读」= 把所有组内条目写已读并立即 `flushRead`。
 - 排序按 §6.2；红框按去重集合。工具栏排序只给「发布日期 ↓ / 未读场景」两项，默认 `date-desc`，刷新回默认且不改写全局偏好。
-- 演员组右侧「取消关注」为爱心加斜杠图标；关注 tab 右上角未读点、演员组副文案「N 部新作品 · N 部预告 · N 部未读」及全站未读红框（卡片描边与淡红底、列表行封面描边与淡红底）统一使用 `--ssd-re-tx`（与主题采样的高亮文字红一致）。组副文案桌面单行省略；窄屏（≤760px）自动换行、最多两行，每个统计短句整段不拆字，换行优先落在「·」之后（`26 部未读` 作为整体换到下一行）。
+- 演员组右侧「取消关注」为爱心加斜杠图标；关注 tab 右上角未读点、全站未读红框（卡片描边与淡红底、列表行封面描边与淡红底）及工作室未读圆点统一使用提醒粉红 `--ssd-re`（由粉红源 `#E8705F` 按非文字对比度 3.5 拟合，默认深色与 Flexoki 均为 `#E8705F`）；分组副文案「N 部新作品 · N 部预告 · N 部未读」使用同源文字粉红 `--ssd-re-tx`（默认深色 `#EE9285`）。组副文案桌面单行省略；窄屏（≤760px）自动换行、最多两行，每个统计短句整段不拆字，换行优先落在「·」之后（`26 部未读` 作为整体换到下一行）。
 - 组头「详情」直接打开关注镜像窗口内的普通本地演员钻取页，不查源站、不拉窗口外作品；组内条数超过「每页个数」时尾部显示 `.ssd-dp-fgrp-more`「仅显示前 N 部，还有 M 部・查看全部 →」，点击进入同一份缓存数据的本地演员钻取。展开组时组头贴到窗口上方并避让固定顶栏 / 吸顶工具栏（§9.4）。
 
 ## 10. 五项显示上限
@@ -501,6 +505,9 @@ items
   - 单源最多 50 页。
   - 到预算不是错误：已取到的照常展示，状态行说明「已到上限」。
 - 编号查找：演员没有 stash_id 时可按名字在源站查找；二次确认后把 stash_id 写回库。
+- 按标题认领（K7，与演员 / 工作室钻取页同口径）：只在该实体本地场景集内按标题匹配；默认隐藏并显示「N 个已在库中 · 已隐藏 [显示]」；显示后卡片带「在库中」蓝标（可点开本地副本）与「把 {box} 编号加到库里的片」按钮，成功后原位显示「已加上 ✓」，刷新 / 切页后消失；失败显示「失败，再试」。当前源已有同源编号则跳过写入。
+- 标签面板底部可搜索当前查询源站上的其他标签，仅在开启「把必须有标签交给源站」（`askTags`）时提供；优先 stashdb.org，否则首个参与查询的非 TPDB 源，仅有 TPDB 或 `askTags` 关闭时不显示。输入 ≥2 字符去抖查询；点结果加为「必须有」并清空搜索；关闭面板或销毁时取消未完成的查询。
+- 翻页后回到列表顶部。
 - 工作室含子厂牌与 box 母厂牌层级；源不支持工作室树时状态行说明。
 - 失败文案区分：源未支持 / 源上没有该演员或工作室 / 网络失败 / 鉴权失败。
 
@@ -511,9 +518,9 @@ items
 - 字段预览：标题、番号、工作室、日期、演员、标签、封面。
 - 演员三态：新建 / 关联已有 / 跳过。
 - 标签：按名字查，没有就建。
-- 判重：默认按 stash-box id；`codeDedupe` 打开时番号相同也算同一部。
+- 判重：默认按 stash-box id；`codeDedupe` 打开时番号相同也算同一部（在库判定、列表去重与发现 tab 多源合并同一口径）。
 - 批量：选中多个后统一进度，失败逐条报告不中断整批。
-- 入库成功后该条从发现列表摘掉（本机 `owned` 集合）。
+- 入库成功后该条从发现列表摘掉（本机 `owned` 索引同步补入源站 id 与番号）。
 
 ### 12.2 演员入库
 
@@ -691,10 +698,11 @@ items
 | `downloaderUrl` / `downloaderUsername` / `downloaderPassword` | string | 空 | 下载器；qB 推送分类改由补档「推送」模块 `pushCategory` 统一提供（旧 `downloaderCategory` 已删除，不再读取） |
 | `whisparrUrl` / `whisparrApiKey` | string | 空 | 空则不显示 Whisparr 按钮 |
 | `preferredBox` | string | 空 | tab 首选源（endpoint 子串） |
-| `codeDedupe` | boolean | false | 番号去重；刷新后生效 |
+| `codeDedupe` | boolean | false | 番号参与判重（已拥有、列表去重、多源合并、入库必填）；关时只按 stash-box id；刷新后生效 |
 | `enableDiscoverPage` | boolean | true | 总闸 |
 | `sceneTrailerEnabled` | boolean | true | 场景详情弹窗第 2 张预告位：显示 + 打开即探测预告片；发现页与发现 Tab 共用 |
 | `sceneShotsEnabled` | boolean | true | 场景详情弹窗剧照轮播：显示 + 探测剧照（与预告片独立）；发现页与发现 Tab 共用 |
+| `trailerProxy` | string | 空 = 直连 | 预告片代理（HTTP/HTTPS，如 `http://127.0.0.1:7890`；无 scheme 自动补 `http://`，不接受 `socks5://`）；预告片探测与下载先走代理、短超时连接失败回退直连；发现页与发现 Tab 共用 |
 
 布尔读取要兼容 `true` / `"true"` / `1`：Stash 有的版本把 BOOLEAN 映射成字符串。
 「用户没动过」读出来是 `undefined`，必须按 yml 默认语义兜住。
@@ -748,7 +756,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 总览模块行：左侧 `label.ssd-set-toggle` 内顺序为原生复选框（16×16，accent 主色）→ 模块图标（14×14）→ 文字，整块可点；右侧 `.ssd-set-ctl` 只放「行数」标签（12px / tx3 / nowrap）+ 行数下拉（1–3）+ ↑ / ↓，不再放滑块开关。图标未勾选为 `--ssd-tx2`，勾选后取该模块 `--ssd-mod-c`（色相 78% 混 `--ssd-tx1b`），文字保持正文色；窄屏（≤720px）行改竖排，控件组靠左。
 - **设置页自绘下拉**：主设置页所有 `selectControl` / `numberSelect` 改为「隐藏原生 select 作值来源 + 按钮 `.ssd-set-nsel-btn`（CSS 三角，按最长 option 文本 canvas 量宽 `max(44, ceil+31)`）+ body 挂 fixed 面板 `.ssd-set-nsel-panel`」，与原版 `enhanceSettingSelects` 一致：下方剩余 <140px 且上方更宽裕时向上翻，高度上限 340px，横纵 clamp 进视口（edge 8px），面板内部滚动；支持外部 mousedown / window scroll / resize / Esc / 方向键 / Enter/Space，设置页重绘前关闭旧面板。`z-index:30000`，颜色取 `:root` 的 `--ssd-ui2/ui3/tx/accent`。弹窗里的「关联处理」三态下拉保持原生 select（原版弹窗未增强）。
 - **入库字段弹窗**：场景 / 演员入口统一走 `openImportFieldsDialog(kind)` 结构：`.ssd-set-fields-modal` 宽 `min(520px,100%)`、14px 圆角、1px `--ssd-ui3` 边框、18px 内边距（≤760px 14px）、30×30 深色半透明关闭按钮；标题「场景入库字段 / 演员入库字段」+ 副标题 + 保存失败提示。三张分组卡：必填（场景：番号按 `codeDedupe` 决定是否锁定、源编号锁定；演员：名字 / 源编号锁定；锁定行 `.ssd-set-cbx` 自绘 13×13 accent 框 + 「必需」标签）、其他字段（两列复选框 + `已选 N / M`，场景 7 项、演员 15 项；≤520px 单列）、关联处理（仅场景：演员 / 标签 / 工作室三态 native select + 说明）。底部左侧「全选 / 全不选 / 恢复默认」、右侧「完成」；批量动作写 `writeSceneImportPrefs` / `writePerformerImportPrefs`（场景全选/全不选同步三态与番号锁定；恢复默认写默认值）。
-- **界面分组**：「界面」标题下只有一个 `.ssd-set-box`，顺序为：「宽屏布局」滑块开关 →「总览与列表上限」→「总览模块」→ 默认角标位置 / 显示工作室角标 / 显示时长角标 → 底部说明行（左侧「只影响发现页和演员弹层的场景卡，演员详情「发现」标签不变。」，右侧「恢复默认布局」按钮）。底部说明行不额外加宽/加空行，改为上方 `1px solid var(--ssd-line)` 间隔线（`.ssd-set-hint-row`），hint 自身 margin/padding 归零；窄屏允许换行且按钮保持可见。上限与总览模块分别打开对应配置弹窗。设置页「从收藏导入关注」与「恢复默认布局」两个按钮统一为半透明底非实心样式（`.ssd-set-btn.is-soft`：accent 13% 半透明底 + 38% 描边，hover 20%）。原版按压反馈：关注页「从收藏导入」（`.ssd-dp-btn`）与设置页两按钮（`.ssd-set-btn`）`:active:not(:disabled)` 时 `transform: scale(0.97)`（0.12s 过渡；`prefers-reduced-motion` 停用）。「从收藏导入 / 从收藏导入关注」复刻原版点击反馈：点击进入 `busy`（文案「导入中…」、爱心图标旋转、禁用）→ 成功变 `ok` 绿色实心（`var(--ssd-gr)` 底白字 + `ssd-dp-pop` 弹跳；「已导入 N 位」约 1.4s、「均已关注」约 2s 后恢复 ghost）→ 失败 `err` 红色实心（`var(--ssd-re)` 底白字，「导入失败」约 2.6s 后恢复）；关注页工具栏/空态与设置页两处入口共享同一反馈状态，设置页直接打开也能导入。反馈状态只就地更新 `.ssd-follow-import` 按钮本身（文案 / face 类 / disabled / aria / title），不触发整页 `render()`；关注页导入成功且新增关注演员时只替换 `.ssd-follow-body` 主体并更新计数，设置页其他模块与关注页顶栏不重建。「恢复默认布局」点击后进入 `ok` 绿色实心「已恢复」 + `ssd-dp-pop` 弹跳，约 1.4s 后恢复 ghost；期间忽略重复点击。
+- **界面分组**：「界面」标题下只有一个 `.ssd-set-box`，顺序为：「宽屏布局」滑块开关 →「总览与列表上限」→「总览模块」→ 默认角标位置 / 显示工作室角标 / 显示时长角标 → 底部说明行（左侧「只影响发现页和演员弹层的场景卡，演员详情「发现」标签不变。」，右侧「恢复默认布局」按钮）。底部说明行不额外加宽/加空行，改为上方 `1px solid var(--ssd-line)` 间隔线（`.ssd-set-hint-row`），hint 自身 margin/padding 归零；窄屏允许换行且按钮保持可见。上限与总览模块分别打开对应配置弹窗。设置页「从收藏导入关注」与「恢复默认布局」两个按钮统一为半透明底非实心样式（`.ssd-set-btn.is-soft`：accent 13% 半透明底 + 38% 描边，hover 20%）。原版按压反馈：关注页「从收藏导入」（`.ssd-dp-btn`）与设置页两按钮（`.ssd-set-btn`）`:active:not(:disabled)` 时 `transform: scale(0.97)`（0.12s 过渡；`prefers-reduced-motion` 停用）。「从收藏导入 / 从收藏导入关注」复刻原版点击反馈：点击进入 `busy`（文案「导入中…」、爱心图标旋转、禁用）→ 成功变 `ok` 绿色实心（`var(--ssd-gr)` 底白字 + `ssd-dp-pop` 弹跳；「已导入 N 位」约 1.4s、「均已关注」约 2s 后恢复 ghost）→ 失败 `err` 红色实心（`var(--ssd-danger)` 底白字，「导入失败」约 2.6s 后恢复）；关注页工具栏/空态与设置页两处入口共享同一反馈状态，设置页直接打开也能导入。反馈状态只就地更新 `.ssd-follow-import` 按钮本身（文案 / face 类 / disabled / aria / title），不触发整页 `render()`；关注页导入成功且新增关注演员时只替换 `.ssd-follow-body` 主体并更新计数，设置页其他模块与关注页顶栏不重建。「恢复默认布局」点击后进入 `ok` 绿色实心「已恢复」 + `ssd-dp-pop` 弹跳，约 1.4s 后恢复 ghost；期间忽略重复点击。
 - **恢复默认布局**：仅回滚界面布局相关本地偏好——角标 `badgePos=tl / studioBadge=tr / durationBadge=text`、五项上限回默认 `2/2/2/6/6`、总览顺序/全开/行数/并排回默认、`wideLayout=false`；不动排序、每页、源、筛选、通知等其他设置。点击重置与 1.4s 反馈恢复都只就地替换设置页「界面」模块容器（`.ssd-set-ui-module`），不整页重绘；其他模块 DOM 与异步状态保持原样（避免「持久缓存」等开关重建时先关后开）。
 - **宽屏布局**：默认关，仅本机 `SSD:dp:prefs.wideLayout`。开启后 `.ssd-dp-page` 挂 `is-wide`（设置页也挂，切开关立刻生效：页头 / tab 栏 / 刷新按钮即时拉开；设置内容 `.ssd-set` 仍保持 860px 限宽居中）：去掉 1600px max-width 与页面左右 padding，但**不**负向吃掉父容器 `.main.container-fluid` 的 15px 左右 padding——左右各保留原生 Stash 页面同款约 15px 留白，页面/ tab 栏 / 子 tab / 刷新按钮 / 卡片网格在留白内侧铺满；工具栏底框在 ≥561px 改为 `width: fit-content; max-width: 100%; align-self: center` 紧贴工具内容并水平居中（未收起时搜索框保持常态 280px / 多选态 240px 原宽；≤560 窄屏收起态不锁搜索宽度，避免把「更多」挤出第一行），不再横向铺满，同时保留底边框透明。关闭后恢复原限宽布局。
 - **配置弹窗**：「总览与列表上限 / 总览模块 / 补档」三个分组分别是一行模块入口（显示上限摘要 `当前 x / x / x / x / x`、总览启用数 `已启用 n/m`、补档「自动化开关与筛选 / 配置」按钮），按钮打开 `.ssd-set-panel-modal`（复用入库字段弹窗的 520 宽 / 14 圆角 / 18 内边距 / 30×30 关闭按钮，底部「完成」）；补档弹窗额外挂 `.ssd-sb-modal`，宽度 `min(820px, calc(100vw - 28px))`，内容区由弹窗高度约束、body `flex:1; min-height:0` 填满并纵向滚动，窄屏三面板保持单列且不横向溢出。上限与总览弹窗内每次 `onSettings` 后同步局部快照并重建内容，保证连续修改不互相覆盖；补档弹窗三面板各走独立异步加载与保存。上限与总览弹窗的说明放在底部 footer 左侧、与「完成」同一行（`.ssd-set-panel-foot` / `.ssd-set-panel-foot-hint`）：上限说明「上限只作用于总览、最新与工作室列表。」，总览说明「关闭的模块不参与总览渲染。」；窄屏说明可换行但按钮不缩且保持同一行。极窄屏（≤560px）弹窗高度随内容收缩并在遮罩内垂直居中（overlay padding 10px / 补档弹窗 14px），内容超长时受 `max-height: calc(100dvh - 16px)` 约束后内部滚动。
@@ -757,7 +765,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
   - **筛选规则**（`backfill_rules`）：最低做种、最多文件数、视频最少体积 MB；分辨率 chips、视频格式 chips；标题必须包含、标题排除、整包拉黑关键词；下载哪些文件、样片目录、小文件门槛、规则无法判定四个下拉；「其他规则（高级）」折叠含排序加分表、补档后缀偏好与词表、站址文件偏好与词表、取清单强度、磁力补取开关与每轮颗数、规则原文 textarea；行错误列表；`保存规则` 把表单拼回规则 DSL 并提交数组字段，`恢复默认` 只填回草稿不落盘。
   - **推送**（`backfill_settings` / `backfill_settings_update` / `backfill_qb_tags` / `backfill_qb_tag_create`）：Whisparr 模式显示质量档案下拉（读不到 profiles 显示提示）；Motrix 显示「下载器不支持」且无保存；qB 模式显示下载器分类输入 + 推送标签开关、输入框、已选胶囊与 fixed 悬浮多选层（`z-index:100100`，输入过滤、回车选择或新建缺失标签、上下键、Esc 只关浮层不关弹窗、点击外部关闭）；保存走 `values` 批量结构；qB 标签列表读取失败时字段下方显示错误且保留已保存选择。
   - 「初始化插件？」弹窗副标题为「会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。」，主按钮「初始化」为红底白字（`.ssd-dp-btn-danger`）。
-- **设置页危险按钮取色**：初始态「重建本源镜像」「初始化插件」用浅红 `--ssd-danger-soft`（`#ee9285`，`.ssd-set-btn.is-danger`）；二次确认 `.ssd-set-confirm.is-armed` 与初始化弹窗主按钮「初始化」仍用正红 `#c0392b`；`panel.css` 的 `--ssd-danger: #f03e3e` 保留给正红语义（如补档胶囊失败红点）。
+- **设置页危险按钮取色**：初始态「重建本源镜像」「初始化插件」「清理全部缓存」用提醒粉红 tonal（`.ssd-set-btn.is-danger`：文字 `--ssd-re-tx`，底 11% / 边 38% / hover 20% + 实边 `--ssd-re`）；二次确认 `.ssd-set-confirm.is-armed` 与初始化弹窗主按钮「初始化」用正红 `--ssd-danger`（`#f03e3e`）；armed 二次确认态 hover 保持正红实心底、白字、边框与底色同色并轻微提亮 `filter: brightness(1.08)`（不落入半透明底或额外描边）；初始化确认弹窗主按钮 hover 边框同样与底色同色；`--ssd-danger` 统一承载危险 / 报错语义，`--ssd-danger-soft`（`#ee9285`）保留给软错误提示（预告失败 X、预取错误段 / 错误点等）。
 - **网络状态模块**：设置页「补档」下方、自检上方；面板与自检同款视觉——蓝色强调渐变底（8% → transparent 46%）+ 顶部 2px 渐变条 + 13px 圆角 + 1px 柔边框。数据存 `SSD:dp:network.v1`（只存本机）：`modules` 记录 `latest/trending/popular/performers/studios` 最近一次真实加载耗时与成败（命中新鲜缓存直接跳过不记；超时/失败/被替换算失败）；`rounds` 记录最近 7 次刷新：手动 `doRefresh` 一轮从刷新开始计时，镜像刷新计为 `latest` 请求，手动刷新触发的其余数据集作为任务，全部落定或失败后成一截，换源取消旧轮次；非首屏的后台 `doRefresh`（静默刷新）也写入 `rounds`（`background: true`）。首屏 boot 刷新、`ensureDatasets()` 数据集按需加载（切视图 / 改筛选 / 导入等）与 `onPollUpdate` 轮询重读 latest 一律 `track: false`：只更新模块采样与 `side` 侧项，不写 `rounds`、不进「本次耗时」与折线图（数据集加载常由服务端 op 完成，若写入轮次会让本次耗时变成服务端耗时）。`side` 记录「服务端」（当前轮内所有 `runPluginOperation` 耗时合计，落盘进 `round.serverMs` 并同步 `side.server`）与「关注轮询」（后端 worker 最近一次真实轮询耗时，由 `follow_badge_get` 的 `lastMs / lastOk / lastPollAt` 同步，不取前端读取快照的往返耗时）最近一次耗时，只读不参与模块占比。`NETWORK_SHARE_KEYS` 排除按需加载的 `popular`（累计热门）：`networkModuleShares` 占比横条、占比图例、最慢模块与「最近 N 个模块」徽章都不含累计热门（`modules.popular` 仍保留采样供兼容）。UI：顶部一行 4 张指标卡（本次耗时、平均耗时、网络抖动、失败率；指标为累计失败模块请求占比，`rounds` 最多保留 7 轮、请求数/失败数汇总这 7 轮，卡片副标只显示 `失败数/请求数 次失败`）；下方 `.ssd-net-layout` 两栏面板：左「模块加载耗时占比」（分块横条 + 双列图例，图例带 ms/百分比，失败红标；图例末尾用 `.ssd-net-legend-divider` 虚线隔开三行侧项：「服务端」「关注轮询」「累计热门」，侧项改用线性图标 `.ssd-net-sideico`（服务端=服务器机架、关注轮询=与关注 tab 同一条 `ICONS.follow` 爱心、累计热门=火焰），中性色失败转危险色，仅显示 ms/失败，无百分比、不计入占比分母与横条；「关注轮询」尚无真实轮询记录时显示 `—` 且不标失败，悬停 `title` 提示「上次轮询：N 分钟/小时前 · 成功/失败」或「尚未轮询」；累计热门固定排在服务端 / 关注轮询之后，不再因排除占比而从图例消失），右「近 7 次刷新总耗时」（压缩版 SVG 网格折线图，横向 5 条 + 每个数据点纵向网格，最多 7 点，失败点红色，末点标注本次耗时，后台更新点悬停提示带「后台更新」）；hint 说明口径并显示最慢模块，文案为「耗时取最近一次加载；失败率=失败请求占比；抖动=相邻刷新耗时差均值。 最慢：xxx（ms）」。无记录显示空态文案（仅有侧项时仍显示侧项图例），不发起网络请求。≤720px 指标卡 2×2、两栏改单列。
 - **自检模块**：设置页最底部（初始化页脚上方），标题只叫「自检」（英文 `Self-check`），不写「SB」。`src/api/backfill.ts::runBackfillSelfTest()` 调 `runPluginOp({ mode: "backfill_selftest" })`，设置页打开自动跑一次并有「重新检测」按钮；结果只缓存在前端模块内存 60 秒（无持久化），避免设置弹窗引发页面重绘时重复探测。面板参考原版 checks panel：`.ssd-set-self` 带绿色顶边渐变、图标块标题、状态胶囊（通过绿 / 无法判断黄 / 需处理红 / 检测中中性）、说明行；检查项 `selfCheckRowNode()` 为左侧色条卡片，含 `OK / ! / ? / –` 胶囊 + 固定宽名称列（桌面 196px）+ 说明/建议一段（非 ok 带 ` — hint`）；≤640px 收成 `36px + 1fr` 两列，值列在名称下方；加载/失败/无项目为虚线空态块。
 - **设置页底部顺序与页脚间距**：固定顺序：… 界面 → 预告和剧照 → 补档（总开关 + 弹窗入口）→ 网络状态 → 自检 → 初始化页脚；不展示「连接测试」模块。`.ssd-set-foot` `margin-top:0` + `padding-top:14px`，自检到分隔线（14px flex gap）与分隔线到「初始化插件」按钮（14px）上下对称。
@@ -846,7 +854,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 补档工具行布局：工具行与子 tab 同处 `.ssd-dp-headrow.ssd-bf-headrow`，头部与下方内容统一留 `14px`；宽屏（>760px）不换行，子 tab 在左，工具行 `flex:1` 紧跟其后（左工具与子 tab 间距 12px），左 `.sb-listbar-meta` 与右 `.sb-listbar-btns` 各自独立底框（1px 边框、`--bf-raise` 底、`6px 11px` 内边距、9px 圆角），右组靠右对齐；订阅 / 下载右侧为操作按钮，记录页左侧为筛选分段（宽屏不再给分段套额外底框）。≤760px 子 tab 一行、工具行换行占满整行并恢复单底框：容器本身带边框底色，左右子组去框透明，视觉合并为一个底框。
 - 补档卡片 / 列表行点击弹窗（移植原版 SceneBackfill：只有封面与标题是点击热区，`.is-open-trigger`，标题悬停变 `--bf-or`；多选模式下点击只勾选、不弹窗；弹窗内按钮/链接点击不触发打开；内容区 / 徽章 / 操作区不打开）：
   - 订阅 → 场景详情弹窗（宽 `min(900px, 100%)`）：封面（flex 0 0 264px、圆角 9、sink 底、`object-fit: contain` 完整显示、容器上限 4:3——宽图加载后按自然比例缩短，方图/竖图封顶 4:3 居中留 sink 边）、番号 / 日期 · 工作室（11px 三级灰常规）、标题（15px/600/3 行）、演员 chips、状态 / 候选统计 / ★评分、标签 chips（10.5px 无底 + 细边，perf 标签橙 45% 边 + 10% 底）、详情文本（11.5px/1.55）；动作「重新搜索（主按钮）/ 打开场景 / 删除（悬停红，二次确认态：首次点击变「确认删除」红底红边并 4s 自动复位，再次点击才 `backfill_delete` 并进入记录·已删除、关闭弹窗）」（Whisparr 改为「交给 Whisparr」；不再有「搁置」）；最佳选择块（margin 12 14 4 / padding 10 12 / 圆角 11 / 绿 45% 边 + 9% 底；等宽候选名、徽章、理由 chips、「推送这条」）只在待推送（`matched`）且不在搜索 / 取清单进度时显示，待判断（`low_confidence`）不显示最佳选择也不高亮 best 候选；点击「重新搜索」后立即隐藏最佳选择与 best 高亮，显示 `.sb-pick--pf` 进度块——搜索请求中为「搜索中…」不定进度条（`.is-searching` 滑块动画、按钮「搜索中…」禁用），返回 running prefetch job 后为「取清单中… + done/total 份」百分比进度条并每 2s 轮询 `backfill_prefetch_status`，完成后刷新数据并恢复最佳选择；进入补档页会接管后台仍在运行的取清单任务；候选分组「通过 / 缺清单（磁力）/ 待确认 / 已淘汰（默认折叠，点击分组头展开）」；弹窗正文首个候选分组（如待判断无最佳选择时直接以「缺清单（磁力）」开头）与进度块/最佳选择块之后的首组均留 12px 顶部内边距，不贴头部间隔条；候选改为行式列表（无圆角无卡片底、相邻软线分隔、padding 10 12；最佳行绿 7% 底 + inset 2px 绿竖条；淘汰行降透明度）；每条候选带来源站与理由 chips（细边 + sink 底），失败候选显示卡住原因。
-  - 下载 → 下载详情弹窗（宽 `min(720px, 100%)`）：封面（同上完整显示 + 4:3 上限）、番号 / 日期 · 工作室、标题、演员、release、状态；大百分比（26px/700）+ 实色青进度条（4px 高，大号 7px）+ 大小/速度/ETA/日期/百分比/做种徽章 + 种子名（等宽、sink 底细边）；状态行 `.sb-dl-state` 居中排齐，状态徽章与「下载器里没有这个任务 / Whisparr 里没有这个场景」均带图标、等高对齐；动作「暂停（黄描边）/ 继续（主按钮）、重试（失败）、关联（待关联主按钮，有 `importError` 时为「重试关联」+ refresh 图标，走 `backfill_import` + `sceneId` 单场景手动关联）、删除（下载中 / 已暂停 / 待关联 / 关联失败 / 任务丢失均提供，统一走 `downloadDelete` 确认：实时任务提示同时删除下载器任务与磁盘文件，其余提示只删插件任务和仍在的下载器任务、不删文件，确认后 `backfill_delete` 并关闭弹窗，移入「记录 · 已删除」；不再有「移除任务」）、打开场景（链接按钮）」；待关联对象自动入库失败时状态胶囊为红色「关联失败」并使用红色 `link` 图标（不再用三角）；关联入口在有待关联对象的下载卡片 / 列表行 / 弹窗补全为「关联 / 重试关联」。待推送所有「推送」动作（卡片、列表行、详情弹窗最佳选择、Whisparr 按钮、多选工具条）使用向上 `upload` 图标，仅下载中/下载速度/导入等下载语义继续用 `download`。`imported` 状态按已关联 100% 展示且不再显示关联按钮。
+  - 下载 → 下载详情弹窗（宽 `min(720px, 100%)`）：封面（同上完整显示 + 4:3 上限）、番号 / 日期 · 工作室、标题、演员、release、状态；大百分比（26px/700）+ 实色青进度条（4px 高，大号 7px）+ 大小/速度/ETA/日期/百分比/做种徽章 + 种子名（等宽、sink 底细边）；状态行 `.sb-dl-state` 居中排齐，状态徽章与「下载器里没有这个任务 / Whisparr 里没有这个场景」均带图标、等高对齐；动作「暂停（黄描边）/ 继续（主按钮）、重试（失败）、关联（待关联主按钮，有 `importError` 时为「重试关联」+ refresh 图标，走 `backfill_import` + `sceneId` 单场景手动关联）、删除（下载中 / 已暂停 / 待关联 / 关联失败 / 任务丢失均提供，统一走 `downloadDelete` 确认：实时任务提示同时删除下载器任务与磁盘文件，其余提示只删插件任务和仍在的下载器任务、不删文件，确认后 `backfill_delete` 并关闭弹窗，移入「记录 · 已删除」；不再有「移除任务」）、打开场景（链接按钮）」；待关联对象自动入库失败时状态胶囊为红色「关联失败」并使用红色 `link` 图标（不再用三角）；关联入口在有待关联对象的下载卡片 / 列表行 / 弹窗补全为「关联 / 重试关联」。待推送所有「推送」动作（卡片、列表行、详情弹窗最佳选择、Whisparr 按钮、多选工具条）使用向上 `upload` 图标，仅下载中/下载速度/导入等下载语义继续用 `download`。已关联场景不再出现在下载列表，只进「记录」子 tab。
   - 记录 → 记录详情弹窗（同一套 SB 弹窗头）：类型 / 日期 / 大小 / 分辨率等徽章（分辨率走 `resBadgeNode`、日期 `calendar` + `MM-DD`）、release、记录时间；动作「打开场景（`/scenes/<id>`）、重新订阅（已删除且未重复订阅时）、删除记录（确认后走 `backfill_history_delete`，后端按 `kind/at/host/remoteId/sceneId/code` 精确匹配只删 `history.json` 一条，不删场景 / 订阅 / 磁盘文件）」。记录卡片 / 列表行 / 弹窗均提供「删除记录」按钮。
   - 弹窗外壳与关闭钮对齐 SF：overlay `padding:24px` + `rgba(0,0,0,.66)` 底 + 2px 背景模糊（≤560px 8px）；`.ssd-modal.ssd-bf-dialog` 14px 圆角 + 1px `--bf-line` 边 + `0 24px 60px rgba(0,0,0,.55)` 阴影 + `max-height: calc(100dvh - 64px)`（≤560px 改 `calc(100dvh - 16px)` 用满高度）；确认弹窗（`.ssd-bf-confirm-dialog`）宽 `min(420px,100%)`、body `padding:18px`，边框不再压字；弹窗内层 `.ssd-bf.sb-modal` 为 flex 列、12px 字号，并重置 `width:100%/max-width:none/max-height:none/border:0/border-radius:0/background:transparent/box-shadow:none/overflow:hidden/overscroll-behavior:auto`，隔离同页原版 SceneBackfill 全局 `.sb-modal` 样式（其窄屏 `overflow-y:auto` 会叠出第二条滚动条或带入边框背景）。关闭钮统一为 SF `modal-x`：26×26、`--bf-tx2` 图标（14px svg）、`--bf-sink` 半透明底（暗色 `rgba(0,0,0,.26)`）、1px `--bf-line` 细边、圆角 7、无阴影，悬停 `--bf-hi` + `--bf-hover` 底，桌面端盖在封面 / 右上角且不占头部布局；≤640px 单列头部 padding 14、通用关闭钮 `top/right 14px`，动作行与候选自动换行；≤640px 详情弹窗关闭钮固定弹窗 / 窗口右上角 `top/right 6px`，位于封面与弹窗外框之间并轻压封面右上角约 18×18，不改封面布局（头部保持原 14px padding）。
   - 弹窗数据随 15s 轮询与操作 busy 局部重绘并保持滚动位置，关闭时清空当前弹窗渲染器；样式作用域 `.ssd-bf-dialog` + 弹窗根 `.ssd-bf` 复用 SB 样式。桌面端（≥641px）详情 / 下载弹窗按原版 SF 结构滚动：外层 `.ssd-modal-body` 为 flex 列且 `overflow:hidden`（不再出现贯穿头部的整高外层原生滚动条），头部 / 封面 `.sb-modal-head` 固定不滚，仅内容区 `.sb-modal-body` 内部滚动，细滚动条（`scrollbar-width:thin` + 6px webkit thumb，颜色 `var(--bf-line)`，`scrollbar-gutter:auto`）；窄屏（≤640px）仅外层 `.ssd-modal-body` 一个滚动容器（内层 `.sb-modal` `overflow:hidden`），≤560px 隐藏其原生滚动条（`scrollbar-width:none` + `::-webkit-scrollbar{display:none}`），触摸/滚轮仍正常整页滚动。窄屏布局：极窄屏（≤560px）补档详情 / 下载 / 记录 / 导入 / 确认弹窗与全局 `.ssd-modal` 统一四周 8px 留边、圆角 14px，高度随内容收缩并在遮罩内垂直居中，超长时受 `max-height: calc(100dvh - 16px)` 约束内部滚动（补档弹窗上下仅 8px，用满可用高度）；详情 / 下载弹窗 body 不预留滚动条槽（`scrollbar-gutter: auto`）。
@@ -889,13 +897,14 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 多选入口为「笔 + 框」，全选按钮用空框 / 框 + 勾两态并同步 title。选中动作按视图 `selectionProfile()` 分工：总览=关注+订阅（混合选演员时只留忽略）；关注=已读+订阅；最新已发布=已读+订阅（预告子 tab 取决于 `previewCounted`）；热门=仅订阅；发现演员本地有更新=关注，其他子源=仅入库；工作室 / 钻取=已读+订阅；其余默认关注+订阅。
 - 多选工具条吸顶只把 `position !== static` 且贴顶的 `.top-nav` 高度写入 `--ssd-stick-top`；移动端底部 `.navbar` 不算顶栏。总览网格 / 列表切换固定网格常亮、列表置灰（`aria-disabled=true`、`cursor:not-allowed`、提示「总览页不支持」），不改写 `SSD:dp:prefs.mode`；多选态隐藏切换。
 - 通用弹窗关闭钮：`.ssd-modal-close` 半透明底、`--ssd-hi` 45% 描边、× `stroke-width:2.1px`；补档弹窗关闭钮走 `--bf-sink` 底 + `--bf-hi` 38%/55% 描边。遮罩关闭需从遮罩 `pointerdown` 起手、位移 ≤8px、时长 ≤700ms 且非键盘触发（`detail===0`）的 `click` 才生效，防止拖拽误关和 click 穿透。场景 / 补档弹窗均按此口径。
-- 场景详情弹窗：恢复 `.ssd-modal-section` 分隔线、`.ssd-modal-acts` 居中；标题右侧不再预留 40px，`.ssd-modal-body` `scrollbar-gutter:auto`；六项信息单行省略并带全文 `title`；番号点击复制（Clipboard API + `execCommand` 兜底）并染绿；「找资源」展开搜索区时按钮置灰，仅 `find-dialog` 状态 / 结果最小平滑滚动，搜索中按钮文案切「搜索中」；本地演员名前用订书针（回形针）关联图标 `ICONS.paperclip`（16×16 不透明主题色，`top:-4px; left:-5px`，`pointer-events:none`）。
+- 场景详情弹窗：恢复 `.ssd-modal-section` 分隔线、`.ssd-modal-acts` 居中；标题右侧不再预留 40px，`.ssd-modal-body` `scrollbar-gutter:auto`；六项信息单行省略并带全文 `title`；番号点击复制（Clipboard API + `execCommand` 兜底）并染绿；「找资源」展开搜索区时按钮置灰，仅 `find-dialog` 状态 / 结果最小平滑滚动，搜索中按钮文案切「搜索中」；「忽略」采用两次点击确认：首次点击整颗转红、文案变「确认忽略？」，4 秒无操作复位，第二次点击才执行忽略；本地演员名前用订书针（回形针）关联图标 `ICONS.paperclip`（16×16 不透明主题色，`top:-4px; left:-5px`，`pointer-events:none`）。
+- 插件弹窗返回键栈（`ui/dialogs/back-stack.ts`）：所有弹窗共享一条 history 哨兵，手机 / 浏览器返回键逐层只关最上层弹窗且不退出页面；覆盖 `openDialog` 全部弹窗（场景详情、设置、预取、补档、关注 / 忽略等）以及图片查看器、入库预览、演员入库预览、忽略记录弹窗、演员详情弹窗。手动关闭时释放对应层；替换打开（如演员弹窗内再开演员）复用哨兵不产生重复历史记录。
 - 演员 / 工作室详情「发现」tab 工具栏与控件挂 Stash 原生类名（`.filtered-list-toolbar.btn-toolbar`、`.clearable-input-group.search-term-input`、`.form-control`、`.btn.btn-secondary`、`.btn-group`、`.page-size-selector`、`.sort-by-select`、`.zoom-slider-container`），「全部源」放刷新按钮左侧并统一 34px 高；状态用 `.ssd-panel-state.card`；标签 / 演员浮窗、封面徽章、详情弹窗复用发现页共享组件。
 
 #### 卡片、列表、演员与总览
 
 - 点击热区：卡片仅封面 / 标题打开详情，列表仅封面打开详情、标题新标签打开源站；多选态卡片 / 列表任意位置切换选中（列表标题拦默认跳转）。列表沿用原生 `.table-list.scene-table` 内部滚动并记忆 / 恢复 `scrollTop` 与 `window.scrollY`；表头吸顶，首列 `select-col` 放字段开关（`fa-table-columns`，`z-index:60`）与行复选框；字段开关 8 列写 `ssd3:listColumns`，标题列锁定必须保留；封面列锁 160px、缩略图 `object-fit:contain` 完整居中；表头与字段值左对齐（选择框 / 封面 / 演员头像除外）。
-- 卡片悬停封面时默认角标（名次 / 在库 / 预告等）、源名角标与工作室 / 时长角标淡出（仅 `hover:hover`；发现页与发现 tab 共用卡片同一口径）；多选态禁用悬停隐藏（`is-selecting` 下上述封面徽章保持可见）；多选复选框在卡片左上角（桌面 18×18 / 1.5px 边框 / 4px 圆角 / 9×5 勾号 1.8px 线宽，窄屏 ≤480px 统一 16×16），选中态 `.ssd-scene-card-check` 显示主题色底与对勾；发现 tab 选中态复选框 / 描边同样走 `--ssd-accent`（`.ssd-tab-pane` 的 `--ssd-sel-acc: var(--ssd-accent)`），不写死固定蓝色；演员中 / 大档多选选中的主题色描边改为卡内 `::after` 2px 内描边，悬停阴影 / 底色不再盖掉选中环。列表未读行 `td` 14% `--ssd-re-tx` 底、封面 2px `--ssd-re-tx` 内描边；卡片未读用 `::before` 9% `--ssd-re-tx` 底 + `::after` 2px `--ssd-re-tx` 内描边（`z-index:12`，`pointer-events:none`），不再用卡片根 `box-shadow`。多选状态变化（进入 / 退出、勾选 / 取消、全选 / 取消全选）原地同步卡片与行的 `.is-selecting` / `.is-selected` / `aria-checked` 及选择栏，不重建内容区（发现页、发现 tab、补档共用此口径；卡片与行事件读节点自身 class，不读渲染时快照）。
+- 卡片悬停封面时默认角标（名次 / 在库 / 预告等）、源名角标与工作室 / 时长角标淡出（仅 `hover:hover`；发现页与发现 tab 共用卡片同一口径）；多选态禁用悬停隐藏（`is-selecting` 下上述封面徽章保持可见）；多选复选框在卡片左上角（桌面 18×18 / 1.5px 边框 / 4px 圆角 / 9×5 勾号 1.8px 线宽，窄屏 ≤480px 统一 16×16），选中态 `.ssd-scene-card-check` 显示主题色底与对勾；发现 tab 选中态复选框 / 描边同样走 `--ssd-accent`（`.ssd-tab-pane` 的 `--ssd-sel-acc: var(--ssd-accent)`），不写死固定蓝色；演员中 / 大档多选选中的主题色描边改为卡内 `::after` 2px 内描边，悬停阴影 / 底色不再盖掉选中环。列表未读行 `td` 14% `--ssd-re` 底、封面 2px `--ssd-re` 内描边；卡片未读用 `::before` 9% `--ssd-re` 底 + `::after` 2px `--ssd-re` 内描边（`z-index:12`，`pointer-events:none`），不再用卡片根 `box-shadow`。多选状态变化（进入 / 退出、勾选 / 取消、全选 / 取消全选）原地同步卡片与行的 `.is-selecting` / `.is-selected` / `aria-checked` 及选择栏，不重建内容区（发现页、发现 tab、补档共用此口径；卡片与行事件读节点自身 class，不读渲染时快照）。
 - 演员浮窗对齐 Stash 原生：`.hover-popover-content` block 居中限宽 32rem，`.performer-tag-container.row` inline-block（头像在上、名字在下），头像高 100px；本地演员排前、头像点击进入发现页演员钻取，非本地名字排后；同一时刻只保留一个浮窗，重绘清理 body 孤儿；标签 / 演员浮窗 150ms 离开宽限、可悬停、点击不打开弹窗。本地有更新演员卡在视图挂载前直接写 `/performer/<localId>/image`，失败回退首字，不查源站。
 - 演员卡三档：小档现有演员小卡（44 头像，桌面最小列宽 168 / 窄屏 140）；中档 `.is-poster.is-sm`（桌面最小列宽 180px、761–900px 收紧 160px、窄屏两列）；大档 `.is-poster`（原生最小档 2:3 封面、桌面最小列宽 225px、窄屏一张一行）。中 / 大档挂原生 `performer-card` / `thumbnail-section` / `performer-card-image` / `card-section` / `card-section-title` / `performer-name` / `gender-icon` / `performer-card__age` / `performer-card__country-flag fi fi-<cc>` 等类名，颜色交给原生组件与主题；国旗重置绝对定位，与年龄同一行靠右下角；桌面悬停隐藏封面角标 / 信息并显示中性色快捷爱心（仅本地演员，点击切换关注）；移动端无悬停逻辑。共同出演角标用两圆横向相交 SVG（18×11、stroke 2.2）+ 同场数字，距数字 2px，补充共演用中性色 `co-plus`。复选框桌面 18×18（1.5px 边框 / 4px 圆角 / 9×5 勾号 1.8px）、窄屏 ≤480px 16×16，中 / 大档与场景卡统一。
 - 演员列表模式：动态生成列，头像 `object-fit:contain` 透明容器 110×100；本地有更新含关注（可点击 `<button>` 原生 `favorite`/`not-favorite` 类名）、出生 / 年龄 / 国家（居中）/ 身高 / 作品等列；别名多个以 `, ` 拼接并 `title` 全量；本地「新作」、共同出演「同场」、热门演员榜「热门榜」值 700 加粗并使用 `var(--ssd-fg)`；列持久化 `ssd3:perfListColumns`，老偏好自动补「关注」列一次，标题列锁定。
@@ -905,7 +914,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 - 工作室钻取头 `.ssd-dp-studiopic` 1:1 方框：主体 `object-fit:contain`，背景 `::before` 用同一张图 cover + `blur(18px) saturate(1.2) brightness(0.46)` 铺满并压暗，封面通过 `--ssd-studio-bg` 传入；无图 / 失败回退首字并清除变量。演员 / 工作室钻取右上角返回按钮 `.ssd-dp-extbtn` 有 1px `--ssd-ui3` 边框，悬停文字与边框同步到 `--ssd-accent-text`；工作室钻取动作区含「工作室主页」与「源站打开」外链（`boxStudioUrl`，新标签 `noopener noreferrer`）。
 - 发现演员排序按子 tab 专属并记忆（§9.4 / §8.2）；热门 `since` 模式用 `date-range.ts` 的 `[▾][日期框][日历]` 三格连体与自绘月历（自动补 `-`、700ms/失焦/回车生效），等价窗口仅重绘不重查 `popular`；热门子 tab 在 ≤760px 撑满整行两等分。宽屏布局开启但视口 `<561px` 时工具栏回退整行满宽、可见底边框、默认对齐。
-- 关注页：组头展开贴顶并避让固定顶栏 / 吸顶工具栏；组内超过「每页个数」显示尾部 `.ssd-dp-fgrp-more`「查看全部 →」；「详情」和「查看全部」都直接进关注镜像内的本地演员钻取（不查源站）；「全部标记为已读」用原版双勾图标，分组间距 12px，未读点 / 红框统一 `--ssd-re-tx`。
+- 关注页：组头展开贴顶并避让固定顶栏 / 吸顶工具栏；组内超过「每页个数」显示尾部 `.ssd-dp-fgrp-more`「查看全部 →」；「详情」和「查看全部」都直接进关注镜像内的本地演员钻取（不查源站）；「全部标记为已读」用原版双勾图标，分组间距 12px，未读点 / 红框用提醒粉红 `--ssd-re`（组副标题用 `--ssd-re-tx`）。
 - 场景详情翻页：按打开锚点所在容器（`.ssd-scene-card` / `.ssd-scene-row` / `tr`）收集序列，桌面弹窗外侧左右箭头（窄屏隐藏、不循环、边界禁用），底部提示与等宽 `n / N`；键盘 ←/→ 翻页（忽略输入框 / 选区 / 导入预览），触屏单指横滑阈值 50px、横向 ≥ 纵向 2 倍、起点排除封面；翻页静默关闭旧弹窗重开新场景。场景演员 pill 按性别整颗着色（`pf-f` / `pf-m` / `pf-tf` / `pf-tm` / `pf-nb` / `pf-u`），点击本地演员弹原版浮动卡（96×144 头像 + 左下年龄 / 右下国旗，点卡片新标签开源站演员页，点击外部 / 滚动 / 切弹窗 / 再点同 pill 收起）。
 - 关注轮询与共享角标：`follow-badge.json` 是唯一共享权威，`follow_badge_get` 按签名（meta rev / catalog rev / owned 缓存）即时重算并返回同一快照；`backend/follow_worker.py` 持文件锁单实例，每 6 小时轮询；手动刷新 / 静默后台更新 perf 成功后重算角标并重置 `lastAt`，返回值带 `badge`；前端不再做 6h 本地节流，任意页面入口只调用一次 `follow_badge_get`。
 
@@ -916,6 +925,18 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 外部演员弹窗查看器关闭时按当前滚动位置回传最后下标，弹窗头像 / 箭头禁用态 / `n/N` 同步；再次打开从该张开始，「＋ 加入库」也用该张。入库预览「头像」字段显示 `源域名 · 当前张/总张数`（如 `example.com · 6 / 12`，`domain/performer-import.ts::performerImageFieldText`，缺省从 `detail.images` 去重反查；单图只显域名），提交仍写选中的 `avatar`。
 - 入库预览：场景详情 / 外部演员弹窗主按钮中文保持「＋ 加入库」，英文只显示「Add to library」不带加号；源站为空的文本字段（标题 / 日期 / 简介 / 导演）输入框显示占位「空」且默认取消勾选，手动输入会自动勾上；任意未锁定行的空白位置（含带输入框 / 下拉的行内非交互区域）点击都切换该行勾选状态。每次打开场景 / 演员入库预览都重新读取发现页设置里的「入库默认字段」（`SSD:dp:import.v1`，服务端 meta-prefs 镜像；发现页关闭时演员页仍会同步）并恢复初始勾选；弹窗内临时调整只作用本次，不回写本地默认字段也不上传服务端。
 
+### 22.9 关联后保存（linkCover / linkShots / linkGallery / linkGroup）
+
+- 补档配置弹窗（`backfill-panels.ts`）在「推送」模块下方提供独立模块「关联后保存」（自带保存按钮，只提交 `linkCover/linkShots/linkGallery/linkGroup/linkShotDir/linkShotLimit`，不影响自动化与推送设置）：四个默认关闭的开关海报（`linkCover`）、剧照（`linkShots`）、图库（`linkGallery`）、合集（`linkGroup`）宽屏一行四个、窄屏两列；下方「剧照文件夹」（`linkShotDir`，默认 `extrafanart`）与「最大剧照数」（`linkShotLimit`，默认 `30`，范围 `1–100`）两列一行；Whisparr 也显示。旧单开关 `linkMedia` 已移除，不迁移旧状态。
+- 联动：图库必须至少有海报或剧照作为素材；海报/剧照都关闭时图库不可勾选，关闭最后一个海报/剧照时图库自动取消；服务端 `get_control` / 任务选项归一同样按 `linkGallery && (linkCover || linkShots)` 兜底。`linkShotDir` 只接受场景目录下的相对单层目录名（拒绝 `/ \ : ..` 等），空值/非法回退 `extrafanart`；`linkShotLimit` 只收整数，`0`/非法回退 `30`，超过 `100` 按 `100`。
+- 触发：只在补档触发关联那一刻读取控制项；至少一个有效保存开关开启时，A 型（`engine._link_scanned_files` 成功分支）与 B 型（`subs.link_ready` 成功分支）都会调 `link_media.on_linked`：在任务里快照本次开关、剧照文件夹与上限，写场景自定义字段 `ssd_link_media = "1"`（JavShotsAuto 读到后整体跳过同一场景的剧照/封面/图库/合集流程），并在 `backfill/link_media.json` 入队 `queued`，必要时临时拉起 worker；「关联」结果本身仍立即成功，媒体失败只改媒体状态。已入队任务按快照跑完；全关时不写标记、不入队；只服务补档「关联」成功的新场景，不回溯已入库老场景；**不保存预告片**。A 型关联成功同时补写一条 `linked` 历史记录（进「记录」子 tab）；下载列表（`collect_progress` / `collect_progress_whisparr`）不再返回 `imported` 行。
+- 队列与重试：`backend/backfill/link_media.py` 维护 `link_media.json`（跨进程文件锁、上限 1000 条），`run_jobs` 每轮 tick 最多消费 1 条；失败按 30s / 120s 退避最多 3 次，之后终态 `failed`；`running` 超过 15 分钟视为卡死可重新认领。`do_tick` / `ticker` 把 `link_media.pending` 视作忙碌（沿用 12s 短轮询），不要求打开任何自动化开关；支持 qBittorrent 与 Whisparr 两条流水线。
+- 分项执行：关闭的项不下载、不扫描、不报失败；`hard_fail` 只统计本次开启且失败项。场景已有图库只跳过图库，不再让整条任务退出；场景已有合集只跳过合集。没有开启图库时不跑 `findImages` / `metadataScan`。
+- 取数顺序：先 `media.rules.discover(scene.urls)` 多源取 `shots / cover / series`，只补齐本次开启项所需的资源；系列只读站点明确提供的值，优先日文原文（`series.lang == "ja"`），不从番号 / 标题 / URL slug 拼 id 或名称，站点没有系列就不写；媒体缓存（12h 内、`shotsStatus=="ok"`、本地文件有效）优先复用剧照 URL 与本地字节；缺失项用标准番号 / r18 URL 规整出的 content id 走 r18 `combined=<cid>/json` 兜底（不覆盖已命中源的剧照）。r18 / 1pondo 规则有 `cover`（`portrait` / `landscape` / `candidates`）与 `series`（id/name），r18 规则带 `id_pad: 5`；data18 从场景页 `Serie` 链接标题取系列名，mgstage 从详情表 `シリーズ` 行取系列名，kink 场景页无结构化系列字段不配置规则；data18 / mgstage 只提供名称，不拼系列 id。
+- 落盘（与 JavShotsAuto 同规则）：剧照写入 `<场景目录>/<剧照文件夹>/<去多碟后缀 base>-<NN>.<ext>`，最多按 `linkShotLimit` 张（默认 30）；目标文件夹已有合格剧照则整目录跳过、不按上限补齐；单张 ≥20KB、尺寸 ≥300×200、≤12MB。海报写 `<场景目录>/<原 base>-poster.jpg`（竖版 / 横版双封面裁右半，需宽 ≥600 才算大封面，≥300 才采用）与 `<原 base>-fanart.jpg`（横版优先，宽 ≥1600 算大横版，最小宽 ≥300）；已有文件满足大图门槛不覆盖，小图会被升级；关闭海报时不写/不升级封面文件。
+- 图库与合集：图库开启时只扫描本次落盘与场景目录已有合格文件（剧照目录里的合格剧照 + 已有/本次 `-poster.jpg` / `-fanart.jpg`）建库；没有任何合格文件记「跳过」，`metadataScan` 扫描场景目录并轮询 `jobQueue`（单个任务受 tick 剩余时间约束），按 `findImages` 结果加进图库并把 poster 设为封面；场景已带 `galleries` 只跳过图库；场景无演员且 `ImageMetaSync` 启用时图库跳过（不重试）。图库标题按 JSA 同源的候选（剥标题后缀 → 原 base → 标准番号首段）先按 title EQUALS 复用，再按 code EQUALS 兜底；合集独立执行：仅场景无 `groups` 且站点提供了系列名称时创建/复用同名 Group（有站点 id 用 `custom_fields.ssd_series_id` 区分，无 id 仅按名称复用，不写伪造 id），再 `sceneUpdate` 绑定；Group 封面优先用本地 poster/fanart（若已落盘或目录已有合格文件），否则用取数得到的 cover URL，都没有则无封面。
+- 记录展示：只有 `kind=="linked"` 的记录带 `media`（`do_history` 按 `sceneId` 从 `link_media.json` 附加，并带本次 `options` 快照），徽章只挂在「记录」子 tab 的卡片 / 列表行与记录详情弹窗：`queued` 青 `clock`「媒体排队」、`running` 青 `refresh`「媒体保存中」、`done` 绿 `check`「媒体已保存」、`skipped` 灰无图标「无可保存媒体」、`failed` 红 `alert`「媒体保存失败」（tooltip 原因）；详情弹窗只展示本次开启的项（剧照张数、海报、图库、合集与失败原因），旧记录无 `options` 时按四项全开展示。下载详情 / 下载列表 / 场景详情弹窗不显示媒体徽章。
+
 ## 23. 场景详情预告片与剧照
 
 ### 23.1 弹窗轮播
@@ -925,9 +946,11 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
   - 打开弹窗即探测预告片，右翻到第 2 张自动播放；失败原因可读化，`HTTP 403` 映射为「HTTP 403（源站地区限制，请使用日本节点）」（英文对应）后仍附重试。
   - 图片查看器关闭时通过 `onClose(finalIndex)` 将场景弹窗轮播定位到最后停留的封面 / 剧照（跳过预告位）；若当前在播预告片先暂停；弹窗已销毁时不操作。
   - 有预告的预告位（`trailerState="ready"` 且视频显示）隐藏右下角「预告徽章 + 页码」，避免遮挡视频原生控件与进度条；无预告 / 探测 / 下载中 / 失败仍显示徽章与页码。
-  - 已本地落库的剧照命中时，当前剧照页码 `.ssd-carousel-counter.is-cached` 文字用主题色 `var(--ssd-accent-text)`；场景存在已落库剧照时第 1 张封面页的页码也标主题色；没有本地剧照的封面、预告位（无预告时）与远程剧照保持白色。
+  - 场景存在已落库剧照时，所有页码（封面、预告位、剧照）`.ssd-carousel-counter.is-cached` 文字都用主题色 `var(--ssd-accent-text)`；没有本地剧照时保持白色。
+  - 剧照与预告探测拆成两个独立的 `media_probe` 并行请求：剧照请求只探测剧照，结果到达即重绘剧照列表、总页数、页码上色与翻页按钮，不被预告片探测或代理超时阻塞；预告请求只探测预告片，独立维护预告位状态、下载与重试。
+  - 弹窗挂载后立即补画封面 / 徽章 / 页码 / 翻页按钮，不等 `readSettings` 查询返回；设置读取完成后延迟约 250ms 发起媒体探测。弹窗关闭时清理定时器并中止未完成的探测/预告确保请求，连续快速切换场景时中间场景不发起探测，只探测最后停留的场景。
   - 场景详情关闭按钮（仅 `.ssd-scene-dialog > .ssd-modal-close`）为 30×30、8px 圆角、深中性底 `rgb(20 20 20 / 70%)`、无边框、X `rgb(255 255 255 / 72%)`，hover 红底白叉；其他 `openDialog` 弹窗保持原样。
-  - 预告开：打开弹窗即 `media_probe`（右下角圆形徽章旋转圆圈）→ 有预告则 `media_trailer_ensure` 并后台任务下载到插件同源 assets，右翻到第 2 张自动静音播放（原生 controls）；无预告提示「没有预告片」；探测 / 加载失败提示具体原因并可重试（重试重新确保 / 探测）。点预告位不打开查看器。
+  - 预告开：打开弹窗后在设置读取完成并延迟约 250ms 发起 `media_probe`（右下角圆形徽章旋转圆圈）→ 有预告则 `media_trailer_ensure` 并后台任务下载到插件同源 assets，右翻到第 2 张自动静音播放（原生 controls）；无预告提示「没有预告片」；探测 / 加载失败提示具体原因并可重试（重试重新确保 / 探测）。点预告位不打开查看器。
   - 右下角状态组固定显示「圆形预告状态徽章 + `n / N` 页码」：探测 / 下载中为中性旋转圆圈；可用为主题色播放三角；无预告为置灰播放三角；失败为中性播放三角 + 淡红 X（`--ssd-danger-soft`），`title/aria-label` 带状态或失败原因。
   - 预告关：预告位整张隐藏（不探测预告片）；剧照关：不探测剧照；两个都关：只剩静态封面，不发起媒体探测。
 - 发现 Tab（演员 / 工作室钻取里的发现 tab 弹窗）传 `surface="tab"`：允许命中已有缓存与 24h 短时缓存，但不写 30 天持久缓存、不参与预取；发现页 `surface="page"`。
@@ -935,11 +958,14 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 ### 23.2 服务端缓存与探测
 
-- 探测与下载均由 Python 后端完成：`backend/media/rules.py` 与 `backend/media/rule_data/*.json` 负责 5 条源站规则（r18 / data18 / kink / 1pondo / mgstage）；`media_probe` 返回预告 URL、剧照 URL 及逐张 `shotsLocal`（是否本地落库），剧照本地化按 `force_local` 判断：`持久缓存开启 && (手动查看 || 预取时下载文件开启)` 时所有源站剧照强制下载保存（含 r18 / 1pondo / mgstage）；持久缓存关闭时能远程就远程，仅规则要求 `cache:"always"` / 带 headers 的仍走短时 TTL。缓存命中但 `force_local` 且缺少本地文件时失效重下。
-- 台账在 `plugin-data/stashDiscover/media/cache.json`（跨进程锁 + 原子写）：探测结果 12h 新鲜；负结果 12h 后下一次缓存刷新动作重试；单条失败不在本轮无限重试。
+- 探测与下载均由 Python 后端完成：`backend/media/rules.py` 与 `backend/media/rule_data/*.json` 负责 5 条源站规则（r18 / data18 / kink / 1pondo / mgstage）；`media_probe` 支持通过 `enable_trailer` / `enable_shots` 只探测对应部分，返回预告 URL、剧照 URL 及逐张 `shotsLocal`（是否本地落库），两侧结果按 linkHash 合并到同一缓存条目；剧照本地化按 `force_local` 判断：`持久缓存开启 && (手动查看 || 预取时下载文件开启)` 时所有源站剧照强制下载保存（含 r18 / 1pondo / mgstage）；持久缓存关闭时能远程就远程，仅规则要求 `cache:"always"` / 带 headers 的仍走短时 TTL。缓存命中但 `force_local` 且缺少本地文件时失效重下。
+- 规则与缓存失效：规则 JSON 的签名（`rule_data/*.json` 的 sha256 前 16 位，`ruleSig`）参与缓存校验；规则签名变化时旧台账不复用，下次探测重写。r18 剧照规则会把 `-N.jpg` 占位图 URL 改写为 `jp-N.jpg` 大图（如 `41hodv22150-1.jpg` → `41hodv22150jp-1.jpg`）；同一场景匹配多条规则 URL 时分别探测并合并封面 / 系列候选。
+- 探测失败不毒化缓存：规则请求异常在 `find()` 结果中记为 `errors`（如 `r18 probe: ...`）；`media_probe` 对应项状态为 `error` 时不会把 `probed.trailer / probed.shots` 置为 `true`，同 linkHash 且同 `ruleSig` 时保留缓存中已有的成功剧照 / 预告字段（不用空结果覆盖），并返回本次失败状态。
+- 台账在 `plugin-data/stashDiscover/media/cache.json`（跨进程锁 + 原子写）：探测结果短时模式 12h 新鲜；持久模式下与文件缓存同寿命（`cacheTtlDays` 天），失败结果仍最多缓存 12h；清理动作按同一寿命清理探测台账。
 - **短时模式（持久缓存关闭，默认）**：TTL 24h，默认容量 512MB；每次缓存刷新动作清理预告片文件（跳过 downloading 与删不掉的文件）；仅按需短时缓存。
 - **持久模式（持久缓存开启）**：TTL 由服务端配置 `cacheTtlDays` 控制（默认 30 天，范围 1–365 天），默认容量 4GB；可预取；关闭持久缓存后旧台账按短时 TTL 收紧。台账读取时实际到期时间取「写入时 `expiresAt`」与「当前模式 / 时效 TTL」的较小值，因此调小时效后旧条目会按新值提前过期。
-- 剧照从服务端缓存 / 规则结果返回；预告片必须由后端下载到同源 assets 后播放（`Media: Trailer` 任务支持 Range 续传、进度上报、失败记录）。
+- 剧照从服务端缓存 / 规则结果返回；预告片必须由后端下载到同源 assets 后播放（`Media: Trailer` 任务支持 Range 续传、进度上报、失败记录）。下载任务不向 Stash 日志页写例行 Info，失败时也不把顶层 `error` 抛回 Stash（前端从媒体台账读取失败状态并显示 403 等文案）；失败原因写入插件数据目录 `media.log`（含时间、来源、场景、URL 与错误，256KB 轮转为 `media.log.1`）。
+- 预告片代理（yml `trailerProxy`，HTTP/HTTPS）：所有预告片请求（预取与详情弹窗的规则探测、回退 HEAD、预告片下载）先走代理；代理连接阶段用短超时（探测 8s、下载连接 10s），连接失败/超时回退直连并恢复正常超时（规则 25s、下载 60s）；目标返回的 HTTP 错误不重试直连；剧照图片下载不走代理。
 
 ### 23.3 预取
 
@@ -967,4 +993,4 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 在库场景（发现页与发现 tab，无论本地是否有文件）一律剔除，不保留已订阅例外，卡片 / 列表不显示订阅徽章；订阅只入补档队列，仅开启「订阅时同时保存场景」时建无文件场景。
 - 发现 tab 未来日期场景补齐「预告」徽章：网格保留在封面徽章区（源名独立左下角），列表在标题下方显示「预告」；发现页多选态下演员中 / 大档不隐藏头像徽章 / 爱心 / 年龄国旗。
 - 手动刷新失败降暗只作用于发现页列表区（内容区按 `data-view` 区分），不影响补档页与设置页。
-- 发现页与发现 tab 的多选选中态、补档多选、未读框与主题令牌（`--ssd-re-tx` / `--ssd-danger-soft` / `--ssd-gender-*-bg`）按当前最终口径执行。
+- 发现页与发现 tab 的多选选中态、补档多选、未读框与主题令牌（`--ssd-re` 提醒粉红 / `--ssd-re-tx` 文字粉红 / `--ssd-danger` 危险正红 / `--ssd-danger-soft` 软错误浅红 / `--ssd-gender-*-bg`）按当前最终口径执行。

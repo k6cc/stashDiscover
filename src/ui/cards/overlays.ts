@@ -17,11 +17,13 @@ function badge(className: string, text: string, title = ""): HTMLSpanElement {
 }
 
 /** 在库中：`item.inLib` 有值时显示 */
-export function libraryBadge(): HTMLSpanElement {
+export function libraryBadge(how?: "id" | "code" | "title"): HTMLSpanElement {
   return badge(
     "ssd-overlay-owned",
     tc("在库中", "In library"),
-    tc("库里有这部片（同一个源的编号）", "This scene is already in your library"),
+    how === "title"
+      ? tc("库里有这部片（按标题认领）", "This scene is already in your library (matched by title)")
+      : tc("库里有这部片（同一个源的编号）", "This scene is already in your library"),
   );
 }
 

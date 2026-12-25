@@ -42,12 +42,14 @@ import {
   historyKeyOf,
   historySelectId,
   isAlreadySubscribed,
+  linkMediaBadge,
   sceneDisplayTitle,
   subsCandidateFilterOptions,
   verdictCounts,
   type BackfillCandidate,
   type BackfillControl,
   type BackfillHistoryEntry,
+  type BackfillLinkMedia,
   type BackfillProgressRow,
   type BackfillScene,
   type BackfillSubTab,
@@ -749,8 +751,8 @@ function openBackfillConfigDialog(): void {
   heading.textContent = tc("补档", "Backfill");
   const sub = el("div", "ssd-set-fields-sub");
   sub.textContent = tc(
-    "配置自动化、筛选规则与推送。",
-    "Configure automation, selection rules and pushes.",
+    "配置自动化、筛选规则、推送与关联后保存。",
+    "Configure automation, selection rules, pushes and save-after-linking.",
   );
   const content = el("div", "ssd-set-panel-body");
   mountBackfillPanels(content);
@@ -862,7 +864,6 @@ const SMETA: Record<string, StatusMeta> = {
   pushed: { hue: "cy", icon: BF_ICONS.download, zh: "下载中", en: "Downloading" },
   downloaded: { hue: "bl", icon: BF_ICONS.link, zh: "待关联", en: "To link" },
   importing: { hue: "cy", icon: BF_ICONS.refresh, zh: "关联中", en: "Linking" },
-  imported: { hue: "gr", icon: BF_ICONS.check, zh: "已关联", en: "Linked" },
   missing: { hue: "re", icon: BF_ICONS.x, zh: "任务丢失", en: "Lost" },
   ignored: { hue: "tx3", icon: BF_ICONS.ban, zh: "已搁置", en: "Parked" },
   linked: { hue: "gr", icon: BF_ICONS.check, zh: "已关联", en: "Linked" },
@@ -2525,11 +2526,10 @@ function openSceneDetail(sceneId: string): void {
 
 function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   const scene = state.scenes.find((s) => s.id === row.sceneId);
-  const imported = row.status === "imported";
-  const bucket = imported ? "awaiting" : downloadBucketOf(row);
+  const bucket = downloadBucketOf(row);
   const paused = PAUSED_STATES.has(row.state ?? "");
   const isWsp = state.pipeline === "whisparr";
-  const done = imported || bucket === "awaiting" ? 100 : pctOf(row);
+  const done = bucket === "awaiting" ? 100 : pctOf(row);
   const shot = mediaUrl(row.shot || scene?.shot || scene?.image);
 
   const head = el("div", "sb-modal-head");
@@ -2550,7 +2550,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
     info.appendChild(releaseLine);
   }
   const score = el("div", "sb-score");
-  score.appendChild(imported ? statusPill("imported") : dlStatePill(row, bucket));
+  score.appendChild(dlStatePill(row, bucket));
   info.appendChild(score);
   head.appendChild(info);
 
@@ -2559,7 +2559,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   const pctNode = el("span", "sb-dl-pct");
   pctNode.textContent = `${done}%`;
   stateRow.appendChild(pctNode);
-  if (!(imported || paused)) stateRow.appendChild(dlStatePill(row, bucket));
+  if (!paused) stateRow.appendChild(dlStatePill(row, bucket));
   if (row.state === "missing") {
     stateRow.appendChild(
       pill(
@@ -2583,8 +2583,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
   dlBody.append(stateRow, bar, nums, name);
 
   const foot = el("div", "sb-dl-foot");
-  const live = row.status !== "imported";
-  if (!isWsp && live && bucket !== "awaiting" && row.state !== "missing") {
+  if (!isWsp && bucket !== "awaiting" && row.state !== "missing") {
     foot.append(
       iconTextBtn(
         paused ? BF_ICONS.play : BF_ICONS.pause,
@@ -2600,7 +2599,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
       ),
     );
   }
-  if (live && bucket === "awaiting") {
+  if (bucket === "awaiting") {
     const retryLink = Boolean(row.importError);
     foot.append(
       iconTextBtn(
@@ -2614,7 +2613,7 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
       ),
     );
   }
-  if (live && bucket === "failed") {
+  if (bucket === "failed") {
     foot.append(
       iconTextBtn(
         BF_ICONS.refresh,
@@ -2627,17 +2626,15 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
       ),
     );
   }
-  if (live) {
-    foot.append(
-      iconTextBtn(
-        BF_ICONS.trash,
-        tc("删除", "Delete"),
-        "warn",
-        downloadDelete(row, () => activeModalClose?.()),
-        state.busy,
-      ),
-    );
-  }
+  foot.append(
+    iconTextBtn(
+      BF_ICONS.trash,
+      tc("删除", "Delete"),
+      "warn",
+      downloadDelete(row, () => activeModalClose?.()),
+      state.busy,
+    ),
+  );
   foot.appendChild(
     modalLinkBtn(
       BF_ICONS.external,
@@ -2683,6 +2680,8 @@ function fillHistoryDetail(box: HTMLElement, entry: BackfillHistoryEntry): void 
   if (perf) info.appendChild(perf);
   const score = el("div", "sb-score");
   score.appendChild(pill(meta.hue, meta.icon, tc(meta.zh, meta.en)));
+  const mediaPill = historyMediaPill(entry);
+  if (mediaPill) score.appendChild(mediaPill);
   info.appendChild(score);
   head.appendChild(info);
 
@@ -2691,13 +2690,14 @@ function fillHistoryDetail(box: HTMLElement, entry: BackfillHistoryEntry): void 
   nums.append(...historyBadges(entry));
   const time = el("div", "sb-meta");
   time.textContent = tc("记录时间：", "Recorded: ") + fmtAt(Number(entry.at) || 0);
+  const mediaLines = historyMediaLines(entry);
   if (entry.release) {
     const release = el("div", "sb-dl-name");
     release.textContent = entry.release;
     release.title = entry.release;
-    bodyWrap.append(nums, release, time);
+    bodyWrap.append(nums, release, time, ...mediaLines);
   } else {
-    bodyWrap.append(nums, time);
+    bodyWrap.append(nums, time, ...mediaLines);
   }
 
   const foot = el("div", "sb-dl-foot");
@@ -2973,7 +2973,7 @@ function downloadCard(
     body.push(fail);
   }
   const foot: Node[] = [];
-  if (bucket === "awaiting" && row.status !== "imported") {
+  if (bucket === "awaiting") {
     const retryLink = Boolean(row.importError);
     foot.push(
       iconTextBtn(
@@ -3007,7 +3007,7 @@ function downloadRow(
   const pct = pctOf(row);
   const titleText = scene?.title || row.code || row.name || row.sceneId;
   const actions: Node[] = [];
-  if (bucket === "awaiting" && row.status !== "imported") {
+  if (bucket === "awaiting") {
     const retryLink = Boolean(row.importError);
     actions.push(
       iconBtn(
@@ -3084,9 +3084,7 @@ function renderDownloads(barHost: HTMLElement): HTMLElement {
     return bucket === "downloading" || bucket === "paused";
   });
   const liveIds = liveRows.map((row) => row.sceneId);
-  const anyMissing = state.progress.some(
-    (row) => row.status !== "imported" && row.ready !== true && row.state === "missing",
-  );
+  const anyMissing = state.progress.some((row) => row.ready !== true && row.state === "missing");
   const isWsp = state.pipeline === "whisparr";
   const bulkActions: Node[] = [];
   if (!isWsp) {
@@ -3225,6 +3223,97 @@ function historyBadges(entry: BackfillHistoryEntry): HTMLElement[] {
   return out;
 }
 
+function mediaOptionOn(
+  m: BackfillLinkMedia,
+  key: "cover" | "shots" | "gallery" | "group",
+): boolean {
+  return m.options ? m.options[key] === true : true;
+}
+
+function mediaTooltip(m: BackfillLinkMedia | undefined): string {
+  if (!m) return "";
+  if (m.status === "failed") return m.error || tc("媒体保存失败", "Media save failed");
+  if (m.status === "skipped") return m.error || tc("没有可保存的媒体", "No media to save");
+  if (m.status !== "done") return "";
+  const parts: string[] = [];
+  const n = Number(m.shots?.done) || 0;
+  if (mediaOptionOn(m, "shots") && n > 0) parts.push(tc(`剧照 ${n} 张`, `${n} shots`));
+  if (mediaOptionOn(m, "cover") && m.cover === "ok") parts.push(tc("海报", "cover"));
+  if (mediaOptionOn(m, "gallery") && m.gallery === "ok") parts.push(tc("图库", "gallery"));
+  if (mediaOptionOn(m, "group") && m.group === "ok") parts.push(tc("合集", "group"));
+  return parts.join("·");
+}
+
+/** 记录卡片 / 列表行 / 详情弹窗上的媒体任务状态徽章（只挂 linked 记录） */
+function historyMediaPill(entry: BackfillHistoryEntry): HTMLElement | null {
+  if (entry.kind !== "linked" || !entry.media) return null;
+  const meta = linkMediaBadge(entry.media.status);
+  if (!meta) return null;
+  const icon =
+    meta.status === "queued"
+      ? BF_ICONS.clock
+      : meta.status === "running"
+        ? BF_ICONS.refresh
+        : meta.status === "done"
+          ? BF_ICONS.check
+          : meta.status === "failed"
+            ? BF_ICONS.alert
+            : "";
+  return pill(meta.hue, icon, tc(meta.zh, meta.en), mediaTooltip(entry.media));
+}
+
+/** 记录详情里的媒体任务明细（只展示入队时开启的保存项与失败原因） */
+function historyMediaLines(entry: BackfillHistoryEntry): HTMLElement[] {
+  if (entry.kind !== "linked" || !entry.media) return [];
+  const m = entry.media;
+  if (linkMediaBadge(m.status) === null) return [];
+  const done = Number(m.shots?.done) || 0;
+  const total = Number(m.shots?.total) || 0;
+  const parts: string[] = [];
+  if (mediaOptionOn(m, "shots")) {
+    let shotsText: string;
+    if (m.status === "queued") shotsText = tc("剧照：排队中", "Shots: queued");
+    else if (m.status === "running") {
+      shotsText = tc("剧照：保存中", "Shots: saving") + (total > 0 ? `（${done}/${total}）` : "");
+    } else if (m.status === "done") shotsText = tc(`剧照：${done} 张`, `Shots: ${done}`);
+    else if (m.status === "skipped") shotsText = tc("剧照：无来源", "Shots: no source");
+    else
+      shotsText = tc("剧照：保存失败", "Shots: failed") + (total > 0 ? `（${done}/${total}）` : "");
+    parts.push(shotsText);
+  } else if (m.status === "queued") parts.push(tc("媒体：排队中", "Media: queued"));
+  else if (m.status === "running") parts.push(tc("媒体：保存中", "Media: saving"));
+  else if (m.status === "failed") parts.push(tc("媒体：保存失败", "Media: failed"));
+  if (mediaOptionOn(m, "cover")) {
+    if (m.cover === "ok") parts.push(tc("海报：已保存", "Cover: saved"));
+    else if (m.cover === "failed") parts.push(tc("海报：失败", "Cover: failed"));
+    else if (m.cover === "none") parts.push(tc("海报：无来源", "Cover: no source"));
+  }
+  if (mediaOptionOn(m, "gallery")) {
+    if (m.gallery === "ok") parts.push(tc("图库：已建", "Gallery: created"));
+    else if (m.gallery === "skipped") parts.push(tc("图库：已跳过", "Gallery: skipped"));
+    else if (m.gallery === "failed") parts.push(tc("图库：失败", "Gallery: failed"));
+  }
+  if (mediaOptionOn(m, "group")) {
+    if (m.group === "ok") parts.push(tc("合集：已关联", "Group: linked"));
+    else if (m.group === "skipped") parts.push(tc("合集：已存在", "Group: existing"));
+    else if (m.group === "failed") parts.push(tc("合集：失败", "Group: failed"));
+    else if (m.group === "none") parts.push(tc("合集：无系列", "Group: no series"));
+  }
+  const out: HTMLElement[] = [];
+  if (parts.length > 0) {
+    const line = el("div", "sb-meta");
+    line.textContent = parts.join(" · ");
+    out.push(line);
+  }
+  if (m.error && (m.status === "failed" || m.status === "skipped")) {
+    const err = el("div", "sb-fail");
+    err.textContent = m.error;
+    err.title = m.error;
+    out.push(err);
+  }
+  return out;
+}
+
 function historyDelete(entry: BackfillHistoryEntry, onDone?: () => void): () => void {
   return () => {
     void confirmDialog(
@@ -3301,9 +3390,11 @@ function historyCard(entry: BackfillHistoryEntry): HTMLElement {
     body.push(release);
   }
   const badges = historyBadges(entry);
-  if (badges.length > 0) {
+  const mediaPill = historyMediaPill(entry);
+  const allBadges = mediaPill ? [mediaPill, ...badges] : badges;
+  if (allBadges.length > 0) {
     const score = el("div", "sb-score");
-    score.append(...badges);
+    score.append(...allBadges);
     body.push(score);
   }
   return tile(historyCover(entry), body, historyActions(entry), historyPick(entry), () =>
@@ -3314,6 +3405,8 @@ function historyCard(entry: BackfillHistoryEntry): HTMLElement {
 function historyRowBase(entry: BackfillHistoryEntry): HTMLElement {
   const kind = entry.kind === "linked" ? "linked" : "deleted";
   const meta = metaOf(kind);
+  const mediaPill = historyMediaPill(entry);
+  const badges = historyBadges(entry);
   return rowOf({
     shot: mediaUrl(entry.image),
     code: entry.code ?? "",
@@ -3321,7 +3414,7 @@ function historyRowBase(entry: BackfillHistoryEntry): HTMLElement {
     sub: historySub(entry),
     release: entry.release ?? "",
     state: pill(meta.hue, meta.icon, tc(meta.zh, meta.en)),
-    badges: historyBadges(entry),
+    badges: mediaPill ? [mediaPill, ...badges] : badges,
     actions: historyActions(entry),
     pick: historyPick(entry),
     onOpen: () => openHistoryDetail(entry),

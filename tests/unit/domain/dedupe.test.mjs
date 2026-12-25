@@ -1,6 +1,13 @@
-/** 去重：番号开关 */
+/** 去重：番号开关（在库判定 / 列表去重 / 多源合并） */
 import { describe, expect, it } from "vitest";
-import { dedupeByCode } from "../../../src/domain/dedupe";
+import {
+  dedupeByCode,
+  dedupeMergedScenes,
+  isOwnedCode,
+  isOwnedScene,
+  mergeSceneKey,
+  normalizeCodeKey,
+} from "../../../src/domain/dedupe";
 
 describe("同番号合并", () => {
   const rows = [
@@ -33,5 +40,62 @@ describe("同番号合并", () => {
   it("空番号不合并", () => {
     const kept = dedupeByCode(rows, (row) => row.code, true);
     expect(kept.filter((row) => row.code === "")).toHaveLength(2);
+  });
+});
+
+describe("在库判定", () => {
+  const owned = {
+    ids: new Set(["https://javstash.org/graphql:s1"]),
+    codes: new Set(["abc-001"]),
+  };
+
+  it("源站 id 命中始终算在库，不受开关影响", () => {
+    expect(isOwnedScene(owned, "https://javstash.org/graphql", "S1", "", false)).toBe(true);
+    expect(isOwnedScene(owned, "https://javstash.org/graphql", "S1", "", true)).toBe(true);
+  });
+
+  it("关闭时只看源站 id，番号命中不算在库", () => {
+    expect(isOwnedScene(owned, "https://stashdb.org/graphql", "other-id", "ABC-001", false)).toBe(
+      false,
+    );
+  });
+
+  it("打开时番号命中算在库（忽略大小写/空白）", () => {
+    expect(isOwnedScene(owned, "https://stashdb.org/graphql", "other-id", " abc-001 ", true)).toBe(
+      true,
+    );
+    expect(isOwnedCode(owned.codes, "ABC-001", true)).toBe(true);
+    expect(isOwnedCode(owned.codes, "ABC-001", false)).toBe(false);
+  });
+});
+
+describe("多源合并", () => {
+  const sources = [
+    { host: "javstash.org", id: "j1", code: "ABC-001" },
+    { host: "stashdb.org", id: "s1", code: "abc-001 " },
+    { host: "stashdb.org", id: "s2", code: "XYZ-9" },
+    { host: "javstash.org", id: "j2", code: "" },
+  ];
+
+  it("关闭时按 host:id 去重：同番号不同源各自保留", () => {
+    expect(dedupeMergedScenes(sources, false).map((item) => item.id)).toEqual([
+      "j1",
+      "s1",
+      "s2",
+      "j2",
+    ]);
+  });
+
+  it("打开时按番号合并：同番号只留先到的，空番号退回 host:id", () => {
+    expect(dedupeMergedScenes(sources, true).map((item) => item.id)).toEqual(["j1", "s2", "j2"]);
+  });
+});
+
+describe("番号归一", () => {
+  it("去首尾空白并小写；空串用于表示无番号", () => {
+    expect(normalizeCodeKey("  Abc-001 ")).toBe("abc-001");
+    expect(normalizeCodeKey("   ")).toBe("");
+    expect(mergeSceneKey({ host: "H", id: "1", code: "  " }, true)).toBe("src:h:1");
+    expect(mergeSceneKey({ host: "H", id: "1", code: "A-1" }, true)).toBe("code:a-1");
   });
 });

@@ -56,8 +56,11 @@ export function buildPager(options: PagerOptions): HTMLElement {
   const entries: { node: HTMLElement; gap?: boolean }[] = [];
   entries.push({ node: firstButton(page, onGo) });
 
-  const start = Math.max(1, Math.min(page - 2, pages - 4));
-  const end = Math.min(pages, start + 4);
+  // 页码窗口永远只在 1..pages-1 中滑动，末页固定为最右的快捷按钮（V2 pagerNav 口径）：
+  // 即使当前就在末页，中间仍保留 5 个数字，且与末页按钮之间始终有分隔线。
+  const windowEnd = Math.max(1, pages - 1);
+  const start = Math.max(1, Math.min(page - 2, windowEnd - 4));
+  const end = Math.min(windowEnd, start + 4);
   for (let index = start; index <= end; index += 1) {
     const node = button(String(index), index, tc("第 " + index + " 页", "Page " + index), false);
     if (index === page) {
@@ -68,11 +71,14 @@ export function buildPager(options: PagerOptions): HTMLElement {
     entries.push({ node });
   }
 
-  if (end < pages) {
-    entries.push({
-      node: button(String(pages), pages, tc("最后一页", "Last page"), false),
-      gap: true,
-    });
+  if (pages > 1) {
+    const last = button(String(pages), pages, tc("最后一页", "Last page"), false);
+    if (page === pages) {
+      last.classList.add("on");
+      last.setAttribute("aria-current", "page");
+      last.disabled = true;
+    }
+    entries.push({ node: last, gap: true });
   }
 
   if (options.dock === true) {

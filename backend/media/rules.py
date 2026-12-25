@@ -3,6 +3,7 @@
 规则 JSON 放在 backend/media/rule_data/，按 order 从低到高尝试：第一条匹配场景链接且
 后端可达的规则决定结果。只依赖标准库，网络错误按"该规则无结果"处理。
 """
+import hashlib
 import json
 import os
 import re
@@ -43,6 +44,28 @@ def load_rules():
     return rules
 
 
+def rules_signature():
+    """规则文件内容签名：规则变更后，旧探测缓存自动失效重查一次。"""
+    digest = hashlib.sha256()
+    try:
+        names = sorted(os.listdir(RULES_DIR))
+    except OSError:
+        names = []
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(RULES_DIR, name), "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        digest.update(name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(data)
+        digest.update(b"\0")
+    return digest.hexdigest()[:16]
+
+
 def _patterns(rule):
     key = tuple(str(pattern) for pattern in rule.get("match") or [])
     compiled = _MATCHES.get(key)
@@ -76,12 +99,57 @@ def _fill(template, ctx):
     return _PLACEHOLDER_RE.sub(lambda m: str(ctx.get(m.group(1), "")), str(template or ""))
 
 
-def _request(url, headers=None, method="GET", timeout=None):
+PROXY_ATTEMPT_TIMEOUT_S = 8
+
+
+def normalize_proxy(value):
+    """归一化 HTTP/HTTPS 代理地址；空值或非法 / 非 HTTP(S) 代理返回空串（直连）。"""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = "http://" + text
+    try:
+        parsed = urllib.parse.urlsplit(text)
+        parsed.port
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return ""
+    return text.rstrip("/")
+
+
+def open_url(url, headers=None, method="GET", timeout=None, proxy="", proxy_timeout=None):
+    """代理优先、连接失败回退直连。目标返回的 HTTPError 视为已响应，不重试直连。"""
+    timeout = timeout or REQUEST_TIMEOUT_S
+    proxy_url = normalize_proxy(proxy)
+    if proxy_url:
+        request = urllib.request.Request(url, headers=dict(headers or {}), method=method)
+        try:
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+            )
+            attempt = proxy_timeout if proxy_timeout is not None else PROXY_ATTEMPT_TIMEOUT_S
+            return opener.open(request, timeout=min(timeout, attempt))
+        except urllib.error.HTTPError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
+    request = urllib.request.Request(url, headers=dict(headers or {}), method=method)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def _request(url, headers=None, method="GET", timeout=None, proxy=""):
     extra = {"User-Agent": USER_AGENT}
     extra.update({str(k): str(v) for k, v in (headers or {}).items()})
-    request = urllib.request.Request(url, headers=extra, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout or REQUEST_TIMEOUT_S) as response:
+        with open_url(
+            url,
+            headers=extra,
+            method=method,
+            timeout=timeout or REQUEST_TIMEOUT_S,
+            proxy=proxy,
+        ) as response:
             body = response.read()
             return response.status, body, response.headers
     except urllib.error.HTTPError as error:
@@ -95,11 +163,11 @@ def _request(url, headers=None, method="GET", timeout=None):
         raise ValueError(str(error)) from error
 
 
-def _http(url, headers=None, ajax=False):
+def _http(url, headers=None, ajax=False, proxy=""):
     extra = dict(headers or {})
     if ajax:
         extra.setdefault("X-Requested-With", "XMLHttpRequest")
-    status, body, _headers = _request(url, headers=extra)
+    status, body, _headers = _request(url, headers=extra, proxy=proxy)
     text = body.decode("utf-8", "replace")
     if status != 200:
         raise ValueError("HTTP %s: %s" % (status, text[:120]))
@@ -128,7 +196,7 @@ def _cookie_applies(spec, url):
     return path.startswith(str(spec.get("path") or "/"))
 
 
-def _session_request(rule, url, headers, ajax, cookies):
+def _session_request(rule, url, headers, ajax, cookies, proxy=""):
     session = rule.get("session") or {}
     merged = {str(name): str(value) for name, value in (session.get("headers") or {}).items()}
     merged.update(headers or {})
@@ -144,7 +212,7 @@ def _session_request(rule, url, headers, ajax, cookies):
             pairs[str(name)] = str(value)
     if pairs:
         merged["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in pairs.items())
-    return _http(url, headers=merged, ajax=ajax)
+    return _http(url, headers=merged, ajax=ajax, proxy=proxy)
 
 
 def _fetch(rule, spec, ctx):
@@ -163,10 +231,11 @@ def _fetch(rule, spec, ctx):
         str(header): _fill(value, ctx)
         for header, value in (request.get("headers") or {}).items()
     }
+    proxy = str(ctx.get("_proxy") or "")
     if request.get("session") is True:
-        body = _session_request(rule, url, headers, request.get("ajax") is True, request.get("cookies") or {})
+        body = _session_request(rule, url, headers, request.get("ajax") is True, request.get("cookies") or {}, proxy=proxy)
     else:
-        body = _http(url, headers=headers, ajax=request.get("ajax") is True)
+        body = _http(url, headers=headers, ajax=request.get("ajax") is True, proxy=proxy)
     if key:
         cache[key] = body
     return body
@@ -188,7 +257,13 @@ def _json_values(data, path):
             elif value is not None:
                 nxt.append(value)
         current = nxt
-    return [value for value in current if isinstance(value, str)]
+    out = []
+    for value in current:
+        if isinstance(value, str):
+            out.append(value)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            out.append(str(value))
+    return out
 
 
 def _extract(spec, body):
@@ -198,7 +273,13 @@ def _extract(spec, body):
             data = json.loads(body)
         except ValueError:
             return []
-        return _json_values(data, extract["json"])
+        paths = extract["json"] if isinstance(extract["json"], list) else [extract["json"]]
+        # 多个路径按顺序取第一个非空结果（合集名：日文 → 英文 → 通用名）
+        for path in paths:
+            values = _json_values(data, path)
+            if values:
+                return values
+        return []
     if "html_regex" in extract:
         pattern = str(extract["html_regex"] or "")
         try:
@@ -274,7 +355,8 @@ def _probe(rule, ctx):
     try:
         _fetch(rule, str(name), ctx)
         return True
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        ctx["_probeError"] = str(exc)
         return False
 
 
@@ -363,10 +445,24 @@ def _fallback(rule, spec, ctx):
     }
     method = str(fallback.get("method") or "HEAD").upper()
     try:
-        status, _body, _headers = _request(url, headers=headers, method=method)
+        status, _body, _headers = _request(
+            url,
+            headers=headers,
+            method=method,
+            proxy=str(ctx.get("_proxy") or ""),
+        )
     except Exception:  # noqa: BLE001
         return ""
     return url if 200 <= status < 300 else ""
+
+
+def _pad_id(value, width):
+    """把 `SSIS-001` / `ssis001` 归一成 r18 的 content_id（字母小写 + 数字补零）。"""
+    text = "".join(ch for ch in str(value or "") if ch.isalnum())
+    found = re.match(r"^([A-Za-z]+)(\d+)$", text)
+    if not found:
+        return str(value or "")
+    return found.group(1).lower() + found.group(2).zfill(int(width))
 
 
 def _rule_context(rule, urls):
@@ -375,25 +471,182 @@ def _rule_context(rule, urls):
         return None
     ctx = {"url": match[0]}
     ctx.update(match[1])
+    if rule.get("id_pad") and ctx.get("id"):
+        ctx["id"] = _pad_id(ctx["id"], int(rule["id_pad"]))
     return ctx
 
 
-def find(urls):
+def _rule_contexts(rule, urls):
+    """同一规则的每个匹配链接各生成一份上下文（按 url/id 去重，保持顺序）。"""
+    out = []
+    seen = set()
+    for item in urls or []:
+        url = _url_of(item)
+        found = None
+        for pattern in _patterns(rule):
+            found = pattern.search(url)
+            if found:
+                break
+        if not found:
+            continue
+        ctx = {"url": url}
+        ctx.update(found.groupdict())
+        if rule.get("id_pad") and ctx.get("id"):
+            ctx["id"] = _pad_id(ctx["id"], int(rule["id_pad"]))
+        key = (url, str(ctx.get("id") or ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(ctx)
+    return out
+
+
+def find(urls, proxy="", want_shots=True, want_trailer=True):
     """探测一条场景链接：返回 {shots, trailer, source, statuses, matchedRule}。"""
     shots = []
     trailer = ""
     source = ""
     matched = ""
     errors = []
+    proxy_url = normalize_proxy(proxy)
+    if not want_shots and not want_trailer:
+        return {
+            "shots": [],
+            "trailer": "",
+            "source": "",
+            "matchedRule": "",
+            "errors": [],
+        }
     for rule in load_rules():
         ctx = _rule_context(rule, urls)
         if ctx is None:
             continue
+        ctx["_proxy"] = proxy_url
         if not _probe(rule, ctx):
+            if ctx.get("_probeError"):
+                errors.append("%s probe: %s" % (rule.get("id") or "", ctx["_probeError"]))
             continue
         rule_id = str(rule.get("id") or "")
         if not matched:
             matched = rule_id
+        ctx["_shots"] = []
+        if want_shots and not shots and rule.get("shots"):
+            try:
+                values = _run_media(rule, rule["shots"], ctx)
+            except Exception as exc:  # noqa: BLE001
+                errors.append("%s shots: %s" % (rule_id, exc))
+                values = []
+            ctx["_shots"] = values
+            if values:
+                shots = values
+                source = source or rule_id
+        if want_trailer and not trailer and rule.get("trailer"):
+            try:
+                values = _run_media(rule, rule["trailer"], ctx)
+            except Exception as exc:  # noqa: BLE001
+                errors.append("%s trailer: %s" % (rule_id, exc))
+                values = []
+            if not values and rule["trailer"].get("fallback"):
+                values = [url for url in [_fallback(rule, rule["trailer"], ctx)] if url]
+            if values:
+                trailer = values[0]
+                source = source or rule_id
+        if (not want_shots or shots) and (not want_trailer or trailer):
+            break
+    return {
+        "shots": shots,
+        "trailer": trailer,
+        "source": source,
+        "matchedRule": matched,
+        "errors": errors,
+    }
+
+
+def _cover_of(rule, ctx):
+    """封面候选：竖版 / 横版模板优先，规则直接抽到的 URL 进通用候选。"""
+    cover = rule.get("cover") or {}
+    out = {"portrait": [], "landscape": [], "candidates": []}
+    templates = cover.get("templates") or {}
+    for key in ("portrait", "landscape"):
+        for template in templates.get(key) or []:
+            url = _fill(template, ctx)
+            if url and url not in out[key]:
+                out[key].append(url)
+    sources = []
+    if cover.get("from") or cover.get("extract"):
+        sources.append(cover)
+    fallback = cover.get("fallback")
+    if isinstance(fallback, dict) and fallback:
+        merged = dict(fallback)
+        merged.setdefault("from", cover.get("from") or cover.get("request") or "")
+        sources.append(merged)
+    for spec in sources:
+        try:
+            values = _run_media(rule, spec, ctx)
+        except Exception:  # noqa: BLE001 - 封面缺一个来源不影响剧照
+            values = []
+        for url in values:
+            if url and url not in out["candidates"]:
+                out["candidates"].append(url)
+    return out
+
+
+def _cover_filled(cover):
+    return bool(cover.get("portrait") or cover.get("landscape") or cover.get("candidates"))
+
+
+def _merge_cover(dest, src):
+    for key in ("portrait", "landscape", "candidates"):
+        for url in (src or {}).get(key) or []:
+            if url and url not in dest[key]:
+                dest[key].append(url)
+
+
+def _series_of(rule, ctx):
+    series = rule.get("series") or {}
+    out = {"id": "", "name": ""}
+    for key in ("id", "name"):
+        spec = series.get(key)
+        if not isinstance(spec, dict) or not (spec.get("from") or spec.get("extract")):
+            continue
+        try:
+            values = _run_media(rule, spec, ctx)
+        except Exception:  # noqa: BLE001
+            values = []
+        out[key] = str(values[0]).strip() if values else ""
+    return out
+
+
+def discover(urls):
+    """补档关联用：按场景链接一次带出剧照 / 封面 / 合集（不查预告片）。
+
+    多条规则都匹配时，剧照 / 封面先到的非空结果生效；系列优先日文原文（规则
+    `series.lang == "ja"`），同语种以内先到的非空结果生效。单条规则内部各请求走
+    `_requests` 缓存，probe 的请求不会被重复发。
+    """
+    shots = []
+    cover = {"portrait": [], "landscape": [], "candidates": []}
+    series = {"id": "", "name": ""}
+    series_rank = 0
+    source = ""
+    matched = ""
+    errors = []
+    for rule in load_rules():
+        contexts = _rule_contexts(rule, urls)
+        if not contexts:
+            continue
+        probed = []
+        for ctx in contexts:
+            if _probe(rule, ctx):
+                probed.append(ctx)
+        # 同一规则可能命中多个链接（如 r18 的 mono / digital 两个 id）：
+        # 剧照/合集用第一条可达上下文；封面把每条可达上下文的候选并起来。
+        rule_id = str(rule.get("id") or "")
+        if not probed:
+            continue
+        if not matched:
+            matched = rule_id
+        ctx = probed[0]
         ctx["_shots"] = []
         if not shots and rule.get("shots"):
             try:
@@ -405,22 +658,34 @@ def find(urls):
             if values:
                 shots = values
                 source = source or rule_id
-        if not trailer and rule.get("trailer"):
-            try:
-                values = _run_media(rule, rule["trailer"], ctx)
-            except Exception as exc:  # noqa: BLE001
-                errors.append("%s trailer: %s" % (rule_id, exc))
-                values = []
-            if not values and rule["trailer"].get("fallback"):
-                values = [url for url in [_fallback(rule, rule["trailer"], ctx)] if url]
-            if values:
-                trailer = values[0]
-                source = source or rule_id
-        if shots and trailer:
-            break
+        if rule.get("cover") and not _cover_filled(cover):
+            rule_cover = {"portrait": [], "landscape": [], "candidates": []}
+            for cover_ctx in probed:
+                try:
+                    found = _cover_of(rule, cover_ctx)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append("%s cover: %s" % (rule_id, exc))
+                    found = None
+                if found:
+                    _merge_cover(rule_cover, found)
+            if _cover_filled(rule_cover):
+                cover = rule_cover
+        if rule.get("series"):
+            for series_ctx in probed:
+                try:
+                    found_series = _series_of(rule, series_ctx)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append("%s series: %s" % (rule_id, exc))
+                    found_series = None
+                if found_series and (found_series["id"] or found_series["name"]):
+                    rank = 2 if str((rule.get("series") or {}).get("lang") or "") == "ja" else 1
+                    if not (series["id"] or series["name"]) or rank > series_rank:
+                        series = found_series
+                        series_rank = rank
     return {
         "shots": shots,
-        "trailer": trailer,
+        "cover": cover,
+        "series": series,
         "source": source,
         "matchedRule": matched,
         "errors": errors,

@@ -28,6 +28,7 @@ const SETTINGS_KEYS = [
   "saveBackfillMeta",
   "sceneTrailerEnabled",
   "sceneShotsEnabled",
+  "trailerProxy",
 ];
 
 describe("插件清单", () => {

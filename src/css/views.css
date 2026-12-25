@@ -860,7 +860,7 @@
   display: none;
   width: 5px;
   height: 5px;
-  background: var(--ssd-danger);
+  background: var(--ssd-re);
   border-radius: 50%;
 }
 
@@ -1318,13 +1318,13 @@
 
 .ssd-dp-btn.solid.ssd-dp-banbtn:hover:not(:disabled):not(.danger) {
   color: var(--ssd-hi);
-  border-color: var(--ssd-re);
+  border-color: var(--ssd-danger);
 }
 
 .ssd-dp-btn.solid.danger {
   color: #fff;
-  background: var(--ssd-re);
-  border-color: var(--ssd-re);
+  background: var(--ssd-danger);
+  border-color: var(--ssd-danger);
 }
 
 .ssd-dp-btn.solid.danger .ssd-dp-banico {
@@ -1435,8 +1435,8 @@
 
 .ssd-dp-btn.solid.danger:hover:not(:disabled) {
   color: #fff;
-  background: var(--ssd-re);
-  border-color: var(--ssd-re);
+  background: var(--ssd-danger);
+  border-color: var(--ssd-danger);
   filter: brightness(1.16);
 }
 
@@ -1448,13 +1448,13 @@
 }
 
 .ssd-dp-btn.ghost.danger {
-  color: var(--ssd-re-tx);
+  color: var(--ssd-danger);
 }
 
 .ssd-dp-btn.ghost.danger:hover:not(:disabled) {
-  color: var(--ssd-re-tx);
-  background: color-mix(in srgb, var(--ssd-re) 10%, transparent);
-  border-color: var(--ssd-re);
+  color: var(--ssd-danger);
+  background: color-mix(in srgb, var(--ssd-danger) 10%, transparent);
+  border-color: var(--ssd-danger);
 }
 
 .ssd-dp-btn.tonal {
@@ -1501,8 +1501,8 @@
 
 .ssd-dp-btn.err {
   color: #fff;
-  background: var(--ssd-re, var(--ssd-danger));
-  border-color: var(--ssd-re, var(--ssd-danger));
+  background: var(--ssd-danger);
+  border-color: var(--ssd-danger);
 }
 
 .ssd-dp-btn.ok,

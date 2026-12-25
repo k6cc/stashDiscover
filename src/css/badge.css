@@ -59,20 +59,20 @@
 .ssd-dp-tab-dot {
   position: absolute;
   top: 4px;
-  right: 6px;
+  right: 5px;
   display: none;
-  width: 6px;
-  height: 6px;
-  background: var(--ssd-re-tx);
+  width: 7px;
+  height: 7px;
+  background: var(--ssd-re);
   border-radius: 50%;
-  box-shadow: 0 0 6px var(--ssd-re-tx);
+  box-shadow: 0 0 6px var(--ssd-re);
 }
 
 .ssd-dp-tab-dot.on {
   display: block;
 }
 
-/* 未读卡片：复刻原版 2.10.1 的两层画法（`--ssd-re-tx` 对应原版文字级红色）
+/* 未读卡片：复刻原版 2.10.1 的两层画法（提醒粉红统一走 --ssd-re）
    · ::before 是铺在卡片背景之上、内容之下的粉色滤镜（z-index:-1）；
    · ::after 是卡片内部 2px 描边（z-index:12 高于角标 9）。 */
 .ssd-scene-card.ssd-card-new {
@@ -87,7 +87,7 @@
   z-index: -1;
   pointer-events: none;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--ssd-re-tx) 9%, transparent);
+  background: color-mix(in srgb, var(--ssd-re) 9%, transparent);
 }
 
 .ssd-scene-card.ssd-card-new::after {
@@ -96,7 +96,7 @@
   inset: 0;
   z-index: 12;
   pointer-events: none;
-  border: 2px solid var(--ssd-re-tx);
+  border: 2px solid var(--ssd-re);
   border-radius: inherit;
   background: transparent;
 }

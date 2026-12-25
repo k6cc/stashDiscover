@@ -42,6 +42,7 @@ export function mediaSection(): HTMLElement {
   const persistNote = hint("");
 
   let config = normalizeMediaConfig(null);
+  let loaded = false;
   let prefetchButton: HTMLButtonElement | null = null;
 
   function paint(): void {
@@ -66,8 +67,10 @@ export function mediaSection(): HTMLElement {
     try {
       const result = await mediaConfigGet();
       config = normalizeMediaConfig(result.config);
+      loaded = true;
     } catch {
-      config = normalizeMediaConfig(null);
+      // 已读到过权威值时，离线/失败保留当前显示，不把开关误打回关闭态
+      if (!loaded) config = normalizeMediaConfig(null);
     }
     paint();
   }

@@ -76,6 +76,12 @@
   pointer-events: none;
 }
 
+/* 旧 panel.css 给 .ssd-pager 设了 pointer-events:none 放行外层点击；
+   普通分页的按钮是直接子节点，必须显式接回事件，否则继承 none 无法点击。 */
+.ssd-pager > .ssd-pagebtn {
+  pointer-events: auto;
+}
+
 .ssd-pagebtn {
   display: inline-flex;
   align-items: center;

@@ -3,6 +3,7 @@
  * 视图只组合这些函数，共用同一份 DOM 构建。
  */
 import { tc } from "../../core/i18n";
+import { dedupeByCode } from "../../domain/dedupe";
 import type { DatasetKey } from "../../domain/datasets";
 import { clampPage, pageCount, sortItems, type UnreadSort } from "../../domain/list";
 import { formatDuration } from "../../domain/format";
@@ -17,12 +18,75 @@ import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { ViewContext } from "./context";
 
-/** 搜索 + 标签（先搜索，标签计数以搜索后为准） */
-export function filterScenes(items: readonly SceneItem[], ctx: ViewContext): SceneItem[] {
-  const visible = items.filter((item) => !ctx.isOwnedScene(item) && !ctx.isIgnoredScene(item));
+/** 搜索 + 标签（先搜索，标签计数以搜索后为准）；codeDedupe 打开时先按番号去重 */
+export function filterScenes(
+  items: readonly SceneItem[],
+  ctx: ViewContext,
+  options: { keepOwned?: boolean; showInLib?: boolean } = {},
+): SceneItem[] {
+  const marked = items.map((item) => {
+    if (options.keepOwned !== true || item.inLib !== undefined || !ctx.isOwnedScene(item)) {
+      return item;
+    }
+    const owned = ctx.ownedInLib(item);
+    return owned === null ? item : { ...item, inLib: owned };
+  });
+  const visible = dedupeByCode(
+    marked.filter((item) => {
+      if (ctx.isIgnoredScene(item)) return false;
+      if (item.inLib?.how === "title") {
+        // 按标题认领的场景默认隐藏；「显示」后仍可查看，补上编号后下一次刷新隐藏
+        return options.showInLib === true && !ctx.isOwnedScene(item);
+      }
+      return options.keepOwned === true || !ctx.isOwnedScene(item);
+    }),
+    (item) => item.code,
+    ctx.settings.codeDedupe,
+  );
   const searched = visible.filter((item) => matchesQuery(item, ctx.search));
   if (!isTagActive(ctx.tags)) return searched;
   return searched.filter((item) => tagMatches(item.tags, ctx.tags));
+}
+
+/** 按标题认领、且当前可见的已入库数量（“N 个已在库中 · 已隐藏 [显示]”） */
+export function titleMatchedCount(
+  items: readonly SceneItem[],
+  ctx: Pick<ViewContext, "isIgnoredScene" | "isOwnedScene">,
+  options: { showIgnored?: boolean } = {},
+): number {
+  let count = 0;
+  for (const item of items) {
+    if (item.inLib?.how !== "title" || ctx.isOwnedScene(item)) continue;
+    if (options.showIgnored !== true && ctx.isIgnoredScene(item)) continue;
+    count += 1;
+  }
+  return count;
+}
+
+/** 发现页钻取 / 发现 tab 的「已在库中」提示行 */
+export function inLibraryRow(
+  count: number,
+  shown: boolean,
+  onToggle: () => void,
+): HTMLElement | null {
+  if (count <= 0) return null;
+  const row = el("div", "ssd-inlib-row");
+  const text = el("span", "ssd-inlib-text");
+  text.textContent = shown
+    ? tc("已在库中：临时显示 " + count + " 个", "In library: showing " + count)
+    : tc(count + " 个已在库中 · 已隐藏", count + " already in library · hidden");
+  if (!shown) {
+    text.title = tc(
+      "库里有这些场景的副本，但没有这个源的编号（按标题认出来的）。点「显示」可以核对。",
+      "Your library already has a copy of these without this source's ID (matched by title). Show them to check.",
+    );
+  }
+  const button = el("button", "ssd-inlib-toggle");
+  button.type = "button";
+  button.textContent = shown ? tc("隐藏", "Hide") : tc("显示", "Show");
+  button.addEventListener("click", onToggle);
+  row.append(text, button);
+  return row;
 }
 
 export type UnreadMark = boolean | ((item: SceneItem) => boolean);
@@ -86,6 +150,9 @@ export function cardGrid(
       onOpen,
       onToggleSelect: ctx.onToggleSelect,
       onPerformer: (sceneItem, performerId) => ctx.onPerformer(sceneItem, performerId),
+      onOpenLocal: (sceneItem) => ctx.onOpenLocal(sceneItem),
+      onAddSourceId: (sceneItem) => ctx.onAddSourceId(sceneItem),
+      canAddSourceId: (sceneItem) => ctx.canAddSourceId(sceneItem),
       ...(ctx.libLocalIds === null ? {} : { localIds: ctx.libLocalIds }),
       unread: markUnread(item),
       ...(options.showRank === true ? { showRank: true } : {}),
@@ -276,6 +343,7 @@ export type SceneRowsContext = Pick<
   | "isReadScene"
   | "isFollowUnread"
   | "onOpen"
+  | "onOpenLocal"
 >;
 
 export function sceneRows(
@@ -392,6 +460,7 @@ export function sceneRows(
     const badges = buildBadges({
       item,
       today: ctx.today,
+      onOpenLocal: (sceneItem) => ctx.onOpenLocal(sceneItem),
       ...(showRank ? { showRank: true } : {}),
       ...(options.previewDays === true ? { previewDays: true } : {}),
     });
@@ -444,6 +513,10 @@ export interface PagedOptions {
   unread?: UnreadMark;
   previewDays?: boolean;
   readable?: boolean;
+  /** 热门 / 累计热度保留已入库（仍过滤已忽略） */
+  keepOwned?: boolean;
+  /** 展开按标题认领的已入库场景 */
+  showInLib?: boolean;
 }
 
 /**
@@ -459,22 +532,55 @@ export function unreadSortFor(ctx: ViewContext): UnreadSort {
   return { mode: "follow", ...base };
 }
 
-function pageOf(
+export interface ScenePageResult {
+  pageItems: SceneItem[];
+  page: number;
+  pages: number;
+  total: number;
+  /** 搜索命中超过 192 时的原始命中数（>0 表示被截断） */
+  searchCapped: number;
+}
+
+/** 发现页搜索一次铺完、上限与多选一致（192） */
+export const SEARCH_LIMIT = 192;
+
+export function scenePage(
   items: readonly SceneItem[],
   ctx: ViewContext,
-  options: PagedOptions,
-): { pageItems: SceneItem[]; page: number; pages: number; total: number } {
-  const filtered = filterScenes(items, ctx);
+  options: PagedOptions = {},
+): ScenePageResult {
+  const filtered = filterScenes(items, ctx, {
+    ...(options.keepOwned === true ? { keepOwned: true } : {}),
+    ...(options.showInLib === true ? { showInLib: true } : {}),
+  });
   const sorted =
     options.sort === undefined
       ? sortItems(filtered, ctx.sort, unreadSortFor(ctx))
       : options.sort(filtered.slice());
   const capped = options.cap === undefined ? sorted : options.cap(sorted);
+  if (ctx.search.trim() !== "") {
+    const pageItems = capped.slice(0, SEARCH_LIMIT);
+    return {
+      pageItems,
+      page: 1,
+      pages: 1,
+      total: pageItems.length,
+      searchCapped: capped.length > SEARCH_LIMIT ? capped.length : 0,
+    };
+  }
   const pages = pageCount(capped.length, ctx.perPage);
   const page = clampPage(ctx.page, pages);
   const start = (page - 1) * ctx.perPage;
-  return { pageItems: capped.slice(start, start + ctx.perPage), page, pages, total: capped.length };
+  return {
+    pageItems: capped.slice(start, start + ctx.perPage),
+    page,
+    pages,
+    total: capped.length,
+    searchCapped: 0,
+  };
 }
+
+const pageOf = scenePage;
 
 /** 过滤 + 排序 + 上限之后的条数（子 tab 计数与「共 N 部」都走它，保证和网格同一口径） */
 export function countScenes(
@@ -490,7 +596,7 @@ export function pagedScenes(
   ctx: ViewContext,
   options: PagedOptions = {},
 ): HTMLElement {
-  const { pageItems, page, pages, total } = pageOf(items, ctx, options);
+  const { pageItems, page, pages, total, searchCapped } = pageOf(items, ctx, options);
   const wrap = el("div", "ssd-view-list");
   const pager = pages > 1 ? buildPager({ page, pages, total, onGo: ctx.onPage }) : null;
   if (options.head !== undefined || pager !== null) {
@@ -520,6 +626,14 @@ export function pagedScenes(
         })
       : cardGrid(pageItems, ctx, gridOptions),
   );
+  if (searchCapped > 0) {
+    const hint = el("div", "ssd-dp-genderhint");
+    hint.textContent = tc(
+      "命中 " + searchCapped + " 部，此处只列前 " + SEARCH_LIMIT + " 部，请细化关键词",
+      searchCapped + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
+    );
+    wrap.appendChild(hint);
+  }
   // 原版网格下方还有一条不带计数的分页；底部翻页吸底居中
   if (pages > 1) {
     wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));

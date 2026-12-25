@@ -227,6 +227,19 @@ def media_ttl_ms(state, persist=True):
     return _ttl_for_config(cfg, persist)
 
 
+def probe_ttl_ms(state, entry=None):
+    """探测台账寿命：持久模式跟随文件缓存 TTL，短时模式保持 12h；失败结果最多缓存 12h。"""
+    cfg = normalize_config(state.get("config"))
+    if not cfg["persistent"]:
+        return PROBE_TTL_MS
+    ttl = _ttl_for_config(cfg, True)
+    if isinstance(entry, dict):
+        statuses = (str(entry.get("trailerStatus") or ""), str(entry.get("shotsStatus") or ""))
+        if "error" in statuses:
+            return min(ttl, PROBE_TTL_MS)
+    return ttl
+
+
 def effective_expiry_ms(state, record):
     """台账记录的实际到期时间：写入时的 expiresAt 与当前模式 TTL 取较小值。"""
     cfg = normalize_config(state.get("config"))
@@ -359,7 +372,7 @@ def sweep(state, plugin_dir, now=None, refresh_action=False):
             entries.pop(key, None)
             continue
         checked = int(entry.get("checkedAt") or 0)
-        if checked <= 0 or now - checked > PROBE_TTL_MS:
+        if checked <= 0 or now - checked > probe_ttl_ms(state, entry):
             if not entry.get("prefetchKeep"):
                 entries.pop(key, None)
 

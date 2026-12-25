@@ -6,6 +6,7 @@
  */
 import { AppError, describeError } from "../../core/errors";
 import { boxBrandName, boxPerformerUrl, boxSceneUrl } from "../../core/endpoints";
+import { sourceKind } from "../../core/capabilities";
 import { tc } from "../../core/i18n";
 import { appUrl } from "../../core/url";
 import { ageFromBirth } from "../../domain/format";
@@ -20,7 +21,7 @@ import {
   type TagRules,
   tagMatches,
 } from "../../domain/tags";
-import { localPerformerRows } from "../../api/stash";
+import { addSceneSourceId, findExistingScene, localPerformerRows } from "../../api/stash";
 import { readSettings } from "../../api/settings";
 import { readPagePrefs } from "../../store/page-prefs";
 import {
@@ -45,11 +46,13 @@ import { clear, el } from "../dom";
 import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
 import { type BatchSceneImportResult, importScenesBatch } from "../page/batch-import";
 import { planSceneImport, submitSceneImport } from "../page/scene-import";
-import { loadingBox, sceneRows, stateBox } from "../views/shared";
+import { inLibraryRow, loadingBox, sceneRows, stateBox, titleMatchedCount } from "../views/shared";
 import {
   findPerformerCandidates,
   linkPerformerToSource,
   loadPanel,
+  panelTagSearchSource,
+  searchPanelTag,
   type CandidateSearch,
   type PanelKind,
   type PanelResult,
@@ -284,6 +287,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   /** 本次渲染出的本页条目：「全选本页」与 Esc 用 */
   let lastPageItems: SceneItem[] = [];
   let showIgnored = false;
+  let showInLib = false;
 
   // 本地演员索引：源站演员 id（小写）→ 本地演员档案（回形针 / 头像卡 / 浮窗用）
   interface PanelLocalPerformer {
@@ -393,12 +397,21 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const searched = hostFiltered().filter(
       (item) => needle === "" || matchesPanelQuery(item, needle, current.sources),
     );
+    const remoteSource = askTagsOn ? panelTagSearchSource(current) : null;
     tagFilter.update({
       rules,
       options: collectTags(
         searched.map((item) => item.tags),
         rules,
       ),
+      ...(remoteSource === null
+        ? {}
+        : {
+            remote: {
+              label: remoteSource.name,
+              search: (term: string) => searchPanelTag(current, term),
+            },
+          }),
     });
   }
 
@@ -619,6 +632,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     rules = newTagRules();
     tagFilter?.close();
     showIgnored = false;
+    showInLib = false;
     tabSelKeys.clear();
     void load(true);
   }
@@ -709,15 +723,71 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   /** 当前源过滤之后的场景（标签筛选之前，标签面板的计数取这一层） */
   function hostFiltered(): SceneItem[] {
     if (result === null) return [];
-    return result.items.filter(
-      (item) =>
-        item.inLib === undefined &&
-        (showIgnored || !isSceneIgnored(endpointOf(item.host), item.id)),
-    );
+    return result.items.filter((item) => {
+      const titleMatched = item.inLib?.how === "title";
+      if (item.inLib !== undefined && !titleMatched) return false;
+      if (titleMatched && !showInLib) return false;
+      return showIgnored || !isSceneIgnored(endpointOf(item.host), item.id);
+    });
   }
 
   function tagFiltering(): boolean {
     return tagFilter !== null && isTagActive(rules);
+  }
+
+  function inLibHiddenCount(): number {
+    if (result === null) return 0;
+    return titleMatchedCount(
+      result.items,
+      {
+        isOwnedScene: () => false,
+        isIgnoredScene: (item) => isSceneIgnored(endpointOf(item.host), item.id),
+      },
+      showIgnored ? { showIgnored: true } : {},
+    );
+  }
+
+  function toggleInLib(): void {
+    showInLib = !showInLib;
+    page = 1;
+    renderBody();
+  }
+
+  function appendInLibRow(): void {
+    const row = inLibraryRow(inLibHiddenCount(), showInLib, toggleInLib);
+    if (row !== null) pane.appendChild(row);
+  }
+
+  function openPanelLocal(item: SceneItem): void {
+    const known = item.inLib?.id ?? "";
+    if (known !== "") {
+      window.location.assign(appUrl("/scenes/" + encodeURIComponent(known)));
+      return;
+    }
+    const endpoint = endpointOf(item.host);
+    void findExistingScene(endpoint, item.id, item.code, true)
+      .then((id) => {
+        if (id === null || id === "") {
+          showToast({ text: tc("库里找不到这部片，可能已删除", "Library copy not found") });
+          return;
+        }
+        window.location.assign(appUrl("/scenes/" + encodeURIComponent(id)));
+      })
+      .catch(() => {
+        showToast({ text: tc("库里找不到这部片，可能已删除", "Library copy not found") });
+      });
+  }
+
+  async function addPanelSourceId(item: SceneItem): Promise<void> {
+    const localId = item.inLib?.id ?? "";
+    if (localId === "") throw new Error("missing local scene id");
+    const endpoint = endpointOf(item.host);
+    await addSceneSourceId(localId, endpoint, item.id);
+    item.inLib = { id: localId, how: "id" };
+  }
+
+  function canAddPanelSourceId(item: SceneItem): boolean {
+    return sourceKind(endpointOf(item.host)) !== "tpdb";
   }
 
   /** 规则变了：带标签问过源站的那一轮作废，防抖后带新规则重查（排除仍旧本地筛） */
@@ -785,6 +855,28 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   function goPage(next: number, pages: number): void {
     page = Math.max(1, Math.min(next, pages));
     renderBody();
+    // 翻页后回到发现 tab 列表顶部，避让吸顶栏 / 吸顶工具栏
+    let off = 0;
+    try {
+      off =
+        Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--ssd-stick-top"),
+        ) || 0;
+    } catch {
+      off = 0;
+    }
+    for (const bar of document.querySelectorAll<HTMLElement>(
+      ".ssd-dp-toolbar, .ssd-tab-pane .filtered-list-toolbar",
+    )) {
+      if (pane.contains(bar)) continue;
+      const cs = getComputedStyle(bar);
+      if (cs.position !== "sticky" && cs.position !== "fixed") continue;
+      const br = bar.getBoundingClientRect();
+      if (br.height > 0 && br.top <= off + 4) off = Math.max(off, br.bottom);
+    }
+    const top = pane.getBoundingClientRect().top;
+    if (top >= off) return;
+    window.scrollTo(0, Math.max(0, window.scrollY + top - off - 8));
   }
 
   /** 详情页发现 tab 的场景详情弹窗：原版动作（忽略 / 入库 / 找资源）就地接到当前 tab */
@@ -1882,16 +1974,23 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
     if (kindNow === "ignored-hidden") {
       const v = computeView(current);
+      appendInLibRow();
       pane.appendChild(buildIgnoredHiddenPanel(v));
       return;
     }
 
     if (kindNow === "empty") {
+      if (inLibHiddenCount() > 0) {
+        appendInLibRow();
+        pane.appendChild(stateBox(tc("没有匹配的场景", "No matching scenes")));
+        return;
+      }
       pane.appendChild(stateForEmpty(current));
       return;
     }
 
     if (kindNow === "no-match") {
+      appendInLibRow();
       pane.appendChild(buildNoMatchPanel(current, computeView(current)));
       return;
     }
@@ -1901,6 +2000,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const tagOn = tagFiltering();
     const needle = search.trim().toLowerCase();
     const hasFilter = needle !== "" || tagOn;
+    appendInLibRow();
 
     // meta row（原版顺序：时间窗口 chip → 已忽略 chip → 缺标签 chip）
     const metaChips: HTMLElement[] = [];
@@ -2060,6 +2160,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             isReadScene: () => true,
             isFollowUnread: () => false,
             onOpen: (item, options) => openPanelScene(item, options?.anchor),
+            onOpenLocal: openPanelLocal,
           },
           false,
           { unread: false },
@@ -2071,6 +2172,9 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           ...selectionOptions,
           zoom,
           onOpen: openPanelScene,
+          onOpenLocal: openPanelLocal,
+          onAddSourceId: addPanelSourceId,
+          canAddSourceId: canAddPanelSourceId,
           localIdsOf: localIdsFor,
           onPerformer: openLocalPerformer,
           ...(sourceNameOf === undefined ? {} : { sourceNameOf }),

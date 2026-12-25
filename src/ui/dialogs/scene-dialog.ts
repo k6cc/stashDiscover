@@ -209,6 +209,46 @@ function actionButton(
   return button;
 }
 
+/** 忽略动作：首次点击进入二次确认态（整颗转红 + 换文案），4 秒复位，第二次点击才执行 */
+function ignoreActionButton(handler: (() => void) | undefined): HTMLButtonElement | null {
+  if (handler === undefined) return null;
+  const label = tc("忽略", "Ignore");
+  const button = actionButton(label, () => undefined, {
+    icon: ICONS.ban,
+    className: "solid ssd-dp-banbtn",
+  });
+  if (button === null) return null;
+  const text = button.querySelector<HTMLElement>(".ssd-dp-btxt");
+  let armed = false;
+  let timer = 0;
+  const disarm = (): void => {
+    armed = false;
+    if (timer !== 0) window.clearTimeout(timer);
+    timer = 0;
+    button.removeAttribute("data-armed");
+    button.classList.remove("danger");
+    if (text !== null) text.textContent = label;
+  };
+  button.addEventListener("click", () => {
+    if (button.disabled) return;
+    if (!armed) {
+      armed = true;
+      button.setAttribute("data-armed", "1");
+      button.classList.add("danger");
+      if (text !== null) text.textContent = tc("确认忽略？", "Confirm?");
+      if (timer !== 0) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (button.isConnected) disarm();
+        else timer = 0;
+      }, 4000);
+      return;
+    }
+    disarm();
+    handler();
+  });
+  return button;
+}
+
 /** 把外部接线的按钮（导入 / 忽略）换成原版按钮外观，保留原有文案与事件 */
 function adoptButton(node: HTMLElement, className: string, icon: string): HTMLElement {
   const label = node.textContent ?? "";
@@ -419,10 +459,7 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
         })();
   const ignoreNode =
     options.ignoreNode === undefined
-      ? actionButton(tc("忽略", "Ignore"), actions.ignore, {
-          icon: ICONS.ban,
-          className: "solid ssd-dp-banbtn",
-        })
+      ? ignoreActionButton(actions.ignore)
       : adoptButton(options.ignoreNode, "solid ssd-dp-banbtn", ICONS.ban);
   const wantNode = actionButton(tc("想要", "Want"), actions.want, { icon: ICONS.heartFill });
   for (const node of [

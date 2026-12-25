@@ -5,7 +5,9 @@
  * UI 侧按 kind 取文案。
  */
 import { AppError, classifyError, parseRetryAfter } from "../core/errors";
+import { sameBoxEndpoint } from "../core/endpoints";
 import { appUrl } from "../core/url";
+import type { LocalSceneTitleRow } from "../domain/in-library";
 
 interface GraphQLErrorLike {
   message?: string;
@@ -16,7 +18,11 @@ interface GraphQLBody<T> {
   errors?: GraphQLErrorLike[];
 }
 
-export async function gql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+export async function gql<T>(
+  query: string,
+  variables?: Record<string, unknown>,
+  options: { signal?: AbortSignal } = {},
+): Promise<T> {
   const payload = variables ? { query, variables } : { query };
 
   let response: Response;
@@ -25,6 +31,7 @@ export async function gql<T>(query: string, variables?: Record<string, unknown>)
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
   } catch (cause) {
     throw new AppError(classifyError(cause), "graphql: request failed", { cause });
@@ -103,30 +110,135 @@ export async function favoritePerformers(): Promise<StashFavoritePerformer[]> {
 interface OwnedScenesQuery {
   findScenes?: {
     scenes?: {
+      id?: string;
       code?: string;
       stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
     }[];
   };
 }
 
+export interface OwnedSceneSummary {
+  ids: Set<string>;
+  codes: Set<string>;
+  /** `endpoint:stash_id` → 本地场景 id（已入库卡片可直接跳本地详情） */
+  sceneIds: Map<string, string>;
+  /** 归一后的番号 → 本地场景 id */
+  codeSceneIds: Map<string, string>;
+}
+
 /**
- * 全库已拥有键：`endpoint:stash_id`（小写）。
- * 发现页用它把已入库的场景从列表里摘掉。
+ * 全库已拥有索引：`endpoint:stash_id`（小写）与归一后的番号集合。
+ * 发现页用它把已入库的场景从列表里摘掉；番号是否生效由 `codeDedupe` 决定。
  */
-export async function ownedSceneKeys(): Promise<Set<string>> {
+export async function ownedSceneIndex(): Promise<OwnedSceneSummary> {
   const data = await gql<OwnedScenesQuery>(
     "query{findScenes(scene_filter:{stash_id_endpoint:{modifier:NOT_NULL}},filter:{per_page:-1})" +
-      "{scenes{code stash_ids{endpoint stash_id}}}}",
+      "{scenes{id code stash_ids{endpoint stash_id}}}}",
   );
-  const keys = new Set<string>();
+  const ids = new Set<string>();
+  const codes = new Set<string>();
+  const sceneIds = new Map<string, string>();
+  const codeSceneIds = new Map<string, string>();
   for (const scene of data.findScenes?.scenes ?? []) {
+    const sceneId = typeof scene.id === "string" && scene.id !== "" ? scene.id : "";
+    const code = String(scene.code ?? "")
+      .trim()
+      .toLowerCase();
+    if (code !== "") {
+      codes.add(code);
+      if (sceneId !== "" && !codeSceneIds.has(code)) codeSceneIds.set(code, sceneId);
+    }
     for (const link of scene.stash_ids ?? []) {
       if (typeof link.endpoint === "string" && typeof link.stash_id === "string") {
-        keys.add(`${link.endpoint.toLowerCase()}:${link.stash_id.toLowerCase()}`);
+        const key = `${link.endpoint.toLowerCase()}:${link.stash_id.toLowerCase()}`;
+        ids.add(key);
+        if (sceneId !== "" && !sceneIds.has(key)) sceneIds.set(key, sceneId);
       }
     }
   }
-  return keys;
+  return { ids, codes, sceneIds, codeSceneIds };
+}
+
+/** 演员 / 工作室自己的本地场景（标题认领只在局部实体场景集内做，不扫全库） */
+export async function localSceneTitleRows(
+  kind: "performer" | "studio",
+  localId: string,
+): Promise<LocalSceneTitleRow[]> {
+  const filterKey = kind === "performer" ? "performers" : "studios";
+  const query =
+    `query($id:String!,$pp:Int!,$page:Int!){findScenes(` +
+    `scene_filter:{${filterKey}:{value:[$id],modifier:INCLUDES}},` +
+    `filter:{per_page:$pp,page:$page}){scenes{id title date files{duration}}}}`;
+  const rows: LocalSceneTitleRow[] = [];
+  for (let page = 1; page <= 5; page += 1) {
+    const data = await gql<{
+      findScenes?: {
+        scenes?: {
+          id?: string;
+          title?: string | null;
+          date?: string | null;
+          files?: { duration?: number | null }[] | null;
+        }[];
+      };
+    }>(query, { id: localId, pp: 200, page });
+    const scenes = data.findScenes?.scenes ?? [];
+    for (const scene of scenes) {
+      const id = typeof scene.id === "string" && scene.id !== "" ? scene.id : "";
+      if (id === "") continue;
+      let duration = 0;
+      for (const file of scene.files ?? []) {
+        const value = Number(file.duration);
+        if (Number.isFinite(value) && value > duration) duration = value;
+      }
+      rows.push({
+        id,
+        title: typeof scene.title === "string" ? scene.title : "",
+        date: typeof scene.date === "string" ? scene.date : "",
+        duration,
+      });
+    }
+    if (scenes.length < 200) break;
+  }
+  return rows;
+}
+
+/**
+ * 把源站编号补到本地场景的 `stash_ids`：同源只保留当前源这一条，其它源原样保留。
+ * 返回是否真的写入（已有同源同编号时跳过 mutation）。
+ */
+export async function addSceneSourceId(
+  sceneId: string,
+  endpoint: string,
+  sourceId: string,
+): Promise<boolean> {
+  const data = await gql<{
+    findScene?: {
+      id?: string;
+      stash_ids?: { endpoint?: string; stash_id?: string }[] | null;
+    } | null;
+  }>("query($id:ID!){findScene(id:$id){id stash_ids{endpoint stash_id}}}", { id: sceneId });
+  const existing = (data.findScene?.stash_ids ?? [])
+    .filter(
+      (link): link is { endpoint: string; stash_id: string } =>
+        typeof link.endpoint === "string" &&
+        link.endpoint !== "" &&
+        typeof link.stash_id === "string" &&
+        link.stash_id !== "",
+    )
+    .map((link) => ({ endpoint: link.endpoint, stashId: link.stash_id }));
+  if (
+    existing.some((link) => sameBoxEndpoint(link.endpoint, endpoint) && link.stashId === sourceId)
+  )
+    return false;
+  const kept = existing.filter((link) => !sameBoxEndpoint(link.endpoint, endpoint));
+  await sceneUpdate({
+    id: sceneId,
+    stash_ids: [
+      ...kept.map((link) => ({ endpoint: link.endpoint, stash_id: link.stashId })),
+      { endpoint, stash_id: sourceId },
+    ],
+  });
+  return true;
 }
 
 /** 入库：本地索引、判重、建库 ──────────────────────────────────────────── */

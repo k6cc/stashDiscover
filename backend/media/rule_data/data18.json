@@ -61,6 +61,23 @@
     },
     "cache": "always"
   },
+  "series": {
+    "lang": "en",
+    "name": {
+      "from": "page",
+      "extract": {
+        "html_regex": "(?s)href=\"[^\"]*movie-series-[^\"]*\"[^>]*\\btitle=\"([^\"]+)\""
+      },
+      "post": {
+        "replace": [
+          {
+            "regex": "\\s*-\\s*movie series\\s*$",
+            "with": ""
+          }
+        ]
+      }
+    }
+  },
   "trailer": {
     "request": {
       "url": "https://www.data18.com/sys/user.php?player=1&trailer=1&id={scene}&s={site}&big=1&screen=1280",

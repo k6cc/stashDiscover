@@ -80,6 +80,8 @@ for (const [hue, value] of Object.entries(HUES)) {
   FLEX[hue] = value[0];
   FLEX[`${hue}-tx`] = value[2];
 }
+// 提醒粉红：Flexoki 的 --ssd-re 与 --ssd-re-tx 同用粉红档，避免落回深红
+FLEX.re = FLEX["re-tx"] ?? "#E8705F";
 FLEX["re-d"] = HUES.re?.[1] ?? "#AF3029";
 
 /** 从 documentElement 读一个自定义属性；空串按「没有」处理 */
@@ -464,10 +466,16 @@ function derive(sampleIn: Sample): ThemeTokens {
       fit(parseColor(dark ? value[2] : value[1]) ?? tx, [ui, bgRgb], 4.5, dark),
     );
   }
+  // 提醒粉红：--ssd-re 给红点 / 未读框 / 圆点 / 导航角标底色，使用粉红源 #E8705F
+  // 按非文字对比度（3.5）拟合，深色默认即 #E8705F；不要按 4.5 拟合成 #EE9285，
+  // 小面积形状会发白。文字粉红 --ssd-re-tx 仍在下方按 4.5 拟合。
+  tokens.re = toHex(
+    fit(parseColor(HUES.re?.[2] ?? "#E8705F") ?? tx, [ui, bgRgb], dark ? 3.5 : 2.5, dark),
+  );
   tokens["re-d"] = toHex(
     dark
       ? (parseColor(HUES.re?.[1] ?? "#AF3029") ?? tx)
-      : mix(parseColor(tokens.re ?? "#D14D41") ?? tx, [0, 0, 0, 1], 0.2),
+      : mix(parseColor(HUES.re?.[1] ?? "#AF3029") ?? tx, [0, 0, 0, 1], 0.2),
   );
   tokens.success = toHex(
     fitSuccess(sampleIn, dark, [ui, bgRgb], parseColor(dark ? "#a9ba5a" : "#66800b") ?? tx),

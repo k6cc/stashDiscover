@@ -45,8 +45,8 @@ export interface SceneItem {
   urls: SceneUrl[];
   /** 榜单名次：只有热门 / 累计热度视图注入，列表模式不显示 */
   rank?: number;
-  /** 在库中（库内匹配后填）：有值就画蓝标 */
-  inLib?: { id?: string };
+  /** 在库中（库内匹配后填）：有值就画蓝标；how=title 表示按标题认领，可补源编号 */
+  inLib?: { id?: string; how?: "id" | "code" | "title" };
   /** 已忽略：只在「临时查看已忽略」时出现 */
   ignored?: boolean;
 }

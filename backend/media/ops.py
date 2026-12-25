@@ -9,8 +9,10 @@ from . import rules, store
 
 IMAGE_TIMEOUT_S = 20
 TRAILER_TIMEOUT_S = 60
+TRAILER_PROXY_TIMEOUT_S = 10
 TRAILER_CHUNK = 1024 * 256
 SHOT_MAX_BYTES = 30 * 1024 * 1024
+MEDIA_LOG_MAX = 256 * 1024
 
 
 def _progress(fraction):
@@ -21,11 +23,20 @@ def _progress(fraction):
         pass
 
 
-def _message(text):
+def _local_log(data_dir, message):
+    """媒体错误写插件数据目录 media.log（不刷 Stash 日志页），256KB 轮转为 .1。"""
+    line = "%s %s\n" % (
+        time.strftime("%Y-%m-%d %H:%M:%S"),
+        str(message).replace("\r", " ").replace("\n", " "),
+    )
     try:
-        sys.stderr.write("\x01i\x02%s\n" % text)
-        sys.stderr.flush()
-    except Exception:  # noqa: BLE001
+        os.makedirs(data_dir, exist_ok=True)
+        path = os.path.join(data_dir, "media.log")
+        if os.path.isfile(path) and os.path.getsize(path) > MEDIA_LOG_MAX:
+            os.replace(path, path + ".1")
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(line)
+    except OSError:
         pass
 
 
@@ -38,6 +49,23 @@ def _int(value, fallback=0):
 
 def _source_key(args):
     return str(args.get("source") or args.get("host") or "").strip().lower()
+
+
+def _trailer_proxy(args):
+    value = args.get("proxy")
+    if value is None:
+        value = args.get("trailer_proxy")
+    if value is None:
+        value = args.get("trailerProxy")
+    return rules.normalize_proxy(value)
+
+
+def _widen_response_timeout(response, timeout):
+    """代理阶段用短连接超时；连上后恢复正常读取超时（私有属性访问失败时忽略）。"""
+    try:
+        response.fp.raw._sock.settimeout(timeout)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _scene_id(args):
@@ -134,6 +162,7 @@ def media_probe(args, plugin_dir, data_dir):
     persist = args.get("persist") is not False
     force = args.get("force") is True
     prefetch_mode = args.get("prefetch") is True
+    proxy = _trailer_proxy(args) if want_trailer else ""
     key = _entry_key(source, scene_id)
     if not source or not scene_id:
         return {"ok": False, "error": "missing source or scene_id"}
@@ -152,6 +181,7 @@ def media_probe(args, plugin_dir, data_dir):
 
     now = store.now_ms()
     fingerprint = store.link_hash(links)
+    rule_sig = rules.rules_signature()
     with store.edit_state(data_dir) as state:
         cfg_now = store.normalize_config(state.get("config"))
         force_local = bool(
@@ -161,13 +191,15 @@ def media_probe(args, plugin_dir, data_dir):
         )
         entry = (state.get("entries") or {}).get(key)
         if isinstance(entry, dict) and not force:
-            fresh = now - _int(entry.get("checkedAt")) < store.PROBE_TTL_MS
+            probe_ttl = store.probe_ttl_ms(state, entry)
+            fresh = now - _int(entry.get("checkedAt")) < probe_ttl
             same_links = str(entry.get("linkHash") or "") == fingerprint
+            same_rules = str(entry.get("ruleSig") or "") == rule_sig
             probed = entry.get("probed") if isinstance(entry.get("probed"), dict) else {}
             covers = (not want_trailer or probed.get("trailer") is True) and (
                 not want_shots or probed.get("shots") is True
             )
-            if fresh and same_links and covers:
+            if fresh and same_links and same_rules and covers:
                 shots = []
                 shots_local_flags = []
                 shots_status = str(entry.get("shotsStatus") or "none")
@@ -206,7 +238,12 @@ def media_probe(args, plugin_dir, data_dir):
         found = {"shots": [], "trailer": "", "source": "", "matchedRule": "", "errors": []}
     if links:
         try:
-            found = rules.find(links)
+            found = rules.find(
+                links,
+                proxy=proxy,
+                want_shots=want_shots,
+                want_trailer=want_trailer,
+            )
         except Exception as exc:  # noqa: BLE001
             found["errors"] = [str(exc)]
     matched = str(found.get("matchedRule") or "")
@@ -301,19 +338,56 @@ def media_probe(args, plugin_dir, data_dir):
                 shots_final.append(store.asset_url(rel_path))
                 shots_local_flags.append(True)
 
-        new_entry = {
-            "source": source,
-            "sceneId": scene_id,
-            "linkHash": fingerprint,
-            "checkedAt": now,
-            "probed": {"trailer": want_trailer, "shots": want_shots},
-            "trailerUrl": trailer_url,
-            "trailerStatus": trailer_status,
-            "shots": shots_src,
-            "shotsStatus": shots_status,
-            "shotsLocal": shots_local,
-            "sourceRule": str(found.get("source") or ""),
-        }
+        existing_entry = (state.get("entries") or {}).get(key)
+        base_entry = {}
+        if (
+            isinstance(existing_entry, dict)
+            and str(existing_entry.get("linkHash") or "") == fingerprint
+            and str(existing_entry.get("ruleSig") or "") == rule_sig
+        ):
+            base_entry = dict(existing_entry)
+        trailer_failed = want_trailer and trailer_status == "error"
+        shots_failed = want_shots and shots_status == "error"
+        probed = dict(base_entry.get("probed") or {})
+        if want_trailer and not trailer_failed:
+            probed["trailer"] = True
+        if want_shots and not shots_failed:
+            probed["shots"] = True
+        new_entry = dict(base_entry)
+        new_entry.update(
+            {
+                "source": source,
+                "sceneId": scene_id,
+                "linkHash": fingerprint,
+                "ruleSig": rule_sig,
+                "checkedAt": now,
+                "probed": probed,
+                "sourceRule": str(found.get("source") or base_entry.get("sourceRule") or ""),
+            }
+        )
+        if want_trailer:
+            if trailer_failed:
+                new_entry.setdefault("trailerUrl", "")
+                new_entry.setdefault("trailerStatus", "none")
+            else:
+                new_entry["trailerUrl"] = trailer_url
+                new_entry["trailerStatus"] = trailer_status
+        else:
+            new_entry.setdefault("trailerUrl", "")
+            new_entry.setdefault("trailerStatus", "none")
+        if want_shots:
+            if shots_failed:
+                new_entry.setdefault("shots", [])
+                new_entry.setdefault("shotsStatus", "none")
+                new_entry.setdefault("shotsLocal", {})
+            else:
+                new_entry["shots"] = shots_src
+                new_entry["shotsStatus"] = shots_status
+                new_entry["shotsLocal"] = shots_local
+        else:
+            new_entry.setdefault("shots", [])
+            new_entry.setdefault("shotsStatus", "none")
+            new_entry.setdefault("shotsLocal", {})
         state.setdefault("entries", {})[key] = new_entry
         return {
             "key": key,
@@ -324,7 +398,7 @@ def media_probe(args, plugin_dir, data_dir):
             "shotsStatus": shots_status,
             "checkedAt": now,
             "cached": False,
-            "sourceRule": str(found.get("source") or ""),
+            "sourceRule": new_entry["sourceRule"],
         }
 
 
@@ -384,7 +458,23 @@ def _resolve_total(header, offset):
 def trailer_fetch_task(args, plugin_dir, data_dir):
     url = str(args.get("trailer_url") or args.get("url") or "").strip()
     if not url:
-        return {"ok": False, "error": "missing trailer url"}
+        detail = "missing trailer url"
+        _local_log(data_dir, "trailer error source=- scene=- url=- detail=%s" % detail)
+        return {"ok": False, "status": "error", "detail": detail}
+    try:
+        return _trailer_fetch(args, plugin_dir, data_dir, url)
+    except Exception as exc:  # noqa: BLE001 - 任务失败走台账 + 本地日志，不把错误抛回 Stash 日志页
+        detail = str(exc).strip() or exc.__class__.__name__
+        short_url = url if len(url) <= 200 else url[:197] + "..."
+        _local_log(
+            data_dir,
+            "trailer error source=%s scene=%s url=%s detail=%s"
+            % (_source_key(args) or "-", _scene_id(args) or "-", short_url, detail),
+        )
+        return {"ok": False, "status": "error", "detail": detail}
+
+
+def _trailer_fetch(args, plugin_dir, data_dir, url):
     persist = args.get("persist") is not False
     policy = rules.trailer_policy(url) or {}
     headers = {
@@ -420,10 +510,17 @@ def trailer_fetch_task(args, plugin_dir, data_dir):
 
     if size:
         headers["Range"] = "bytes=%d-" % size
-    _message("下载预告片")
-    request = urllib.request.Request(url, headers=headers)
+    proxy = _trailer_proxy(args)
     try:
-        response = urllib.request.urlopen(request, timeout=TRAILER_TIMEOUT_S)
+        response = rules.open_url(
+            url,
+            headers=headers,
+            method="GET",
+            timeout=TRAILER_TIMEOUT_S,
+            proxy=proxy,
+            proxy_timeout=TRAILER_PROXY_TIMEOUT_S,
+        )
+        _widen_response_timeout(response, TRAILER_TIMEOUT_S)
     except urllib.error.HTTPError as exc:
         if size and exc.code == 416:
             try:
@@ -499,7 +596,6 @@ def trailer_fetch_task(args, plugin_dir, data_dir):
             )
             state.setdefault("files", {})[fid] = record
         _progress(1.0)
-        _message("预告片下载完成")
         return {
             "ok": True,
             "status": "ok",

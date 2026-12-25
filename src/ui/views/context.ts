@@ -207,7 +207,15 @@ export interface ViewContext {
   isFollowed(performer: PerformerRef): boolean;
   /** 库内已拥有 / 已忽略：都要从发现列表里摘掉 */
   isOwnedScene(item: SceneItem): boolean;
+  /** 已入库场景对应的本地场景 id（热门保留已入库时补可点蓝标） */
+  ownedInLib(item: SceneItem): { id?: string; how: "id" | "code" } | null;
   isIgnoredScene(item: SceneItem): boolean;
+  /** 打开库内副本（蓝标点击） */
+  onOpenLocal(item: SceneItem): void;
+  /** 按标题认领场景：把当前源编号补写进本地场景 */
+  onAddSourceId(item: SceneItem): Promise<void>;
+  /** 是否允许给该卡片补编号（TPDB 编号不是 stash-box 编号，不提供） */
+  canAddSourceId(item: SceneItem): boolean;
   /** 演员已忽略（热门榜补位要把它摘掉，原版 `isPerformerIgnored` 同处） */
   isIgnoredPerformer(id: string): boolean;
 

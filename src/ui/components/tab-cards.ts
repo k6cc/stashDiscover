@@ -20,6 +20,11 @@ export interface PanelCardGridOptions {
   zoom?: number;
   /** 覆盖卡片点击行为（详情页发现 tab 用来挂原版详情弹窗动作） */
   onOpen?: (item: SceneItem, anchor?: HTMLElement) => void;
+  /** 已入库蓝标点击：打开本地副本 */
+  onOpenLocal?: (item: SceneItem) => void;
+  /** 按标题认领的卡片：把当前源编号补写进本地场景 */
+  onAddSourceId?: (item: SceneItem) => Promise<void>;
+  canAddSourceId?: (item: SceneItem) => boolean;
 }
 
 export function panelCardGrid(
@@ -53,6 +58,15 @@ export function panelCardGrid(
         }
         openSceneDialog(scene, anchor === undefined ? {} : { anchor });
       },
+      ...(options.onOpenLocal === undefined
+        ? {}
+        : { onOpenLocal: (scene: SceneItem) => options.onOpenLocal?.(scene) }),
+      ...(options.onAddSourceId === undefined
+        ? {}
+        : { onAddSourceId: (scene: SceneItem) => options.onAddSourceId?.(scene) as Promise<void> }),
+      ...(options.canAddSourceId === undefined
+        ? {}
+        : { canAddSourceId: (scene: SceneItem) => options.canAddSourceId?.(scene) === true }),
       onToggleSelect: (scene: SceneItem) => options.onToggleSelect?.(scene),
     }) as HTMLElement & { __ssdItem?: SceneItem };
     card.classList.add("zoom-" + String(options.zoom ?? 1));

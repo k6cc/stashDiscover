@@ -2,6 +2,7 @@
   "id": "r18",
   "name": "R18.dev",
   "order": 10,
+  "id_pad": 5,
   "match": ["r18\\.dev/videos/vod/movies/detail/-/(?:id|combined)=(?P<id>[A-Za-z0-9_-]+)"],
   "probe": {
     "backend": {
@@ -25,10 +26,52 @@
       "json": "gallery[*].image_full"
     },
     "post": {
+      "replace": [
+        {
+          "regex": "(?:jp)?-(\\d+)\\.jpg(\\?.*)?$",
+          "with": "jp-$1.jpg$2"
+        }
+      ],
       "unique": true,
       "limit": 30
     },
     "hosts": ["pics.dmm.co.jp"]
+  },
+  "cover": {
+    "from": "json",
+    "extract": {
+      "json": "jacket_full_url"
+    },
+    "fallback": {
+      "extract": {
+        "json": "jacket_thumb_url"
+      }
+    },
+    "templates": {
+      "portrait": [
+        "https://awsimgsrc.dmm.com/dig/digital/video/{id}/{id}ps.jpg",
+        "https://awsimgsrc.dmm.com/dig/mono/movie/{id}/{id}ps.jpg"
+      ],
+      "landscape": [
+        "https://awsimgsrc.dmm.com/dig/digital/video/{id}/{id}pl.jpg",
+        "https://awsimgsrc.dmm.com/dig/mono/movie/{id}/{id}pl.jpg"
+      ]
+    }
+  },
+  "series": {
+    "lang": "ja",
+    "id": {
+      "from": "json",
+      "extract": {
+        "json": "series_id"
+      }
+    },
+    "name": {
+      "from": "json",
+      "extract": {
+        "json": ["series_name_ja", "series_name_en", "series_name"]
+      }
+    }
   },
   "trailer": {
     "from": "json",

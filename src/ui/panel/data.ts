@@ -4,7 +4,7 @@
  * 与发现页共用「源配置 + 镜像」的接线，但窗口和预算走自己的一套：
  *   · 窗口：yml 的 recentDays / previewDays（domain/panel-window）；
  *   · 预算：单页 15s、整次扫描 45s、单源 50 页（domain/scan-budget）；
- *   · 只展示「库里还没有」的场景，多源按番号合并、先到先得。
+ *   · 只展示「库里还没有」的场景，多源合并在 `codeDedupe` 打开时按番号、关闭时按源身份。
  *
  * 取数失败不吞掉：每个源各自带一条错误，已取到的片照常返回。
  */
@@ -18,6 +18,7 @@ import {
   type SceneQueryInput,
   type SourcePerformer,
   type SourceScene,
+  type SourceTag,
 } from "../../api/box";
 import type { SourceBox } from "../../domain/source";
 import { createMirrorData, type DiscoverSource } from "../../api/mirror-data";
@@ -25,22 +26,30 @@ import { readSettings } from "../../api/settings";
 import {
   findPerformerById,
   findStudioById,
-  ownedSceneKeys,
+  localSceneTitleRows,
+  ownedSceneIndex,
   updatePerformerStashIds,
   type LocalEntityStashId,
   type LocalStudioChildDetail,
 } from "../../api/stash";
 import { boxBrandName, hostOf, sameBoxEndpoint } from "../../core/endpoints";
+import { sourceKind } from "../../core/capabilities";
 import { AppError, boxErrorText, classifyError, describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import { tabPageTimeout } from "../../core/timeouts";
-import { dedupeByCode } from "../../domain/dedupe";
+import {
+  dedupeMergedScenes,
+  isOwnedCode,
+  mergeSceneKey,
+  type OwnedSceneIndex,
+} from "../../domain/dedupe";
 import {
   panelWindowFromSettings,
   withinPanelWindow,
   type PanelWindow,
 } from "../../domain/panel-window";
 import { fromSourceScene, type SceneItem } from "../../domain/scene";
+import { type LocalSceneTitleRow, matchLocalSceneByTitle } from "../../domain/in-library";
 import { SCAN_TOTAL_BUDGET_MS, createScanBudget } from "../../domain/scan-budget";
 import { isTagActive, sourceTagPlan, type TagRules, tagKey } from "../../domain/tags";
 
@@ -77,7 +86,7 @@ export interface PanelResult {
   /** 设置里的默认窗口：tab 的「默认」范围按它描文案，恢复时也回到它 */
   defaultWindow: PanelWindow;
   sources: PanelSourceState[];
-  /** 多源合并、按番号去重后的全部条目（含预告） */
+  /** 多源合并后的全部条目（codeDedupe 打开时按番号去重，关闭时按源身份去重） */
   items: SceneItem[];
   /** 本地现有的 stash-box 关联：关联流程在此基础上合并 */
   links: LocalEntityStashId[];
@@ -126,6 +135,7 @@ function panelPlanSignature(
   direction: "ASC" | "DESC",
   preferred: string,
   tags: PanelTagOptions | null,
+  codeDedupe: boolean,
   queryLinked: readonly {
     box: SourceBox;
     ids: readonly string[];
@@ -141,6 +151,7 @@ function panelPlanSignature(
     sort,
     direction,
     preferred,
+    codeDedupe,
     tagAsk: tags?.askTags === true,
     tagAll: rules?.all === true,
     tagInc: rules === undefined ? [] : Object.keys(rules.inc).sort(),
@@ -242,24 +253,40 @@ function boxHost(box: SourceBox): string {
   return box.host ?? hostOf(box.endpoint);
 }
 
-/** 已拥有索引：本地 scene id（= 源站 stash_id）→ 存过它的源端点 */
-function buildOwnedIndex(keys: Set<string>): Map<string, string[]> {
-  const index = new Map<string, string[]>();
-  for (const key of keys) {
+interface PanelOwnedIndex {
+  /** 本地 scene id（= 源站 stash_id）→ 存过它的源端点 */
+  ids: Map<string, string[]>;
+  /** 库内归一后的番号集合 */
+  codes: ReadonlySet<string>;
+}
+
+/** 已拥有索引：源站 id 映射 + 番号集合 */
+function buildOwnedIndex(owned: OwnedSceneIndex): PanelOwnedIndex {
+  const ids = new Map<string, string[]>();
+  for (const key of owned.ids) {
     const cut = key.lastIndexOf(":");
     if (cut <= 0) continue;
     const endpoint = key.slice(0, cut);
     const id = key.slice(cut + 1);
     if (id === "") continue;
-    const list = index.get(id);
+    const list = ids.get(id);
     if (list) list.push(endpoint);
-    else index.set(id, [endpoint]);
+    else ids.set(id, [endpoint]);
   }
-  return index;
+  return { ids, codes: owned.codes };
 }
 
-function isOwnedScene(index: Map<string, string[]>, endpoint: string, sceneId: string): boolean {
-  return index.get(sceneId.toLowerCase())?.some((item) => sameBoxEndpoint(item, endpoint)) ?? false;
+function isOwnedScene(
+  index: PanelOwnedIndex,
+  endpoint: string,
+  sceneId: string,
+  code: string,
+  codeDedupe: boolean,
+): boolean {
+  if (index.ids.get(sceneId.toLowerCase())?.some((item) => sameBoxEndpoint(item, endpoint))) {
+    return true;
+  }
+  return isOwnedCode(index.codes, code, codeDedupe);
 }
 
 /** 工作室在 box 上的母厂牌编号（stash-box 支持时才查；失败不影响主流程） */
@@ -361,14 +388,52 @@ async function resolveTagIds(
   return out;
 }
 
+/** 标签面板「源站上的其他标签」搜哪个源：优先 stashdb.org，否则第一个参与查询的非 TPDB 源 */
+export function panelTagSearchSource(current: PanelResult): PanelSourceState | null {
+  const candidates = current.sources.filter(
+    (state) => state.queried && !state.unsupported && sourceKind(state.endpoint) !== "tpdb",
+  );
+  return candidates.find((state) => /stashdb\.org/i.test(state.endpoint)) ?? candidates[0] ?? null;
+}
+
+/** 源站标签词典搜索（发现 tab 标签面板用；结果同时写回标签 id 缓存） */
+export async function searchPanelTag(
+  current: PanelResult,
+  term: string,
+  limit = 12,
+): Promise<SourceTag[]> {
+  const query = term.trim();
+  const target = panelTagSearchSource(current);
+  if (query === "" || target === null) return [];
+  const boxes = await createMirrorData()
+    .sources()
+    .catch(() => [] as DiscoverSource[]);
+  const box = boxes.find((entry) => sameBoxEndpoint(entry.endpoint, target.endpoint));
+  if (box === undefined || isTpdb(box)) return [];
+  const found = await searchTag(box, query, {
+    ctx: sourceCtx,
+    timeoutMs: tabPageTimeout(),
+    budgetMs: tabPageTimeout(),
+    limit,
+  });
+  const map = tagIdMap(box.endpoint);
+  for (const tag of found) {
+    const key = tagKey(tag.name);
+    if (key !== "" && tag.id !== "" && !map.has(key)) map.set(key, tag.id);
+  }
+  return found;
+}
+
 async function scanSource(
   box: SourceBox,
   kind: PanelKind,
   ids: readonly string[],
   window: PanelWindow,
-  owned: Map<string, string[]>,
+  owned: PanelOwnedIndex,
+  codeDedupe: boolean,
   deadline: number,
   tags: SceneQueryInput["tags"] | undefined,
+  titleRows: readonly LocalSceneTitleRow[],
   sort: PanelSort = "DATE",
   direction: "ASC" | "DESC" = "DESC",
 ): Promise<ScanOutcome> {
@@ -414,7 +479,9 @@ async function scanSource(
         for (const scene of result.scenes) {
           const item = fromSourceScene(scene, host, sourceName);
           if (!withinPanelWindow(item, window)) continue;
-          if (isOwnedScene(owned, box.endpoint, item.id)) continue;
+          if (isOwnedScene(owned, box.endpoint, item.id, item.code, codeDedupe)) continue;
+          const hit = matchLocalSceneByTitle(item, titleRows);
+          if (hit !== null) item.inLib = { id: hit.id, how: "title" };
           if (!seen.has(item.id)) seen.set(item.id, item);
         }
         if (!result.hasMore) break;
@@ -425,12 +492,20 @@ async function scanSource(
     }
   }
 
-  return { items: [...seen.values()], error, stopped, pages: budget.pagesStarted() };
+  return {
+    items: dedupeMergedScenes([...seen.values()], codeDedupe),
+    error,
+    stopped,
+    pages: budget.pagesStarted(),
+  };
 }
 
 /** 按名次轮转交错（原版 2969 行同款）：第 1 名、第 1 名、第 2 名、第 2 名……
  *  热度排序时结果没有日期序，直接 concat 会让第一个源的整屏占满前面 */
-function interleaveByRank(lists: readonly (readonly SceneItem[])[]): SceneItem[] {
+function interleaveByRank(
+  lists: readonly (readonly SceneItem[])[],
+  codeDedupe: boolean,
+): SceneItem[] {
   const seen = new Set<string>();
   const out: SceneItem[] = [];
   const max = lists.reduce((longest, list) => Math.max(longest, list.length), 0);
@@ -438,20 +513,29 @@ function interleaveByRank(lists: readonly (readonly SceneItem[])[]): SceneItem[]
     for (const list of lists) {
       const item = list[index];
       if (item === undefined) continue;
-      const key = item.code || item.id;
-      if (key !== "" && seen.has(key)) continue;
-      if (key !== "") seen.add(key);
+      const key = mergeSceneKey(item, codeDedupe);
+      if (seen.has(key)) continue;
+      seen.add(key);
       out.push(item);
     }
   }
   return out;
 }
 
-function mergedItems(sources: readonly PanelSourceState[], sort: PanelSort): SceneItem[] {
+function mergedItems(
+  sources: readonly PanelSourceState[],
+  sort: PanelSort,
+  codeDedupe: boolean,
+): SceneItem[] {
   // 热度：各源已按源端位次排好，按名次交错合并（原版同款），不再按 code 去重排序
-  if (sort === "POPULARITY") return interleaveByRank(sources.map((source) => source.items));
+  if (sort === "POPULARITY") {
+    return interleaveByRank(
+      sources.map((source) => source.items),
+      codeDedupe,
+    );
+  }
   const items = sources.flatMap((source) => source.items);
-  const kept = dedupeByCode(items, (item) => item.code, true);
+  const kept = dedupeMergedScenes(items, codeDedupe);
   // 只有按日期排时才在本地重排：标题/时长由源端给顺序，重排会打乱源端口径
   if (sort === "DATE") {
     kept.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
@@ -478,26 +562,33 @@ export async function loadPanel(
 ): Promise<PanelResult> {
   const today = todayIso();
   if (options.force === true) panelSnapshot = null;
-  const [entity, sources, settings, ownedKeys] = await Promise.all([
+  const [entity, sources, settings, ownedIndex] = await Promise.all([
     loadEntity(kind, id),
     createMirrorData()
       .sources()
       .catch(() => [] as DiscoverSource[]),
     readSettings().catch(
       () =>
-        ({ recentDays: "", previewDays: "", preferredBox: "" }) as {
+        ({ recentDays: "", previewDays: "", preferredBox: "", codeDedupe: false }) as {
           recentDays: string;
           previewDays: string;
           preferredBox: string;
+          codeDedupe: boolean;
         },
     ),
-    ownedSceneKeys().catch(() => new Set<string>()),
+    ownedSceneIndex().catch(() => ({
+      ids: new Set<string>(),
+      codes: new Set<string>(),
+      sceneIds: new Map<string, string>(),
+      codeSceneIds: new Map<string, string>(),
+    })),
   ]);
   const defaultWindow = panelWindowFromSettings(settings, today);
   const window = options.window ?? defaultWindow;
   const sort = options.sort ?? "DATE";
   const direction = options.direction ?? "DESC";
-  const owned = buildOwnedIndex(ownedKeys);
+  const codeDedupe = settings.codeDedupe === true;
+  const owned = buildOwnedIndex(ownedIndex);
   const deadline = Date.now() + SCAN_TOTAL_BUDGET_MS;
 
   const states: PanelSourceState[] = [];
@@ -578,6 +669,7 @@ export async function loadPanel(
     direction,
     preferred,
     tags,
+    codeDedupe,
     queryLinked,
   );
   if (
@@ -592,12 +684,14 @@ export async function loadPanel(
         sameBoxEndpoint(item.endpoint, state.endpoint),
       );
       if (cached === undefined) continue;
-      state.items = cached.items.filter((item) => !isOwnedScene(owned, state.endpoint, item.id));
+      state.items = cached.items.filter(
+        (item) => !isOwnedScene(owned, state.endpoint, item.id, item.code, codeDedupe),
+      );
       state.error = cached.error;
       state.stopped = cached.stopped;
       state.pages = cached.pages;
     }
-    const restored = mergedItems(states, sort);
+    const restored = mergedItems(states, sort, codeDedupe);
     if (restored.length > 0) {
       return {
         kind,
@@ -623,6 +717,8 @@ export async function loadPanel(
   }
 
   let done = 0;
+  // 标题认领只在当前实体的本地场景集内做，不扫全库
+  const titleRows = await localSceneTitleRows(kind, id).catch(() => [] as LocalSceneTitleRow[]);
   hooks.onSources?.(
     queryLinked.map(({ index }) => ({
       index,
@@ -638,8 +734,10 @@ export async function loadPanel(
         ids,
         window,
         owned,
+        codeDedupe,
         deadline,
         criterion,
+        titleRows,
         sort,
         direction,
       );
@@ -664,7 +762,7 @@ export async function loadPanel(
     window,
     defaultWindow,
     sources: states,
-    items: mergedItems(states, sort),
+    items: mergedItems(states, sort, codeDedupe),
     links: entity.stashIds,
     stopped: overallStop(states),
     unlinked:

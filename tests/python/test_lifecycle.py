@@ -85,10 +85,19 @@ class BackfillLifecycleTests(unittest.TestCase):
                 }
             }
         }
-        out = engine._link_scanned_files(ctx, st, "old1", ["/lib/a.mp4"], found={"/lib/a.mp4": "f1"})
+        from backend.backfill import history
+
+        appended = []
+        with mock.patch.object(
+            history, "append_history", side_effect=lambda _ctx, entry: appended.append(entry)
+        ):
+            out = engine._link_scanned_files(ctx, st, "old1", ["/lib/a.mp4"], found={"/lib/a.mp4": "f1"})
         self.assertTrue(out["ok"])
         self.assertEqual(out["sceneId"], "new9")
         self.assertEqual(out["link"], "rehome")
+        self.assertEqual(appended[0]["kind"], "linked")
+        self.assertEqual(appended[0]["sceneId"], "new9")
+        self.assertEqual(appended[0]["code"], "C-1")
         self.assertNotIn("old1", st["scenes"])
         rec = st["scenes"]["new9"]
         self.assertEqual(rec["id"], "new9")
