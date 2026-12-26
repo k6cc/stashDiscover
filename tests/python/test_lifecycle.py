@@ -546,5 +546,127 @@ class MirrorActorLifecycleTests(unittest.TestCase):
         self.assertEqual(self._catalog(root)["linkedIds"], [self.P1])
 
 
+class MirrorStudioLifecycleTests(unittest.TestCase):
+    HOST = "stashdb.org"
+    EP = "https://stashdb.org/graphql"
+    S1 = "33333333-3333-3333-3333-333333333333"
+    S2 = "44444444-4444-4444-4444-444444444444"
+
+    def setUp(self):
+        self.sd = load_backend(manifest_version())
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.today = datetime.date.today()
+        self.current = [self.S1]
+
+    def _day(self, days):
+        return (self.today - datetime.timedelta(days=days)).isoformat()
+
+    def _gql(self, query, variables=None):
+        if "stashBoxes" in query:
+            return {
+                "configuration": {
+                    "general": {
+                        "stashBoxes": [
+                            {"name": "StashDB", "endpoint": self.EP, "api_key": "k"}
+                        ]
+                    }
+                }
+            }
+        if "findStudios" in query:
+            return {
+                "findStudios": {
+                    "studios": [
+                        {
+                            "id": "local",
+                            "name": "x",
+                            "stash_ids": [
+                                {"endpoint": self.EP, "stash_id": sid} for sid in self.current
+                            ],
+                        }
+                    ]
+                }
+            }
+        return {}
+
+    def _catalog(self, root):
+        d = self.sd._scope_dir(self.HOST, "studios", root)
+        with open(os.path.join(d, "catalog.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def _scene_ids(self, root):
+        d = self.sd._scope_dir(self.HOST, "studios", root)
+        cat = self._catalog(root)
+        ids = set()
+        for meta in cat["chunks"]:
+            with open(os.path.join(d, "chunk-%s.json" % meta["key"]), encoding="utf-8") as f:
+                ch = json.load(f)
+            ids.update(sc["id"] for sc in ch["scenes"])
+        return ids
+
+    def _scene(self, sid, day, studio_id):
+        sc = make_scene(sid, self._day(day))
+        sc["studio"] = {"id": studio_id, "name": "Studio " + studio_id[-1]}
+        return sc
+
+    def test_studio_added_fetches_window_and_removed_drops_scenes(self):
+        root = self.tmp.name
+        self.sd.ingest(
+            self.HOST,
+            [self._scene("s_base", 3, self.S1)],
+            mode="full",
+            window=30,
+            spill=7,
+            scope="studios",
+            extra={"linkedIds": [self.S1]},
+            root=root,
+        )
+        calls = []
+
+        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None):
+            calls.append({"ids": list(ids), "since": since})
+            if list(ids) == [self.S2]:
+                return [self._scene("s_old", 12, self.S2)]
+            return [self._scene("s_new", 1, self.S1)]
+
+        self.current = [self.S1, self.S2]
+        with mock.patch.object(self.sd, "_box_scenes", side_effect=fake_box):
+            out = self.sd.do_sync_fetch(
+                {"scope": "studios", "syncMode": "incr", "windowDays": 30},
+                gql=self._gql,
+                http=None,
+                root=root,
+            )
+        row = out["sources"][0]
+        self.assertTrue(row["ok"])
+        self.assertEqual(row["actorAdded"], 1)
+        self.assertEqual(row["removedRows"], 0)
+        self.assertTrue(
+            any(c["ids"] == [self.S2] and c["since"] == self._day(30) for c in calls),
+            calls,
+        )
+        self.assertIn("s_old", self._scene_ids(root))
+        self.assertIn("s_new", self._scene_ids(root))
+        self.assertEqual(sorted(self._catalog(root)["linkedIds"]), sorted([self.S1, self.S2]))
+
+        self.current = [self.S1]
+        with mock.patch.object(self.sd, "_box_scenes", side_effect=fake_box):
+            out = self.sd.do_sync_fetch(
+                {"scope": "studios", "syncMode": "incr", "windowDays": 30},
+                gql=self._gql,
+                http=None,
+                root=root,
+            )
+        row = out["sources"][0]
+        self.assertTrue(row["ok"])
+        self.assertEqual(row["actorRemoved"], 1)
+        self.assertEqual(row["removedRows"], 1)
+        ids = self._scene_ids(root)
+        self.assertNotIn("s_old", ids)
+        self.assertIn("s_new", ids)
+        self.assertIn("s_base", ids)
+        self.assertEqual(self._catalog(root)["linkedIds"], [self.S1])
+
+
 if __name__ == "__main__":
     unittest.main()

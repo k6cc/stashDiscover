@@ -188,7 +188,7 @@
     line-height: 1.25;
   }
 
-  .ssd-dp-headrow > .ssd-dp-grpstrip + .ssd-dp-headrow-pager {
+  .ssd-dp-headrow > .ssd-dp-grpstrip + .ssd-pager {
     flex: 1 1 100%;
     margin-left: 0;
     justify-content: flex-end;

@@ -742,10 +742,16 @@ def _scene_performer_ids(slim):
     return out
 
 
+def _scene_studio_id(slim):
+    studio = slim.get("studio")
+    sid = studio.get("id") if isinstance(studio, dict) else studio
+    return str(sid or "").strip().lower()
+
+
 @_serialized(_SYNC_LOCK, "sync")
 def _drop_removed_actor_scenes(host, removed_ids, keep_ids, scope="perf", root=None):
-    """Remove scenes that only removed performers supported, rebuilding only
-    the weekly chunk families whose contents actually changed."""
+    """Remove scenes supported only by removed performers/studios, rebuilding
+    only the weekly chunk families whose contents actually changed."""
     removed = {str(x).strip().lower() for x in (removed_ids or []) if str(x).strip()}
     keep = {str(x).strip().lower() for x in (keep_ids or []) if str(x).strip()}
     if not removed:
@@ -774,8 +780,13 @@ def _drop_removed_actor_scenes(host, removed_ids, keep_ids, scope="perf", root=N
         kept = {}
         changed = False
         for sid, sc in by_id.items():
-            perfs = _scene_performer_ids(sc)
-            if perfs & removed and not (perfs & keep):
+            if scope == "studios":
+                studio_id = _scene_studio_id(sc)
+                drop = bool(studio_id) and studio_id in removed and studio_id not in keep
+            else:
+                perfs = _scene_performer_ids(sc)
+                drop = bool(perfs & removed and not (perfs & keep))
+            if drop:
                 removed_count += 1
                 changed = True
                 continue

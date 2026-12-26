@@ -1,12 +1,11 @@
 /** 工作室：收藏工作室的筛选 chip 条 + 合并网格（每组最多 6 条硬上限），chip 可钻取 */
 
 import { tc } from "../../core/i18n";
-import { sortItems } from "../../domain/list";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { el } from "../dom";
 import type { StudioGroup } from "../page/view-data";
 import type { ViewContext } from "./context";
-import { blockedBy, cardGrid, filterScenes, sceneRows, stateBox, unreadSortFor } from "./shared";
+import { blockedBy, filterScenes, pagedScenes, stateBox } from "./shared";
 
 /** 原版 statItems(g)：关闭时只数已发布，开启时等于全量 */
 function statItems(group: StudioGroup, ctx: ViewContext): readonly SceneItem[] {
@@ -98,16 +97,6 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
     strip.appendChild(chipNode(group, ctx));
     merged.push(...statList(group, ctx).slice(0, ctx.caps.studioListCapPerStudio));
   }
-  const head = el("div", "ssd-dp-headrow");
-  head.appendChild(strip);
-  wrap.appendChild(head);
-  const sorted = sortItems(merged, ctx.sort, unreadSortFor(ctx));
-  wrap.appendChild(
-    sorted.length === 0
-      ? stateBox(tc("没有匹配的场景", "No matching scenes"))
-      : ctx.mode === "list"
-        ? sceneRows(sorted, ctx, false, { unread: true })
-        : cardGrid(sorted, ctx, { unread: true }),
-  );
+  wrap.appendChild(pagedScenes(merged, ctx, { head: strip, unread: true }));
   return wrap;
 }

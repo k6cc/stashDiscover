@@ -821,6 +821,10 @@
   margin: 0;
 }
 
+.ssd-dp-headrow > .ssd-dp-grpstrip + .ssd-pager {
+  flex: none;
+}
+
 .ssd-dp-grpstrip {
   display: flex;
   flex-wrap: wrap;
