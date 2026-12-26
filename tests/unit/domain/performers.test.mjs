@@ -91,6 +91,17 @@ describe("本地有更新", () => {
     expect(result.previewOnly).toBe(true);
   });
 
+  it("预告不计入统计时，已有已发布场景的演员钻取集仍带预告，计数与最新日期只算已发布", () => {
+    const items = [
+      scene("s-future", "2027-01-01", [p("a", "A")]),
+      scene("s-now", "2026-12-10", [p("a", "A")]),
+    ];
+    const result = buildLocalPerformers(items, new Set(["a"]), options());
+    expect(result.groups).toHaveLength(1);
+    expect(result.groups[0]).toMatchObject({ id: "a", count: 1, newest: "2026-12-10" });
+    expect(result.groups[0].scenes.map((s) => s.id)).toEqual(["s-future", "s-now"]);
+  });
+
   it("开启统计后预告照常计入", () => {
     const items = [scene("s1", "2027-01-01", [p("a", "A")])];
     const result = buildLocalPerformers(items, new Set(["a"]), options({ previewCounted: true }));

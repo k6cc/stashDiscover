@@ -416,9 +416,8 @@ def _chunk_hash(scenes, perf_index, tag_dict):
 
 
 def _sort_scenes(scenes):
-    return sorted(scenes,
-                  key=lambda s: (str(s.get("release_date") or ""), str(s.get("id") or "")),
-                  reverse=True)
+    # 只按发布日期倒序；同日期保留源站原始顺序（原版不按 id 重排）
+    return sorted(scenes, key=lambda s: str(s.get("release_date") or ""), reverse=True)
 
 
 def _build_chunk(key, raw_scenes):

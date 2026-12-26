@@ -59,6 +59,7 @@ export interface PerformerSceneGroup {
   id: string;
   name: string;
   gender: string;
+  /** 钻取 / 展示场景（含预告；count / newest 仍按「预告计入统计」开关统计） */
   scenes: SceneItem[];
   count: number;
   newest: string;
@@ -141,12 +142,19 @@ export function buildLocalPerformers(
 ): { groups: PerformerSceneGroup[]; previewOnly: boolean } {
   const groups = new Map<string, PerformerSceneGroup>();
   const seen = new Set<string>();
+  // 预告不计入统计时，仍保留给已有演员组的钻取场景集，只是不进 count / newest
+  const previewScenes = new Map<string, SceneItem[]>();
 
   for (const item of items) {
     if (item.performers.length === 0) continue;
     if (!options.previewCounted && isPreview(item, options.today)) {
       for (const performer of item.performers) {
-        if (performer.id !== "" && libraryIds.has(performer.id)) seen.add(performer.id);
+        if (performer.id === "" || !libraryIds.has(performer.id)) continue;
+        seen.add(performer.id);
+        if (options.isIgnored?.(performer.id) === true) continue;
+        const list = previewScenes.get(performer.id);
+        if (list === undefined) previewScenes.set(performer.id, [item]);
+        else list.push(item);
       }
       continue;
     }
@@ -173,7 +181,11 @@ export function buildLocalPerformers(
   }
 
   const list = [...groups.values()];
-  for (const group of list) group.scenes.sort(byDateDesc);
+  for (const group of list) {
+    const extra = previewScenes.get(group.id);
+    if (extra !== undefined) group.scenes.push(...extra);
+    group.scenes.sort(byDateDesc);
+  }
   // 原版 sortActorGroupsByStats：新作数降序 → 最新日期降序 → 原插入顺序。
   // 别改成日期优先：开关打开后预告把日期抬高，首屏顺序就和原版对不上。
   list.sort((a, b) => b.count - a.count || newestFirst(a, b));

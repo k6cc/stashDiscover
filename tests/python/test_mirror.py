@@ -103,6 +103,15 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(sc["urls"][0]["sn"], "Site")
         self.assertEqual(sc["images"][0]["url"], "https://img.test/a1.jpg")
 
+    def test_same_date_keeps_source_order(self):
+        SD.ingest(HOST, [
+            scene("z-last", "2026-12-10"),
+            scene("a-first", "2026-12-10"),
+            scene("m-mid", "2026-12-10"),
+        ], mode="full", window=30)
+        ch = self.chunk("2026-W50")
+        self.assertEqual([sc["id"] for sc in ch["scenes"]], ["z-last", "a-first", "m-mid"])
+
     # ── 增量 ────────────────────────────────────────────────────────────────
     def test_incremental_rewrites_only_changed_week(self):
         SD.ingest(HOST, [scene("a1", "2026-12-10"), scene("b1", "2026-12-03")], mode="full")
