@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCoStars,
   buildLocalPerformers,
+  normalizePerformerSort,
   normalizePerformerTab,
 } from "../../../src/domain/performers";
 
@@ -44,6 +45,18 @@ describe("子源规范化", () => {
     expect(normalizePerformerTab("weird")).toBe("co");
     expect(normalizePerformerTab("local")).toBe("local");
     expect(normalizePerformerTab("hot")).toBe("hot");
+  });
+
+  it("本地有更新缺省 / 旧默认值回到新作数降序", () => {
+    expect(normalizePerformerSort(undefined, "local")).toBe("new-desc");
+    expect(normalizePerformerSort("default", "local")).toBe("new-desc");
+    expect(normalizePerformerSort("new-desc", "local")).toBe("new-desc");
+    expect(normalizePerformerSort("weird", "local")).toBe("new-desc");
+  });
+
+  it("其他子tab缺省 / 脏值仍回到默认", () => {
+    expect(normalizePerformerSort(undefined, "co")).toBe("default");
+    expect(normalizePerformerSort("weird", "hot")).toBe("default");
   });
 });
 

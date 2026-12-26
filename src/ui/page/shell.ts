@@ -322,9 +322,9 @@ function performerSortOptions(tab: PerformerTab): { value: PerformerSortKey; lab
   ];
   if (tab === "local") {
     return [
-      ...base,
-      { value: "age-asc", label: tc("年龄 ↑", "Age ↑") },
       { value: "new-desc", label: tc("新作数 ↓", "New works ↓") },
+      ...base.filter((option) => option.value !== "default"),
+      { value: "age-asc", label: tc("年龄 ↑", "Age ↑") },
       { value: "latest-desc", label: tc("最新作品 ↓", "Newest ↓") },
       { value: "works-desc", label: tc("作品数 ↓", "Scenes ↓") },
     ];
@@ -640,7 +640,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     mode: prefs.mode,
     csize: prefs.csize,
     perfSrc: prefs.perfSrc,
-    perfSortByTab: { local: "default", co: "default", hot: "default" },
+    perfSortByTab: { local: "new-desc", co: "default", hot: "default" },
     perfLibIds: null,
     perfLibLocal: new Map(),
     perfLibAliases: new Map(),

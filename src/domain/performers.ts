@@ -25,7 +25,7 @@ export type PerformerSortKey =
   | "co-desc";
 
 export const PERFORMER_SORT_KEYS: Record<PerformerTab, readonly PerformerSortKey[]> = {
-  local: ["default", "name", "age-asc", "new-desc", "latest-desc", "works-desc"],
+  local: ["new-desc", "name", "age-asc", "latest-desc", "works-desc"],
   co: ["default", "name", "count-desc", "latest-desc", "co-desc"],
   hot: ["default", "name", "works-desc"],
 };
@@ -34,7 +34,9 @@ export function normalizePerformerSort(value: unknown, tab: PerformerTab): Perfo
   const keys = PERFORMER_SORT_KEYS[tab];
   return typeof value === "string" && (keys as readonly string[]).includes(value)
     ? (value as PerformerSortKey)
-    : "default";
+    : tab === "local"
+      ? "new-desc"
+      : "default";
 }
 
 /**
