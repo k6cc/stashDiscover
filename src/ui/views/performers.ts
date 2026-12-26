@@ -462,6 +462,11 @@ interface PerformerRowEntry {
 }
 
 const PERF_LIST_COLUMNS_KEY = "ssd3:perfListColumns";
+
+/** 发现演员三个子 tab 各自独立保存字段开关，避免互相覆盖 */
+export function perfListColumnsStorageKey(tab: PerformerTab): string {
+  return `${PERF_LIST_COLUMNS_KEY}:${tab}`;
+}
 const PERF_COL_IMAGE: ListColumnDef = { name: "image", zh: "图片", en: "Image" };
 const PERF_COL_NAME: ListColumnDef = { name: "name", zh: "名称", en: "Name", locked: true };
 const PERF_COL_FOLLOW: ListColumnDef = { name: "follow", zh: "关注", en: "Following" };
@@ -622,23 +627,31 @@ export function performerTable(
   rows.dataset.csize = String(ctx.csize);
   const wrap = el("div", "table-list performer-table ssd-perf-table");
   const cols = perfListColumns(tab);
-  // 新字段「关注」上线：老用户已有列偏好未包含它时补一次，之后尊重用户手动隐藏
+  const storageKey = perfListColumnsStorageKey(tab);
+  // 旧版三个 tab 共用一份列偏好：每个 tab 首次使用时迁移一次，之后各存各的
   try {
-    const marker = "ssd3:perfListFollowAdopted";
-    const raw = localStorage.getItem(PERF_LIST_COLUMNS_KEY);
-    if (tab === "local" && raw !== null && localStorage.getItem(marker) === null) {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed) && !parsed.includes("follow")) {
-        parsed.push("follow");
-        localStorage.setItem(PERF_LIST_COLUMNS_KEY, JSON.stringify(parsed));
+    if (localStorage.getItem(storageKey) === null) {
+      const raw = localStorage.getItem(PERF_LIST_COLUMNS_KEY);
+      const parsed: unknown = raw === null ? null : JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const names = parsed.filter(
+          (name): name is string =>
+            typeof name === "string" && cols.some((col) => col.name === name),
+        );
+        // 新字段「关注」上线：老偏好未包含它时补一次，之后尊重用户手动隐藏
+        const marker = "ssd3:perfListFollowAdopted";
+        if (tab === "local" && !names.includes("follow") && localStorage.getItem(marker) === null) {
+          names.push("follow");
+        }
+        if (names.length > 0) localStorage.setItem(storageKey, JSON.stringify(names));
+        if (tab === "local") localStorage.setItem(marker, "1");
       }
-      localStorage.setItem(marker, "1");
     }
   } catch {
     // 忽略损坏/不可用的存储
   }
   const colHandle = createListColumnsMenu({
-    storageKey: PERF_LIST_COLUMNS_KEY,
+    storageKey,
     columns: cols,
     wrap,
   });

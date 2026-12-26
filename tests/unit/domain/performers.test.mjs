@@ -6,6 +6,7 @@ import {
   normalizePerformerSort,
   normalizePerformerTab,
 } from "../../../src/domain/performers";
+import { perfListColumnsStorageKey } from "../../../src/ui/views/performers";
 
 function scene(id, date, performers) {
   return {
@@ -57,6 +58,16 @@ describe("子源规范化", () => {
   it("其他子tab缺省 / 脏值仍回到默认", () => {
     expect(normalizePerformerSort(undefined, "co")).toBe("default");
     expect(normalizePerformerSort("weird", "hot")).toBe("default");
+  });
+
+  it("发现演员列表字段开关按子tab使用独立存储键", () => {
+    const keys = ["local", "co", "hot"].map((tab) => perfListColumnsStorageKey(tab));
+    expect(new Set(keys).size).toBe(3);
+    expect(keys).toEqual([
+      "ssd3:perfListColumns:local",
+      "ssd3:perfListColumns:co",
+      "ssd3:perfListColumns:hot",
+    ]);
   });
 });
 
