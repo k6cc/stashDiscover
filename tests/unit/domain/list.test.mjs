@@ -202,11 +202,11 @@ describe("分页", () => {
 });
 
 describe("偏好归一化", () => {
-  it("非法值回落默认（已发布）；下拉前两项固定为已发布、发布日期倒序", () => {
-    expect(DEFAULT_SORT).toBe("published");
+  it("非法值回落默认（发布日期倒序）；下拉前两项固定为已发布、发布日期倒序", () => {
+    expect(DEFAULT_SORT).toBe("date-desc");
     expect(SORT_KEYS.slice(0, 2)).toEqual(["published", "date-desc"]);
     expect(normalizeSort("nope")).toBe(DEFAULT_SORT);
-    expect(normalizeSort(undefined)).toBe("published");
+    expect(normalizeSort(undefined)).toBe("date-desc");
     expect(normalizeSort("HOT")).toBe("hot");
     expect(normalizePerPage("50")).toBe(DEFAULT_PER_PAGE);
     expect(normalizePerPage("48")).toBe(48);

@@ -4,22 +4,28 @@ import {
   initialSceneSortFor,
   isPreviewSceneSortView,
   isSharedSceneSortView,
+  normalizeSharedSort,
   PREVIEW_SORT_DEFAULT,
   publishedSortDefault,
   sceneSortDefault,
 } from "../../../src/domain/sort-policy";
 
 describe("视图排序默认值", () => {
-  it("热门固定按热门；关注 / 演员钻取随预告统计切换；工作室关闭时已发布、开启时跟随共享；其余跟随持久化", () => {
+  it("热门固定按热门；关注 / 演员钻取随预告统计切换；工作室关闭时已发布、开启时跟随共享；总览默认日期倒序；其余跟随持久化", () => {
     expect(sceneSortDefault("trending", "date-asc")).toBe("hot");
     expect(sceneSortDefault("follow", "date-asc")).toBe("published");
     expect(sceneSortDefault("follow", "date-asc", true)).toBe("date-desc");
     expect(sceneSortDefault("studios", "unread")).toBe("published");
+    expect(sceneSortDefault("studios", "published", true)).toBe("date-desc");
     expect(sceneSortDefault("studios", "unread", true)).toBe("unread");
     expect(sceneSortDefault("overview", "unread")).toBe("unread");
+    expect(sceneSortDefault("overview", "published")).toBe("date-desc");
     expect(sceneSortDefault("latest", "date-asc")).toBe("date-asc");
     expect(publishedSortDefault(false)).toBe("published");
     expect(publishedSortDefault(true)).toBe("date-desc");
+    expect(normalizeSharedSort(undefined)).toBe("date-desc");
+    expect(normalizeSharedSort("published")).toBe("date-desc");
+    expect(normalizeSharedSort("unread")).toBe("unread");
   });
 });
 
@@ -43,6 +49,10 @@ describe("共享与预告视图判定", () => {
     );
     expect(initialSceneSortFor("latest", "unread", "published", "date-desc")).toBe("unread");
     expect(initialSceneSortFor("overview", "unread", "preview", "date-desc")).toBe("unread");
+    expect(initialSceneSortFor("overview", "published", "published", "date-desc")).toBe(
+      "date-desc",
+    );
+    expect(initialSceneSortFor("latest", "published", "published", "date-desc")).toBe("date-desc");
     expect(initialSceneSortFor("follow", "unread", "published", "date-desc")).toBe("published");
     expect(initialSceneSortFor("follow", "unread", "published", "date-desc", true)).toBe(
       "date-desc",

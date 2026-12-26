@@ -1,7 +1,7 @@
 /**
  * 发现页排序规则（V2 同口径）：
- * - 总览（非钻取）与 最新→已发布 共用持久化排序 `prefs.sort`，任一改动立即联动；
- * - 最新→预告 使用独立会话排序，初始 `date-asc`，可切换但刷新/重开页面回到 `date-asc`；
+ * - 总览（非钻取）与 最新→已发布 共用持久化排序 `prefs.sort`，默认「发布日期 ↓」，两处不提供 `published`；
+ * - 最新→预告 使用独立会话排序，初始 `date-asc`，不提供 `published`，可切换但刷新/重开页面回到 `date-asc`；
  * - 关注页 / 演员钻取：默认随「预告计入统计」切 `published` 或 `date-desc`，会话内可改；
  * - 工作室 tab：关闭预告统计用独立会话排序（默认 `published`），开启后跟随共享排序；
  *   工作室钻取进入时继承工作室 tab 当前排序。
@@ -22,6 +22,12 @@ export function followSortDefault(previewCounted: boolean): SortKey {
   return publishedSortDefault(previewCounted);
 }
 
+/** 共享排序不再提供 `published`，旧持久值统一按「发布日期 ↓」生效 */
+export function normalizeSharedSort(value: unknown): SortKey {
+  const sort = normalizeSort(value);
+  return sort === "published" ? "date-desc" : sort;
+}
+
 export function sceneSortDefault(
   view: string,
   persisted: SortKey,
@@ -29,7 +35,8 @@ export function sceneSortDefault(
 ): SortKey {
   if (view === "trending") return "hot";
   if (view === "follow") return followSortDefault(previewCounted);
-  if (view === "studios") return previewCounted ? normalizeSort(persisted) : "published";
+  if (view === "studios") return previewCounted ? normalizeSharedSort(persisted) : "published";
+  if (view === "overview") return normalizeSharedSort(persisted);
   return normalizeSort(persisted);
 }
 
@@ -61,6 +68,6 @@ export function initialSceneSortFor(
   previewCounted = false,
 ): SortKey {
   if (isPreviewSceneSortView(view, false, latestTab)) return previewSort;
-  if (isSharedSceneSortView(view, false, latestTab)) return normalizeSort(persistedSort);
+  if (isSharedSceneSortView(view, false, latestTab)) return normalizeSharedSort(persistedSort);
   return sceneSortDefault(view, persistedSort, previewCounted);
 }

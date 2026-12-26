@@ -115,6 +115,7 @@ import {
   initialSceneSortFor,
   isPreviewSceneSortView,
   isSharedSceneSortView,
+  normalizeSharedSort,
   PREVIEW_SORT_DEFAULT,
   publishedSortDefault,
   sceneSortDefault,
@@ -363,16 +364,10 @@ function sortHotAllowed(view: ViewId): boolean {
   return view === "trending";
 }
 
-/** 带场景排序的页面统一提供「已发布 ↓」，演员榜等无场景字段的页面不给 */
-function sortPublishedAllowed(view: ViewId, drilling: boolean): boolean {
-  return (
-    drilling ||
-    view === "overview" ||
-    view === "latest" ||
-    view === "trending" ||
-    view === "studios" ||
-    view === "follow"
-  );
+/** 总览与最新（含两个子 tab）不提供「已发布 ↓」；工作室开启预告统计后跟随共享排序也不提供，其余保留 */
+function sortPublishedAllowed(view: ViewId, drilling: boolean, previewCounted: boolean): boolean {
+  if (view === "studios" && !drilling) return !previewCounted;
+  return drilling || view === "trending" || view === "follow";
 }
 
 /** 关注页只保留「已发布 ↓ / 发布日期 ↓ / 未读场景」三项 */
@@ -388,7 +383,7 @@ function sortAvailable(
   sort: SortKey,
 ): boolean {
   if (view === "follow" && !drilling && !followSortOnly(sort)) return false;
-  if (sort === "published" && !sortPublishedAllowed(view, drilling)) return false;
+  if (sort === "published" && !sortPublishedAllowed(view, drilling, previewCounted)) return false;
   if (sort === "hot") return sortHotAllowed(view);
   if (sort === "unread") return sortUnreadAllowed(view, drilling, latestTab, previewCounted);
   return true;
@@ -416,7 +411,7 @@ function sceneSortOptionKeys(
   previewCounted: boolean,
 ): SortKey[] {
   if (view === "follow" && !drilling) return ["published", "date-desc", "unread"];
-  const showPublished = sortPublishedAllowed(view, drilling);
+  const showPublished = sortPublishedAllowed(view, drilling, previewCounted);
   const showHot = sortHotAllowed(view);
   const showUnread = sortUnreadAllowed(view, drilling, latestTab, previewCounted);
   return SORT_KEYS.filter((key) =>
@@ -746,7 +741,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     });
   });
   function sharedSortNow(): SortKey {
-    return normalizeSort(readPagePrefs().sort);
+    return normalizeSharedSort(readPagePrefs().sort);
   }
   function syncSharedSort(sort: SortKey): void {
     state.sortByView.overview = sort;

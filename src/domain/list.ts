@@ -32,7 +32,7 @@ export const SORT_KEYS: readonly SortKey[] = [
 
 export const PER_PAGE_OPTIONS = [24, 48, 96] as const;
 export const DEFAULT_PER_PAGE = 24;
-export const DEFAULT_SORT: SortKey = "published";
+export const DEFAULT_SORT: SortKey = "date-desc";
 export const DEFAULT_MODE: ViewMode = "grid";
 export type ViewMode = "grid" | "list";
 export type CardSize = 0 | 1 | 2;
