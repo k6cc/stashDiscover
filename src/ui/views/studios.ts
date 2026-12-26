@@ -56,7 +56,7 @@ function chipNode(group: StudioGroup, ctx: ViewContext): HTMLElement {
   name.textContent = view.name;
   namewrap.appendChild(name);
   const count = el("span", "ssd-dp-grpchip-count");
-  count.textContent = " · " + view.count;
+  count.textContent = `· ${view.count}`;
   chip.append(namewrap, count, el("span", "ssd-dp-grpchip-dot"));
   chip.title = view.label;
   chip.addEventListener("click", () => ctx.onOpenStudio(group));

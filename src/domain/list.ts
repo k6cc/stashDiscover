@@ -15,8 +15,10 @@ export type SortKey =
   | "perf-asc"
   | "perf-desc"
   | "hot"
-  | "unread";
+  | "unread"
+  | "published";
 
+/** 通用下拉选项：`published` 只出现在关注页，不进入这份白名单 */
 export const SORT_KEYS: readonly SortKey[] = [
   "date-desc",
   "date-asc",
@@ -129,6 +131,7 @@ export function sortItems(
       // 原榜顺序：保持传入顺序
       return out;
     case "date-desc":
+    case "published":
     default:
       out.sort((a, b) => -byDate(a, b));
       return out;

@@ -178,7 +178,7 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
   parts.forEach((part, index) => {
     const seg = document.createElement("span");
     seg.className = "ssd-dp-fgrp-seg";
-    seg.textContent = part + (index < parts.length - 1 ? " ·" : "");
+    seg.textContent = part + (index < parts.length - 1 ? " · " : "");
     sub.appendChild(seg);
     if (index < parts.length - 1) sub.appendChild(document.createElement("wbr"));
   });

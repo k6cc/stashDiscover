@@ -111,6 +111,7 @@ import {
   type StudioBadge,
 } from "../../domain/settings-prefs";
 import {
+  followSortDefault,
   initialSceneSortFor,
   isPreviewSceneSortView,
   isSharedSceneSortView,
@@ -361,9 +362,9 @@ function sortHotAllowed(view: ViewId): boolean {
   return view === "trending";
 }
 
-/** 关注页只保留「发布日期 ↓ / 未读场景」两项 */
+/** 关注页只保留「已发布 ↓ / 未读场景 / 发布日期 ↓」三项 */
 function followSortOnly(sort: SortKey): boolean {
-  return sort === "date-desc" || sort === "unread";
+  return sort === "published" || sort === "unread" || sort === "date-desc";
 }
 
 function sortAvailable(
@@ -374,6 +375,7 @@ function sortAvailable(
   sort: SortKey,
 ): boolean {
   if (view === "follow" && !drilling && !followSortOnly(sort)) return false;
+  if (sort === "published" && !(view === "follow" && !drilling)) return false;
   if (sort === "hot") return sortHotAllowed(view);
   if (sort === "unread") return sortUnreadAllowed(view, drilling, latestTab, previewCounted);
   return true;
@@ -393,14 +395,14 @@ function effectiveSortFor(
   return "date-desc";
 }
 
-/** 场景排序下拉选项：关注页两项；热门含原榜顺序但不含未读；其他页面隐藏原榜顺序 */
+/** 场景排序下拉选项：关注页三项；热门含原榜顺序但不含未读；其他页面隐藏原榜顺序 */
 function sceneSortOptionKeys(
   view: ViewId,
   drilling: boolean,
   latestTab: "published" | "preview",
   previewCounted: boolean,
 ): SortKey[] {
-  if (view === "follow" && !drilling) return ["date-desc", "unread"];
+  if (view === "follow" && !drilling) return ["published", "unread", "date-desc"];
   const showHot = sortHotAllowed(view);
   const showUnread = sortUnreadAllowed(view, drilling, latestTab, previewCounted);
   return SORT_KEYS.filter((key) =>
@@ -735,6 +737,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     prefs.sort,
     state.latestTab,
     state.previewSort,
+    state.previewCounted,
   );
   state.pageByView[state.view] = restored?.page ?? 1;
   function rawCurrentSort(): SortKey {
@@ -742,12 +745,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return (
         state.sortByView.drill ??
         state.sortByView[state.view] ??
-        sceneSortDefault(state.view, sharedSortNow())
+        sceneSortDefault(state.view, sharedSortNow(), state.previewCounted)
       );
     }
     if (isPreviewSceneSortView(state.view, false, state.latestTab)) return state.previewSort;
     if (isSharedSceneSortView(state.view, false, state.latestTab)) return sharedSortNow();
-    return state.sortByView[state.view] ?? sceneSortDefault(state.view, sharedSortNow());
+    return (
+      state.sortByView[state.view] ??
+      sceneSortDefault(state.view, sharedSortNow(), state.previewCounted)
+    );
   }
   function effectiveCurrentSort(): SortKey {
     return effectiveSortFor(
@@ -2848,6 +2854,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (patch.previewCounted !== undefined) {
       if (!persistPrefs({ notifyPreviewScenes: patch.previewCounted })) return;
       state.previewCounted = patch.previewCounted;
+      state.sortByView.follow = followSortDefault(state.previewCounted);
       rebuildFollow(true);
     }
     if (patch.tagButton !== undefined) {
@@ -3116,12 +3123,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const items = visibleLatestItems();
     const followSort = effectiveSortFor(
       "follow",
-      state.sortByView.follow ?? sceneSortDefault("follow", sharedSortNow()),
+      state.sortByView.follow ?? sceneSortDefault("follow", sharedSortNow(), state.previewCounted),
       false,
       state.latestTab,
       state.previewCounted,
     );
-    const groups = groupFollowedScenes(items, followed, options, followSort === "unread");
+    const groups = groupFollowedScenes(
+      items,
+      followed,
+      options,
+      followSort === "unread" ? "unread" : followSort === "date-desc" ? "date-desc" : "published",
+    );
     if (state.followSeq === null) {
       state.followSeq = groups.map((group) => group.performer.stashId);
     } else {
@@ -6204,7 +6216,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const shared = prefsNow();
       prefs.source = shared.source;
       state.lookbackDays = shared.lookbackDays;
+      const previewBefore = state.previewCounted;
       state.previewCounted = shared.previewCounted;
+      if (state.view === "follow" && state.previewCounted !== previewBefore) {
+        state.sortByView.follow = followSortDefault(state.previewCounted);
+      }
       state.tagButton = shared.tagButton;
       state.askTags = shared.askTags;
       state.genders = shared.genders;
@@ -6456,6 +6472,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         sharedSortNow(),
         state.latestTab,
         state.previewSort,
+        state.previewCounted,
       );
     }
     if (!(view in state.pageByView)) state.pageByView[view] = 1;
@@ -6517,6 +6534,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const onSharedPrefs = (): void => {
     const next = prefsNow();
     const lookbackChanged = next.lookbackDays !== state.lookbackDays;
+    if (next.previewCounted !== state.previewCounted) {
+      state.sortByView.follow = followSortDefault(next.previewCounted);
+    }
     state.previewCounted = next.previewCounted;
     state.tagButton = next.tagButton;
     state.askTags = next.askTags;

@@ -69,6 +69,13 @@ function byDateAsc(a: SceneItem, b: SceneItem): number {
   return a.releaseDate < b.releaseDate ? -1 : 1;
 }
 
+function byDateDesc(a: SceneItem, b: SceneItem): number {
+  if (a.releaseDate === b.releaseDate) return 0;
+  if (a.releaseDate === "") return 1;
+  if (b.releaseDate === "") return -1;
+  return a.releaseDate < b.releaseDate ? 1 : -1;
+}
+
 /** 未读优先；同档按发布日期倒序（稳定分区，不重排预告块内部） */
 function orderUnreadFirst(items: SceneItem[], options: UnreadOptions): SceneItem[] {
   return items
@@ -81,21 +88,24 @@ function orderUnreadFirst(items: SceneItem[], options: UnreadOptions): SceneItem
     );
 }
 
+export type FollowGroupSort = "published" | "unread" | "date-desc";
+
 function orderGroupItems(
   published: SceneItem[],
   preview: SceneItem[],
   options: UnreadOptions,
-  unreadSort: boolean,
+  sort: FollowGroupSort,
 ): SceneItem[] {
-  // 原版：组内默认保持取数顺序（源查询日期倒序），只有排序选「未读」时才重排
-  // （`discover.js:7587`）。恒「未读优先」会把用户正看着的分组整页重排。
-  if (options.previewCounted) {
-    const merged = [...published, ...preview];
-    return unreadSort ? orderUnreadFirst(merged, options) : merged;
+  if (sort === "date-desc") {
+    return [...published, ...preview].sort(byDateDesc);
   }
-  // 已发布在前、预告沉底；预告块内部按档期升序（近的在前）
-  const head = unreadSort ? orderUnreadFirst(published, options) : published.slice();
-  return [...head, ...preview.slice().sort(byDateAsc)];
+  if (sort === "unread") {
+    if (options.previewCounted) return orderUnreadFirst([...published, ...preview], options);
+    return [...orderUnreadFirst(published, options), ...preview.slice().sort(byDateAsc)];
+  }
+  // 已发布：沿用原版默认（未开启预告统计时已发布在前、预告沉底；开启时并集保持取数序）
+  if (options.previewCounted) return [...published, ...preview];
+  return [...published, ...preview.slice().sort(byDateAsc)];
 }
 
 function groupTier(group: FollowGroup): number {
@@ -108,7 +118,7 @@ export function groupFollowedScenes(
   items: readonly SceneItem[],
   followed: readonly FollowedPerformer[],
   options: UnreadOptions,
-  unreadSort = false,
+  sort: FollowGroupSort = "published",
 ): FollowGroup[] {
   const groups: FollowGroup[] = [];
   for (const performer of followed) {
@@ -122,7 +132,7 @@ export function groupFollowedScenes(
     }
     const stat = options.previewCounted ? all : published;
     const unread = stat.filter((item) => !options.isRead(item.id)).length;
-    const ordered = orderGroupItems(published, preview, options, unreadSort);
+    const ordered = orderGroupItems(published, preview, options, sort);
     groups.push({
       performer,
       items: ordered,

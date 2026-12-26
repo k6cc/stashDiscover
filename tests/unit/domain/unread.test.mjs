@@ -94,9 +94,21 @@ describe("按关注演员分组", () => {
     // 原版口径：默认不重排组内，只有排序键选「未读」时才 orderByUnread（discover.js:7587）
     const plain = groupFollowedScenes(items, [performer("p1")], options({ read: ["a"] }));
     expect(plain[0].items.map((item) => item.id)).toEqual(["a", "b", "c"]);
-    const byUnread = groupFollowedScenes(items, [performer("p1")], options({ read: ["a"] }), true);
+    const byUnread = groupFollowedScenes(
+      items,
+      [performer("p1")],
+      options({ read: ["a"] }),
+      "unread",
+    );
     expect(byUnread[0].items.map((item) => item.id)).toEqual(["b", "a", "c"]);
     expect(byUnread[0].unread).toBe(1);
+  });
+
+  it("已发布排序预告沉底；发布日期排序纯按日期倒序（预告不再沉底）", () => {
+    const published = groupFollowedScenes(items, [performer("p1")], options());
+    expect(published[0].items.map((item) => item.id)).toEqual(["a", "b", "c"]);
+    const pureDate = groupFollowedScenes(items, [performer("p1")], options(), "date-desc");
+    expect(pureDate[0].items.map((item) => item.id)).toEqual(["c", "a", "b"]);
   });
 
   it("组排序：有未读 → 只有已读 → 无新作；同档按名字", () => {
@@ -119,7 +131,7 @@ describe("按关注演员分组", () => {
       items,
       [performer("p1")],
       options({ previewCounted: true }),
-      true,
+      "unread",
     );
     expect(byUnread[0].items.map((item) => item.id)).toEqual(["c", "a", "b"]);
   });

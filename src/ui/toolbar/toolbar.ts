@@ -114,13 +114,15 @@ function sortLabel(sort: SortKey): string {
       return tc("原榜顺序", "List order");
     case "unread":
       return tc("未读场景", "Unread");
+    case "published":
+      return tc("已发布 ↓", "Released ↓");
     case "date-desc":
     default:
       return tc("发布日期 ↓", "Date ↓");
   }
 }
 
-/** 场景排序选项：按调用方给的白名单生成（关注页只留日期倒序 / 未读，其他页隐藏原榜顺序等） */
+/** 场景排序选项：按调用方给的白名单生成（关注页只留已发布 / 未读 / 日期倒序，其他页隐藏原榜顺序等） */
 export function sceneSortOptions(keys: readonly SortKey[] = SORT_KEYS): ToolbarSortOption[] {
   return keys.map((key) => ({ value: key, label: sortLabel(key) }));
 }

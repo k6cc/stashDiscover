@@ -9,9 +9,10 @@ import {
 } from "../../../src/domain/sort-policy";
 
 describe("视图排序默认值", () => {
-  it("热门固定按热门；关注 / 工作室按最新；其余跟随持久化", () => {
+  it("热门固定按热门；关注默认随预告统计切换；工作室按最新；其余跟随持久化", () => {
     expect(sceneSortDefault("trending", "date-asc")).toBe("hot");
-    expect(sceneSortDefault("follow", "date-asc")).toBe("date-desc");
+    expect(sceneSortDefault("follow", "date-asc")).toBe("published");
+    expect(sceneSortDefault("follow", "date-asc", true)).toBe("date-desc");
     expect(sceneSortDefault("studios", "unread")).toBe("date-desc");
     expect(sceneSortDefault("overview", "unread")).toBe("unread");
     expect(sceneSortDefault("latest", "date-asc")).toBe("date-asc");
@@ -38,6 +39,9 @@ describe("共享与预告视图判定", () => {
     );
     expect(initialSceneSortFor("latest", "unread", "published", "date-desc")).toBe("unread");
     expect(initialSceneSortFor("overview", "unread", "preview", "date-desc")).toBe("unread");
-    expect(initialSceneSortFor("follow", "unread", "published", "date-desc")).toBe("date-desc");
+    expect(initialSceneSortFor("follow", "unread", "published", "date-desc")).toBe("published");
+    expect(initialSceneSortFor("follow", "unread", "published", "date-desc", true)).toBe(
+      "date-desc",
+    );
   });
 });

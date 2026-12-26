@@ -10,9 +10,19 @@ export type LatestSortTab = "published" | "preview";
 
 export const PREVIEW_SORT_DEFAULT: SortKey = "date-asc";
 
-export function sceneSortDefault(view: string, persisted: SortKey): SortKey {
+/** 关注页默认：开启预告统计后按纯日期倒序，否则「已发布 ↓」 */
+export function followSortDefault(previewCounted: boolean): SortKey {
+  return previewCounted ? "date-desc" : "published";
+}
+
+export function sceneSortDefault(
+  view: string,
+  persisted: SortKey,
+  previewCounted = false,
+): SortKey {
   if (view === "trending") return "hot";
-  if (view === "follow" || view === "studios") return "date-desc";
+  if (view === "follow") return followSortDefault(previewCounted);
+  if (view === "studios") return "date-desc";
   return normalizeSort(persisted);
 }
 
@@ -41,8 +51,9 @@ export function initialSceneSortFor(
   persistedSort: SortKey,
   latestTab: LatestSortTab,
   previewSort: SortKey,
+  previewCounted = false,
 ): SortKey {
   if (isPreviewSceneSortView(view, false, latestTab)) return previewSort;
   if (isSharedSceneSortView(view, false, latestTab)) return normalizeSort(persistedSort);
-  return sceneSortDefault(view, persistedSort);
+  return sceneSortDefault(view, persistedSort, previewCounted);
 }
