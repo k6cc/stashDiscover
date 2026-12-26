@@ -240,7 +240,12 @@ function latestBlock(ctx: ViewContext): HTMLElement {
           a.releaseDate === b.releaseDate ? 0 : a.releaseDate < b.releaseDate ? 1 : -1,
         );
   const capped = capPerLinkedPerformer(base, ctx.caps.overviewCapPerActor, ctx.libIds);
-  const all = blocked ? [] : sortOverviewItems("latest", capped, ctx.sort, unread);
+  const all = blocked
+    ? []
+    : sortOverviewItems("latest", capped, ctx.sort, unread, {
+        today: ctx.today,
+        previewCounted: ctx.previewCounted,
+      });
   const items = all.slice(0, ctx.overview.rows.latest * ROW_CAP);
   const note =
     blocked === null && ctx.latest !== null
@@ -324,6 +329,7 @@ function previewBlock(ctx: ViewContext): HTMLElement {
         filterScenes(ctx.latest ?? [], ctx).filter((item) => isPreview(item, ctx.today)),
         ctx.sort,
         unread,
+        { today: ctx.today, previewCounted: ctx.previewCounted },
       );
   const items = capPerLinkedPerformer(
     all,
@@ -478,7 +484,12 @@ function studiosBlock(ctx: ViewContext): HTMLElement {
     if (!ctx.previewCounted) list = list.filter((item) => !isPreview(item, ctx.today));
     // 「未读场景」：从未截断的全量里先筛未读再排序、再按工作室上限截断
     if (ctx.sort === "unread") list = list.filter(isUnread);
-    flat.push(...sortOverviewItems("studios", list, ctx.sort, unread).slice(0, cap));
+    flat.push(
+      ...sortOverviewItems("studios", list, ctx.sort, unread, {
+        today: ctx.today,
+        previewCounted: ctx.previewCounted,
+      }).slice(0, cap),
+    );
   }
   const items = flat.slice(0, ctx.overview.rows.studios * ROW_CAP);
   const { section, body } = moduleShell(

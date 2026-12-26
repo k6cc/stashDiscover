@@ -18,8 +18,9 @@ export type SortKey =
   | "unread"
   | "published";
 
-/** 通用下拉选项：`published` 只出现在关注页，不进入这份白名单 */
+/** 通用下拉选项顺序：「已发布 ↓」第一、「发布日期 ↓」第二，其余顺延 */
 export const SORT_KEYS: readonly SortKey[] = [
+  "published",
   "date-desc",
   "date-asc",
   "title",
@@ -31,7 +32,7 @@ export const SORT_KEYS: readonly SortKey[] = [
 
 export const PER_PAGE_OPTIONS = [24, 48, 96] as const;
 export const DEFAULT_PER_PAGE = 24;
-export const DEFAULT_SORT: SortKey = "date-desc";
+export const DEFAULT_SORT: SortKey = "published";
 export const DEFAULT_MODE: ViewMode = "grid";
 export type ViewMode = "grid" | "list";
 export type CardSize = 0 | 1 | 2;
@@ -81,6 +82,17 @@ export interface UnreadSort {
 
 const ALL_READ: UnreadSort = { mode: "all", isUnread: () => false };
 
+export interface SortOptions {
+  /** 今日 ISO 日期；不传时「已发布」不区分预告 */
+  today?: string;
+  /** 预告计入统计：预告等同已发布 */
+  previewCounted?: boolean;
+}
+
+function isPreviewDate(item: SceneItem, today: string | undefined): boolean {
+  return today !== undefined && today !== "" && item.releaseDate !== "" && item.releaseDate > today;
+}
+
 function unreadTier(item: SceneItem, unread: UnreadSort): number {
   const followed = unread.isFollowUnread?.(item) === true;
   if (unread.mode === "all") return unread.isUnread(item) ? 0 : 1;
@@ -94,9 +106,24 @@ export function sortItems(
   items: readonly SceneItem[],
   sort: SortKey,
   unread: UnreadSort = ALL_READ,
+  options: SortOptions = {},
 ): SceneItem[] {
   const out = items.slice();
   switch (sort) {
+    case "published": {
+      if (options.previewCounted === true || options.today === undefined || options.today === "") {
+        out.sort((a, b) => -byDate(a, b));
+        return out;
+      }
+      const released: SceneItem[] = [];
+      const previews: SceneItem[] = [];
+      for (const item of out) {
+        (isPreviewDate(item, options.today) ? previews : released).push(item);
+      }
+      released.sort((a, b) => -byDate(a, b));
+      previews.sort(byDate);
+      return [...released, ...previews];
+    }
     case "date-asc":
       out.sort(byDate);
       return out;
@@ -131,7 +158,6 @@ export function sortItems(
       // 原榜顺序：保持传入顺序
       return out;
     case "date-desc":
-    case "published":
     default:
       out.sort((a, b) => -byDate(a, b));
       return out;
@@ -153,10 +179,11 @@ export function sortOverviewItems(
   items: readonly SceneItem[],
   sort: SortKey,
   unread: UnreadSort = ALL_READ,
+  options: SortOptions = {},
 ): SceneItem[] {
   if (sort === "hot") return items.slice();
-  if (module === "latest") return sortItems(items, sort, { ...unread, mode: "follow3" });
-  if (module === "studios") return sortItems(items, sort, { ...unread, mode: "all" });
+  if (module === "latest") return sortItems(items, sort, { ...unread, mode: "follow3" }, options);
+  if (module === "studios") return sortItems(items, sort, { ...unread, mode: "all" }, options);
   if (module === "preview") {
     const scoped: UnreadSort = { ...unread, mode: "follow" };
     if (sort === "unread") {
@@ -167,8 +194,11 @@ export function sortOverviewItems(
         return a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0;
       });
     }
-    const key: SortKey = sort === "date-desc" || sort === "date-asc" ? "date-asc" : sort;
-    return sortItems(items, key, scoped);
+    // 「已发布」在未开启预告统计时沿用即将发布的档期近的在前；开启后预告等同已发布走日期倒序
+    if (sort === "published" && options.previewCounted !== true) {
+      return sortItems(items, "date-asc", scoped, options);
+    }
+    return sortItems(items, sort, scoped, options);
   }
   return items.slice();
 }

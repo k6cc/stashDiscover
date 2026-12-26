@@ -9,6 +9,7 @@ import {
   normalizePerPage,
   normalizeSort,
   pageCount,
+  SORT_KEYS,
   sortItems,
   sortOverviewItems,
 } from "../../../src/domain/list";
@@ -43,6 +44,34 @@ describe("排序", () => {
   it("默认按发布日期倒序；空日期沉底", () => {
     expect(sortItems(items, "date-desc").map((s) => s.id)).toEqual(["b", "d", "a", "c"]);
     expect(sortItems(items, "date-asc").map((s) => s.id)).toEqual(["c", "a", "d", "b"]);
+  });
+
+  it("已发布：已发布日期倒序在前、预告沉底且档期近的在前；开启预告统计后纯日期倒序", () => {
+    const mixed = [
+      scene("future-late", "2026-12-25"),
+      scene("released-old", "2026-12-05"),
+      scene("future-near", "2026-12-20"),
+      scene("released-new", "2026-12-08"),
+      scene("no-date", ""),
+    ];
+    const opts = { today: "2026-12-10", previewCounted: false };
+    expect(sortItems(mixed, "published", undefined, opts).map((s) => s.id)).toEqual([
+      "released-new",
+      "released-old",
+      "no-date",
+      "future-near",
+      "future-late",
+    ]);
+    expect(sortItems(mixed, "date-desc", undefined, opts).map((s) => s.id)).toEqual([
+      "future-late",
+      "future-near",
+      "released-new",
+      "released-old",
+      "no-date",
+    ]);
+    expect(
+      sortItems(mixed, "published", undefined, { ...opts, previewCounted: true }).map((s) => s.id),
+    ).toEqual(["future-late", "future-near", "released-new", "released-old", "no-date"]);
   });
 
   it("标题用标题、没有标题用番号", () => {
@@ -111,8 +140,14 @@ describe("总览模块排序", () => {
     ]);
   });
 
-  it("即将发布：日期档恒升序；「未读」未读优先且档内仍升序", () => {
+  it("即将发布：发布日期倒序纯日期倒序；已发布 / 发布日期升序为档期近的在前；未读仍档内升序", () => {
     expect(sortOverviewItems("preview", items, "date-desc").map((s) => s.id)).toEqual([
+      "b",
+      "d",
+      "a",
+      "c",
+    ]);
+    expect(sortOverviewItems("preview", items, "published").map((s) => s.id)).toEqual([
       "c",
       "a",
       "d",
@@ -167,8 +202,11 @@ describe("分页", () => {
 });
 
 describe("偏好归一化", () => {
-  it("非法值回落默认", () => {
+  it("非法值回落默认（已发布）；下拉前两项固定为已发布、发布日期倒序", () => {
+    expect(DEFAULT_SORT).toBe("published");
+    expect(SORT_KEYS.slice(0, 2)).toEqual(["published", "date-desc"]);
     expect(normalizeSort("nope")).toBe(DEFAULT_SORT);
+    expect(normalizeSort(undefined)).toBe("published");
     expect(normalizeSort("HOT")).toBe("hot");
     expect(normalizePerPage("50")).toBe(DEFAULT_PER_PAGE);
     expect(normalizePerPage("48")).toBe(48);

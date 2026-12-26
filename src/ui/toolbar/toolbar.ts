@@ -122,7 +122,7 @@ function sortLabel(sort: SortKey): string {
   }
 }
 
-/** 场景排序选项：按调用方给的白名单生成（关注页只留已发布 / 未读 / 日期倒序，其他页隐藏原榜顺序等） */
+/** 场景排序选项：按调用方给的白名单生成（热门隐藏未读等，顺序由白名单决定） */
 export function sceneSortOptions(keys: readonly SortKey[] = SORT_KEYS): ToolbarSortOption[] {
   return keys.map((key) => ({ value: key, label: sortLabel(key) }));
 }

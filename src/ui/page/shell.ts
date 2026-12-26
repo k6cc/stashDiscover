@@ -362,9 +362,21 @@ function sortHotAllowed(view: ViewId): boolean {
   return view === "trending";
 }
 
-/** 关注页只保留「已发布 ↓ / 未读场景 / 发布日期 ↓」三项 */
+/** 带场景排序的页面统一提供「已发布 ↓」，演员榜等无场景字段的页面不给 */
+function sortPublishedAllowed(view: ViewId, drilling: boolean): boolean {
+  return (
+    drilling ||
+    view === "overview" ||
+    view === "latest" ||
+    view === "trending" ||
+    view === "studios" ||
+    view === "follow"
+  );
+}
+
+/** 关注页只保留「已发布 ↓ / 发布日期 ↓ / 未读场景」三项 */
 function followSortOnly(sort: SortKey): boolean {
-  return sort === "published" || sort === "unread" || sort === "date-desc";
+  return sort === "published" || sort === "date-desc" || sort === "unread";
 }
 
 function sortAvailable(
@@ -375,7 +387,7 @@ function sortAvailable(
   sort: SortKey,
 ): boolean {
   if (view === "follow" && !drilling && !followSortOnly(sort)) return false;
-  if (sort === "published" && !(view === "follow" && !drilling)) return false;
+  if (sort === "published" && !sortPublishedAllowed(view, drilling)) return false;
   if (sort === "hot") return sortHotAllowed(view);
   if (sort === "unread") return sortUnreadAllowed(view, drilling, latestTab, previewCounted);
   return true;
@@ -395,18 +407,25 @@ function effectiveSortFor(
   return "date-desc";
 }
 
-/** 场景排序下拉选项：关注页三项；热门含原榜顺序但不含未读；其他页面隐藏原榜顺序 */
+/** 场景排序下拉选项：已发布第一、发布日期第二；热门含原榜顺序但不含未读；其他页面隐藏原榜顺序 */
 function sceneSortOptionKeys(
   view: ViewId,
   drilling: boolean,
   latestTab: "published" | "preview",
   previewCounted: boolean,
 ): SortKey[] {
-  if (view === "follow" && !drilling) return ["published", "unread", "date-desc"];
+  if (view === "follow" && !drilling) return ["published", "date-desc", "unread"];
+  const showPublished = sortPublishedAllowed(view, drilling);
   const showHot = sortHotAllowed(view);
   const showUnread = sortUnreadAllowed(view, drilling, latestTab, previewCounted);
   return SORT_KEYS.filter((key) =>
-    key === "hot" ? showHot : key === "unread" ? showUnread : true,
+    key === "published"
+      ? showPublished
+      : key === "hot"
+        ? showHot
+        : key === "unread"
+          ? showUnread
+          : true,
   );
 }
 
@@ -3191,7 +3210,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     };
     const latest = latestItems();
     if (enabled.latest !== false) {
-      const sorted = overviewSort === "hot" ? latest : sortItems(latest, overviewSort, unread);
+      const sorted =
+        overviewSort === "hot"
+          ? latest
+          : sortItems(latest, overviewSort, unread, {
+              today: todayIso(),
+              previewCounted: state.previewCounted,
+            });
       append(sorted, Math.max(0, rows.latest) * ROW_CAP);
     }
     if (enabled.trending !== false) {
@@ -5475,10 +5500,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const pageData = scenePage(decorated, ctx, {
       showInLib,
       sort: (list) =>
-        sortItems(list, ctx.sort, {
-          mode: "all",
-          isUnread: (item) => !ctx.isReadScene(item),
-        }),
+        sortItems(
+          list,
+          ctx.sort,
+          {
+            mode: "all",
+            isUnread: (item) => !ctx.isReadScene(item),
+          },
+          { today: ctx.today, previewCounted: ctx.previewCounted },
+        ),
     });
     const { pageItems, page, pages, total, searchCapped } = pageData;
 
@@ -5607,10 +5637,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const pageData = scenePage(decorated, ctx, {
       showInLib,
       sort: (list) =>
-        sortItems(list, ctx.sort, {
-          mode: "all",
-          isUnread: (item) => !ctx.isReadScene(item),
-        }),
+        sortItems(
+          list,
+          ctx.sort,
+          {
+            mode: "all",
+            isUnread: (item) => !ctx.isReadScene(item),
+          },
+          { today: ctx.today, previewCounted: ctx.previewCounted },
+        ),
     });
     const { pageItems, page, pages, total, searchCapped } = pageData;
 

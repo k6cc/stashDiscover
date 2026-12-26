@@ -550,7 +550,10 @@ export function scenePage(
   });
   const sorted =
     options.sort === undefined
-      ? sortItems(filtered, ctx.sort, unreadSortFor(ctx))
+      ? sortItems(filtered, ctx.sort, unreadSortFor(ctx), {
+          today: ctx.today,
+          previewCounted: ctx.previewCounted,
+        })
       : options.sort(filtered.slice());
   const capped = options.cap === undefined ? sorted : options.cap(sorted);
   if (ctx.search.trim() !== "") {
