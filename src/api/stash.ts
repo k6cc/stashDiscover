@@ -178,7 +178,7 @@ export async function localSceneTitleRows(
 ): Promise<LocalSceneTitleRow[]> {
   const filterKey = kind === "performer" ? "performers" : "studios";
   const query =
-    `query($id:String!,$pp:Int!,$page:Int!){findScenes(` +
+    `query($id:ID!,$pp:Int!,$page:Int!){findScenes(` +
     `scene_filter:{${filterKey}:{value:[$id],modifier:INCLUDES}},` +
     `filter:{per_page:$pp,page:$page}){count scenes{id title date files{duration}}}}`;
   const rows: LocalSceneTitleRow[] = [];

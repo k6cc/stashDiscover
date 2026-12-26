@@ -44,6 +44,23 @@ describe("localSceneTitleRows 全量翻页", () => {
     expect(rows[1099]).toMatchObject({ id: "s1099", title: "T1099", duration: 60 });
   });
 
+  it("实体 id 变量声明为 ID!（scene_filter 需要 ID!）", async () => {
+    let query = "";
+    globalThis.fetch = async (_url, init) => {
+      query = JSON.parse(init.body).query;
+      return jsonResponse({
+        findScenes: {
+          count: 1,
+          scenes: [{ id: "s1", title: "T1", date: "", files: [] }],
+        },
+      });
+    };
+    const { localSceneTitleRows } = await import("../../../src/api/stash");
+    await localSceneTitleRows("performer", "136");
+    expect(query).toContain("$id:ID!");
+    expect(query).not.toContain("$id:String!");
+  });
+
   it("count 缺失时按不足一页退出", async () => {
     const calls = [];
     globalThis.fetch = async (_url, init) => {
