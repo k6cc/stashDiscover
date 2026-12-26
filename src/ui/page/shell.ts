@@ -116,6 +116,7 @@ import {
   isPreviewSceneSortView,
   isSharedSceneSortView,
   PREVIEW_SORT_DEFAULT,
+  publishedSortDefault,
   sceneSortDefault,
 } from "../../domain/sort-policy";
 import { collectTags, isTagActive, newTagRules, type TagRules } from "../../domain/tags";
@@ -769,6 +770,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     if (isPreviewSceneSortView(state.view, false, state.latestTab)) return state.previewSort;
     if (isSharedSceneSortView(state.view, false, state.latestTab)) return sharedSortNow();
+    if (state.view === "studios" && state.previewCounted) return sharedSortNow();
     return (
       state.sortByView[state.view] ??
       sceneSortDefault(state.view, sharedSortNow(), state.previewCounted)
@@ -926,7 +928,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.pageByView[state.view] = 1;
       // 关注页组内顺序在 rebuildFollow 里按排序键生成；组顺序由 followSeq 冻住
       if (state.view === "follow" && state.drill === null) rebuildFollow(false);
-      if (isSharedSceneSortView(state.view, state.drill !== null, state.latestTab)) {
+      const linkedShared =
+        isSharedSceneSortView(state.view, state.drill !== null, state.latestTab) ||
+        (state.view === "studios" && state.drill === null && state.previewCounted);
+      if (linkedShared) {
         writePagePrefs({ sort: sceneSort });
         syncSharedSort(sceneSort);
       }
@@ -2874,6 +2879,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (!persistPrefs({ notifyPreviewScenes: patch.previewCounted })) return;
       state.previewCounted = patch.previewCounted;
       state.sortByView.follow = followSortDefault(state.previewCounted);
+      state.sortByView.studios = state.previewCounted ? sharedSortNow() : "published";
       rebuildFollow(true);
     }
     if (patch.tagButton !== undefined) {
@@ -6253,8 +6259,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.lookbackDays = shared.lookbackDays;
       const previewBefore = state.previewCounted;
       state.previewCounted = shared.previewCounted;
-      if (state.view === "follow" && state.previewCounted !== previewBefore) {
-        state.sortByView.follow = followSortDefault(state.previewCounted);
+      if (state.previewCounted !== previewBefore) {
+        if (state.view === "follow")
+          state.sortByView.follow = followSortDefault(state.previewCounted);
+        if (state.view === "studios") {
+          state.sortByView.studios = sceneSortDefault(
+            "studios",
+            sharedSortNow(),
+            state.previewCounted,
+          );
+        }
       }
       state.tagButton = shared.tagButton;
       state.askTags = shared.askTags;
@@ -6430,8 +6444,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         page: state.pageByView[state.view] ?? 1,
         scrollY: window.scrollY || document.scrollingElement?.scrollTop || 0,
       };
-      // 钻取页排序独立：进入时继承来源页当前排序，离开时清除，不能反向污染关注等页面
-      state.sortByView.drill = effectiveCurrentSort();
+      // 钻取页排序独立：工作室钻取继承工作室 tab 当前排序；演员钻取三种入口统一默认随预告统计切换
+      state.sortByView.drill =
+        drill.kind === "studio"
+          ? effectiveCurrentSort()
+          : publishedSortDefault(state.previewCounted);
     }
     state.drill = drill;
     state.pageByView[state.view] = 1;
@@ -6571,6 +6588,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const lookbackChanged = next.lookbackDays !== state.lookbackDays;
     if (next.previewCounted !== state.previewCounted) {
       state.sortByView.follow = followSortDefault(next.previewCounted);
+      state.sortByView.studios = sceneSortDefault("studios", sharedSortNow(), next.previewCounted);
     }
     state.previewCounted = next.previewCounted;
     state.tagButton = next.tagButton;

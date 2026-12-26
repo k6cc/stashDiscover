@@ -5,17 +5,21 @@ import {
   isPreviewSceneSortView,
   isSharedSceneSortView,
   PREVIEW_SORT_DEFAULT,
+  publishedSortDefault,
   sceneSortDefault,
 } from "../../../src/domain/sort-policy";
 
 describe("视图排序默认值", () => {
-  it("热门固定按热门；关注默认随预告统计切换；工作室按最新；其余跟随持久化", () => {
+  it("热门固定按热门；关注 / 演员钻取随预告统计切换；工作室关闭时已发布、开启时跟随共享；其余跟随持久化", () => {
     expect(sceneSortDefault("trending", "date-asc")).toBe("hot");
     expect(sceneSortDefault("follow", "date-asc")).toBe("published");
     expect(sceneSortDefault("follow", "date-asc", true)).toBe("date-desc");
-    expect(sceneSortDefault("studios", "unread")).toBe("date-desc");
+    expect(sceneSortDefault("studios", "unread")).toBe("published");
+    expect(sceneSortDefault("studios", "unread", true)).toBe("unread");
     expect(sceneSortDefault("overview", "unread")).toBe("unread");
     expect(sceneSortDefault("latest", "date-asc")).toBe("date-asc");
+    expect(publishedSortDefault(false)).toBe("published");
+    expect(publishedSortDefault(true)).toBe("date-desc");
   });
 });
 
@@ -43,5 +47,9 @@ describe("共享与预告视图判定", () => {
     expect(initialSceneSortFor("follow", "unread", "published", "date-desc", true)).toBe(
       "date-desc",
     );
+    expect(initialSceneSortFor("studios", "unread", "published", "date-desc", false)).toBe(
+      "published",
+    );
+    expect(initialSceneSortFor("studios", "unread", "published", "date-desc", true)).toBe("unread");
   });
 });
