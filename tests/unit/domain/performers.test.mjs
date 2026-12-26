@@ -102,6 +102,15 @@ describe("本地有更新", () => {
     expect(result.groups[0].scenes.map((s) => s.id)).toEqual(["s-future", "s-now"]);
   });
 
+  it("同日期场景保持输入顺序，不按 id 重排", () => {
+    const items = [
+      scene("z-first", "2026-12-10", [p("a", "A")]),
+      scene("a-second", "2026-12-10", [p("a", "A")]),
+    ];
+    const result = buildLocalPerformers(items, new Set(["a"]), options());
+    expect(result.groups[0].scenes.map((s) => s.id)).toEqual(["z-first", "a-second"]);
+  });
+
   it("开启统计后预告照常计入", () => {
     const items = [scene("s1", "2027-01-01", [p("a", "A")])];
     const result = buildLocalPerformers(items, new Set(["a"]), options({ previewCounted: true }));

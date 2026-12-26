@@ -113,8 +113,8 @@ const CO_STAR_CAP = 96;
 const CO_STAR_SCENE_LIMIT = 12;
 
 function byDateDesc(a: SceneItem, b: SceneItem): number {
-  if (a.releaseDate !== b.releaseDate) return a.releaseDate < b.releaseDate ? 1 : -1;
-  return a.id.localeCompare(b.id);
+  if (a.releaseDate === b.releaseDate) return 0;
+  return a.releaseDate < b.releaseDate ? 1 : -1;
 }
 
 function newestFirst(a: { newest: string }, b: { newest: string }): number {

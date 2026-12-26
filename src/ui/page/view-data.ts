@@ -481,7 +481,9 @@ export function createViewData(): ViewData {
       }
       const groups = [...grouped.values()];
       for (const group of groups) {
-        group.items.sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : -1));
+        group.items.sort((a, b) =>
+          a.releaseDate === b.releaseDate ? 0 : a.releaseDate < b.releaseDate ? 1 : -1,
+        );
         const local = studioMeta.get(group.id.trim().toLowerCase());
         if (local === undefined) continue;
         if (local.name !== "") group.name = local.name;
