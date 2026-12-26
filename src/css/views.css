@@ -813,7 +813,13 @@
   top: 28px;
 }
 
-/* ─── 工作室筛选 chip 条（原版 .ssd-dp-grpstrip / .ssd-dp-grpchip） ─────── */
+/* ─── 工作室筛选 chip 条（原版 V2 .ssd-dp-grpstrip / .ssd-dp-grpchip） ─────── */
+
+.ssd-dp-headrow > .ssd-dp-grpstrip {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
 
 .ssd-dp-grpstrip {
   display: flex;
@@ -825,32 +831,48 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   padding: 5px 12px;
   font-size: 12px;
   color: var(--ssd-tx2);
   background: var(--ssd-ui);
-  border: 0.667px solid var(--ssd-ui3);
+  border: 1px solid var(--ssd-ui3);
   border-radius: 999px;
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .ssd-dp-grpchip:hover {
-  border-color: var(--ssd-edge);
+  border-color: var(--ssd-acc);
+  color: var(--ssd-tx);
 }
 
 .ssd-dp-grpchip-namewrap {
-  display: flex;
+  display: inline-flex;
+  align-items: flex-start;
   min-width: 0;
+  max-width: 100%;
 }
 
 .ssd-dp-grpchip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--ssd-tx);
-  white-space: nowrap;
+}
+
+.ssd-dp-grpchip:hover .ssd-dp-grpchip-name,
+.ssd-dp-grpchip.has-unread .ssd-dp-grpchip-name {
+  color: var(--ssd-tx);
 }
 
 .ssd-dp-grpchip-count {
-  display: none;
+  flex: none;
+  color: var(--ssd-tx2);
 }
 
 .ssd-dp-grpchip-dot {
@@ -862,6 +884,7 @@
   height: 5px;
   background: var(--ssd-re);
   border-radius: 50%;
+  pointer-events: none;
 }
 
 .ssd-dp-grpchip.has-unread .ssd-dp-grpchip-dot {

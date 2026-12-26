@@ -476,6 +476,7 @@ items
 - 合并多源同厂牌；按 `studio id` 分组，不按名字。
 - 母厂牌层级来自 box studio 树；TPDB 无树。
 - 列表有硬上限（`studioListCapPerStudio`）。
+- 工作室筛选 chip 对齐原版 V2：工作室名加粗、独立数量段用次要色；未读圆点按统计口径排除预告（「预告计入统计」关闭时预告不算未读）；title 始终显示「名称 · 数量」；窄屏（≤760px）chip 条收进最多 7 行高的独立纵向滚动框，chip 单行省略、名称超长省略。
 - 红框：卡片与 chip 圆点都按「所有未读」标（`unread: true`，原版同口径），不再只限关注演员。
 - 工作室钻取页动作区：本地收藏工作室显示「工作室主页」，并新增「源站打开」外链按钮（`boxStudioUrl` → `源站/studios/<sourceId>`，品牌名 + 外链图标，新标签 `noopener noreferrer`，title「在 stash-box 打开」）。
 

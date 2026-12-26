@@ -170,6 +170,30 @@
     overflow-wrap: break-word;
   }
 
+  /* 工作室筛选 chip：窄屏收进最多 7 行高的独立滚动框，避免铺满整页；chip 强制单行省略 */
+  .ssd-dp-headrow > .ssd-dp-grpstrip {
+    flex: 1 1 100%;
+    max-height: calc(7 * 27px + 6 * 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+    scrollbar-gutter: stable;
+  }
+
+  .ssd-dp-headrow > .ssd-dp-grpstrip .ssd-dp-grpchip {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.25;
+  }
+
+  .ssd-dp-headrow > .ssd-dp-grpstrip + .ssd-dp-headrow-pager {
+    flex: 1 1 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+
   .ssd-dp-pfname {
     font-size: 17px;
   }

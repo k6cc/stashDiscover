@@ -33,22 +33,33 @@ function newestOf(group: StudioGroup, ctx: ViewContext): string {
   );
   return sorted[0]?.releaseDate ?? "";
 }
+export function studioChipView(
+  group: StudioGroup,
+  ctx: ViewContext,
+): { name: string; count: number; hasUnread: boolean; label: string } {
+  const items = statList(group, ctx);
+  const name = group.name || "?";
+  return {
+    name,
+    count: items.length,
+    hasUnread: items.some((item) => !ctx.isReadScene(item)),
+    label: name + " · " + items.length,
+  };
+}
+
 function chipNode(group: StudioGroup, ctx: ViewContext): HTMLElement {
-  const unread = statList(group, ctx).filter((item) => !ctx.isReadScene(item));
-  const chip = el("button", "ssd-dp-grpchip" + (unread.length > 0 ? " has-unread" : ""));
+  const view = studioChipView(group, ctx);
+  const chip = el("button", "ssd-dp-grpchip" + (view.hasUnread ? " has-unread" : ""));
   chip.type = "button";
+  if (group.id !== "") chip.dataset.studioId = group.id;
   const namewrap = el("span", "ssd-dp-grpchip-namewrap");
   const name = el("span", "ssd-dp-grpchip-name");
-  name.textContent = group.name + " · " + statCount(group, ctx);
+  name.textContent = view.name;
   namewrap.appendChild(name);
-  chip.append(namewrap, el("span", "ssd-dp-grpchip-count"), el("span", "ssd-dp-grpchip-dot"));
-  if (unread.length > 0) {
-    chip.title = unread
-      .slice(0, 4)
-      .map((item) => item.title)
-      .filter((text) => text !== "")
-      .join(" ");
-  }
+  const count = el("span", "ssd-dp-grpchip-count");
+  count.textContent = " · " + view.count;
+  chip.append(namewrap, count, el("span", "ssd-dp-grpchip-dot"));
+  chip.title = view.label;
   chip.addEventListener("click", () => ctx.onOpenStudio(group));
   return chip;
 }
