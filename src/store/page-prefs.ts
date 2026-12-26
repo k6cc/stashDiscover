@@ -71,13 +71,24 @@ export function onPagePrefsWritten(fn: (patch: PagePrefs) => void): void {
   onWrite = fn;
 }
 
+/** 写入失败监听（本地配额满等）：由 UI 注册并决定提示文案/次数，store 不认识 UI。 */
+let onWriteFailed: (() => void) | null = null;
+
+export function onPagePrefsWriteFailed(fn: (() => void) | null): void {
+  onWriteFailed = fn;
+}
+
 /**
- * 逐键合并后整份写回；写失败返回 false（配额满时调用方只提示一次）。
- * `silent` 留给「服务器 → 本地镜像」的回写：那次写不该再触发一轮上传。
+ * 逐键合并后整份写回；写失败返回 false，并通知 UI 提示一次。
+ * `silent` 留给「服务器 → 本地镜像」的回写：那次写不该触发上传或失败提示。
  */
 export function writePagePrefs(patch: PagePrefs, options: { silent?: boolean } = {}): boolean {
   const next: PagePrefs = { ...readPagePrefs(), ...patch };
   const ok = writeJson(PAGE_PREF_KEY, next);
-  if (ok && options.silent !== true) onWrite?.(patch);
-  return ok;
+  if (!ok) {
+    if (options.silent !== true) onWriteFailed?.();
+    return false;
+  }
+  if (options.silent !== true) onWrite?.(patch);
+  return true;
 }

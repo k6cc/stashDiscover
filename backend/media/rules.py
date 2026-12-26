@@ -111,7 +111,8 @@ def normalize_proxy(value):
         text = "http://" + text
     try:
         parsed = urllib.parse.urlsplit(text)
-        parsed.port
+        # 访问 port 会校验端口合法性（非法端口在这里抛 ValueError）
+        _ = parsed.port
     except ValueError:
         return ""
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:

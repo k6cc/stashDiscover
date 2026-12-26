@@ -112,6 +112,7 @@ def empty_state():
         "entries": {},
         "files": {},
         "prefetch": None,
+        "prefetchPaused": False,
     }
 
 
@@ -131,6 +132,7 @@ def normalize_state(raw):
         prefetch.setdefault("items", [])
         prefetch.setdefault("statuses", {})
         state["prefetch"] = prefetch
+    state["prefetchPaused"] = raw.get("prefetchPaused") is True
     return state
 
 
@@ -282,6 +284,7 @@ def clear_all(state, plugin_dir):
         removed += 1
     state["entries"] = {}
     state["prefetch"] = None
+    state["prefetchPaused"] = False
     return {"removed": removed, "freedBytes": 0}
 
 
@@ -376,13 +379,15 @@ def sweep(state, plugin_dir, now=None, refresh_action=False):
             if not entry.get("prefetchKeep"):
                 entries.pop(key, None)
 
-    prefetch = state.get("prefetch")
-    if isinstance(prefetch, dict):
-        expires = int(prefetch.get("expiresAt") or 0)
-        if expires <= 0 or now >= expires:
-            state["prefetch"] = None
-        elif not cfg["persistent"] or not cfg["prefetchEnabled"]:
-            state["prefetch"] = None
+    if not cfg["persistent"] or not cfg["prefetchEnabled"]:
+        state["prefetch"] = None
+        state["prefetchPaused"] = False
+    else:
+        prefetch = state.get("prefetch")
+        if isinstance(prefetch, dict):
+            expires = int(prefetch.get("expiresAt") or 0)
+            if expires <= 0 or now >= expires:
+                state["prefetch"] = None
 
     return {"removed": len(removed), "freedBytes": 0}
 
@@ -444,6 +449,7 @@ def stats(state, plugin_dir):
             "done": done,
             "counts": counts,
             "current": current,
+            "paused": state.get("prefetchPaused") is True,
         }
     limit_mb = cfg["persistentLimitMb"] if cfg["persistent"] else cfg["shortLimitMb"]
     return {
@@ -480,4 +486,7 @@ def prefetch_payload(state):
         "expiresAt": int(prefetch.get("expiresAt") or 0),
         "signature": str(prefetch.get("signature") or ""),
         "items": items,
+        # statuses 字典的插入顺序就是预取标记顺序（最近处理的在末尾）
+        "markedOrder": [str(key) for key in statuses if str(key)],
+        "paused": state.get("prefetchPaused") is True,
     }

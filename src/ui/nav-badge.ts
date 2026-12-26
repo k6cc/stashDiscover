@@ -8,9 +8,7 @@
 import { readRaw, writeRaw } from "../store/prefs-local";
 
 export const UNREAD_KEY = "SSD:dp:unread.v1";
-export const NOTIFY_KEY = "SSD:dp:notify";
 export const UNREAD_EVENT = "ssd:unread-changed";
-export const NOTIFY_EVENT = "ssd:notify-changed";
 
 interface UnreadCache {
   n: number;
@@ -54,23 +52,6 @@ export function publishUnread(n: number): void {
   } catch {
     // 老浏览器：下一次页面打开会从缓存恢复
   }
-}
-
-export function notifyMuted(): boolean {
-  return readRaw(NOTIFY_KEY) === "0";
-}
-
-/** 设置页（P11）写这个开关；写后广播，角标立即隐藏 / 恢复 */
-export function setNotifyMuted(muted: boolean): boolean {
-  const ok = writeRaw(NOTIFY_KEY, muted ? "0" : "1");
-  if (!ok) return false;
-  if (typeof window === "undefined") return true;
-  try {
-    window.dispatchEvent(new CustomEvent(NOTIFY_EVENT, { detail: !muted }));
-  } catch {
-    // 忽略
-  }
-  return true;
 }
 
 export function badgeText(n: number): string {

@@ -21,6 +21,7 @@ import {
 } from "../store/mirror";
 import { hydrateScenes, type SceneItem } from "../domain/scene";
 import { DEFAULT_MIRROR_WINDOW_DAYS, needsFullRefetch } from "../domain/window";
+import { networkStatsEpoch, recordSyncFetchModule } from "../store/network-stats";
 import { runPluginOp } from "./plugin-op";
 import { gql } from "./stash";
 
@@ -85,7 +86,13 @@ interface BoxesQuery {
 }
 
 interface SyncFetchResult {
-  sources?: { ok?: boolean; error?: string; rows?: number; written?: string[] }[];
+  sources?: {
+    ok?: boolean;
+    error?: string;
+    rows?: number;
+    written?: string[];
+    fetchMs?: number;
+  }[];
   skipped?: { host?: string; reason?: string }[];
   badge?: unknown;
 }
@@ -284,6 +291,7 @@ export function createMirrorData(): DiscoverData {
     target: string,
     options: { force?: boolean; windowDays?: number },
   ): Promise<RefreshOutcome> {
+    const statsEpoch = networkStatsEpoch();
     const local = await mirrorDeps();
     const before = await assemble(local, target, "perf");
     const beforeRows = before?.scenes.length ?? 0;
@@ -303,6 +311,8 @@ export function createMirrorData(): DiscoverData {
       windowDays,
     });
     const row = result.sources?.[0];
+    // 「最新」模块只记服务端实际回源耗时；没有发起源站请求（无关联演员/插件调用失败）不记
+    recordSyncFetchModule("latest", row, statsEpoch);
     if (!row) {
       const skipped = result.skipped?.[0];
       if (skipped?.reason === "no-linked-performers") {

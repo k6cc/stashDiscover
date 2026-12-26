@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import load_backend, manifest_version  # noqa: E402
@@ -367,8 +368,21 @@ class SyncFetchTest(unittest.TestCase):
         self.assertEqual(len(out["sources"]), 1)
         self.assertTrue(out["sources"][0]["ok"])
         self.assertEqual(out["sources"][0]["rows"], 2)
+        self.assertIsInstance(out["sources"][0]["fetchMs"], int)
+        self.assertGreaterEqual(out["sources"][0]["fetchMs"], 0)
         cat = SD.do_chunk_get({"host": "stashdb.org"})["catalog"]
         self.assertEqual(cat["windowDays"], 30)
+
+    def test_sync_fetch_reports_source_fetch_ms(self):
+        def http(url, method, headers, body, timeout_ms):
+            return {"data": {"queryScenes": {"count": 1, "scenes": [
+                scene("a1", "2026-12-10")]}}}
+
+        with mock.patch.object(SD.time, "perf_counter", side_effect=[1.0, 1.25]):
+            out = SD.do_sync_fetch({"syncMode": "full", "windowDays": 30},
+                                   gql=self.fake_gql(), http=http)
+        self.assertTrue(out["sources"][0]["ok"])
+        self.assertEqual(out["sources"][0]["fetchMs"], 250)
 
     def test_sync_fetch_skips_invalid_linked_stash_ids(self):
         valid = "22222222-2222-4222-8222-222222222222"
@@ -406,6 +420,8 @@ class SyncFetchTest(unittest.TestCase):
         out = SD.do_sync_fetch({"syncMode": "full"}, gql=self.fake_gql(), http=http)
         self.assertFalse(out["sources"][0]["ok"])
         self.assertIn("401", out["sources"][0]["error"])
+        self.assertIsInstance(out["sources"][0]["fetchMs"], int)
+        self.assertGreaterEqual(out["sources"][0]["fetchMs"], 0)
         self.assertFalse(os.path.isfile(
             os.path.join(SD._scope_dir("stashdb.org", "perf"), "catalog.json")))
 

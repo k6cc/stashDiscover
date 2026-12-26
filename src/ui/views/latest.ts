@@ -1,6 +1,7 @@
 /** 最新：按发布日期倒序 + 预告子 tab（默认升序，改排序只在本次会话生效） */
 import { tc } from "../../core/i18n";
 import { capPerLinkedPerformer } from "../../domain/caps";
+import { type SortKey, sortItems, type UnreadMode } from "../../domain/list";
 import { isPreview } from "../../domain/scene";
 import type { SceneItem } from "../../domain/scene";
 import { el } from "../dom";
@@ -15,17 +16,23 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
   // 上限不是只裁网格——数字不跟着裁，「共 346 部」翻到最后一页会剩不下东西。
   const cap = (rows: readonly SceneItem[]): SceneItem[] =>
     capPerLinkedPerformer(rows, ctx.caps.latestCapPerActor, ctx.libIds);
-  const counts: PagedOptions = { cap };
-  // 预告在原版是「按日期升序排完再裁名额」（preview 视图 sort: date-asc），
-  // 已发布按倒序裁；顺序不同裁出来的条数就不同，不能共用一套排序。
+  const sortFor =
+    (key: SortKey, mode: UnreadMode) =>
+    (rows: SceneItem[]): SceneItem[] =>
+      sortItems(rows, key, {
+        mode,
+        isUnread: (item) => !ctx.isReadScene(item),
+        isFollowUnread: (item) => ctx.isFollowUnread(item),
+      });
+  // 子 tab 计数按各自 tab 的排序 + 演员上限口径算，不读当前激活 tab 的 ctx.sort；
+  // 否则切到预告（会话升序）后，已发布计数会被另一套排序裁法带偏。
+  const publishedCounts: PagedOptions = {
+    cap,
+    sort: sortFor(ctx.latestPublishedSort, "follow3"),
+  };
   const previewCounts: PagedOptions = {
     cap,
-    sort: (rows) =>
-      rows
-        .slice()
-        .sort((a, b) =>
-          a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0,
-        ),
+    sort: sortFor(ctx.latestPreviewSort, "follow"),
   };
   const previews = (all ?? []).filter((item) => isPreview(item, ctx.today));
   const published = (all ?? []).filter(
@@ -40,7 +47,11 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
     [
       {
         id: "published",
-        label: withCount(tc("已发布", "Released"), all, countScenes(published, ctx, counts)),
+        label: withCount(
+          tc("已发布", "Released"),
+          all,
+          countScenes(published, ctx, publishedCounts),
+        ),
       },
       {
         id: "preview",

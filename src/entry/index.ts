@@ -24,13 +24,8 @@ import { syncGender } from "../store/gender";
 import { showToast } from "../ui/toast";
 import { startFollowPoll } from "../ui/follow-poll";
 import { SATELLITE_PATH } from "../ui/icons";
-import {
-  NOTIFY_EVENT,
-  UNREAD_EVENT,
-  badgeText,
-  notifyMuted,
-  readCachedUnread,
-} from "../ui/nav-badge";
+import { NOTIFY_EVENT, notifyMuted } from "../store/notify-prefs";
+import { UNREAD_EVENT, badgeText, readCachedUnread } from "../ui/nav-badge";
 import { mountShell, type ShellHandle } from "../ui/page/shell";
 import { createViewData } from "../ui/page/view-data";
 import { startPerformerTab } from "../ui/panel/performer";

@@ -28,6 +28,7 @@ import {
   normalizeLinkShotDir,
   normalizeLinkShotLimit,
 } from "../../domain/backfill";
+import { openDialog } from "../dialogs/base";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import { showToast } from "../toast";
@@ -1093,39 +1094,47 @@ function rulesState() {
     summary.textContent = tc("其他规则（高级）", "Other rules (advanced)");
     details.append(summary);
 
-    const sufTokens = prefTokens(d.suffixList);
-    const adTokens = prefTokens(d.adFileList);
-    const sufLabel = prefLabel(sufTokens, true);
-    const adLabel = prefLabel(adTokens, false);
+    const sufLabelNow = (): string => prefLabel(prefTokens(suffixText), true);
+    const adLabelNow = (): string => prefLabel(prefTokens(adText), false);
+    const rankSuffixText = (): string => {
+      const label = sufLabelNow();
+      return label
+        ? tc(
+            "带 " + label + " 后缀（需勾选，靠前加分多）",
+            "Tagged " + label + " (if ticked, earlier scores higher)",
+          )
+        : tc("补档后缀（需勾选）", "Re-upload suffix (if ticked)");
+    };
+    const rankAdText = (): string => {
+      const label = adLabelNow();
+      return label
+        ? tc("包内有 " + label + " 文件（需勾选）", "Ships a " + label + " note (if ticked)")
+        : tc("含站址文件（需勾选）", "Ships an address note (if ticked)");
+    };
 
     const rank = el("div", "ssd-sb-rank");
     const rankHead = el("div", "ssd-sb-rank-head");
     rankHead.textContent = tc("怎么选出「最佳」", "How the best release is picked");
     rank.append(rankHead);
-    const rankRows: [string, string][] = [
-      [tc("番号出现在标题里", "Code in the release name"), "+0.6"],
-      [tc("发布日期出现在标题里", "Release date in the name"), "+0.2"],
-      [tc("搜索词其余部分的重合度", "Rest of the query, by overlap"), "≤ +0.2"],
-      [
-        sufLabel
-          ? tc(
-              "带 " + sufLabel + " 后缀（需勾选，靠前加分多）",
-              "Tagged " + sufLabel + " (if ticked, earlier scores higher)",
-            )
-          : tc("补档后缀（需勾选）", "Re-upload suffix (if ticked)"),
-        "≤ +0.25",
-      ],
-      [
-        adLabel
-          ? tc("包内有 " + adLabel + " 文件（需勾选）", "Ships a " + adLabel + " note (if ticked)")
-          : tc("含站址文件（需勾选）", "Ships an address note (if ticked)"),
-        "+0.30",
-      ],
+    const rankRows: [() => string, string][] = [
+      [() => tc("番号出现在标题里", "Code in the release name"), "+0.6"],
+      [() => tc("发布日期出现在标题里", "Release date in the name"), "+0.2"],
+      [() => tc("搜索词其余部分的重合度", "Rest of the query, by overlap"), "≤ +0.2"],
+      [rankSuffixText, "≤ +0.25"],
+      [rankAdText, "+0.30"],
     ];
+    const rankSpans: HTMLElement[] = [];
+    const paintRank = (): void => {
+      rankRows.forEach(([text], i) => {
+        const span = rankSpans[i];
+        if (span) span.textContent = text();
+      });
+    };
     for (const [text, score] of rankRows) {
       const row = el("div", "ssd-sb-rank-row");
       const span = el("span");
-      span.textContent = text;
+      span.textContent = text();
+      rankSpans.push(span);
       const code = el("code");
       code.textContent = score;
       row.append(span, code);
@@ -1147,7 +1156,7 @@ function rulesState() {
     const mkPrefBlock = (
       onKey: "preferSuffix" | "preferAdFile",
       listKey: "suffixList" | "adFileList",
-      labelText: string,
+      getLabel: () => string,
       hintText: string,
       placeholder: string,
       getText: () => string,
@@ -1159,7 +1168,10 @@ function rulesState() {
       checkbox.type = "checkbox";
       checkbox.checked = d[onKey];
       const span = el("span");
-      span.textContent = labelText;
+      const paintLabel = (): void => {
+        span.textContent = getLabel();
+      };
+      paintLabel();
       checkLabel.append(checkbox, span);
       const input = inputEl("text", getText(), placeholder);
       input.spellcheck = false;
@@ -1171,6 +1183,8 @@ function rulesState() {
         if (!checkbox.checked) {
           prefMany({ [onKey]: false } as Partial<RuleDraft>);
           input.disabled = true;
+          paintLabel();
+          paintRank();
           return;
         }
         let list = prefTokens(getText());
@@ -1184,9 +1198,13 @@ function rulesState() {
           prefMany({ [onKey]: true, [listKey]: list } as Partial<RuleDraft>);
         }
         input.disabled = false;
+        paintLabel();
+        paintRank();
       });
       input.addEventListener("input", () => {
         setText(input.value);
+        paintLabel();
+        paintRank();
         prefMany({ [listKey]: prefTokens(input.value) } as Partial<RuleDraft>);
       });
       input.addEventListener("blur", () => {
@@ -1194,6 +1212,8 @@ function rulesState() {
           checkbox.checked = false;
           input.disabled = true;
           prefMany({ [onKey]: false } as Partial<RuleDraft>);
+          paintLabel();
+          paintRank();
         }
       });
       block.append(checkLabel, input, hint);
@@ -1204,9 +1224,12 @@ function rulesState() {
     const sufBlock = mkPrefBlock(
       "preferSuffix",
       "suffixList",
-      sufLabel
-        ? tc("带 " + sufLabel + " 后缀的优先", "Prefer " + sufLabel + " re-uploads")
-        : tc("带补档后缀的优先", "Prefer re-upload suffixes"),
+      () => {
+        const label = sufLabelNow();
+        return label
+          ? tc("带 " + label + " 后缀的优先", "Prefer " + label + " re-uploads")
+          : tc("带补档后缀的优先", "Prefer re-upload suffixes");
+      },
       tc(
         "靠前的加分多；只认番号后的 - / _ / 空格",
         "Earlier scores higher; only after the code, behind - / _ / space",
@@ -1220,9 +1243,12 @@ function rulesState() {
     const adBlock = mkPrefBlock(
       "preferAdFile",
       "adFileList",
-      adLabel
-        ? tc("含 " + adLabel + " 文件的优先", "Prefer releases with a " + adLabel + " note")
-        : tc("含站址文件的优先", "Prefer releases with an address note"),
+      () => {
+        const label = adLabelNow();
+        return label
+          ? tc("含 " + label + " 文件的优先", "Prefer releases with a " + label + " note")
+          : tc("含站址文件的优先", "Prefer releases with an address note");
+      },
       tc(
         "按文件名包含匹配；只在推送前加分，磁力的清单要到预取/补取后才有，排序不等它（复核不改排序）",
         "Substring match on file names; pre-push only -- a magnet's file list arrives later, and the post-push check never re-ranks",
@@ -1439,7 +1465,7 @@ function pushState(settingsPromise: Promise<BackfillPushSettings | null>) {
   let placeTags: () => void = () => {};
   let cleanupDom: (() => void) | null = null;
 
-  let root = el("section", "ssd-sb-panel ssd-sb-panel--checks ssd-sb-panel--wide");
+  let root = el("section", "ssd-sb-panel ssd-sb-panel--push ssd-sb-panel--wide");
   root.dataset.sbPanel = "push";
 
   const pushDraftFrom = (st: BackfillPushSettings | null): PushDraft | null => {
@@ -1586,12 +1612,6 @@ function pushState(settingsPromise: Promise<BackfillPushSettings | null>) {
       catInput.addEventListener("input", () => {
         d.pushCategory = catInput.value;
         sync();
-      });
-      catInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          if (!saveBtn.disabled) saveBtn.click();
-        }
       });
       grid.append(
         fieldBox(
@@ -2198,6 +2218,27 @@ function linkMediaState() {
   };
 
   return { root, reload };
+}
+
+/** 补档配置弹窗（设置页与补档页共用）：无底部完成栏，关闭走右上角或遮罩。 */
+export function openBackfillConfigDialog(onClose?: () => void): void {
+  const body = el("div", "ssd-set-panel");
+  const heading = el("h3", "ssd-set-fields-h");
+  heading.textContent = tc("补档", "Backfill");
+  const sub = el("div", "ssd-set-fields-sub");
+  sub.textContent = tc(
+    "配置自动化、筛选规则与推送。",
+    "Configure automation, selection rules and pushes.",
+  );
+  const content = el("div", "ssd-set-panel-body");
+  mountBackfillPanels(content);
+  body.append(heading, sub, content);
+  openDialog({
+    label: tc("补档", "Backfill"),
+    body,
+    className: "ssd-set-panel-modal ssd-sb-modal",
+    ...(onClose ? { onClose } : {}),
+  });
 }
 
 /** 挂载 SceneBackfill 四模块面板到设置弹窗内容区。 */

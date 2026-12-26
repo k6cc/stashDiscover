@@ -23,7 +23,38 @@ export interface TransportDeps {
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** 真实墙钟，用于网络耗时采样（单测可注入） */
+  perfNow?: () => number;
 }
+
+/** 一次模块加载内累计的实际源站请求耗时（只含每次 fetch 尝试，不含限流排队与本地处理） */
+export interface RequestMeter {
+  add(ms: number): void;
+  readonly ms: number;
+  readonly requests: number;
+}
+
+export function createRequestMeter(): RequestMeter {
+  let total = 0;
+  let requests = 0;
+  return {
+    add(ms: number): void {
+      total += Math.max(0, ms);
+      requests += 1;
+    },
+    get ms(): number {
+      return total;
+    },
+    get requests(): number {
+      return requests;
+    },
+  };
+}
+
+const defaultPerfNow = (): number =>
+  typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
 
 export interface JsonRequestOptions {
   method?: "GET" | "POST";
@@ -39,6 +70,8 @@ export interface JsonRequestOptions {
   gateKey: string;
   /** 是否占用常驻频率闸的槽位（原版只有批量取数/演员搜索/演员详情过闸） */
   limited?: boolean;
+  /** 可选：累计实际源站请求耗时（重试/翻页逐次累加，不含退避等待） */
+  meter?: RequestMeter;
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -71,6 +104,7 @@ export async function requestJson(
   const fetchImpl = deps.fetchImpl ?? ((input, init) => fetch(input, init));
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? (() => Date.now());
+  const perfNow = deps.perfNow ?? defaultPerfNow;
   const plan: RetryPlan = {
     attempt: 0,
     deadline: now() + (options.budgetMs ?? RETRY_BUDGET_MS),
@@ -85,6 +119,7 @@ export async function requestJson(
     const effective = Math.min(options.timeoutMs, left);
     const controller = typeof AbortController === "undefined" ? null : new AbortController();
     let timedOut = false;
+    let fetchStarted: number | null = null;
     const timer = setTimeout(() => {
       timedOut = true;
       controller?.abort();
@@ -98,6 +133,7 @@ export async function requestJson(
         ...(options.body === undefined ? {} : { body: options.body }),
         ...(controller ? { signal: controller.signal } : {}),
       };
+      fetchStarted = perfNow();
       const response = await fetchImpl(url, init);
 
       if (!response.ok) {
@@ -126,6 +162,7 @@ export async function requestJson(
     } catch (error) {
       throw toAppError(error, timedOut);
     } finally {
+      if (fetchStarted !== null) options.meter?.add(Math.max(0, perfNow() - fetchStarted));
       clearTimeout(timer);
     }
   };

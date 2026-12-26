@@ -188,6 +188,9 @@ export interface ViewContext {
   trendingTab: "recent" | "popular";
   /** 最新视图的子 tab：已发布 / 预告 */
   latestTab: "published" | "preview";
+  /** 两个子 tab 各自的排序键：子 tab 计数不随当前激活 tab 的排序变化 */
+  latestPublishedSort: SortKey;
+  latestPreviewSort: SortKey;
   /** 累计热度的时间范围（天；0 = 不限） */
   popRange: number;
   /** 累计热度选「自某日起…」时的起始日（YYYY-MM-DD；空 = 用 popRange） */

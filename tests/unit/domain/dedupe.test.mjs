@@ -5,8 +5,10 @@ import {
   dedupeMergedScenes,
   isOwnedCode,
   isOwnedScene,
+  isOwnedSceneId,
   mergeSceneKey,
   normalizeCodeKey,
+  ownedSceneLocalId,
 } from "../../../src/domain/dedupe";
 
 describe("同番号合并", () => {
@@ -66,6 +68,20 @@ describe("在库判定", () => {
     );
     expect(isOwnedCode(owned.codes, "ABC-001", true)).toBe(true);
     expect(isOwnedCode(owned.codes, "ABC-001", false)).toBe(false);
+  });
+
+  it("端点别名命中已拥有，能回查本地场景 id", () => {
+    const index = {
+      ids: new Set(["https://javstash.org/graphql:s1"]),
+      codes: new Set(),
+      sourceEndpoints: new Map([["s1", ["https://javstash.org/graphql"]]]),
+      sceneIds: new Map([["https://javstash.org/graphql:s1", "local-1"]]),
+    };
+    expect(isOwnedSceneId(index, "javstash", "s1")).toBe(true);
+    expect(isOwnedScene(index, "javstash", "S1", "", false)).toBe(true);
+    expect(ownedSceneLocalId(index, "javstash", "S1")).toBe("local-1");
+    expect(ownedSceneLocalId(index, "https://stashdb.org/graphql", "s1")).toBeUndefined();
+    expect(isOwnedSceneId(index, "https://stashdb.org/graphql", "s1")).toBe(false);
   });
 });
 

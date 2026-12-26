@@ -4,8 +4,9 @@
  * 只用 fetch，不引入任何单例：拿不到 HTTP 层错误也统一包成 AppError，
  * UI 侧按 kind 取文案。
  */
+
+import { sameBoxEndpoint, sourceIdKey } from "../core/endpoints";
 import { AppError, classifyError, parseRetryAfter } from "../core/errors";
-import { sameBoxEndpoint } from "../core/endpoints";
 import { appUrl } from "../core/url";
 import type { LocalSceneTitleRow } from "../domain/in-library";
 
@@ -124,6 +125,8 @@ export interface OwnedSceneSummary {
   sceneIds: Map<string, string>;
   /** 归一后的番号 → 本地场景 id */
   codeSceneIds: Map<string, string>;
+  /** stash_id（小写）→ 本地 stash_ids 里的源端点列表；兼容端点别名比较 */
+  sourceEndpoints: Map<string, string[]>;
 }
 
 /**
@@ -139,6 +142,7 @@ export async function ownedSceneIndex(): Promise<OwnedSceneSummary> {
   const codes = new Set<string>();
   const sceneIds = new Map<string, string>();
   const codeSceneIds = new Map<string, string>();
+  const sourceEndpoints = new Map<string, string[]>();
   for (const scene of data.findScenes?.scenes ?? []) {
     const sceneId = typeof scene.id === "string" && scene.id !== "" ? scene.id : "";
     const code = String(scene.code ?? "")
@@ -150,13 +154,21 @@ export async function ownedSceneIndex(): Promise<OwnedSceneSummary> {
     }
     for (const link of scene.stash_ids ?? []) {
       if (typeof link.endpoint === "string" && typeof link.stash_id === "string") {
-        const key = `${link.endpoint.toLowerCase()}:${link.stash_id.toLowerCase()}`;
+        const stashId = link.stash_id.trim().toLowerCase();
+        const endpoint = link.endpoint.trim();
+        if (stashId === "" || endpoint === "") continue;
+        const key = sourceIdKey(endpoint, stashId);
         ids.add(key);
         if (sceneId !== "" && !sceneIds.has(key)) sceneIds.set(key, sceneId);
+        const list = sourceEndpoints.get(stashId) ?? [];
+        if (!list.some((entry) => sameBoxEndpoint(entry, endpoint))) {
+          list.push(endpoint);
+          sourceEndpoints.set(stashId, list);
+        }
       }
     }
   }
-  return { ids, codes, sceneIds, codeSceneIds };
+  return { ids, codes, sceneIds, codeSceneIds, sourceEndpoints };
 }
 
 /** 演员 / 工作室自己的本地场景（标题认领只在局部实体场景集内做，不扫全库） */
@@ -168,11 +180,13 @@ export async function localSceneTitleRows(
   const query =
     `query($id:String!,$pp:Int!,$page:Int!){findScenes(` +
     `scene_filter:{${filterKey}:{value:[$id],modifier:INCLUDES}},` +
-    `filter:{per_page:$pp,page:$page}){scenes{id title date files{duration}}}}`;
+    `filter:{per_page:$pp,page:$page}){count scenes{id title date files{duration}}}}`;
   const rows: LocalSceneTitleRow[] = [];
-  for (let page = 1; page <= 5; page += 1) {
+  const perPage = 200;
+  for (let page = 1; ; page += 1) {
     const data = await gql<{
       findScenes?: {
+        count?: number | null;
         scenes?: {
           id?: string;
           title?: string | null;
@@ -180,7 +194,7 @@ export async function localSceneTitleRows(
           files?: { duration?: number | null }[] | null;
         }[];
       };
-    }>(query, { id: localId, pp: 200, page });
+    }>(query, { id: localId, pp: perPage, page });
     const scenes = data.findScenes?.scenes ?? [];
     for (const scene of scenes) {
       const id = typeof scene.id === "string" && scene.id !== "" ? scene.id : "";
@@ -197,7 +211,12 @@ export async function localSceneTitleRows(
         duration,
       });
     }
-    if (scenes.length < 200) break;
+    const count = Number(data.findScenes?.count);
+    if (Number.isFinite(count) && count > 0) {
+      if (page * perPage >= count || scenes.length === 0) break;
+    } else if (scenes.length < perPage) {
+      break;
+    }
   }
   return rows;
 }
@@ -269,7 +288,39 @@ export async function findExistingScene(
       ? { ep: String(endpoint).toLowerCase(), sid: String(sceneId), code: trimmedCode }
       : { ep: String(endpoint).toLowerCase(), sid: String(sceneId) },
   );
-  return data.bySid?.scenes?.[0]?.id ?? (withCode ? (data.byCode?.scenes?.[0]?.id ?? null) : null);
+  const exact = data.bySid?.scenes?.[0]?.id;
+  if (exact !== undefined && exact !== "") return exact;
+  // 同源端点可能被写成别名（如 `javstash` vs `https://javstash.org/graphql`）：
+  // 按 stash_id 再查一次并在客户端按 sameBoxEndpoint 过滤，命中优先于番号回退。
+  const sidLower = String(sceneId ?? "")
+    .trim()
+    .toLowerCase();
+  if (sidLower !== "") {
+    try {
+      const alias = await gql<{
+        findScenes?: {
+          scenes?: { id?: string; stash_ids?: { endpoint?: string; stash_id?: string }[] | null }[];
+        };
+      }>(
+        "query($sid:String!){findScenes(scene_filter:{stash_id_endpoint:{stash_id:$sid,modifier:EQUALS}},filter:{per_page:20})" +
+          "{scenes{id stash_ids{endpoint stash_id}}}}",
+        { sid: String(sceneId).trim() },
+      );
+      const hit = (alias.findScenes?.scenes ?? []).find((scene) =>
+        (scene.stash_ids ?? []).some(
+          (link) =>
+            typeof link.endpoint === "string" &&
+            typeof link.stash_id === "string" &&
+            link.stash_id.trim().toLowerCase() === sidLower &&
+            sameBoxEndpoint(link.endpoint, endpoint),
+        ),
+      );
+      if (hit?.id !== undefined && hit.id !== "") return hit.id;
+    } catch {
+      // 旧版 Stash 不接受不带 endpoint 的过滤：退回精确查询/番号回退
+    }
+  }
+  return withCode ? (data.byCode?.scenes?.[0]?.id ?? null) : null;
 }
 
 export interface LocalPerformerRow {

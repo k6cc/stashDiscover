@@ -43,6 +43,8 @@ import {
   MIRROR_FRESH_MS,
   type MirrorDeps,
 } from "../../store/mirror";
+import { networkStatsEpoch, recordSyncFetchModule } from "../../store/network-stats";
+import type { RequestMeter } from "../../api/transport";
 
 export interface SceneDataset {
   host: string;
@@ -103,19 +105,25 @@ export interface GenderOptions {
 export interface ViewData {
   mirror: DiscoverData;
   sources(): Promise<DiscoverSource[]>;
-  trending(host: string | null, options: GenderOptions): Promise<SceneDataset>;
+  trending(
+    host: string | null,
+    options: GenderOptions,
+    meter?: RequestMeter,
+  ): Promise<SceneDataset>;
   /**
    * 近期热门原始榜（未按偏好过滤 / 未排名）：浏览器 IDB 缓存这份原榜，
    * 读取时再用 shapeSceneDataset 按当前偏好本地裁剪（原版 trending 口径）。
    */
-  trendingRaw(host: string | null): Promise<SceneDataset>;
+  trendingRaw(host: string | null, meter?: RequestMeter): Promise<SceneDataset>;
   popular(
     host: string | null,
     options: GenderOptions & { dateAfter?: string },
+    meter?: RequestMeter,
   ): Promise<SceneDataset>;
   performers(
     host: string | null,
     options: { genders: readonly string[] },
+    meter?: RequestMeter,
   ): Promise<PerformerDataset>;
   studios(
     host: string | null,
@@ -179,7 +187,7 @@ export interface PerformerLocalInfo {
 }
 
 interface SyncFetchResult {
-  sources?: { ok?: boolean; error?: string; rows?: number }[];
+  sources?: { ok?: boolean; error?: string; rows?: number; fetchMs?: number }[];
   skipped?: { host?: string; reason?: string }[];
 }
 
@@ -319,7 +327,7 @@ export function createViewData(): ViewData {
     });
   }
 
-  async function trendingRaw(host: string | null): Promise<SceneDataset> {
+  async function trendingRaw(host: string | null, meter?: RequestMeter): Promise<SceneDataset> {
     const box = await boxOf(host);
     if (!capabilitiesOf(box.endpoint).trendingScenes) {
       // TPDB 没有热度榜：把「热门」作为「网站上新」，用全站最新（不限性别先取整页）
@@ -329,7 +337,7 @@ export function createViewData(): ViewData {
       const page = await sceneList(
         box,
         { page: 1, per_page: 100 },
-        { ctx, timeoutMs: discoveryTimeout() },
+        { ctx, timeoutMs: discoveryTimeout(), ...(meter === undefined ? {} : { meter }) },
       );
       return {
         host: box.host,
@@ -343,6 +351,7 @@ export function createViewData(): ViewData {
       ctx,
       timeoutMs: discoveryTimeout(),
       perPage: 100,
+      ...(meter === undefined ? {} : { meter }),
     });
     return {
       host: box.host,
@@ -357,12 +366,12 @@ export function createViewData(): ViewData {
     mirror,
     sources: readSources,
 
-    async trending(host, options) {
-      return shapeSceneDataset(await trendingRaw(host), options);
+    async trending(host, options, meter) {
+      return shapeSceneDataset(await trendingRaw(host, meter), options);
     },
     trendingRaw,
 
-    async popular(host, options) {
+    async popular(host, options, meter) {
       const box = await boxOf(host);
       if (!capabilitiesOf(box.endpoint).trendingScenes) {
         return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
@@ -372,6 +381,7 @@ export function createViewData(): ViewData {
         timeoutMs: discoveryTimeout(),
         perPage: 100,
         ...(options.dateAfter === undefined ? {} : { dateAfter: options.dateAfter }),
+        ...(meter === undefined ? {} : { meter }),
       });
       const items = rankAndShape(box.host, box.name, result.scenes, options);
       return {
@@ -383,7 +393,7 @@ export function createViewData(): ViewData {
       };
     },
 
-    async performers(host, options) {
+    async performers(host, options, meter) {
       const box = await boxOf(host);
       // perPage=30 是「榜位条数」（原版 `getTrendingPerformers` 默认 30）：取数层再按
       // `max(perPage*3, 90)` 请求、本地性别过滤后交错，出来正好是前 30 个榜位。
@@ -393,6 +403,7 @@ export function createViewData(): ViewData {
         timeoutMs: discoveryTimeout(),
         perPage: 30,
         genders: options.genders,
+        ...(meter === undefined ? {} : { meter }),
       });
       return {
         items: result.performers.map((performer, index) => ({
@@ -415,6 +426,7 @@ export function createViewData(): ViewData {
     },
 
     async studios(host, options) {
+      const statsEpoch = networkStatsEpoch();
       const box = await boxOf(host);
       const local = await mirrorDeps();
       const scope = "studios";
@@ -432,6 +444,8 @@ export function createViewData(): ViewData {
           windowDays: options.windowDays,
         });
         const row = result.sources?.[0];
+        // 「工作室」模块只记服务端实际回源耗时；镜像新鲜未发 sync_fetch 不记
+        recordSyncFetchModule("studios", row, statsEpoch);
         if (row === undefined) {
           const reason = String(result.skipped?.[0]?.reason ?? "");
           // 没有收藏工作室不是错误：空列表 + 说明

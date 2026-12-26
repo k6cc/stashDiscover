@@ -13,16 +13,23 @@
  *   不写入持久缓存。
  */
 import {
+  type MediaProbeResult,
   mediaProbe,
   mediaTrailerEnsure,
   startTrailerTask,
-  type MediaProbeResult,
   type TrailerEnsureResult,
 } from "../../api/media";
 import { readSettings } from "../../api/settings";
-import { DEFAULT_SETTINGS, type Settings } from "../../core/settings";
 import { tc } from "../../core/i18n";
+import { DEFAULT_SETTINGS, type Settings } from "../../core/settings";
 import type { SceneItem } from "../../domain/scene";
+import {
+  clearCoverFailed,
+  initialCoverUrl,
+  markCoverFailed,
+  probeCoverUrl,
+  riskyCoverUrl,
+} from "../components/cover";
 import { openImageViewer } from "./image-viewer";
 
 const POLL_MS = 900;
@@ -42,21 +49,6 @@ interface GalleryOptions {
   surface?: "page" | "tab";
 }
 
-function dedupe(urls: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const url of urls) {
-    if (url === "" || seen.has(url)) continue;
-    seen.add(url);
-    out.push(url);
-  }
-  return out;
-}
-
-function coverUrl(item: SceneItem): string {
-  return dedupe(item.images.filter((url) => url !== ""))[0] ?? "";
-}
-
 function cssUrl(url: string): string {
   return `url('${url.replace(/'/g, "\\'")}')`;
 }
@@ -65,7 +57,8 @@ export function buildGalleryCover(
   item: SceneItem,
   options: GalleryOptions = {},
 ): HTMLElement | null {
-  const coverImage = coverUrl(item);
+  let coverImage = initialCoverUrl(item.images);
+  const riskyCover = riskyCoverUrl(item.images);
   const surface = options.surface === "tab" ? "tab" : "page";
   const persist = surface !== "tab";
 
@@ -702,6 +695,21 @@ export function buildGalleryCover(
       applySlide();
       scheduleProbe();
     });
+
+  // 多图源站（TPDB）：风险首图后台探测成功后再替换首帧后备图
+  if (riskyCover !== "" && riskyCover !== coverImage && !disposed) {
+    void probeCoverUrl(riskyCover).then((status) => {
+      if (!valid || disposed) return;
+      if (status === "ok") {
+        clearCoverFailed(riskyCover);
+        coverImage = riskyCover;
+        rebuildSlides();
+        applySlide();
+      } else if (status === "error") {
+        markCoverFailed(riskyCover);
+      }
+    });
+  }
 
   let mountedPainted = false;
   observer =

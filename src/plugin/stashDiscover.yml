@@ -90,11 +90,11 @@ settings:
     type: BOOLEAN
   sceneTrailerEnabled:
     displayName: "Scene Trailers"
-    description: "Query trailers for scene details on the Discover page and Discover tabs. Default on."
+    description: "Query trailers for scene details on the Discover page and Discover tabs. Default off."
     type: BOOLEAN
   sceneShotsEnabled:
     displayName: "Scene Screenshots"
-    description: "Query screenshots for scene details on the Discover page and Discover tabs; independent of trailers. Default on."
+    description: "Query screenshots for scene details on the Discover page and Discover tabs; independent of trailers. Default off."
     type: BOOLEAN
   trailerProxy:
     displayName: "Trailer Proxy"

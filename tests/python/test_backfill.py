@@ -4,6 +4,7 @@ import io
 import re
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -197,6 +198,33 @@ class BackfillStateTests(unittest.TestCase):
         self.assertFalse(out["control"]["enabled"])
         self.assertTrue(self.engine.get_stop(self.ctx))
         self.assertFalse(self.engine.get_want(self.ctx))
+
+    def test_pace_search_stop_interrupts_pacing_gap(self):
+        st = {"search": {"last": int(time.time())}}
+        ctrl = {"searchGap": 60, "searchPerHour": 0}
+        checks = []
+
+        def stop():
+            checks.append(1)
+            return len(checks) >= 2
+
+        started = time.time()
+        with self.assertRaises(self.engine.TickStopped):
+            self.engine.pace_search(st, ctrl, stop=stop)
+        self.assertLess(time.time() - started, 2.0)
+        self.assertGreaterEqual(len(checks), 2)
+
+    def test_worker_run_tick_aborts_immediately_when_stop_requested(self):
+        st = self.engine.load_state(self.ctx)
+        st["control"] = {"enabled": True, "autoSearch": True}
+        self.engine.save_state(self.ctx, st)
+        ctrl = self.engine.get_control(st)
+        with (
+            mock.patch.object(self.engine, "pipeline_kind", return_value="self"),
+            mock.patch.object(self.engine, "get_stop", return_value=True),
+        ):
+            with self.assertRaises(self.engine.TickStopped):
+                self.engine.run_tick(self.ctx, st, ctrl, "worker")
 
     def test_save_reports_daemon_start_failure_without_failing_save(self):
         ctx = self.engine.Ctx(

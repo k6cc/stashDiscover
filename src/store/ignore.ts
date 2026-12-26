@@ -10,8 +10,9 @@
  * stale 时 adopt 服务端 id 集后重放本批；条数上限由服务端按 `at` 淘汰，
  * 它回传 `droppedKeys`，这里照着从本地删掉。
  */
-import { bootstrapIgnoreSnapshot, type BootstrapOptions } from "../api/bootstrap";
-import { metaMerge, metaQuery, type IgnoreIds } from "../api/meta";
+import { type BootstrapOptions, bootstrapIgnoreSnapshot } from "../api/bootstrap";
+import { type IgnoreIds, metaMerge, metaQuery } from "../api/meta";
+import { sameBoxEndpoint, sourceIdKey, splitSourceIdKey } from "../core/endpoints";
 import { readJson, writeJson } from "./prefs-local";
 
 export const IGNORE_KEY = "SSD:dp:ignore.v3";
@@ -117,13 +118,54 @@ let pending: PendingOps = emptyPending();
 let timer = 0;
 let chain: Promise<void> = Promise.resolve();
 let booted: Promise<void> | null = null;
+/** id（小写）→ 本机忽略键里出现过的端点；按需重建，兼容 `javastash` ↔ `javastash.org` */
+let aliasIndex: Record<IgnoreKind, Map<string, string[]>> | null = null;
+
+function invalidateAliasIndex(): void {
+  aliasIndex = null;
+}
+
+function endpointIndex(kind: IgnoreKind): Map<string, string[]> {
+  if (aliasIndex === null) {
+    aliasIndex = { scenes: new Map(), performers: new Map() };
+    const state = ignoreState();
+    for (const target of ["scenes", "performers"] as const) {
+      const map = aliasIndex[target];
+      for (const key of Object.keys(state[target])) {
+        const parsed = splitSourceIdKey(key);
+        if (parsed === null || parsed.id === "" || parsed.endpoint === "") continue;
+        const list = map.get(parsed.id) ?? [];
+        if (!list.includes(parsed.endpoint)) list.push(parsed.endpoint);
+        map.set(parsed.id, list);
+      }
+    }
+  }
+  return aliasIndex[kind];
+}
+
+function equivalentIgnoreKeys(kind: IgnoreKind, endpoint: string, id: string): string[] {
+  const state = ignoreState()[kind];
+  const idLower = String(id ?? "")
+    .trim()
+    .toLowerCase();
+  const endpoints = endpointIndex(kind).get(idLower) ?? [];
+  const out: string[] = [];
+  for (const ep of endpoints) {
+    if (!sameBoxEndpoint(ep, endpoint)) continue;
+    const key = sourceIdKey(ep, idLower);
+    if (state[key] === 1 && !out.includes(key)) out.push(key);
+  }
+  const direct = ignoreKey(endpoint, id);
+  if (state[direct] === 1 && !out.includes(direct)) out.unshift(direct);
+  return out;
+}
 
 function emptyPending(): PendingOps {
   return { scenes: {}, performers: {}, del: {} };
 }
 
 export function ignoreKey(endpoint: string, id: string): string {
-  return `${String(endpoint ?? "").toLowerCase()}:${String(id ?? "").toLowerCase()}`;
+  return sourceIdKey(endpoint, id);
 }
 
 function splitKey(key: string): [string, string] {
@@ -243,6 +285,7 @@ export function ignoreState(): IgnoreState {
   parseLocal(readJson<unknown>(IGNORE_KEY, null), state);
   if (state.rev > 0) rev = state.rev;
   memo = state;
+  invalidateAliasIndex();
   return state;
 }
 
@@ -250,14 +293,15 @@ function saveLocal(): void {
   const state = ignoreState();
   state.rev = rev;
   writeJson(IGNORE_KEY, serialize(state));
+  invalidateAliasIndex();
 }
 
 export function isSceneIgnored(endpoint: string, sceneId: string): boolean {
-  return ignoreState().scenes[ignoreKey(endpoint, sceneId)] === 1;
+  return equivalentIgnoreKeys("scenes", endpoint, sceneId).length > 0;
 }
 
 export function isPerformerIgnored(endpoint: string, stashId: string): boolean {
-  return ignoreState().performers[ignoreKey(endpoint, stashId)] === 1;
+  return equivalentIgnoreKeys("performers", endpoint, stashId).length > 0;
 }
 
 export function ignoreCount(): number {
@@ -373,7 +417,8 @@ function scheduleFlush(): void {
 
 /** 立即生效：先改内存 / 本地镜像，再排队合并到服务端 */
 export function ignoreScene(endpoint: string, sceneId: string, record: IgnoreRecord): void {
-  const key = ignoreKey(endpoint, sceneId);
+  const existing = equivalentIgnoreKeys("scenes", endpoint, sceneId)[0];
+  const key = existing ?? ignoreKey(endpoint, sceneId);
   ignoreState().scenes[key] = 1;
   markAdd("scenes", key, { ...record, at: record.at || Date.now() });
   saveLocal();
@@ -382,7 +427,8 @@ export function ignoreScene(endpoint: string, sceneId: string, record: IgnoreRec
 }
 
 export function ignorePerformer(endpoint: string, stashId: string, record: IgnoreRecord): void {
-  const key = ignoreKey(endpoint, stashId);
+  const existing = equivalentIgnoreKeys("performers", endpoint, stashId)[0];
+  const key = existing ?? ignoreKey(endpoint, stashId);
   ignoreState().performers[key] = 1;
   markAdd("performers", key, { ...record, at: record.at || Date.now() });
   saveLocal();
@@ -391,8 +437,13 @@ export function ignorePerformer(endpoint: string, stashId: string, record: Ignor
 }
 
 export function unignore(kind: IgnoreKind, key: string): void {
-  delete ignoreState()[kind][key];
-  markDel(kind, key);
+  const parsed = splitSourceIdKey(key);
+  const targets = parsed === null ? [key] : equivalentIgnoreKeys(kind, parsed.endpoint, parsed.id);
+  if (parsed !== null && targets.length === 0) targets.push(key);
+  for (const target of targets) {
+    delete ignoreState()[kind][target];
+    markDel(kind, target);
+  }
   saveLocal();
   emitChanged();
   scheduleFlush();

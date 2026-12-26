@@ -163,7 +163,9 @@ try {
     );
     const card = trend ? trend.querySelector('.ssd-scene-card') : null;
     if (!card) return false;
-    card.click();
+    const title = card.querySelector('.card-section-title');
+    if (title) title.click();
+    else card.click();
     return true;
   })()`);
   assert("总览存在可打开的热门场景卡", opened);
@@ -578,6 +580,7 @@ try {
       legend: [...box.querySelectorAll('.ssd-net-legend-item')].map((node) => ({
         key: node.dataset.key,
         side: node.classList.contains('is-side'),
+        label: node.querySelector('.ssd-net-legend-name')?.textContent || '',
       })),
       sideIcons: Object.fromEntries(
         [...box.querySelectorAll('.ssd-net-legend-item.is-side')].map((node) => {
@@ -596,23 +599,33 @@ try {
       barKeys: [...box.querySelectorAll('.ssd-net-bar .ssd-net-seg')].map((node) => node.dataset.key),
       badge: [...box.querySelectorAll('.ssd-net-badge')].map((node) => node.textContent || ''),
       hint: box.querySelector('.ssd-set-hint')?.textContent || '',
+      hasReset: !!box.querySelector('.ssd-net-reset'),
       stored: JSON.parse(localStorage.getItem('SSD:dp:network.v1') || '{}'),
     };
   })()`);
-  const failCard = net?.stats?.find((item) => item.key === "fail");
+  const fmtMs = (ms) =>
+    ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10_000 ? 1 : 2)} s` : `${Math.round(ms)} ms`;
+  const shareRows = (net?.legend || []).filter((item) => !item.side);
+  const shareKeys = shareRows.map((item) => item.key);
+  const slowRow = shareRows
+    .filter((item) => net?.stored?.modules?.[item.key])
+    .sort((a, b) => net.stored.modules[b.key].ms - net.stored.modules[a.key].ms)[0];
+  const expectedSlowMs =
+    slowRow && net?.stored?.modules?.[slowRow.key] ? fmtMs(net.stored.modules[slowRow.key].ms) : "";
+  const slowCard = net?.stats?.find((item) => item.key === "slowest");
   assert(
     "网络状态不再显示「丢包」",
     !net?.stats?.some((item) => /丢包|Packet loss/.test(item.label)),
   );
-  assert("网络状态指标卡改为「失败率」", failCard?.label === "失败率", JSON.stringify(failCard));
   assert(
-    "失败率副标只留 x/y 次失败，不带无意义上限文案",
-    failCard?.sub.includes("1/2 次失败") &&
-      !failCard.sub.includes("最多") &&
-      !failCard.sub.includes("轮"),
-    JSON.stringify(failCard),
+    "网络状态指标卡改为「最慢模块」并显示模块名与耗时",
+    slowCard?.label === "最慢模块" &&
+      slowRow !== undefined &&
+      slowCard?.value === slowRow.label &&
+      slowCard?.sub === expectedSlowMs &&
+      !net?.stats?.some((item) => item.key === "fail"),
+    JSON.stringify({ slowCard, slowRow, expectedSlowMs }),
   );
-  const shareKeys = (net?.legend || []).filter((item) => !item.side).map((item) => item.key);
   assert(
     "累计热门不进入模块占比图例与横条，只作为侧项展示",
     net?.legend &&
@@ -643,12 +656,24 @@ try {
   );
   assert(
     "关注轮询侧项带上次轮询悬停提示且未轮询时显示占位/耗时",
-    /^(上次轮询：.+ · (成功|失败)|尚未轮询|Last poll: .+ · (OK|failed)|Not polled yet)$/.test(
+    /^(?:(?:服务端回源耗时 · 上次轮询：.+ · (成功|失败))|(?:Server source-fetch time · last poll: .+ · (OK|failed))|尚未轮询|Not polled yet)$/.test(
       net?.sideIcons?.followPoll?.title || "",
     ) && (net?.sideIcons?.followPoll?.value || "").length > 0,
     JSON.stringify(net?.sideIcons?.followPoll),
   );
-  assert("网络状态 hint 不再写近 7 次口径", net?.hint?.includes("失败率=失败请求占比"), net?.hint);
+  assert(
+    "网络状态 hint 说明现行口径，且不再重复最慢模块",
+    net?.hint?.includes("模块取各链路最近一次真实回源/直查耗时") &&
+      net.hint.includes("抖动=相邻同模块刷新耗时差均值") &&
+      !net.hint.includes("最慢："),
+    net?.hint,
+  );
+  assert(
+    "网络状态模块带「重置」按钮，服务端侧项悬停说明通信延迟口径",
+    net?.hasReset === true &&
+      /浏览器与 Stash 服务端最近一次轻量通信往返延迟/.test(net?.sideIcons?.server?.title || ""),
+    JSON.stringify({ hasReset: net?.hasReset, server: net?.sideIcons?.server }),
+  );
   assert(
     "刷新网页 / 切换设置页不新增 refresh rounds",
     net?.stored?.rounds?.length === 1 && net?.stored?.rounds?.[0]?.at === 1,
@@ -664,7 +689,14 @@ try {
   try {
     proc?.kill();
   } catch {}
-  await sleep(300);
-  fs.rmSync(profile, { recursive: true, force: true });
+  await Promise.race([new Promise((resolve) => proc?.once("exit", resolve)), sleep(1500)]);
+  for (let i = 0; i < 6; i += 1) {
+    try {
+      fs.rmSync(profile, { recursive: true, force: true });
+      break;
+    } catch {
+      await sleep(300);
+    }
+  }
 }
 process.exit(0);

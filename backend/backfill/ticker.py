@@ -86,6 +86,9 @@ def main(argv):
                 core.patch_daemon(ctx, {"pid": os.getpid(), "lastTick": int(time.time())})
                 ctx.args = {"source": "worker"}
                 out = core.do_tick(ctx)
+                if (out or {}).get("stopped"):
+                    log(ctx, "stop requested during tick")
+                    break
                 failures = 0
                 acts = (out or {}).get("actions") or []
                 if acts:

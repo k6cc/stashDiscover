@@ -10,6 +10,7 @@
 import { tc } from "../../core/i18n";
 import { formatDuration, localDate } from "../../domain/format";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
+import { mountCover } from "../components/cover";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import {
@@ -50,25 +51,10 @@ export interface SceneCardOptions {
 
 function buildCover(item: SceneItem): HTMLElement {
   const preview = el("div", "scene-card-preview");
-  const url = item.images[0] ?? "";
-  if (url === "") {
-    const empty = el("div", "ssd-card-cover-empty", ICONS.satellite);
-    empty.title = tc("源站没有给封面", "No cover on the source");
-    preview.appendChild(empty);
-    return preview;
-  }
-  const img = document.createElement("img");
-  img.className = "scene-card-preview-image";
-  img.loading = "lazy";
-  img.alt = item.title || item.code || "";
-  img.src = url;
-  img.addEventListener("error", () => {
-    img.remove();
-    const empty = el("div", "ssd-card-cover-empty", ICONS.satellite);
-    empty.title = tc("封面加载失败", "Cover failed to load");
-    preview.appendChild(empty);
+  mountCover(preview, item.images, {
+    className: "scene-card-preview-image",
+    alt: item.title || item.code || "",
   });
-  preview.appendChild(img);
   return preview;
 }
 

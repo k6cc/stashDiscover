@@ -8,6 +8,7 @@ import {
   mediaConfigSet,
   mediaPrefetchGet,
   type MediaStats,
+  type PrefetchItemState,
   type PrefetchSnapshot,
 } from "../../api/media";
 import { tc } from "../../core/i18n";
@@ -18,11 +19,12 @@ import {
   type MediaConfig,
 } from "../../domain/media";
 import { el } from "../dom";
+import { ICONS } from "../icons";
 import {
-  mediaPrefetchPaused,
+  ensureMediaPrefetchWorker,
   pauseMediaPrefetch,
-  resetMediaPrefetch,
   resumeMediaPrefetch,
+  rewriteMediaPrefetch,
   subscribeMediaStatus,
 } from "../media-prefetch";
 import { settingBox, settingRow, switchToggle } from "../settings/common";
@@ -70,6 +72,37 @@ function pct(part: number, whole: number): number {
   return Math.max(0, Math.min(100, Math.round((part / whole) * 100)));
 }
 
+/** 具体条目顺序：正在处理 → 最新标记 → 其余条目 */
+function orderPrefetchItems(snapshot: PrefetchSnapshot, currentKey: string): PrefetchItemState[] {
+  const byKey = new Map(snapshot.items.map((item) => [item.key, item]));
+  const ordered: PrefetchItemState[] = [];
+  const used = new Set<string>();
+  const push = (item: PrefetchItemState | undefined): void => {
+    if (item === undefined || used.has(item.key)) return;
+    used.add(item.key);
+    ordered.push(item);
+  };
+  push(
+    currentKey !== "" ? byKey.get(currentKey) : snapshot.items.find((item) => item.status === ""),
+  );
+  const marked = snapshot.markedOrder ?? [];
+  for (let index = marked.length - 1; index >= 0; index -= 1) {
+    push(byKey.get(marked[index] ?? ""));
+  }
+  for (const item of snapshot.items) push(item);
+  return ordered;
+}
+
+function prefetchStateSig(snapshot: PrefetchSnapshot, currentKey: string): string {
+  return [
+    String(snapshot.createdAt),
+    snapshot.signature,
+    currentKey,
+    snapshot.items.map((item) => `${item.key}:${item.status}`).join(","),
+    (snapshot.markedOrder ?? []).join(","),
+  ].join("|");
+}
+
 export function openPrefetchDialog(options: { onChanged?: () => void } = {}): void {
   const body = el("div", "ssd-prefetch-dialog");
   const title = el("h3", "ssd-dp-title");
@@ -90,11 +123,20 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
   let snapshot: PrefetchSnapshot | null = null;
   let statusFailed = false;
   let closed = false;
+  let rewriting = false;
+  let pauseBusy = false;
+  let rewriteNote = "";
+  let rewriteNoteError = false;
+  let rewriteNoteEl: HTMLElement | null = null;
+  let rewriteNoteTimer = 0;
+  let itemsStateSig = "";
   let refreshTimer = 0;
   let ttlWrap: HTMLElement | null = null;
   let ttlButton: HTMLButtonElement | null = null;
   let ttlMenu: HTMLElement | null = null;
   let capacityHint: HTMLElement | null = null;
+  let pauseButton: HTMLButtonElement | null = null;
+  let reloadButton: HTMLButtonElement | null = null;
 
   function closeTtlMenu(): void {
     if (ttlMenu === null || ttlButton === null) return;
@@ -381,7 +423,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       `${tc("剧照", "shots")} ${current.shotCount} · ${formatBytes(current.shotBytes)}`,
     );
     const entryLegend = el("span", "ssd-media-legend-item is-muted");
-    entryLegend.textContent = `${tc("探测条目", "probed entries")} ${current.entryCount}`;
+    entryLegend.textContent = tc(`已探测 ${current.entryCount} 条`, `${current.entryCount} probed`);
     legend.append(trailerLegend, shotLegend, entryLegend);
 
     card.append(head, main, bar, legend);
@@ -407,7 +449,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     const size = el("div", "ssd-media-mini-size");
     size.textContent = formatBytes(bytes);
     const meta = el("div", "ssd-media-mini-meta");
-    meta.textContent = tc(`探测可用 ${okEntries} 条`, `${okEntries} available`);
+    meta.textContent = tc(`源站可用 ${okEntries} 条`, `${okEntries} available at source`);
     const bar = el("div", "ssd-media-mini-bar");
     const fill = el("span", `ssd-media-mini-fill is-${kind}`);
     fill.style.width = `${pct(bytes, Math.max(totalBytes, 1))}%`;
@@ -416,12 +458,90 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     return mini;
   }
 
+  function buildPrefetchBlock(prefetch: MediaStats["prefetch"]): HTMLElement {
+    const block = el("div", "ssd-prefetch-block");
+    const head = el("div", "ssd-prefetch-head");
+    const title = el("span", "ssd-prefetch-title");
+    title.textContent = tc("预取状态", "Prefetch status");
+    const tools = el("div", "ssd-prefetch-tools");
+
+    const pauseBtn = document.createElement("button");
+    pauseBtn.type = "button";
+    pauseBtn.className = "ssd-icon-btn ssd-prefetch-icon-btn";
+    pauseBtn.addEventListener("click", () => {
+      if (pauseBusy) return;
+      pauseBusy = true;
+      paintActions();
+      const paused = stats?.prefetch?.paused === true;
+      void (paused ? resumeMediaPrefetch() : pauseMediaPrefetch())
+        .catch(() => {
+          // 暂停 / 继续失败时以下一次轮询状态为准
+        })
+        .finally(() => {
+          pauseBusy = false;
+          if (!closed) void refreshStatus();
+        });
+    });
+
+    const reloadBtn = document.createElement("button");
+    reloadBtn.type = "button";
+    reloadBtn.className = "ssd-icon-btn ssd-prefetch-icon-btn";
+    reloadBtn.innerHTML = ICONS.refresh;
+    reloadBtn.title = tc("重写名单", "Rewrite list");
+    reloadBtn.setAttribute("aria-label", tc("重写名单", "Rewrite list"));
+    reloadBtn.addEventListener("click", () => {
+      if (rewriting) return;
+      rewriting = true;
+      reloadBtn.disabled = true;
+      void rewriteMediaPrefetch()
+        .then((outcome) => {
+          rewriting = false;
+          if (closed) return;
+          if (outcome.kind === "failed") {
+            setRewriteNote(tc("重写名单失败", "Could not rewrite list"), true);
+          } else if (outcome.kind === "unchanged") {
+            setRewriteNote(tc("名单未变化，无需重写", "List unchanged — no rewrite needed"));
+          } else if (outcome.kind === "rebuilt") {
+            setRewriteNote(
+              outcome.pending > 0
+                ? tc(
+                    `已重写名单：待处理 ${outcome.pending} 条`,
+                    `List rewritten: ${outcome.pending} pending`,
+                  )
+                : tc("已重写名单：无新增", "List rewritten: no additions"),
+            );
+          } else if (outcome.kind === "off") {
+            setRewriteNote(tc("预取未开启", "Prefetch is off"));
+          }
+          void refreshStatus();
+        })
+        .catch(() => {
+          rewriting = false;
+          if (closed) return;
+          setRewriteNote(tc("重写名单失败", "Could not rewrite list"), true);
+          void refreshStatus();
+        });
+    });
+
+    if (rewriteNote !== "") {
+      const note = el("span", "ssd-prefetch-note" + (rewriteNoteError ? " is-error" : ""));
+      note.textContent = rewriteNote;
+      note.title = rewriteNote;
+      tools.appendChild(note);
+      rewriteNoteEl = note;
+    } else {
+      rewriteNoteEl = null;
+    }
+    tools.append(pauseBtn, reloadBtn);
+    head.append(title, tools);
+    block.append(head, buildPrefetchCard(prefetch));
+    pauseButton = pauseBtn;
+    reloadButton = reloadBtn;
+    return block;
+  }
+
   function buildPrefetchCard(prefetch: MediaStats["prefetch"]): HTMLElement {
     const card = el("section", "ssd-media-card ssd-media-prefetch");
-    const head = el("div", "ssd-media-card-head");
-    const headTitle = el("span", "ssd-media-card-title");
-    headTitle.textContent = tc("预取状态", "Prefetch status");
-    head.appendChild(headTitle);
 
     if (prefetch === null) {
       const empty = el("div", "ssd-media-prefetch-empty");
@@ -435,7 +555,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
           "No snapshot yet — the next cache refresh will create one",
         );
       }
-      card.append(head, empty);
+      card.append(empty);
       return card;
     }
 
@@ -482,24 +602,31 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     }
 
     const meta = el("div", "ssd-media-meta");
-    const created = el("span", "ssd-media-meta-item");
+    const created = el("span", "ssd-media-meta-item is-created");
     created.textContent = `${tc("生成", "Created")} ${timeLabel(prefetch.createdAt)}`;
-    const expires = el("span", "ssd-media-meta-item");
+    const expires = el("span", "ssd-media-meta-item is-expires");
     expires.textContent = `${tc("有效至", "Valid until")} ${timeLabel(prefetch.expiresAt)}`;
-    const current = el("span", "ssd-media-meta-item is-current");
+    const current = el(
+      "span",
+      "ssd-media-meta-item is-current" + (prefetch.current !== "" ? " is-running" : ""),
+    );
     current.textContent =
       prefetch.current !== ""
         ? `${tc("正在处理", "Current")} ${prefetch.current}`
         : tc("本份名单已跑完", "List finished");
     meta.append(created, expires, current);
 
-    card.append(head, progressHead, progressBar, segBar, legend, meta);
+    card.append(progressHead, progressBar, segBar, legend, meta);
 
     if (snapshot !== null && snapshot.items.length > 0) {
       const itemWrap = el("div", "ssd-prefetch-items");
-      for (const item of snapshot.items.slice(0, 8)) {
+      for (const item of orderPrefetchItems(snapshot, prefetch.current)) {
         const status = item.status || "pending";
-        const chip = el("span", `ssd-prefetch-item is-${status}`);
+        const chip = el(
+          "span",
+          `ssd-prefetch-item is-${status}` +
+            (prefetch.current !== "" && item.key === prefetch.current ? " is-current" : ""),
+        );
         chip.title = `${item.title || item.scene_id}：${prefetchStatusLabel(status)}`;
         const name = el("span", "ssd-prefetch-item-name");
         name.textContent = item.title || item.scene_id;
@@ -514,6 +641,10 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
   }
 
   function paintStatus(): void {
+    pauseButton = null;
+    reloadButton = null;
+    const oldItems = statusBox.querySelector<HTMLElement>(".ssd-prefetch-items");
+    const oldScrollTop = oldItems?.scrollTop ?? 0;
     statusBox.replaceChildren();
     if (stats === null) {
       statusBox.appendChild(
@@ -521,7 +652,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
           "div",
           "ssd-media-loading",
           statusFailed
-            ? tc("读取状态失败，可点「刷新状态」重试", "Could not load status — use Refresh status to retry")
+            ? tc("读取状态失败，稍后自动重试", "Could not load status — retrying automatically")
             : tc("正在读取状态…", "Loading status…"),
         ),
       );
@@ -546,9 +677,15 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
         stats.totalBytes,
       ),
     );
-    const prefetchCard = buildPrefetchCard(stats.prefetch);
-    cards.append(overview, split, prefetchCard);
+    const prefetchBlock = buildPrefetchBlock(stats.prefetch);
+    cards.append(overview, split, prefetchBlock);
     statusBox.appendChild(cards);
+    const newItems = statusBox.querySelector<HTMLElement>(".ssd-prefetch-items");
+    if (newItems !== null && snapshot !== null) {
+      const sig = prefetchStateSig(snapshot, stats.prefetch?.current ?? "");
+      newItems.scrollTop = sig === itemsStateSig ? oldScrollTop : 0;
+      itemsStateSig = sig;
+    }
   }
 
   function openClearAllConfirm(): void {
@@ -579,7 +716,6 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       ok.disabled = true;
       cancel.disabled = true;
       ok.textContent = tc("清理中…", "Clearing…");
-      resetMediaPrefetch();
       void mediaCacheClear()
         .then(() => {
           dialog.close();
@@ -597,31 +733,44 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
   }
 
   function paintActions(): void {
+    const prefetch = stats?.prefetch ?? null;
+    const paused = prefetch?.paused === true;
+    const pending = prefetch !== null && prefetch.done < prefetch.total;
+    if (pauseButton !== null) {
+      const label = paused ? tc("继续预取", "Resume prefetch") : tc("暂停预取", "Pause prefetch");
+      pauseButton.innerHTML = paused ? ICONS.play : ICONS.pause;
+      pauseButton.title = label;
+      pauseButton.setAttribute("aria-label", label);
+      pauseButton.disabled = pauseBusy || prefetch === null || (!paused && !pending);
+    }
+    if (reloadButton !== null) {
+      reloadButton.disabled = rewriting;
+    }
     actions.replaceChildren();
-    const paused = mediaPrefetchPaused();
-    const pauseBtn = document.createElement("button");
-    pauseBtn.type = "button";
-    pauseBtn.className = "ssd-set-btn";
-    pauseBtn.textContent = paused
-      ? tc("继续预取", "Resume prefetch")
-      : tc("暂停预取", "Pause prefetch");
-    pauseBtn.disabled = stats?.prefetch === null || stats?.prefetch === undefined;
-    pauseBtn.addEventListener("click", () => {
-      if (mediaPrefetchPaused()) resumeMediaPrefetch();
-      else pauseMediaPrefetch();
-      paintActions();
-    });
     const clearBtn = document.createElement("button");
     clearBtn.type = "button";
     clearBtn.className = "ssd-set-btn is-danger";
     clearBtn.textContent = tc("清理全部缓存", "Clear all cache");
     clearBtn.addEventListener("click", () => openClearAllConfirm());
-    const reloadBtn = document.createElement("button");
-    reloadBtn.type = "button";
-    reloadBtn.className = "ssd-set-btn";
-    reloadBtn.textContent = tc("刷新状态", "Refresh status");
-    reloadBtn.addEventListener("click", () => void refreshStatus());
-    actions.append(pauseBtn, clearBtn, reloadBtn);
+    actions.appendChild(clearBtn);
+  }
+
+  function setRewriteNote(text: string, error = false): void {
+    rewriteNote = text;
+    rewriteNoteError = error;
+    if (rewriteNoteTimer !== 0) window.clearTimeout(rewriteNoteTimer);
+    rewriteNoteTimer = window.setTimeout(
+      () => {
+        rewriteNoteTimer = 0;
+        rewriteNote = "";
+        rewriteNoteError = false;
+        rewriteNoteEl?.remove();
+        rewriteNoteEl = null;
+      },
+      error ? 5000 : 3500,
+    );
+    paintStatus();
+    paintActions();
   }
 
   async function refreshStatus(): Promise<void> {
@@ -672,6 +821,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     onDestroy: () => {
       closed = true;
       if (refreshTimer !== 0) window.clearTimeout(refreshTimer);
+      if (rewriteNoteTimer !== 0) window.clearTimeout(rewriteNoteTimer);
       document.removeEventListener("pointerdown", onDocPointerDown);
       document.removeEventListener("keydown", onDocKeyDown, true);
       unsubscribe();
@@ -688,6 +838,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     }
     buildForm();
     buildCapacity();
+    void ensureMediaPrefetchWorker();
     await refreshStatus();
     const tick = (): void => {
       if (closed) return;

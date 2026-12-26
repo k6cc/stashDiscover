@@ -76,4 +76,16 @@ describe("标签与工作室", () => {
     });
     expect(planStudio({ name: "", stashId: "" }, index, EP)).toBeNull();
   });
+
+  it("工作室 stash_id 支持端点别名匹配", () => {
+    const index = {
+      byStashId: { "https://javstash.org/graphql:st1": "studio-1" },
+      byName: {},
+      stashEntries: [{ endpoint: "https://javstash.org/graphql", stashId: "st1", id: "studio-1" }],
+    };
+    expect(planStudio({ name: "X", stashId: "ST1" }, index, "javstash")?.id).toBe("studio-1");
+    expect(planStudio({ name: "X", stashId: "st1" }, index, "https://stashdb.org/graphql")).toEqual(
+      { id: null, name: "X", stashId: "st1", create: true },
+    );
+  });
 });

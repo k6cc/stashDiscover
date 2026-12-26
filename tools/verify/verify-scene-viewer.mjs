@@ -471,7 +471,9 @@ try {
   })()`);
   await waitFor(() => ev(`!!document.querySelector('.ssd-scene-dialog')`), 3000);
   for (let i = 0; i < 5; i += 1) {
-    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))`);
+    await ev(
+      `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))`,
+    );
     await sleep(70);
   }
   await sleep(550);
@@ -479,7 +481,9 @@ try {
   const quickSceneIds = new Set(quickCalls.map((call) => call.sceneId));
   assert(
     "快速连续切换场景只发起最后停留场景的探测",
-    quickCalls.length === 2 && quickSceneIds.size === 1 && quickCalls.some((call) => call.trailerOnly),
+    quickCalls.length === 2 &&
+      quickSceneIds.size === 1 &&
+      quickCalls.some((call) => call.trailerOnly),
     JSON.stringify(quickCalls),
   );
   await ev(`document.querySelector('.ssd-scene-dialog .ssd-modal-close')?.click()`);

@@ -147,8 +147,11 @@ try {
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         }
-        // 仅拦截演员入库预览的本地全量演员查询：模拟库内无此演员，确保进入新建预览
+        // 仅拦截演员入库预览的本地全量演员查询：模拟库内无此演员，确保进入新建预览。
+        // 必须等脚本点「加入库」前显式开启标记才生效；否则总览加载时会把本地库当成
+        // 空库，触发关注列表清理（pruneFollows）误删真实服务端 follow 数据。
         if (
+          window.__ssdAllowEmptyLib === true &&
           body.includes("findPerformers(filter:{per_page:-1})") &&
           body.includes("stash_ids{endpoint stash_id}")
         ) {
@@ -403,6 +406,7 @@ try {
   assert("Esc 仅关闭头像查看器，外部演员弹窗保持打开", !afterEsc.viewer && afterEsc.modal);
 
   // 点击「＋ 加入库」→ 入库预览头像字段应显示第 6 / 12 张
+  await ev(`window.__ssdAllowEmptyLib = true`);
   const addClicked = await ev(`(() => {
     const btn = document.querySelector('.ssd-dp-modal .ssd-dp-pfactions .ssd-dp-btn.primary');
     if (!btn) return false;

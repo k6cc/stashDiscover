@@ -3,16 +3,17 @@
  * 视图只组合这些函数，共用同一份 DOM 构建。
  */
 import { tc } from "../../core/i18n";
-import { dedupeByCode } from "../../domain/dedupe";
 import type { DatasetKey } from "../../domain/datasets";
-import { clampPage, pageCount, sortItems, type UnreadSort } from "../../domain/list";
+import { dedupeByCode } from "../../domain/dedupe";
 import { formatDuration } from "../../domain/format";
+import { clampPage, pageCount, sortItems, type UnreadSort } from "../../domain/list";
 import type { SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import { isTagActive, tagMatches } from "../../domain/tags";
+import { BF_ICONS } from "../backfill-icons";
 import { buildBadges, buildSceneCard } from "../cards/scene-card";
 import { sceneKey } from "../cards/selection";
-import { BF_ICONS } from "../backfill-icons";
+import { mountCover } from "../components/cover";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
 import { ICONS } from "../icons";
@@ -414,16 +415,10 @@ export function sceneRows(
     const cover = el("td", "cover_image-data");
     const coverLink = el("a");
     coverLink.href = "javascript:void(0)";
-    const url = item.images[0] ?? "";
-    if (url !== "") {
-      const img = el("img", "image-thumbnail");
-      img.src = url;
-      img.alt = item.title || item.code;
-      img.loading = "lazy";
-      coverLink.appendChild(img);
-    } else {
-      coverLink.appendChild(el("span", "ssd-card-cover-empty", ICONS.satellite));
-    }
+    mountCover(coverLink, item.images, {
+      className: "image-thumbnail",
+      alt: item.title || item.code,
+    });
     cover.appendChild(coverLink);
     cover.addEventListener("click", (event) => {
       event.preventDefault();

@@ -10,11 +10,14 @@ import {
   NETWORK_ROUND_LIMIT,
   NETWORK_SHARE_KEYS,
   networkModuleShares,
+  networkStatsEpoch,
   normalizeNetworkStats,
   readNetworkStats,
+  recordFollowPoll,
   recordNetworkModule,
   recordNetworkSide,
-  recordServerOperation,
+  recordSyncFetchModule,
+  resetNetworkStats,
   summarizeNetworkStats,
 } from "../../../src/store/network-stats";
 
@@ -71,6 +74,21 @@ describe("网络状态归一化", () => {
     expect(stats.rounds[0].failures).toBe(1);
     expect(stats.rounds[0].ok).toBe(false);
   });
+
+  it("旧版遗留的后台轮次读取时丢弃，新口径自动更新轮次保留", () => {
+    const legacy = normalizeNetworkStats({
+      rounds: [
+        round(120, { background: true, requests: 1 }),
+        round(240, { background: true, autoUpdate: true, requests: 4 }),
+      ],
+    });
+    expect(legacy.rounds).toHaveLength(1);
+    expect(legacy.rounds[0]).toMatchObject({
+      totalMs: 240,
+      background: true,
+      autoUpdate: true,
+    });
+  });
 });
 
 describe("刷新轮次采样", () => {
@@ -108,7 +126,8 @@ describe("刷新轮次采样", () => {
       expect(stats.rounds[0].failures).toBe(1);
       expect(stats.rounds[0].ok).toBe(false);
       expect(stats.rounds[0].modules.latest).toEqual({ ms: 50, ok: true });
-      expect(stats.modules.latest).toMatchObject({ ms: 50, ok: true });
+      // 整轮刷新的 latest 只进 rounds；模块采样必须来自真正的 sync_fetch fetchMs
+      expect(stats.modules.latest).toBeUndefined();
       expect(stats.modules.trending).toMatchObject({ ms: 120, ok: true });
     });
   });
@@ -134,13 +153,13 @@ describe("刷新轮次采样", () => {
     });
   });
 
-  it("后台更新轮次：任务完成后落盘并带 background 标记；无真实请求不记", () => {
+  it("后台自动更新轮次：任务完成后落盘并带 background/autoUpdate 标记；无真实请求不记", () => {
     withMemoryStorage(() => {
-      const empty = beginNetworkRound({ background: true });
+      const empty = beginNetworkRound({ background: true, autoUpdate: true });
       finishBackgroundRound(empty);
       expect(readNetworkStats().rounds).toHaveLength(0);
 
-      const token = beginNetworkRound({ background: true });
+      const token = beginNetworkRound({ background: true, autoUpdate: true });
       const finishTask = claimNetworkRoundTask(token);
       finishBackgroundRound(token);
       expect(readNetworkStats().rounds).toHaveLength(0);
@@ -149,46 +168,58 @@ describe("刷新轮次采样", () => {
       expect(rounds).toHaveLength(1);
       expect(rounds[0]).toMatchObject({
         background: true,
+        autoUpdate: true,
         requests: 1,
         modules: { trending: { ms: 120, ok: true } },
       });
     });
   });
 
-  it("服务端操作耗时累加到当前轮并同步到 side.server；侧项不计入模块占比", () => {
+  it("自动更新轮次可先挂镜像、hold 不关闸，再由后台数据集任务收尾成同一轮", () => {
     withMemoryStorage(() => {
-      const token = beginNetworkRound();
-      recordServerOperation(40, true);
-      recordServerOperation(30, false);
+      const token = beginNetworkRound({ background: true, autoUpdate: true });
+      finishNetworkRoundMirror(token, 150, true, true);
+      expect(readNetworkStats().rounds).toHaveLength(0);
       const finishTask = claimNetworkRoundTask(token);
-      finishNetworkRoundMirror(token, 100, true);
-      recordNetworkModule("trending", 90, true);
-      finishTask("trending", 90, true);
+      finishBackgroundRound(token);
+      expect(readNetworkStats().rounds).toHaveLength(0);
+      finishTask("studios", 80, true);
+      const rounds = readNetworkStats().rounds;
+      expect(rounds).toHaveLength(1);
+      expect(rounds[0]).toMatchObject({ background: true, autoUpdate: true, requests: 2 });
+      expect(Object.keys(rounds[0].modules).sort()).toEqual(["latest", "studios"]);
+    });
+  });
+
+  it("侧项服务端通信延迟与关注轮询不计入模块占比", () => {
+    withMemoryStorage(() => {
+      recordNetworkSide("server", 18.4, true, 1700000000100);
+      recordFollowPoll(321.6, true, 1700000000200);
       const stats = readNetworkStats();
-      expect(stats.rounds[0].serverMs).toBe(70);
-      expect(stats.side.server).toMatchObject({ ms: 70, ok: false });
-      const shares = networkModuleShares(stats);
+      expect(stats.side.server).toEqual({ ms: 18, ok: true, at: 1700000000100 });
+      expect(stats.side.followPoll).toEqual({ ms: 322, ok: true, at: 1700000000200 });
+      recordNetworkModule("latest", 100, true);
+      recordNetworkModule("trending", 90, true);
+      const shares = networkModuleShares(readNetworkStats());
       expect(shares.map((item) => item.key)).toEqual(["latest", "trending"]);
       expect(shares[0].pct).toBeCloseTo((100 / 190) * 100, 5);
     });
   });
 
-  it("track:false 的首屏轮次不计刷新耗时，但服务端耗时仍单独更新", () => {
+  it("track:false 的首屏轮次不写刷新耗时", () => {
     withMemoryStorage(() => {
       const token = beginNetworkRound({ background: true, track: false });
       const finishTask = claimNetworkRoundTask(token);
-      recordServerOperation(55, true);
       finishBackgroundRound(token);
       finishTask("latest", 80, true);
       const stats = readNetworkStats();
       expect(stats.rounds).toHaveLength(0);
-      expect(stats.side.server).toMatchObject({ ms: 55, ok: true });
     });
   });
 
   it("关注轮询耗时单独记录，可归一化读回", () => {
     withMemoryStorage(() => {
-      recordNetworkSide("followPoll", 321.6, true, 1700000000000);
+      expect(recordFollowPoll(321.6, true, 1700000000000)).toBe(true);
       const stats = readNetworkStats();
       expect(stats.side.followPoll).toEqual({ ms: 322, ok: true, at: 1700000000000 });
       const normalized = normalizeNetworkStats({
@@ -196,6 +227,63 @@ describe("刷新轮次采样", () => {
       });
       expect(normalized.side.followPoll).toEqual({ ms: 99, ok: false, at: 5 });
       expect(normalized.side.nope).toBeUndefined();
+    });
+  });
+
+  it("重置后旧关注轮询快照不复活，只有更新的真实轮询才写入", () => {
+    withMemoryStorage(() => {
+      recordFollowPoll(200, true, 1000);
+      resetNetworkStats();
+      expect(readNetworkStats().side.followPoll).toBeUndefined();
+      expect(recordFollowPoll(200, true, 1000)).toBe(false);
+      expect(readNetworkStats().side.followPoll).toBeUndefined();
+      expect(recordFollowPoll(260, true, 2000)).toBe(true);
+      expect(readNetworkStats().side.followPoll).toEqual({ ms: 260, ok: true, at: 2000 });
+    });
+  });
+
+  it("重置时未知旧轮询时间则把首个快照当基线忽略，随后新轮询才记录", () => {
+    withMemoryStorage(() => {
+      resetNetworkStats();
+      expect(readNetworkStats().followPollBaselinePending).toBe(true);
+      expect(recordFollowPoll(500, true, 5000)).toBe(false);
+      expect(readNetworkStats().side.followPoll).toBeUndefined();
+      expect(readNetworkStats().followPollBaselinePending).toBeUndefined();
+      expect(recordFollowPoll(500, true, 5000)).toBe(false);
+      expect(recordFollowPoll(180, true, 6000)).toBe(true);
+      expect(readNetworkStats().side.followPoll).toEqual({ ms: 180, ok: true, at: 6000 });
+    });
+  });
+
+  it("sync_fetch 回源耗时按 fetchMs 记录，重置后在途采样被丢弃", () => {
+    withMemoryStorage(() => {
+      const epoch = networkStatsEpoch();
+      recordSyncFetchModule("latest", { fetchMs: 123.6, ok: true }, epoch);
+      expect(readNetworkStats().modules.latest).toMatchObject({ ms: 124, ok: true });
+      recordSyncFetchModule("studios", { ok: false }, epoch);
+      expect(readNetworkStats().modules.studios).toBeUndefined();
+      resetNetworkStats();
+      recordSyncFetchModule("latest", { fetchMs: 300, ok: true }, epoch);
+      expect(readNetworkStats().modules.latest).toBeUndefined();
+    });
+  });
+
+  it("重置清空已存记录，并作废进行中的轮次", () => {
+    withMemoryStorage(() => {
+      const token = beginNetworkRound({ background: true, autoUpdate: true });
+      const finishTask = claimNetworkRoundTask(token);
+      recordNetworkModule("trending", 120, true);
+      recordNetworkSide("server", 20, true, 1700000000000);
+      recordFollowPoll(321, true, 1700000000000);
+      resetNetworkStats();
+      finishNetworkRoundMirror(token, 100, true, true);
+      finishBackgroundRound(token);
+      finishTask("trending", 120, true);
+      const stats = readNetworkStats();
+      expect(stats.modules).toEqual({});
+      expect(stats.rounds).toHaveLength(0);
+      expect(stats.side).toEqual({});
+      expect(stats.followPollAfter).toBe(1700000000000);
     });
   });
 });
@@ -209,7 +297,7 @@ describe("网络状态指标", () => {
     expect(stats.rounds[6].totalMs).toBe(800);
   });
 
-  it("抖动 = 相邻总耗时差均值；失败率 = 失败请求 / 总请求（近 7 轮）", () => {
+  it("抖动 = 相邻且模块集合相同的轮次总耗时差均值；最慢模块取最近一次采样", () => {
     const stats = normalizeNetworkStats({
       modules: { latest: { ms: 40, ok: true, at: 1 }, trending: { ms: 360, ok: true, at: 1 } },
       rounds: [
@@ -222,18 +310,33 @@ describe("网络状态指标", () => {
     expect(summary.latestMs).toBe(500);
     expect(summary.avgMs).toBe(300);
     expect(summary.jitterMs).toBe(200);
-    expect(summary.requests).toBe(10);
-    expect(summary.failures).toBe(2);
-    expect(summary.failPct).toBe(20);
     expect(summary.slowest).toEqual({ key: "trending", ms: 360 });
   });
 
-  it("单轮没有抖动；无请求时失败率为 null", () => {
+  it("相邻轮次模块集合不同时不计入抖动", () => {
+    const stats = normalizeNetworkStats({
+      rounds: [
+        round(100, {
+          modules: { latest: { ms: 50, ok: true }, trending: { ms: 50, ok: true } },
+        }),
+        round(400, {
+          modules: { latest: { ms: 100, ok: true }, studios: { ms: 100, ok: true } },
+        }),
+        round(600, {
+          modules: { latest: { ms: 100, ok: true }, studios: { ms: 100, ok: true } },
+        }),
+      ],
+    });
+    const summary = summarizeNetworkStats(stats);
+    expect(summary.jitterMs).toBe(200);
+    expect(summary.latestMs).toBe(600);
+  });
+
+  it("单轮没有抖动", () => {
     const summary = summarizeNetworkStats(
       normalizeNetworkStats({ rounds: [round(120, { requests: 0, failures: 0 })] }),
     );
     expect(summary.jitterMs).toBeNull();
-    expect(summary.failPct).toBeNull();
   });
 
   it("模块占比按耗时归一；全 0 耗时等份显示", () => {

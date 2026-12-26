@@ -13,6 +13,7 @@ import {
 } from "../../src/core/errors";
 import { isZh, setLocale, tc } from "../../src/core/i18n";
 import { DEFAULT_SETTINGS, normalizeSettings, toBool } from "../../src/core/settings";
+import { DEFAULT_MEDIA_CONFIG, normalizeMediaConfig } from "../../src/domain/media";
 import { viewFromSearch } from "../../src/ui/page/shell";
 import { VIEWS, isViewId } from "../../src/ui/page/views";
 
@@ -83,10 +84,16 @@ describe("错误分类", () => {
 });
 
 describe("设置归一化", () => {
-  it("空配置落到默认值，总闸默认开", () => {
+  it("预告片 / 剧照 / 持久缓存 / 开启预取默认关，总闸默认开", () => {
     expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(normalizeSettings({})).toEqual(DEFAULT_SETTINGS);
     expect(normalizeSettings({}).enableDiscoverPage).toBe(true);
+    expect(normalizeSettings({}).sceneTrailerEnabled).toBe(false);
+    expect(normalizeSettings({}).sceneShotsEnabled).toBe(false);
+    expect(DEFAULT_MEDIA_CONFIG.persistent).toBe(false);
+    expect(DEFAULT_MEDIA_CONFIG.prefetchEnabled).toBe(false);
+    expect(normalizeMediaConfig({}).persistent).toBe(false);
+    expect(normalizeMediaConfig({}).prefetchEnabled).toBe(false);
   });
 
   it("布尔既认 Boolean 也认字符串（Stash 版本差异）", () => {

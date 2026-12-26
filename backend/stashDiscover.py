@@ -1544,6 +1544,51 @@ def host_of_endpoint(endpoint):
     return ep
 
 
+def _endpoint_key(endpoint):
+    """端点比对裸键：小写、去协议/路径/末尾 www（`javstash` ↔ `javastash.org`）。"""
+    raw = str(endpoint or "").strip().lower()
+    if not raw:
+        return ""
+    rest = re.sub(r"^[a-z][a-z0-9+.-]*://", "", raw)
+    host = rest.split("/", 1)[0]
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def _same_box_endpoint(a, b):
+    """同一个源：裸键相等，或一方是另一方的域名前缀。"""
+    left = _endpoint_key(a)
+    right = _endpoint_key(b)
+    if not left or not right:
+        return left == right
+    if left == right:
+        return True
+    return left.startswith(right + ".") or right.startswith(left + ".")
+
+
+def _source_key_index(keys):
+    """`endpoint:id` 键集 → id（小写）→ 出现过的端点集合，用于别名等价匹配。"""
+    index = {}
+    for key in keys or []:
+        raw = str(key or "").strip().lower()
+        cut = raw.rfind(":")
+        if cut <= 0 or cut >= len(raw) - 1:
+            continue
+        ep = raw[:cut]
+        sid = raw[cut + 1:]
+        bucket = index.setdefault(sid, set())
+        bucket.add(ep)
+    return index
+
+
+def _source_key_matches(index, endpoint, sid):
+    endpoints = index.get(str(sid or "").strip().lower())
+    if not endpoints:
+        return False
+    return any(_same_box_endpoint(ep, endpoint) for ep in endpoints)
+
+
 def _box_api(endpoint, api_key, variables, timeout, tries=3, http=None):
     """直连 stash-box。纯读，重试安全（页面内取数才不许重试）。"""
     http = http or _http_json
@@ -1816,9 +1861,18 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
         host = host_of_endpoint(ep)
         if only and host != only:
             continue
-        if only_ep and ep != only_ep:
+        if only_ep and not _same_box_endpoint(ep, only_ep):
             continue
-        box_ids = list(target_ids) if target_ids else (linked.get(ep) or [])
+        if target_ids:
+            box_ids = list(target_ids)
+        else:
+            box_ids = []
+            for linked_ep, linked_ids in linked.items():
+                if not _same_box_endpoint(linked_ep, ep):
+                    continue
+                for linked_id in linked_ids:
+                    if linked_id not in box_ids:
+                        box_ids.append(linked_id)
         api_key = (box.get("api_key") or "").strip()
         is_tpdb = "theporndb" in host
         if not box_ids or not api_key:
@@ -1855,30 +1909,38 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             x for x in prev_ids if x.strip().lower() not in current_norm
         ]
 
+        fetch_seconds = 0.0
+
         def fetch_rows(ids_sub, since_value, known, box_is_tpdb, box_api_key, box_ep):
+            nonlocal fetch_seconds
             got_scenes, got_seen, got_batches, got_failed = [], set(), 0, None
             got_skipped, got_truncated = [], False
-            if box_is_tpdb:
-                got_batches = 1
-                try:
-                    got_scenes, got_skipped, got_truncated = _tpdb_scenes(
-                        box_api_key, kind, ids_sub, since_value, http=http, known_ids=known)
-                except Exception as error:  # noqa: BLE001 - 整轮失败要回报，不吞
-                    got_failed = str(error)
-            else:
-                for i in range(0, len(ids_sub), SYNC_PERF_BATCH):
-                    got_batches += 1
+            started = time.perf_counter()
+            try:
+                if box_is_tpdb:
+                    got_batches = 1
                     try:
-                        rows = _box_scenes(box_ep, box_api_key, ids_sub[i:i + SYNC_PERF_BATCH], since_value,
-                                           timeout, kind=kind, http=http, known_ids=known)
-                    except Exception as error:  # noqa: BLE001
+                        got_scenes, got_skipped, got_truncated = _tpdb_scenes(
+                            box_api_key, kind, ids_sub, since_value, http=http, known_ids=known)
+                    except Exception as error:  # noqa: BLE001 - 整轮失败要回报，不吞
                         got_failed = str(error)
-                        break
-                    for sc in rows:
-                        sid = str((sc or {}).get("id") or "")
-                        if sid and sid not in got_seen:
-                            got_seen.add(sid)
-                            got_scenes.append(sc)
+                else:
+                    for i in range(0, len(ids_sub), SYNC_PERF_BATCH):
+                        got_batches += 1
+                        try:
+                            rows = _box_scenes(box_ep, box_api_key, ids_sub[i:i + SYNC_PERF_BATCH], since_value,
+                                               timeout, kind=kind, http=http, known_ids=known)
+                        except Exception as error:  # noqa: BLE001
+                            got_failed = str(error)
+                            break
+                        for sc in rows:
+                            sid = str((sc or {}).get("id") or "")
+                            if sid and sid not in got_seen:
+                                got_seen.add(sid)
+                                got_scenes.append(sc)
+            finally:
+                # 只计源站请求链路的墙钟耗时（含重试/翻页/限流等待），不含入库与本地拼装
+                fetch_seconds += max(0.0, time.perf_counter() - started)
             return got_scenes, got_skipped, got_batches, got_truncated, got_failed
 
         scenes, skipped_ids, batches, truncated, failed = fetch_rows(
@@ -1887,7 +1949,7 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             # 一批失败就整轮作废：宁可这一轮空转，也不写半份数据（水位不动，不会丢）
             results.append({"host": host, "scope": scope, "ok": False, "since": since,
                             "batches": batches, "rows": len(scenes), "error": failed,
-                            "syncMode": box_mode})
+                            "syncMode": box_mode, "fetchMs": max(0, int(round(fetch_seconds * 1000)))})
             continue
 
         if added_ids and box_mode == "incr":
@@ -1899,7 +1961,8 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             if more_failed:
                 results.append({"host": host, "scope": scope, "ok": False, "since": since,
                                 "batches": batches, "rows": len(scenes), "error": more_failed,
-                                "syncMode": box_mode})
+                                "syncMode": box_mode,
+                                "fetchMs": max(0, int(round(fetch_seconds * 1000)))})
                 continue
             seen_now = {str(sc.get("id") or "") for sc in scenes}
             for sc in more:
@@ -1936,13 +1999,15 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             cleaned = _drop_removed_actor_scenes(
                 host, removed_ids, keep_ids, scope=scope, root=root)
             removed_rows = int(cleaned.get("removed") or 0)
+        fetch_ms = max(0, int(round(fetch_seconds * 1000)))
         row = {"host": host, "scope": scope, "ok": True, "since": since, "batches": batches,
                "rows": len(scenes), "maxDate": max_date, "syncMode": box_mode,
                "partial": partial, "rev": out["rev"], "written": out["written"],
                "skipped": out["skipped"], "dropped": out["dropped"], "pruned": out["pruned"],
                "oversized": out["oversized"], "actorAdded": len(added_ids),
                "actorRemoved": len(removed_ids), "removedRows": removed_rows,
-               "totalRows": sum(c.get("rows") or 0 for c in out["chunks"])}
+               "totalRows": sum(c.get("rows") or 0 for c in out["chunks"]),
+               "fetchMs": fetch_ms}
         if is_tpdb:
             row["via"] = "rest"
             row["skippedIds"] = skipped_ids
@@ -2225,6 +2290,9 @@ def _follow_pick_box(boxes, wanted):
     for box in boxes:
         if box["endpoint"].lower() == wanted:
             return box
+    for box in boxes:
+        if _same_box_endpoint(box["endpoint"], wanted):
+            return box
     return None
 
 
@@ -2254,16 +2322,18 @@ def _follow_target_ids(docs, endpoint):
         return []
     ignore_data = docs["ignore"].get("data")
     ignore_data = ignore_data if isinstance(ignore_data, dict) else {}
-    ignored_perf = {str(k).lower() for k in (ignore_data.get("performers") or {})}
+    ignored_perf = _source_key_index(ignore_data.get("performers") or {})
     out = []
     for rec in follow_rows.values():
         if not isinstance(rec, dict):
             continue
         rec_ep = str(rec.get("endpoint") or "").lower()
         stash_id = str(rec.get("stashId") or rec.get("stash_id") or "").strip()
-        if rec_ep != endpoint or not stash_id:
+        if not stash_id or (rec_ep and not _same_box_endpoint(rec_ep, endpoint)):
             continue
-        if ("%s:%s" % (rec_ep, stash_id.lower())) in ignored_perf:
+        if _source_key_matches(ignored_perf, rec_ep, stash_id) or _source_key_matches(
+            ignored_perf, endpoint, stash_id
+        ):
             continue
         if stash_id not in out:
             out.append(stash_id)
@@ -2286,8 +2356,10 @@ def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None
         return 0, gen_at
 
     read_marks, _ = _split_read_data(docs["read"].get("data"))
-    read_keys = {str(k).lower() for k in read_marks}
+    read_keys = _source_key_index(read_marks or {})
+    ignored_scene_idx = _source_key_index(ignored_scene)
     owned = {str(k).lower() for k in (owned_keys or [])}
+    owned_idx = _source_key_index(owned)
     day = today_iso or today().isoformat()
     window_days = prefs["windowDays"]
     start = None
@@ -2311,8 +2383,9 @@ def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None
             if not sid or sid in seen:
                 continue
             seen.add(sid)
-            scene_key = ("%s:%s" % (endpoint, sid.lower()))
-            if scene_key in ignored_scene or scene_key in owned:
+            if _source_key_matches(ignored_scene_idx, endpoint, sid) or _source_key_matches(
+                owned_idx, endpoint, sid
+            ):
                 continue
             release_date = str((sc or {}).get("release_date") or "")
             if release_date:
@@ -2328,7 +2401,7 @@ def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None
         for sid, perfs in scenes:
             if stash_id not in perfs:
                 continue
-            if ("%s:%s" % (endpoint, sid)) in read_keys:
+            if _source_key_matches(read_keys, endpoint, sid):
                 continue
             unread += 1
     return unread, gen_at
@@ -2549,6 +2622,13 @@ def _follow_worker_log(message, root=None):
         pass
 
 
+def _follow_fetch_ms(row, elapsed_ms):
+    value = row.get("fetchMs") if isinstance(row, dict) else None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return max(0, int(round(value)))
+    return elapsed_ms()
+
+
 def _follow_poll_now(gql, root=None, now_ms=None):
     """worker 到点的一轮：必要时向源站补一轮 sync_fetch（内部会写角标并重置计时）。"""
     now = _follow_now_ms() if now_ms is None else int(now_ms)
@@ -2562,18 +2642,19 @@ def _follow_poll_now(gql, root=None, now_ms=None):
     boxes = _follow_query_boxes(gql)
     box = _follow_pick_box(boxes, prefs["source"])
     if box is None:
-        saved = _follow_record_poll_timing(elapsed_ms(), False, root, at=now)
+        # 没配置源就没有回源请求：保留上一次真实轮询耗时，不伪造网络采样
+        saved = follow_badge_load(root)
         return {"ok": False, "polled": False, "error": "no-source",
                 "badge": _follow_public_badge(saved)}
     follow_ids = _follow_target_ids(docs, box["endpoint"])
     if not follow_ids:
+        # 没有关注演员时不会请求源站：只重算角标与计时，不写入「关注轮询」网络耗时
         cached = _follow_owned_load(root)
         owned = cached["keys"] if cached.get("host") == box["host"] else []
         state = _follow_recompute(
             box, docs, root, owned_keys=owned, reset_timer=True,
             source="poll", now_ms=now,
         )
-        state = _follow_record_poll_timing(elapsed_ms(), True, root, at=now)
         state["lastAt"] = state.get("lastAt") or now
         return {"ok": True, "polled": True, "badge": _follow_public_badge(state)}
     host = box["host"]
@@ -2616,7 +2697,9 @@ def _follow_poll_now(gql, root=None, now_ms=None):
     rows = out.get("sources") or []
     ok = any(isinstance(r, dict) and r.get("ok") for r in rows)
     if not ok:
-        saved = _follow_record_poll_timing(elapsed_ms(), False, root, at=now)
+        failed_row = next((r for r in rows if isinstance(r, dict)), {})
+        saved = _follow_record_poll_timing(
+            _follow_fetch_ms(failed_row, elapsed_ms), False, root, at=now)
         return {"ok": False, "polled": False, "error": "source-fetch-failed",
                 "result": out, "badge": _follow_public_badge(saved)}
     row = next((r for r in rows if isinstance(r, dict) and r.get("ok")), {})
@@ -2627,7 +2710,8 @@ def _follow_poll_now(gql, root=None, now_ms=None):
         host, box["endpoint"], new_wm,
         now if used_mode == "full" else poll_full_at, root, now,
     )
-    saved = _follow_record_poll_timing(elapsed_ms(), True, root, at=now)
+    saved = _follow_record_poll_timing(
+        _follow_fetch_ms(row, elapsed_ms), True, root, at=now)
     return {"ok": True, "polled": True, "badge": _follow_public_badge(saved)}
 
 

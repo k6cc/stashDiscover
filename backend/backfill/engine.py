@@ -462,6 +462,10 @@ AUTO_CAPTURE = False
 # B 型源站订阅的「下载完成 → 扫出新场景并回填元数据」钩子，由 ops 在启动时注册。
 EXTRA_LINK = None
 
+
+class TickStopped(Exception):
+    """worker 收到停止请求：中断当前 tick，让守护尽快退出。"""
+
 LINK_SHOT_DIR_DEFAULT = "extrafanart"
 LINK_SHOT_LIMIT_DEFAULT = 30
 LINK_SHOT_LIMIT_MAX = 100
@@ -2419,20 +2423,23 @@ def torrent_stats(raw):
 # ever pushed. Magnets whose only unknowns are file fields are then lifted to
 # "pending" by `candidate_verdict()`: push first, check the list right after.
 
-# 整包拉黑：命中即整条落选。默认只有两家常见的「带广告全家桶」——乐鱼系的体育
-# 包，和第一会所（sis001）的片。词是纯词列表，匹配前两边都折叠，所以文件里写成
-# 「乐 鱼 体 育」也照样命中。自己加词直接在设置页的「整包拉黑关键词」里填。
-DEFAULT_BAN_LIST = ["乐鱼体育", "第一会所"]
+# 整包拉黑：发版默认不预填关键词，由用户在设置页按需填写；界面 placeholder 给示例。
 DEFAULT_RULE_TEXT = """seeders >= 1
 video_bytes >= 100M
 largest_video_share >= 0.2
-files !has /\\.(exe|scr|bat|lnk)$/i
-anytext !has /%s/i""" % "|".join(DEFAULT_BAN_LIST)
-# 1.2.4 的默认规则文本，用来认出「没编辑过」的存量配置。
-_OLD_DEFAULT_RULE_TEXT = """seeders >= 1
+files !has /\\.(exe|scr|bat|lnk)$/i"""
+# 历史默认规则文本，用来认出「没编辑过」的存量配置并迁移到当前默认。
+_OLD_DEFAULT_RULE_TEXTS = (
+    """seeders >= 1
 video_bytes >= 100M
 largest_video_share >= 0.2
-files !has /\\.(exe|scr|bat|lnk)$/i"""
+files !has /\\.(exe|scr|bat|lnk)$/i""",
+    """seeders >= 1
+video_bytes >= 100M
+largest_video_share >= 0.2
+files !has /\\.(exe|scr|bat|lnk)$/i
+anytext !has /乐鱼体育|第一会所/i""",
+)
 
 DEFAULT_FILE_SELECT = r"\.(mp4|mkv|wmv|ts|m2ts|avi|mov|m4v)$"
 # Ad filtering belongs to file_min_share: real ads are 0.05-0.7% of the release,
@@ -2445,12 +2452,10 @@ DEFAULT_FILE_MIN_SHARE = 0.3
 # pasted list cannot turn into a regex that backtracks forever.
 # 顺序就是优先级：同一个番号常常几版同时发（-UC / -LTX / -U / -C），加分按名次
 # 递减，用户调顺序就等于调偏好。
-DEFAULT_SUFFIX_LIST = ["UC", "LTX", "U", "C"]
-# 站址文件要看「是谁家」。`最新地址` 这种通用词别家也写（实测非本家的包里出现
-# `#第一会所sis001.com最新地址.jpg`），489155 那家的包固定带这两支广告片，所以
-# 默认用它们；域名词不带，因为它同一颗种子里只出现在主视频名前缀上，判「像不像
-# 这家发的」不如文件结构可靠。用户自己在设置页加 `489155.com` 也照样生效。
-DEFAULT_ADFILE_LIST = ["最新位址獲取", "社區最新情報"]
+# 补档后缀偏好默认不预填词表（设置页 placeholder 给示例）；用户开启时自行填写。
+DEFAULT_SUFFIX_LIST = []
+# 站址文件偏好默认不预填词表（设置页 placeholder 给示例）；用户开启时自行填写。
+DEFAULT_ADFILE_LIST = []
 PREF_TOKEN_MAX = 20
 PREF_TOKEN_LEN = 40
 PREF_SPLIT_RE = re.compile(r"[,，、;；|\s/]+")
@@ -3011,27 +3016,15 @@ def default_rules():
 
 
 def _migrate_rules_text(text):
-    """把存量规则文本里的旧默认整包拉黑顶上新的。
+    """把未编辑过的旧默认规则文本迁到当前默认（当前默认不再预填整包拉黑词）。
 
-    只在两种情况下动手：文本就是上一版默认（用户没编辑过），或者那行 `anytext
-    !has` 只写了 `乐鱼` 这一个词（早先按单家留的默认）。改过其它词的人不动。
+    只认完全等于某版旧默认的文本；用户自己改过任何一行都不动。
     """
-    lines = (text or "").splitlines()
-    if [l.strip() for l in lines if l.strip()] == [
-        l.strip() for l in _OLD_DEFAULT_RULE_TEXT.splitlines()
-    ]:
-        return DEFAULT_RULE_TEXT
-    out = []
-    for line in lines:
-        s = line.strip()
-        m = _RULE_RE.match(s) if s and not s.startswith("#") else None
-        if m and m.group(1) == "anytext" and m.group(2).lower() == "!has":
-            words = plain_words(m.group(3)) or []
-            if words and set(words) <= {"乐鱼", "乐鱼体育"}:
-                out.append("anytext !has /%s/i" % "|".join(DEFAULT_BAN_LIST))
-                continue
-        out.append(line)
-    return "\n".join(out)
+    normalized = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    for old in _OLD_DEFAULT_RULE_TEXTS:
+        if normalized == [l.strip() for l in old.splitlines()]:
+            return DEFAULT_RULE_TEXT
+    return text or ""
 
 
 def get_rules(st):
@@ -3046,9 +3039,13 @@ def get_rules(st):
     suffix = pref_tokens(r["suffixList"] if "suffixList" in r else d["suffixList"])
     adfile = pref_tokens(r["adFileList"] if "adFileList" in r else d["adFileList"])
     # 兼容默认值调整：老配置里存的是旧默认时自动跟进；自己改过词的人不动。
-    if "suffixList" in r and len(suffix) == 3 and {x.upper() for x in suffix} == {"C", "U", "UC"}:
+    if "suffixList" in r and {x.upper() for x in suffix} in (
+        {"C", "U", "UC"},
+        {"C", "LTX", "U", "UC"},
+    ):
         suffix = list(DEFAULT_SUFFIX_LIST)
     if "adFileList" in r and {x.lower() for x in adfile} in (
+        {"最新位址獲取", "社區最新情報"},
         {"最新地址", "地址发布"},
         {"489155.com", "最新位址獲取", "社區最新情報"},
     ):
@@ -4399,11 +4396,13 @@ def screen_scene(st, sid):
     return status, counts
 
 
-def search_scene(ctx, st, sid, paced=False):
+def search_scene(ctx, st, sid, paced=False, stop=None):
     """Search one scene and record the result. Returns (status, candidates, best).
 
     `paced` is set only by the automated round: a query the user just clicked
-    should not sit behind the interval, but it still counts towards the cap."""
+    should not sit behind the interval, but it still counts towards the cap.
+    `stop` lets the worker abandon remaining search terms between queries
+    instead of finishing the whole tick after the user asked it to stop."""
     cfg = ctx.config()
     if str(sid).startswith("src:"):
         # B 型源站订阅：没有库内场景，快照即搜索输入
@@ -4442,8 +4441,10 @@ def search_scene(ctx, st, sid, paced=False):
     for kind, term in terms:
         # 一个场景最多退三个搜索词，每个都是对索引器的一次真实查询：
         # 逐次等间隔、逐次计数，否则「每小时 N 次」只是场景数的一半不到。
+        if stop is not None and stop():
+            raise TickStopped()
         if paced:
-            pace_search(st, ctrl)
+            pace_search(st, ctrl, stop=stop)
         qkind, query = kind, term
         try:
             results = indexer_search(cfg, term, net_timeout(cfg))
@@ -4549,14 +4550,23 @@ def mark_search(st, now=None):
     s["hits"] = [t for t in (s.get("hits") or []) if now - int(t) < 3600] + [now]
 
 
-def pace_search(st, ctrl):
+def pace_search(st, ctrl, stop=None):
     """Sleep until the gap since the previous query has passed.
 
     The hourly cap is checked once per scene, not here: stopping halfway
-    through a scene's terms records a partial search and burns a retry slot."""
+    through a scene's terms records a partial search and burns a retry slot.
+    `stop` is polled in short slices so a worker stop request does not wait
+    out the whole pacing gap."""
     wait = search_wait(st, ctrl)
     if wait:
-        time.sleep(wait)
+        until = time.time() + wait
+        while True:
+            if stop is not None and stop():
+                raise TickStopped()
+            remaining = until - time.time()
+            if remaining <= 0:
+                break
+            time.sleep(min(remaining, 0.5))
 
 
 def search_status(st):
@@ -5038,7 +5048,7 @@ def merge_job(ctx, st, sid, job, jobs):
     return len(todo)
 
 
-def run_prefetch_jobs(ctx, st, left=None):
+def run_prefetch_jobs(ctx, st, left=None, stop=None):
     """一个 tick 能取多少取多少；每颗都先落 job 文件，不写 state。"""
     left = left or (lambda: 1.0)
     jobs = load_jobs(ctx)
@@ -5047,6 +5057,8 @@ def run_prefetch_jobs(ctx, st, left=None):
     acts = []
     lim = prefetch_limits(get_rules(st))
     for sid in [s for s, j in jobs.items() if j.get("status") == "running"]:
+        if stop is not None and stop():
+            raise TickStopped()
         job = jobs[sid]
         rec = st["scenes"].get(sid)
         if not rec:
@@ -5060,6 +5072,8 @@ def run_prefetch_jobs(ctx, st, left=None):
         for it in job.get("items") or []:
             if it.get("status") != "pending":
                 continue
+            if stop is not None and stop():
+                raise TickStopped()
             if over or left() < lim["itemTimeout"] + 2:
                 break
             err, meta = "", {}
@@ -6522,7 +6536,17 @@ def do_tick(ctx):
             "control": ctrl,
         }
     try:
-        return run_tick(ctx, st, ctrl, src)
+        try:
+            return run_tick(ctx, st, ctrl, src)
+        except TickStopped:
+            save_state(ctx, st)
+            return {
+                "ok": True,
+                "stopped": True,
+                "actions": [],
+                "daemon": daemon_status(load_state(ctx), ctx),
+                "control": ctrl,
+            }
     finally:
         lock.release()
 
@@ -6536,6 +6560,13 @@ def run_tick(ctx, st, ctrl, src):
     def left():
         return deadline - time.time()
 
+    def stopping():
+        # 停止请求写到 daemon.stop 小文件；只在 worker 自己跑的 tick 里响应。
+        return src == "worker" and get_stop(ctx)
+
+    if stopping():
+        raise TickStopped()
+
     # 1. keep the captured list current; a full scene scan is cheap
     if AUTO_CAPTURE and left() > 5 and time.time() - int(st.get("lastCapture") or 0) > 300:
         try:
@@ -6544,6 +6575,9 @@ def run_tick(ctx, st, ctrl, src):
             actions.append("capture")
         except Exception as e:
             actions.append("capture!:" + _safe_text(str(e))[:80])
+
+    if stopping():
+        raise TickStopped()
 
     # 2. one qB read drives every pushed scene forward
     try:
@@ -6556,9 +6590,11 @@ def run_tick(ctx, st, ctrl, src):
     # 2.5 取清单队列。放在 import / push 之前：推送不能对着半份清单
     #     做决定。每颗结果先落 job 文件，合并时才写 state 并重判一次。
     try:
-        acts = run_prefetch_jobs(ctx, st, left)
+        acts = run_prefetch_jobs(ctx, st, left, stop=stopping)
         if acts:
             actions.extend(acts)
+    except TickStopped:
+        raise
     except Exception as e:
         actions.append("lists!:" + _safe_text(str(e))[:80])
 
@@ -6567,6 +6603,8 @@ def run_tick(ctx, st, ctrl, src):
         for sid in [
             s for s, r in st["scenes"].items() if r.get("status") == "downloaded" and import_due(r)
         ]:
+            if stopping():
+                raise TickStopped()
             if left() < 25:
                 break
             rec = st["scenes"][sid]
@@ -6607,6 +6645,8 @@ def run_tick(ctx, st, ctrl, src):
 
     # 3.5 关联后的剧照 / 封面 / 合集任务。只吃队列，不占自动化开关：
     #     关联成功时入队并临时拉起 worker，这里每轮最多消费一条。
+    if stopping():
+        raise TickStopped()
     try:
         n = run_link_media_jobs(ctx, st, left)
         if n:
@@ -6628,6 +6668,8 @@ def run_tick(ctx, st, ctrl, src):
             continue
         if not needs_content(rec, parsed, cache):
             continue
+        if stopping():
+            raise TickStopped()
         if left() < 22:
             break
         try:
@@ -6644,6 +6686,8 @@ def run_tick(ctx, st, ctrl, src):
             (s for s, r in st["scenes"].items() if r.get("status") == "matched"),
             key=lambda s: int(st["scenes"][s].get("searchedAt") or 0),
         ):
+            if stopping():
+                raise TickStopped()
             if left() < 20:
                 break
             rec = st["scenes"][sid]
@@ -6696,6 +6740,8 @@ def run_tick(ctx, st, ctrl, src):
     #    library of 50 empty scenes took 75 minutes to get its first look.
     if ctrl["autoSearch"]:
         for _ in range(5):
+            if stopping():
+                raise TickStopped()
             if left() < 20:
                 break
             wait = search_wait(st, ctrl)
@@ -6718,10 +6764,12 @@ def run_tick(ctx, st, ctrl, src):
                 save_state(ctx, st)
                 continue
             try:
-                search_scene(ctx, st, sid, paced=True)
+                search_scene(ctx, st, sid, paced=True, stop=stopping)
                 # 自动搜索也一样走队列：清单在后台取，搜索本身保持即时
                 enqueue_prefetch(ctx, st, sid)
                 actions.append("search:%s:%s" % (sid, rec.get("status")))
+            except TickStopped:
+                raise
             except Exception as e:
                 rec["error"] = t_(ctx, "搜索失败：", "search failed: ") + _safe_text(str(e))[:180]
                 rec["attempts"] = int(rec.get("attempts") or 0) + 1
@@ -7536,6 +7584,12 @@ def run_tick_whisparr(ctx, st, ctrl, src):
     def left():
         return deadline - time.time()
 
+    def stopping():
+        return src == "worker" and get_stop(ctx)
+
+    if stopping():
+        raise TickStopped()
+
     # 1. keep the captured list current
     if AUTO_CAPTURE and left() > 5 and time.time() - int(st.get("lastCapture") or 0) > 300:
         try:
@@ -7558,6 +7612,8 @@ def run_tick_whisparr(ctx, st, ctrl, src):
         for sid in [
             s for s, r in st["scenes"].items() if r.get("status") == "downloaded" and import_due(r)
         ]:
+            if stopping():
+                raise TickStopped()
             if left() < 25:
                 break
             rec = st["scenes"][sid]
@@ -7578,6 +7634,8 @@ def run_tick_whisparr(ctx, st, ctrl, src):
             save_state(ctx, st)
 
     # 3.5 关联后的剧照 / 封面 / 合集任务（Whisparr 流水线共用同一队列）
+    if stopping():
+        raise TickStopped()
     try:
         n = run_link_media_jobs(ctx, st, left)
         if n:
@@ -7588,6 +7646,8 @@ def run_tick_whisparr(ctx, st, ctrl, src):
     # 4. autoPush: hand captured scenes to Whisparr (no candidates, no rules)
     if ctrl["autoPush"]:
         for sid in sorted(s for s, r in st["scenes"].items() if r.get("status") == "captured"):
+            if stopping():
+                raise TickStopped()
             if left() < 20:
                 break
             rec = st["scenes"][sid]

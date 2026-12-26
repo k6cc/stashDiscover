@@ -12,7 +12,7 @@
 | `shot-backfill-ui.mjs` | 同套 mock 的补档 UI 截图：订阅 / 下载 / 记录各一张 | 否 | `node tools/verify/shot-backfill-ui.mjs [输出目录]`（默认系统 temp 下 `ssd-backfill-shots`） |
 | `verify-auto-daemon.mjs` | 自动化守护链路：设置页保存开启自动搜索后自动拉起守护、停守护模拟重启后开页自动续起、全关保存清掉 `daemon.want`、底部只有「保存」 | **会写真实服务端 control 并起停守护**；`finally` 还原原 control 并停掉测试拉起的守护 | `node tools/verify/verify-auto-daemon.mjs` |
 | `verify-scene-viewer.mjs` | 场景详情图片查看器：点封面打开全屏查看器、层级高于场景弹窗、计数、左右箭头、鼠标拖动、触屏划动、键盘隔离、点图片不关 / 点空白关闭、右上角关闭、Esc 仅关查看器 | 否（页面层只读打开现有场景详情，mock 仅拦截 r18.dev 剧照接口） | `node tools/verify/verify-scene-viewer.mjs` |
-| `verify-performer-avatar-viewer.mjs` | 外部演员弹窗头像查看器与入库预览头像序号：翻页 → 关闭同步弹窗计数 → 重开定位 → 入库预览字段 → `performerCreate` payload；遮罩 / 粗环占位 / 按需预取 | 否（mock stash-box `findPerformer`、本地全量演员查询与 `performerCreate`） | `node tools/verify/verify-performer-avatar-viewer.mjs` |
+| `verify-performer-avatar-viewer.mjs` | 外部演员弹窗头像查看器与入库预览头像序号：翻页 → 关闭同步弹窗计数 → 重开定位 → 入库预览字段 → `performerCreate` payload；遮罩 / 粗环占位 / 按需预取 | 否（mock stash-box `findPerformer`、`performerCreate`；本地全量演员查询 mock 只在点「加入库」前开启，避免总览加载时误触发关注列表清理） | `node tools/verify/verify-performer-avatar-viewer.mjs` |
 | `verify-ignore-network.mjs` | 忽略图标与已忽略管理布局、网络状态失败率与轮次上限、刷新 / 切页不新增 `rounds` | 否（只点总览热门卡 `readable:false`） | `node tools/verify/verify-ignore-network.mjs` |
 | `verify-link-media-e2e.py` | 补档关联后媒体任务拆分项（`linkCover/linkShots/linkGallery/linkGroup`）：A 型关联全链路（写 `ssd_link_media` / 记录 queued / 剧照+封面 / 图库 / 合集 / 记录 done）、B 型 `link_ready` + 12h 缓存复用（剧照 0 下载、复用已有 Group）、C 分项（仅剧照 + 自定义文件夹/上限，不碰封面/图库/合集）、JavShotsAuto 读到标记跳过；注意假 GraphQL 不校验 schema 字段 | 否（进程内假 GraphQL + 本地图片 HTTP 源 + 临时目录，不连真实 Stash、不写用户数据） | `python tools/verify/verify-link-media-e2e.py`（`JSA_DIR` 可指定 JavShotsAuto 目录，找不到会跳过避让项） |
 
@@ -20,7 +20,7 @@
 
 - 本地 Stash `http://localhost:9999` 已装当前构建（`pnpm build` + `pnpm dev:install`）。
 - Chrome 默认 `C:/Program Files/Google/Chrome/Application/chrome.exe`，可用环境变量 `CHROME` 覆盖。
-- 端口可用 `SSD_CDP_PORT` 覆盖（默认：UI 回归 9406、截图 9407、守护 9397、胶囊轮询 9408）。
+- 端口可用 `SSD_CDP_PORT` 覆盖（默认：UI 回归 9406、截图 9407、胶囊轮询 9408；守护脚本默认自动选空闲端口，避免撞本机其他服务）。
 - 无头 profile 建在系统 temp 目录并在 `finally` 清理；截图默认写系统 temp，不落在仓库或 `E:/Temp` 根目录。
 - 关注轮询 / 共享角标：后端单测 `python -m unittest tests/python/test_follow_badge.py` 与镜像同步 `tests/python/test_mirror.py`（覆盖轻量关注查询、knownSet 早停、7 天全窗口对账、partial 回填）；真实链路可调 `runPluginOperation(plugin_id:"stashDiscover", args:{mode:"follow_badge_get"})` 并核对 `plugin-data/stashDiscover/follow-badge.json`、`follow-poll.json`、`follow-owned.json`、`follow-worker.log`，再开两个浏览器 profile 比较导航角标是否同值。
 - 镜像新鲜期：`perf` / `studios` 统一 12 小时（`MIRROR_FRESH_MS`，`tests/unit/store/mirror.test.mjs` 断言）。

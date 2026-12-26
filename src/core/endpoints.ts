@@ -86,6 +86,33 @@ export function sameBoxEndpoint(a: string, b: string): boolean {
   return left.startsWith(`${right}.`) || right.startsWith(`${left}.`);
 }
 
+/** 源站实体身份键：`endpoint:stash_id`（小写）。存储键保持原样，比较时按端点别名等价匹配。 */
+export function sourceIdKey(endpoint: string, id: string): string {
+  return `${String(endpoint ?? "")
+    .trim()
+    .toLowerCase()}:${String(id ?? "")
+    .trim()
+    .toLowerCase()}`;
+}
+
+export function splitSourceIdKey(key: string): { endpoint: string; id: string } | null {
+  const cut = key.lastIndexOf(":");
+  if (cut <= 0 || cut >= key.length - 1) return null;
+  return { endpoint: key.slice(0, cut), id: key.slice(cut + 1) };
+}
+
+/** 键 `endpoint:id` 是否对应当前 endpoint（按别名等价）与 id（小写）。 */
+export function sourceIdKeyMatches(key: string, endpoint: string, id: string): boolean {
+  const parsed = splitSourceIdKey(key);
+  if (parsed === null) return false;
+  return (
+    parsed.id.trim().toLowerCase() ===
+      String(id ?? "")
+        .trim()
+        .toLowerCase() && sameBoxEndpoint(parsed.endpoint, endpoint)
+  );
+}
+
 /** 局域网 / 本机源：改写成公网域名或 https 只会更连不上，一律不动 */
 export function isLocalHost(hostname: string): boolean {
   const host = String(hostname ?? "").toLowerCase();

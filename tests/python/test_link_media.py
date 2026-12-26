@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """补档关联后的剧照/封面/合集任务（link_media）单测。"""
-import json
 import os
 import struct
 import sys

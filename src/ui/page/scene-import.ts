@@ -6,6 +6,8 @@
  */
 import {
   findExistingScene,
+  type LocalPerformerRow,
+  type LocalStudioRow,
   localPerformerRows,
   localStudioRows,
   localTagIndex,
@@ -14,15 +16,14 @@ import {
   sceneUpdate,
   studioCreate,
   tagCreate,
-  type LocalPerformerRow,
-  type LocalStudioRow,
 } from "../../api/stash";
+import { sameBoxEndpoint } from "../../core/endpoints";
 import {
+  type PerformerPlanEntry,
+  type PerformerPlanSummary,
+  type PerformerPolicy,
   planPerformers,
   summarizePerformerPlan,
-  type PerformerPlanEntry,
-  type PerformerPolicy,
-  type PerformerPlanSummary,
 } from "../../domain/import-actor-policy";
 import {
   buildSceneImportDraft,
@@ -34,7 +35,7 @@ import {
 } from "../../domain/import-scene";
 import type { SceneItem } from "../../domain/scene";
 import { ignoreKey, isSceneIgnored, unignore } from "../../store/ignore";
-import { readSceneImportPrefs, type ImportTriState } from "../../store/import-prefs";
+import { type ImportTriState, readSceneImportPrefs } from "../../store/import-prefs";
 
 export interface SceneImportPlan {
   draft: SceneImportDraft;
@@ -71,8 +72,25 @@ export interface PlanOptions {
   codeDedupe: boolean;
   /** 已知在库的键（`endpoint:id`）：命中就省掉一次判重查询 */
   ownedKeys?: ReadonlySet<string>;
+  /** 已在库的源场景 id（小写）→ 出现过该 id 的端点列表；兼容端点别名（如 javstash） */
+  ownedEndpoints?: ReadonlyMap<string, readonly string[]>;
   /** 批量入库时预先读好的本地索引（省掉每条场景各查一次） */
   indexes?: PlanIndexes;
+}
+
+function ownedByEndpointAlias(
+  endpoints: ReadonlyMap<string, readonly string[]> | undefined,
+  endpoint: string,
+  id: string,
+): boolean {
+  if (endpoints === undefined) return false;
+  const list = endpoints.get(
+    String(id ?? "")
+      .trim()
+      .toLowerCase(),
+  );
+  if (list === undefined) return false;
+  return list.some((ep) => sameBoxEndpoint(ep, endpoint));
 }
 
 /** 本地索引：演员 / 工作室 / 标签（批量入库读一次，逐条 plan 复用） */
@@ -108,7 +126,9 @@ export async function planSceneImport(
     localStudios: [],
   };
 
-  const known = options.ownedKeys?.has(ignoreKey(endpoint, item.id)) === true;
+  const known =
+    options.ownedKeys?.has(ignoreKey(endpoint, item.id)) === true ||
+    ownedByEndpointAlias(options.ownedEndpoints, endpoint, item.id);
   if (known) {
     // 空串表示「本地已知在库」，不用再为它发一次判重查询
     return { ...empty, existingId: "" };
@@ -165,16 +185,19 @@ export function pickFromPrefs(plan: SceneImportPlan, codeDedupe: boolean): Scene
 function studioIndex(rows: readonly LocalStudioRow[]): {
   byStashId: Record<string, string>;
   byName: Record<string, string>;
+  stashEntries: Array<{ endpoint: string; stashId: string; id: string }>;
 } {
   const byStashId: Record<string, string> = {};
   const byName: Record<string, string> = {};
+  const stashEntries: Array<{ endpoint: string; stashId: string; id: string }> = [];
   for (const row of rows) {
     for (const link of row.stashIds) {
       byStashId[`${link.endpoint.toLowerCase()}:${link.stashId.toLowerCase()}`] = row.id;
+      stashEntries.push({ endpoint: link.endpoint, stashId: link.stashId, id: row.id });
     }
     if (row.name !== "") byName[row.name.toLowerCase()] = row.id;
   }
-  return { byStashId, byName };
+  return { byStashId, byName, stashEntries };
 }
 
 export interface SubmitOptions {

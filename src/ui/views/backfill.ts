@@ -60,7 +60,7 @@ import { readRaw, writeRaw } from "../../store/prefs-local";
 import { openDialog } from "../dialogs/base";
 import { el } from "../dom";
 import { BF_ICONS } from "../backfill-icons";
-import { mountBackfillPanels } from "../settings/backfill-panels";
+import { openBackfillConfigDialog } from "../settings/backfill-panels";
 import { showToast } from "../toast";
 import { subtabs } from "./shared";
 
@@ -743,35 +743,6 @@ function autoFlag(label: string, on: boolean, icon: string): HTMLElement {
   node.dataset.tip = label;
   node.append(el("span", "sb-auto-dot"), iconSpan(icon, "sb-auto-ico"));
   return node;
-}
-
-function openBackfillConfigDialog(): void {
-  const body = el("div", "ssd-set-panel");
-  const heading = el("h3", "ssd-set-fields-h");
-  heading.textContent = tc("补档", "Backfill");
-  const sub = el("div", "ssd-set-fields-sub");
-  sub.textContent = tc(
-    "配置自动化、筛选规则、推送与关联后保存。",
-    "Configure automation, selection rules, pushes and save-after-linking.",
-  );
-  const content = el("div", "ssd-set-panel-body");
-  mountBackfillPanels(content);
-  const foot = el("div", "ssd-set-fieldsfoot");
-  let dialog: ReturnType<typeof openDialog> | null = null;
-  const done = el("button", "ssd-set-btn is-primary");
-  done.type = "button";
-  done.textContent = tc("完成", "Done");
-  done.addEventListener("click", () => dialog?.close());
-  foot.appendChild(done);
-  body.append(heading, sub, content, foot);
-  dialog = openDialog({
-    label: tc("补档", "Backfill"),
-    body,
-    className: "ssd-set-panel-modal ssd-sb-modal",
-    onClose: () => {
-      void refreshData();
-    },
-  });
 }
 
 function iconLinkBtn(icon: string, title: string, href: string): HTMLAnchorElement {
@@ -1627,10 +1598,8 @@ function renderSubs(barHost: HTMLElement): HTMLElement {
       btn("+ " + tc("导入", "Import"), "primary", () => {
         void openImportDialog();
       }),
-      iconBtn(
-        BF_ICONS.gear,
-        tc("自动化开关与筛选", "Automation & filters"),
-        openBackfillConfigDialog,
+      iconBtn(BF_ICONS.gear, tc("自动化开关与筛选", "Automation & filters"), () =>
+        openBackfillConfigDialog(() => void refreshData()),
       ),
     ]),
   );

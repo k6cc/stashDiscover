@@ -1164,7 +1164,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       detail.boxFont === "12px" &&
       detail.closeW === 26 &&
       detail.closeBg === "rgba(0, 0, 0, 0.26)" &&
-      /\/ 0\.(?:3[8-9]|[4-9]\d*)\)/.test(detail.closeBorder) &&
+      /[\/,]\s?0\.(?:3[8-9]|[4-9]\d*)\)/.test(detail.closeBorder) &&
       detail.closeStroke === "2.1px" &&
       detail.headPad === "14px" &&
       detail.pickRadius === "11px" &&
@@ -3117,8 +3117,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
     "scene dialog close button keeps translucent bg with clearer border/x; performer pills are fully gender-colored",
     sceneDlg.title !== "" &&
       sceneDlg.closeBg !== "rgba(0, 0, 0, 0)" &&
-      /\/ 0\.(?:3[0-9]|[4-8][0-9]?|9)\)/.test(sceneDlg.closeBg) &&
-      /\/ 0\.(?:3[8-9]|[4-9]\d*)\)/.test(sceneDlg.closeBorder) &&
+      /[\/,]\s?0\.(?:3[0-9]|[4-8][0-9]?|9)\)/.test(sceneDlg.closeBg) &&
+      /[\/,]\s?0\.(?:3[8-9]|[4-9]\d*)\)/.test(sceneDlg.closeBorder) &&
       sceneDlg.closeStroke === "2.1px" &&
       sceneDlg.pills.length > 0 &&
       sceneDlg.pills.every(
@@ -3304,6 +3304,8 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
   const badgeHoverSetup = await ev(
     `(()=>{const card=document.querySelector('.ssd-scene-card');const sec=card?.querySelector('.video-section');if(!card||!sec)return null;let b=sec.querySelector('.ssd-badges');const injected=!b;if(!b){b=document.createElement('div');b.className='ssd-badges';const s=document.createElement('span');s.className='ssd-overlay-owned';s.textContent='在库中';b.appendChild(s);sec.appendChild(b);}b.dataset.ssdProbe=injected?'1':'0';window.__ssdHoverCard=card;return {injected,before:getComputedStyle(b).opacity};})()`,
   );
+  await ev(`window.__ssdHoverCard?.scrollIntoView({block:"center"})`);
+  await sleep(120);
   await hover(".ssd-scene-card .video-section");
   const badgeHoverOn = await ev(
     `(()=>{const b=window.__ssdHoverCard?.querySelector('.ssd-badges');return {opacity:b?getComputedStyle(b).opacity:'',transition:b?getComputedStyle(b).transitionDuration:''};})()`,
@@ -3666,7 +3668,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMedium.w >= 180 &&
       perfMedium.w <= 215 &&
       perfMedium.nameFs === "13.5px" &&
-      perfMedium.check === "22px" &&
+      perfMedium.check === "18px" &&
       isLocalImg(perfMedium) &&
       perfMedium.badge !== "" &&
       perfMedium.cls.includes("performer-card") &&
@@ -3706,7 +3708,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfLarge.w >= 225 &&
       perfLarge.w <= 245 &&
       perfLarge.nameFs === "15px" &&
-      perfLarge.check === "22px" &&
+      perfLarge.check === "18px" &&
       isLocalImg(perfLarge) &&
       perfLarge.badge !== "" &&
       perfLarge.cls.includes("performer-card") &&
@@ -4267,7 +4269,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMobileLarge.cardW >= perfMobileLarge.gridW - 2 &&
       perfMobileLarge.picRatio >= 0.65 &&
       perfMobileLarge.picRatio <= 0.69 &&
-      perfMobileLarge.check === "26px",
+      perfMobileLarge.check === "16px",
     JSON.stringify(perfMobileLarge),
   );
 
@@ -4297,7 +4299,7 @@ return {titleClamp:tcs.webkitLineClamp,titleOverflow:tcs.overflow,titleTextOverf
       perfMobileMedium.cardW < perfMobileMedium.gridW * 0.55 &&
       perfMobileMedium.picRatio >= 0.65 &&
       perfMobileMedium.picRatio <= 0.69 &&
-      perfMobileMedium.check === "26px",
+      perfMobileMedium.check === "16px",
     JSON.stringify(perfMobileMedium),
   );
 

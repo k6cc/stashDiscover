@@ -11,6 +11,7 @@
  */
 import { bootstrapMetaGet } from "../api/bootstrap";
 import { metaGet, metaPatch, metaPut } from "../api/meta";
+import { sameBoxEndpoint, sourceIdKey, splitSourceIdKey } from "../core/endpoints";
 import { normalizeLookbackDays } from "../domain/settings-prefs";
 import { readPagePrefs } from "./page-prefs";
 import { readJson, readRaw, writeJson, writeRaw } from "./prefs-local";
@@ -33,9 +34,15 @@ let dirty = false;
 let timer = 0;
 let chain: Promise<void> = Promise.resolve();
 let booted: Promise<void> | null = null;
+/** sceneId（小写）→ 已读键里出现过的端点；兼容 `javastash` ↔ `javastash.org` */
+let aliasIndex: Map<string, string[]> | null = null;
+
+function invalidateReadIndex(): void {
+  aliasIndex = null;
+}
 
 export function readSceneKey(endpoint: string, sceneId: string): string {
-  return `${String(endpoint).toLowerCase()}:${String(sceneId).toLowerCase()}`;
+  return sourceIdKey(endpoint, sceneId);
 }
 
 /** 过期时间：窗口 + 7 天；窗口不限（0）时给 10 年（等于不过期，但留个上限） */
@@ -89,12 +96,14 @@ export function readMarksStore(): ReadStore {
   if (cache !== null) return cache;
   const raw = readJson<unknown>(READ_KEY, null);
   cache = { marks: marksOf(raw) };
+  invalidateReadIndex();
   return cache;
 }
 
 function writeMarks(store: ReadStore): void {
   cache = store;
   writeJson(READ_KEY, store);
+  invalidateReadIndex();
 }
 
 /** localStorage 立即写：已读是最热的一条路径，但一次 stringify 就几毫秒，
@@ -103,10 +112,43 @@ function writeMarks(store: ReadStore): void {
 function persistMarks(store: ReadStore): void {
   cache = store;
   writeJson(READ_KEY, store);
+  invalidateReadIndex();
+}
+
+function endpointIndex(store: ReadStore): Map<string, string[]> {
+  if (aliasIndex === null) {
+    aliasIndex = new Map();
+    for (const key of Object.keys(store.marks)) {
+      const parsed = splitSourceIdKey(key);
+      if (parsed === null || parsed.id === "" || parsed.endpoint === "") continue;
+      const list = aliasIndex.get(parsed.id) ?? [];
+      if (!list.includes(parsed.endpoint)) list.push(parsed.endpoint);
+      aliasIndex.set(parsed.id, list);
+    }
+  }
+  return aliasIndex;
+}
+
+function matchingReadKey(
+  endpoint: string,
+  sceneId: string,
+  store = readMarksStore(),
+): string | null {
+  const direct = readSceneKey(endpoint, sceneId);
+  if (store.marks[direct] !== undefined) return direct;
+  const id = String(sceneId ?? "")
+    .trim()
+    .toLowerCase();
+  for (const ep of endpointIndex(store).get(id) ?? []) {
+    if (!sameBoxEndpoint(ep, endpoint)) continue;
+    const key = sourceIdKey(ep, id);
+    if (store.marks[key] !== undefined) return key;
+  }
+  return null;
 }
 
 export function isRead(endpoint: string, sceneId: string): boolean {
-  return readMarksStore().marks[readSceneKey(endpoint, sceneId)] !== undefined;
+  return matchingReadKey(endpoint, sceneId) !== null;
 }
 
 function scheduleFlush(): void {
@@ -120,7 +162,7 @@ function scheduleFlush(): void {
 /** 记一条已读（同步生效 + 立刻落盘；服务器提交在 1.5 秒后合并发送） */
 export function markRead(endpoint: string, sceneId: string): void {
   const store = readMarksStore();
-  const key = readSceneKey(endpoint, sceneId);
+  const key = matchingReadKey(endpoint, sceneId, store) ?? readSceneKey(endpoint, sceneId);
   const now = Date.now();
   store.marks[key] = now;
   batch[key] = now;
@@ -135,7 +177,8 @@ export function markReadAll(pairs: ReadonlyArray<readonly [string, string]>): vo
   const store = readMarksStore();
   const now = Date.now();
   for (const [endpoint, sceneId] of pairs) {
-    const key = readSceneKey(endpoint, sceneId);
+    const key = matchingReadKey(endpoint, sceneId, store) ?? readSceneKey(endpoint, sceneId);
+    if (store.marks[key] === undefined) invalidateReadIndex();
     store.marks[key] = now;
     batch[key] = now;
   }

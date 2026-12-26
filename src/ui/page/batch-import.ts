@@ -13,6 +13,8 @@ export interface BatchSceneImportOptions {
   codeDedupe: boolean;
   /** 已知在库的键（`endpoint:id`）：命中就省掉一次判重查询 */
   ownedKeys: ReadonlySet<string>;
+  /** 已在库的源场景 id（小写）→ 端点列表；命中端点别名也跳过判重 */
+  ownedEndpoints?: ReadonlyMap<string, readonly string[]>;
   /** 每条成功 / 已在库时调用；localId 为空串表示只知「已知在库」 */
   onImported?: (item: SceneItem, localId: string) => void;
   /** 开始处理第 done 条（1 起）：用于「n/N 入库中…」进度 */
@@ -80,6 +82,7 @@ export async function importScenesBatch(
       const plan = await planSceneImport(item, endpoint, {
         codeDedupe: options.codeDedupe,
         ownedKeys: options.ownedKeys,
+        ...(options.ownedEndpoints !== undefined ? { ownedEndpoints: options.ownedEndpoints } : {}),
         indexes,
       });
       let existingId = plan.existingId;

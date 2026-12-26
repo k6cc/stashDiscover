@@ -79,8 +79,10 @@ export const DEFAULT_SETTINGS: Settings = {
   stashPath: "",
   // 默认关：订阅默认只入补档队列，不建库内无文件场景
   saveBackfillMeta: false,
-  sceneTrailerEnabled: true,
-  sceneShotsEnabled: true,
+  // 默认关：未在 yml 显式开启前，不显示预告位也不探测预告片
+  sceneTrailerEnabled: false,
+  // 默认关：剧照查询独立于预告片，同样默认关
+  sceneShotsEnabled: false,
   trailerProxy: "",
 };
 

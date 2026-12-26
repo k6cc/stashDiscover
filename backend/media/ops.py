@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 
 from . import rules, store
+from . import worker as media_worker
 
 IMAGE_TIMEOUT_S = 20
 TRAILER_TIMEOUT_S = 60
@@ -658,65 +659,152 @@ def media_cache_clear(args, plugin_dir, data_dir):
         return result
 
 
+def _prefetch_options(args):
+    return {
+        "enable_trailer": args.get("enable_trailer") is not False,
+        "enable_shots": args.get("enable_shots") is not False,
+        "trailer_proxy": str(args.get("trailer_proxy") or "").strip(),
+    }
+
+
+def _prefetch_can_run(state):
+    cfg = store.normalize_config(state.get("config"))
+    if not cfg["persistent"] or not cfg["prefetchEnabled"]:
+        return False
+    if state.get("prefetchPaused") is True:
+        return False
+    prefetch = state.get("prefetch")
+    if not isinstance(prefetch, dict):
+        return False
+    if int(prefetch.get("expiresAt") or 0) <= store.now_ms():
+        return False
+    return media_worker.has_pending(prefetch)
+
+
+def _prefetch_state_result(state, plugin_dir):
+    return {
+        "prefetch": store.prefetch_payload(state),
+        "stats": store.stats(state, plugin_dir),
+    }
+
+
+
+
+def _prefetch_cached_status(state, plugin_dir, item, now, cfg, enable_trailer, enable_shots):
+    """重建预取名单时复用仍然有效的探测/文件缓存，避免重复预取同一场景。"""
+    if not enable_trailer and not enable_shots:
+        return ""
+    entry = (state.get("entries") or {}).get(item["key"])
+    if not isinstance(entry, dict):
+        return ""
+    checked = _int(entry.get("checkedAt"))
+    if checked <= 0 or now - checked >= store.probe_ttl_ms(state, entry):
+        return ""
+    if str(entry.get("linkHash") or "") != store.link_hash(item.get("links") or []):
+        return ""
+    if str(entry.get("ruleSig") or "") != rules.rules_signature():
+        return ""
+    probed = entry.get("probed") if isinstance(entry.get("probed"), dict) else {}
+    if enable_trailer and probed.get("trailer") is not True:
+        return ""
+    if enable_shots and probed.get("shots") is not True:
+        return ""
+    trailer_ok = enable_trailer and str(entry.get("trailerStatus") or "") == "ok"
+    shots_ok = enable_shots and str(entry.get("shotsStatus") or "") == "ok"
+    download = cfg.get("prefetchDownload") is True
+    if shots_ok:
+        local = entry.get("shotsLocal") if isinstance(entry.get("shotsLocal"), dict) else {}
+        for url in entry.get("shots") or []:
+            rel = local.get(url) if isinstance(local, dict) else None
+            if rel:
+                if not os.path.exists(store.asset_path(plugin_dir, str(rel))):
+                    return ""
+                continue
+            if download:
+                return ""
+    if download and trailer_ok:
+        url = str(entry.get("trailerUrl") or "")
+        record = (state.get("files") or {}).get(store.file_id("trailer", url)) if url else None
+        if not isinstance(record, dict) or str(record.get("status") or "") != "ok":
+            return ""
+        rel_path = str(record.get("relPath") or "")
+        if not rel_path or store.effective_expiry_ms(state, record) <= now:
+            return ""
+        if not os.path.exists(store.asset_path(plugin_dir, rel_path)):
+            return ""
+    return "ok" if (trailer_ok or shots_ok) else "none"
 
 
 def media_prefetch_prepare(args, plugin_dir, data_dir):
     signature = str(args.get("signature") or "")
     raw_items = args.get("items") if isinstance(args.get("items"), list) else []
+    enable_trailer = args.get("enable_trailer") is not False
+    enable_shots = args.get("enable_shots") is not False
+    options = _prefetch_options(args)
     now = store.now_ms()
+    should_start = False
     with store.edit_state(data_dir) as state:
         store.sweep(state, plugin_dir, now, refresh_action=True)
         cfg = store.normalize_config(state.get("config"))
         if not cfg["persistent"] or not cfg["prefetchEnabled"]:
             state["prefetch"] = None
-            return {"status": "off", "prefetch": None, "stats": store.stats(state, plugin_dir)}
-        current = state.get("prefetch")
-        if (
-            isinstance(current, dict)
-            and _int(current.get("expiresAt")) > now
-            and str(current.get("signature") or "") == signature
-            and isinstance(current.get("items"), list)
-        ):
-            return {
-                "status": "resumed",
-                "prefetch": store.prefetch_payload(state),
-                "stats": store.stats(state, plugin_dir),
-            }
-        items = []
-        seen = set()
-        # 每个来源的上限由前端按 prefetchLimit 截断；这里只兜一个总量上限。
-        for raw in raw_items:
-            if not isinstance(raw, dict):
-                continue
-            source = str(raw.get("source") or "").strip().lower()
-            scene_id = str(raw.get("scene_id") or raw.get("sceneId") or "").strip()
-            key = _entry_key(source, scene_id)
-            if not source or not scene_id or key in seen:
-                continue
-            seen.add(key)
-            items.append(
-                {
-                    "key": key,
-                    "source": source,
-                    "scene_id": scene_id,
-                    "links": _normalize_links(raw.get("links")),
-                    "title": str(raw.get("title") or ""),
+            state["prefetchPaused"] = False
+            result = {"status": "off", **_prefetch_state_result(state, plugin_dir)}
+        else:
+            current = state.get("prefetch")
+            if (
+                isinstance(current, dict)
+                and _int(current.get("expiresAt")) > now
+                and str(current.get("signature") or "") == signature
+                and isinstance(current.get("items"), list)
+            ):
+                current["options"] = options
+                should_start = _prefetch_can_run(state)
+                result = {"status": "resumed", **_prefetch_state_result(state, plugin_dir)}
+            else:
+                items = []
+                seen = set()
+                # 每个来源的上限由前端按 prefetchLimit 截断；这里只兜一个总量上限。
+                for raw in raw_items:
+                    if not isinstance(raw, dict):
+                        continue
+                    source = str(raw.get("source") or "").strip().lower()
+                    scene_id = str(raw.get("scene_id") or raw.get("sceneId") or "").strip()
+                    key = _entry_key(source, scene_id)
+                    if not source or not scene_id or key in seen:
+                        continue
+                    seen.add(key)
+                    items.append(
+                        {
+                            "key": key,
+                            "source": source,
+                            "scene_id": scene_id,
+                            "links": _normalize_links(raw.get("links")),
+                            "title": str(raw.get("title") or ""),
+                        }
+                    )
+                    if len(items) >= 400:
+                        break
+                statuses = {}
+                for item in items:
+                    cached = _prefetch_cached_status(
+                        state, plugin_dir, item, now, cfg, enable_trailer, enable_shots
+                    )
+                    if cached:
+                        statuses[item["key"]] = cached
+                state["prefetch"] = {
+                    "createdAt": now,
+                    "expiresAt": now + store.PREFETCH_TTL_MS,
+                    "signature": signature,
+                    "items": items,
+                    "statuses": statuses,
+                    "options": options,
                 }
-            )
-            if len(items) >= 400:
-                break
-        state["prefetch"] = {
-            "createdAt": now,
-            "expiresAt": now + store.PREFETCH_TTL_MS,
-            "signature": signature,
-            "items": items,
-            "statuses": {},
-        }
-        return {
-            "status": "created",
-            "prefetch": store.prefetch_payload(state),
-            "stats": store.stats(state, plugin_dir),
-        }
+                should_start = _prefetch_can_run(state)
+                result = {"status": "created", **_prefetch_state_result(state, plugin_dir)}
+    if should_start:
+        result["worker"] = media_worker.ensure_worker(plugin_dir, data_dir)
+    return result
 
 
 def media_prefetch_mark(args, plugin_dir, data_dir):
@@ -737,10 +825,55 @@ def media_prefetch_mark(args, plugin_dir, data_dir):
 
 def media_prefetch_get(args, plugin_dir, data_dir):
     with store.edit_state(data_dir) as state:
+        return _prefetch_state_result(state, plugin_dir)
+
+
+def media_prefetch_pause(args, plugin_dir, data_dir):
+    with store.edit_state(data_dir) as state:
+        if isinstance(state.get("prefetch"), dict):
+            state["prefetchPaused"] = True
         return {
-            "prefetch": store.prefetch_payload(state),
-            "stats": store.stats(state, plugin_dir),
+            "ok": True,
+            "paused": state.get("prefetchPaused") is True,
+            **_prefetch_state_result(state, plugin_dir),
         }
+
+
+def media_prefetch_resume(args, plugin_dir, data_dir):
+    with_options = any(
+        key in args for key in ("enable_trailer", "enable_shots", "trailer_proxy")
+    )
+    should_start = False
+    with store.edit_state(data_dir) as state:
+        state["prefetchPaused"] = False
+        prefetch = state.get("prefetch")
+        if isinstance(prefetch, dict) and with_options:
+            prefetch["options"] = _prefetch_options(args)
+        should_start = _prefetch_can_run(state)
+        result = {
+            "ok": True,
+            "paused": False,
+            **_prefetch_state_result(state, plugin_dir),
+        }
+    if should_start:
+        result["worker"] = media_worker.ensure_worker(plugin_dir, data_dir)
+    return result
+
+
+def media_prefetch_ensure(args, plugin_dir, data_dir):
+    with store.lock(data_dir):
+        state = store.load_state(data_dir)
+    result = {
+        "prefetch": store.prefetch_payload(state),
+        "stats": store.stats(state, plugin_dir),
+        "started": False,
+        "alive": False,
+    }
+    if _prefetch_can_run(state):
+        info = media_worker.ensure_worker(plugin_dir, data_dir)
+        result["started"] = bool(info.get("started"))
+        result["alive"] = bool(info.get("alive"))
+    return result
 
 
 def run(args, plugin_dir, data_dir, task=False):
@@ -761,6 +894,9 @@ def run(args, plugin_dir, data_dir, task=False):
         "media_prefetch_prepare": media_prefetch_prepare,
         "media_prefetch_mark": media_prefetch_mark,
         "media_prefetch_get": media_prefetch_get,
+        "media_prefetch_pause": media_prefetch_pause,
+        "media_prefetch_resume": media_prefetch_resume,
+        "media_prefetch_ensure": media_prefetch_ensure,
     }
     handler = handlers.get(mode)
     if handler is None:

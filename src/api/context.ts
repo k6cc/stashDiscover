@@ -48,6 +48,8 @@ export interface SourceContext {
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** 可选：给传输层网络耗时采样用的墙钟（单测注入） */
+  perfNow?: () => number;
   /** endpoint → 已验证可用的等价写法（缓存在当前页面上下文） */
   rewrites: Map<string, string>;
   /** endpoint → 候选全失败的截止时间戳（期间不再试） */
@@ -62,6 +64,7 @@ export interface SourceContextInit {
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  perfNow?: () => number;
   perPage?: PerPageStore;
 }
 
@@ -85,5 +88,6 @@ export function createSourceContext(init: SourceContextInit = {}): SourceContext
     ...(init.fetchImpl === undefined ? {} : { fetchImpl: init.fetchImpl }),
     ...(sleep === undefined ? {} : { sleep }),
     now,
+    ...(init.perfNow === undefined ? {} : { perfNow: init.perfNow }),
   };
 }

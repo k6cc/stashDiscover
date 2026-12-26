@@ -45,7 +45,7 @@ import { ICONS } from "../icons";
 import { showToast } from "../toast";
 import type { ViewContext } from "../views/context";
 import { genderIcon } from "../views/performers";
-import { mountBackfillPanels } from "./backfill-panels";
+import { openBackfillConfigDialog } from "./backfill-panels";
 import {
   actionButton,
   closeSettingSelect,
@@ -964,13 +964,13 @@ function showSettingsPanelDialog(
   const sub = el("div", "ssd-set-fields-sub");
   sub.textContent = tc(subtitleZh, subtitleEn);
   const content = el("div", "ssd-set-panel-body");
-  const foot = el("div", "ssd-set-fieldsfoot");
   let dialog: ReturnType<typeof openDialog> | null = null;
   const done = actionButton({
     label: tc("完成", "Done"),
     primary: true,
     onClick: () => dialog?.close(),
   });
+  const foot = el("div", "ssd-set-fieldsfoot");
   if (footerHint !== undefined) {
     foot.classList.add("ssd-set-panel-foot");
     const tip = el("div", "ssd-set-panel-foot-hint");
@@ -1133,17 +1133,7 @@ function backfillModule(): HTMLElement {
     actionButton({
       label: tc("配置", "Configure"),
       icon: ICONS.backfill,
-      onClick: () => {
-        showSettingsPanelDialog(
-          "补档",
-          "Backfill",
-          "配置自动化、筛选规则与推送。",
-          "Configure automation, selection rules and pushes.",
-          (content) => mountBackfillPanels(content),
-          undefined,
-          "ssd-sb-modal",
-        );
-      },
+      onClick: () => openBackfillConfigDialog(),
     }),
   );
   box.appendChild(row.row);

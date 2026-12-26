@@ -5,6 +5,7 @@
  * 判重不在这里：由 `api/stash.ts` 直接问服务端（`endpoint + stash_id` 是权威键，
  * 番号只在 `codeDedupe` 打开时参与 —— 欧美站 code 常常是站内号）。
  */
+import { sameBoxEndpoint } from "../core/endpoints";
 import type { SceneItem } from "./scene";
 
 export interface SceneImportDraft {
@@ -86,6 +87,8 @@ export function planTags(tags: readonly string[], index: TagIndex): TagPlan {
 export interface StudioIndex {
   byStashId: Record<string, string>;
   byName: Record<string, string>;
+  /** 兼容端点别名比较（`javstash` ↔ `javastash.org`） */
+  stashEntries?: readonly { endpoint: string; stashId: string; id: string }[];
 }
 
 export interface StudioPlan {
@@ -103,10 +106,16 @@ export function planStudio(
   const name = String(studio.name ?? "").trim();
   const stashId = String(studio.stashId ?? "").trim();
   if (name === "" && stashId === "") return null;
+  const lowerStashId = stashId.toLowerCase();
   const byId =
     stashId === ""
       ? undefined
-      : index.byStashId[`${String(endpoint).toLowerCase()}:${stashId.toLowerCase()}`];
+      : (index.byStashId[`${String(endpoint).toLowerCase()}:${lowerStashId}`] ??
+        index.stashEntries?.find(
+          (entry) =>
+            entry.stashId.toLowerCase() === lowerStashId &&
+            sameBoxEndpoint(entry.endpoint, endpoint),
+        )?.id);
   const id = byId ?? (name === "" ? undefined : index.byName[name.toLowerCase()]);
   return {
     id: id ?? null,

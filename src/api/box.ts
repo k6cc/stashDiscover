@@ -20,7 +20,7 @@ import {
   tpdbGlobalScenes,
   tpdbPerformerScenes,
 } from "./tpdb";
-import { requestJson } from "./transport";
+import { requestJson, type RequestMeter } from "./transport";
 
 export const BOX_SCENE_FIELDS =
   "id title code details release_date production_date duration director " +
@@ -87,6 +87,8 @@ export interface SideCallOptions {
    * 内部按路径置位，调用方不用管。
    */
   limited?: boolean;
+  /** 可选：只累计实际源站 HTTP 请求耗时，供网络状态模块采样 */
+  meter?: RequestMeter;
   ctx: SourceContext;
 }
 
@@ -195,6 +197,7 @@ async function callBoxGqlRaw(
       gateKey: box.endpoint,
       ...(options.limited === true ? { limited: true } : {}),
       ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+      ...(options.meter === undefined ? {} : { meter: options.meter }),
     },
     options.ctx,
   );
@@ -371,6 +374,7 @@ async function tpdbSceneList(
     timeoutMs: options.timeoutMs ?? discoveryTimeout(),
     ctx: options.ctx,
     ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+    ...(options.meter === undefined ? {} : { meter: options.meter }),
   };
 
   if (performers.length === 1 && performers[0] !== undefined) {

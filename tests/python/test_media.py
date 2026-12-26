@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from backend.media import ops, rules, store  # noqa: E402
+from backend.media import ops, rules, store, worker  # noqa: E402
 
 
 class MediaRulesTest(unittest.TestCase):
@@ -818,6 +818,15 @@ class MediaOpsTest(unittest.TestCase):
         self.assertTrue(marked["ok"])
         self.assertEqual(marked["stats"]["prefetch"]["done"], 1)
         self.assertEqual(marked["stats"]["prefetch"]["current"], "h|b")
+        self.assertEqual(
+            ops.media_prefetch_get({}, self.plugin, self.data)["prefetch"]["markedOrder"], ["h|a"]
+        )
+        marked_b = ops.media_prefetch_mark({"key": "h|b", "status": "none"}, self.plugin, self.data)
+        self.assertTrue(marked_b["ok"])
+        self.assertEqual(
+            ops.media_prefetch_get({}, self.plugin, self.data)["prefetch"]["markedOrder"],
+            ["h|a", "h|b"],
+        )
         # 12h 过期后，下一次 prepare 重建
         with store.edit_state(self.data) as state:
             state["prefetch"]["expiresAt"] = store.now_ms() - 1
@@ -827,6 +836,309 @@ class MediaOpsTest(unittest.TestCase):
             self.data,
         )
         self.assertEqual(rebuilt["status"], "created")
+
+    def test_prefetch_rebuild_reuses_cached_items(self):
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True},
+            self.plugin,
+            self.data,
+        )
+        found = {
+            "shots": [],
+            "trailer": "https://sample.example/a.mp4",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        args = {
+            "source": "h",
+            "scene_id": "a",
+            "links": [{"url": "https://r18.dev/videos/vod/movies/detail/-/combined=abc/json"}],
+            "enable_trailer": True,
+            "enable_shots": True,
+            "persist": True,
+            "prefetch": True,
+        }
+        with mock.patch.object(rules, "find", return_value=found):
+            probed = ops.media_probe(args, self.plugin, self.data)
+        self.assertEqual(probed["trailerStatus"], "ok")
+        # 新签名重建名单时，已探测且有缓存条目的场景直接带状态，不再进入待处理
+        rebuilt = ops.media_prefetch_prepare(
+            {
+                "items": [
+                    {"source": "h", "scene_id": "a", "links": args["links"]},
+                    {"source": "h", "scene_id": "b", "links": []},
+                ],
+                "signature": "sig-new",
+            },
+            self.plugin,
+            self.data,
+        )
+        self.assertEqual(rebuilt["status"], "created")
+        by_key = {item["key"]: item["status"] for item in rebuilt["prefetch"]["items"]}
+        self.assertEqual(by_key, {"h|a": "ok", "h|b": ""})
+        self.assertEqual(rebuilt["stats"]["prefetch"]["done"], 1)
+        self.assertEqual(rebuilt["stats"]["prefetch"]["current"], "h|b")
+        self.assertEqual(rebuilt["prefetch"]["markedOrder"], ["h|a"])
+
+    def test_prefetch_pause_resume_state_and_clear(self):
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True},
+            self.plugin,
+            self.data,
+        )
+        prepared = ops.media_prefetch_prepare(
+            {
+                "items": [
+                    {"source": "h", "scene_id": "a", "links": []},
+                    {"source": "h", "scene_id": "b", "links": []},
+                ],
+                "signature": "sig-pause",
+                "enable_trailer": False,
+            },
+            self.plugin,
+            self.data,
+        )
+        self.assertFalse(prepared["stats"]["prefetch"]["paused"])
+        paused = ops.media_prefetch_pause({}, self.plugin, self.data)
+        self.assertTrue(paused["paused"])
+        self.assertTrue(paused["prefetch"]["paused"])
+        self.assertTrue(paused["stats"]["prefetch"]["paused"])
+        # 暂停状态不因同签名 prepare 被自动恢复
+        resumed_prepare = ops.media_prefetch_prepare(
+            {"items": [], "signature": "sig-pause"},
+            self.plugin,
+            self.data,
+        )
+        self.assertEqual(resumed_prepare["status"], "resumed")
+        self.assertTrue(resumed_prepare["stats"]["prefetch"]["paused"])
+        # 继续时更新 worker 选项并清暂停标记
+        resumed = ops.media_prefetch_resume(
+            {"enable_trailer": True, "enable_shots": False, "trailer_proxy": " http://127.0.0.1:7890 "},
+            self.plugin,
+            self.data,
+        )
+        self.assertFalse(resumed["paused"])
+        self.assertFalse(resumed["stats"]["prefetch"]["paused"])
+        with store.edit_state(self.data) as state:
+            self.assertEqual(
+                state["prefetch"]["options"],
+                {
+                    "enable_trailer": True,
+                    "enable_shots": False,
+                    "trailer_proxy": "http://127.0.0.1:7890",
+                },
+            )
+        # 清理全部缓存同时清暂停标记
+        ops.media_prefetch_pause({}, self.plugin, self.data)
+        ops.media_cache_clear({}, self.plugin, self.data)
+        with store.edit_state(self.data) as state:
+            self.assertIsNone(state["prefetch"])
+            self.assertFalse(state["prefetchPaused"])
+        # 关闭预取也会清暂停标记
+        ops.media_prefetch_prepare(
+            {"items": [{"source": "h", "scene_id": "a", "links": []}], "signature": "sig-off"},
+            self.plugin,
+            self.data,
+        )
+        ops.media_prefetch_pause({}, self.plugin, self.data)
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": False}, self.plugin, self.data
+        )
+        off = ops.media_prefetch_prepare(
+            {"items": [], "signature": "sig-off"}, self.plugin, self.data
+        )
+        self.assertEqual(off["status"], "off")
+        with store.edit_state(self.data) as state:
+            self.assertFalse(state["prefetchPaused"])
+
+    def test_prefetch_ensure_starts_detached_worker_once(self):
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True},
+            self.plugin,
+            self.data,
+        )
+        prepared = ops.media_prefetch_prepare(
+            {
+                "items": [{"source": "h", "scene_id": "a", "links": []}],
+                "signature": "sig-worker",
+            },
+            self.plugin,
+            self.data,
+        )
+        self.assertTrue(prepared["worker"]["alive"] is False)
+        # 补上 worker 脚本后，ensure 会拉起一次脱离父进程的 worker
+        script = os.path.join(self.plugin, "backend", "media_prefetch_worker.py")
+        os.makedirs(os.path.dirname(script), exist_ok=True)
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("pass\n")
+        with mock.patch.object(worker.subprocess, "Popen") as popen:
+            popen.return_value.pid = 4321
+            ensured = ops.media_prefetch_ensure({}, self.plugin, self.data)
+            self.assertTrue(ensured["started"])
+            self.assertTrue(ensured["alive"])
+            self.assertEqual(popen.call_count, 1)
+            argv = popen.call_args.args[0]
+            self.assertEqual(argv[1], script)
+            payload = json.loads(argv[2])
+            self.assertEqual(payload["plugin_dir"], self.plugin)
+            self.assertEqual(payload["data_dir"], self.data)
+            # 已有 worker 持锁时不再重复拉起
+            lock = worker._WorkerLock(worker._lock_path(self.data))
+            self.assertTrue(lock.acquire())
+            try:
+                again = ops.media_prefetch_ensure({}, self.plugin, self.data)
+            finally:
+                lock.release()
+            self.assertFalse(again["started"])
+            self.assertTrue(again["alive"])
+            self.assertEqual(popen.call_count, 1)
+
+
+class MediaWorkerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.plugin = str(self.root / "plugin")
+        self.data = str(self.root / "data")
+        os.makedirs(self.plugin, exist_ok=True)
+        os.makedirs(self.data, exist_ok=True)
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True, "prefetchIntervalSec": 5},
+            self.plugin,
+            self.data,
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _prepare(self, items, signature="sig", **extra):
+        return ops.media_prefetch_prepare(
+            {"items": items, "signature": signature, **extra}, self.plugin, self.data
+        )
+
+    def test_step_cached_item_skips_interval_and_finishes(self):
+        self._prepare(
+            [
+                {"source": "h", "scene_id": "a", "links": []},
+                {"source": "h", "scene_id": "b", "links": []},
+            ]
+        )
+        cached_probe = {
+            "cached": True,
+            "trailerStatus": "ok",
+            "shotsStatus": "ok",
+            "trailerUrl": "",
+        }
+        with mock.patch.object(ops, "media_probe", return_value=cached_probe):
+            first = worker.step(self.plugin, self.data)
+            self.assertEqual(first["action"], "continue")
+            self.assertEqual(first["status"], "ok")
+            self.assertTrue(first["cached"])
+            self.assertEqual(first["wait_ms"], 0)
+            second = worker.step(self.plugin, self.data)
+            self.assertEqual(second["action"], "continue")
+            third = worker.step(self.plugin, self.data)
+        self.assertEqual(third["action"], "idle")
+        snap = ops.media_prefetch_get({}, self.plugin, self.data)
+        self.assertEqual(snap["stats"]["prefetch"]["done"], 2)
+
+    def test_step_uncached_item_waits_interval_when_more_pending(self):
+        self._prepare(
+            [
+                {"source": "h", "scene_id": "a", "links": []},
+                {"source": "h", "scene_id": "b", "links": []},
+            ]
+        )
+        probe = {
+            "cached": False,
+            "trailerStatus": "ok",
+            "shotsStatus": "none",
+            "trailerUrl": "",
+        }
+        with mock.patch.object(ops, "media_probe", return_value=probe):
+            first = worker.step(self.plugin, self.data)
+        self.assertEqual(first["action"], "wait")
+        self.assertEqual(first["status"], "ok")
+        self.assertFalse(first["cached"])
+        self.assertEqual(first["wait_ms"], 5000)
+
+    def test_step_returns_paused_without_probing(self):
+        self._prepare([{"source": "h", "scene_id": "a", "links": []}])
+        ops.media_prefetch_pause({}, self.plugin, self.data)
+        with mock.patch.object(ops, "media_probe") as probe:
+            self.assertEqual(worker.step(self.plugin, self.data), {"action": "paused"})
+            probe.assert_not_called()
+
+    def test_step_marks_skip_when_both_switches_off(self):
+        self._prepare(
+            [{"source": "h", "scene_id": "a", "links": []}],
+            signature="sig-off",
+            enable_trailer=False,
+            enable_shots=False,
+        )
+        with mock.patch.object(ops, "media_probe") as probe:
+            outcome = worker.step(self.plugin, self.data)
+            probe.assert_not_called()
+        self.assertEqual(outcome["action"], "continue")
+        self.assertEqual(outcome["status"], "skip")
+        snap = ops.media_prefetch_get({}, self.plugin, self.data)
+        self.assertEqual(snap["prefetch"]["items"][0]["status"], "skip")
+
+    def test_step_probe_error_marks_error(self):
+        self._prepare([{"source": "h", "scene_id": "a", "links": []}])
+        with mock.patch.object(ops, "media_probe", side_effect=RuntimeError("boom")):
+            outcome = worker.step(self.plugin, self.data)
+        self.assertEqual(outcome["status"], "error")
+        snap = ops.media_prefetch_get({}, self.plugin, self.data)
+        self.assertEqual(snap["prefetch"]["items"][0]["status"], "error")
+
+    def test_step_downloads_trailer_when_enabled(self):
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True, "prefetchDownload": True},
+            self.plugin,
+            self.data,
+        )
+        self._prepare([{"source": "h", "scene_id": "a", "links": []}])
+        probe = {
+            "cached": False,
+            "trailerStatus": "ok",
+            "shotsStatus": "ok",
+            "trailerUrl": "https://sample.example/t.mp4",
+        }
+        ensure = {"status": "ready", "url": "", "bytes": 0, "totalBytes": 0}
+        downloaded = {"ok": True, "status": "ok"}
+        with (
+            mock.patch.object(ops, "media_probe", return_value=probe),
+            mock.patch.object(ops, "media_trailer_ensure", return_value=ensure),
+            mock.patch.object(ops, "trailer_fetch_task", return_value=downloaded) as fetch,
+        ):
+            outcome = worker.step(self.plugin, self.data)
+        fetch.assert_called_once()
+        self.assertEqual(outcome["status"], "ok")
+
+    def test_step_download_failure_marks_error(self):
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True, "prefetchDownload": True},
+            self.plugin,
+            self.data,
+        )
+        self._prepare([{"source": "h", "scene_id": "a", "links": []}])
+        probe = {
+            "cached": False,
+            "trailerStatus": "ok",
+            "shotsStatus": "none",
+            "trailerUrl": "https://sample.example/t.mp4",
+        }
+        ensure = {"status": "ready", "url": "", "bytes": 0, "totalBytes": 0}
+        downloaded = {"ok": False, "status": "error"}
+        with (
+            mock.patch.object(ops, "media_probe", return_value=probe),
+            mock.patch.object(ops, "media_trailer_ensure", return_value=ensure),
+            mock.patch.object(ops, "trailer_fetch_task", return_value=downloaded),
+        ):
+            outcome = worker.step(self.plugin, self.data)
+        self.assertEqual(outcome["status"], "error")
 
 
 if __name__ == "__main__":

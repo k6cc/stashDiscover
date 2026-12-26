@@ -47,6 +47,7 @@ export interface MediaStats {
     done: number;
     counts: { ok: number; none: number; error: number; skip: number };
     current: string;
+    paused: boolean;
   } | null;
 }
 
@@ -60,6 +61,9 @@ export interface PrefetchSnapshot {
   expiresAt: number;
   signature: string;
   items: PrefetchItemState[];
+  /** 已处理条目的标记顺序（旧到新）；旧版后端可能缺省 */
+  markedOrder?: string[];
+  paused?: boolean;
 }
 
 export async function mediaProbe(
@@ -115,6 +119,9 @@ export async function mediaCacheClear(): Promise<MediaStats & { removed: number 
 export async function mediaPrefetchPrepare(args: {
   items: PrefetchItem[];
   signature: string;
+  enable_trailer?: boolean;
+  enable_shots?: boolean;
+  trailer_proxy?: string;
 }): Promise<{ status: string; prefetch: PrefetchSnapshot | null; stats: MediaStats }> {
   return runPluginOp<{ status: string; prefetch: PrefetchSnapshot | null; stats: MediaStats }>({
     mode: "media_prefetch_prepare",
@@ -122,15 +129,13 @@ export async function mediaPrefetchPrepare(args: {
   });
 }
 
-export async function mediaPrefetchMark(
-  key: string,
-  status: "ok" | "none" | "error" | "skip",
-): Promise<{ ok: boolean; stats?: MediaStats; error?: string }> {
-  return runPluginOp<{ ok: boolean; stats?: MediaStats; error?: string }>({
-    mode: "media_prefetch_mark",
-    key,
-    status,
-  });
+export interface PrefetchActionResponse {
+  ok?: boolean;
+  paused?: boolean;
+  started?: boolean;
+  alive?: boolean;
+  prefetch: PrefetchSnapshot | null;
+  stats: MediaStats;
 }
 
 export async function mediaPrefetchGet(): Promise<{
@@ -140,6 +145,22 @@ export async function mediaPrefetchGet(): Promise<{
   return runPluginOp<{ prefetch: PrefetchSnapshot | null; stats: MediaStats }>({
     mode: "media_prefetch_get",
   });
+}
+
+export async function mediaPrefetchPause(): Promise<PrefetchActionResponse> {
+  return runPluginOp<PrefetchActionResponse>({ mode: "media_prefetch_pause" });
+}
+
+export async function mediaPrefetchResume(args: {
+  enable_trailer?: boolean;
+  enable_shots?: boolean;
+  trailer_proxy?: string;
+}): Promise<PrefetchActionResponse> {
+  return runPluginOp<PrefetchActionResponse>({ mode: "media_prefetch_resume", ...args });
+}
+
+export async function mediaPrefetchEnsure(): Promise<PrefetchActionResponse> {
+  return runPluginOp<PrefetchActionResponse>({ mode: "media_prefetch_ensure" });
 }
 
 /** 触发 Stash 插件后台任务（与 Lite 相同：runPluginTask mutation）。 */

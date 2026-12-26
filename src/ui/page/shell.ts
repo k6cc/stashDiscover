@@ -6,30 +6,18 @@
  * （在 ui/views/*）。
  */
 
-import { initPlugin } from "../../api/maintenance";
-import type { SourcePerformerDetail } from "../../api/box";
-import { metaQuery } from "../../api/meta";
-import { whisparrPush, whisparrStatus } from "../../api/push";
-import { BF_ICONS } from "../backfill-icons";
 import {
+  type BackfillCapsuleResult,
   fetchBackfillCapsule,
   fetchBackfillList,
   subscribeBackfill,
-  type BackfillCapsuleResult,
 } from "../../api/backfill";
-import {
-  backfillBadgeText,
-  downloadBucketOf,
-  pendingCapsule,
-  pickBackfillBadge,
-} from "../../domain/backfill";
+import type { SourcePerformerDetail } from "../../api/box";
+import { initPlugin } from "../../api/maintenance";
+import { metaQuery } from "../../api/meta";
+import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
-import {
-  BACKFILL_ENABLED_EVENT,
-  cacheBackfillEnabled,
-  readBackfillEnabled,
-} from "../../store/backfill-switch";
-import { readRaw } from "../../store/prefs-local";
+import { createRequestMeter } from "../../api/transport";
 import {
   addSceneSourceId,
   findExistingScene,
@@ -52,15 +40,26 @@ import { POLL_EVENT } from "../../core/poll";
 import { appUrl } from "../../core/url";
 import { type StorageLike, takeReturn } from "../../domain/back-stack";
 import {
+  backfillBadgeText,
+  downloadBucketOf,
+  pendingCapsule,
+  pickBackfillBadge,
+} from "../../domain/backfill";
+import {
   type DatasetKey,
   datasetsFor,
   OVERVIEW_MODULES,
   type OverviewModule,
 } from "../../domain/datasets";
-import { dedupeByCode, isOwnedScene, normalizeCodeKey } from "../../domain/dedupe";
-import { type LocalSceneTitleRow, matchLocalSceneByTitle } from "../../domain/in-library";
+import {
+  dedupeByCode,
+  isOwnedScene,
+  normalizeCodeKey,
+  ownedSceneLocalId,
+} from "../../domain/dedupe";
 import { ageFromBirth, countryIso } from "../../domain/format";
 import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../domain/gender";
+import { type LocalSceneTitleRow, matchLocalSceneByTitle } from "../../domain/in-library";
 import {
   type CardSize,
   clampPage,
@@ -70,10 +69,19 @@ import {
   normalizeSort,
   pageCount,
   SORT_KEYS,
-  sortItems,
   type SortKey,
+  sortItems,
   type ViewMode,
 } from "../../domain/list";
+import {
+  mergeLegacyPerformerSide,
+  mergePerformerSideEntry,
+  oldestPerformerSideKeys,
+  PERFORMER_SIDE_CAP,
+  type PerformerSideEntry,
+  parsePerformerSideEntry,
+  performerSideNeedsRefresh,
+} from "../../domain/performer-side";
 import {
   buildCoStars,
   buildLocalPerformers,
@@ -86,15 +94,6 @@ import {
 } from "../../domain/performers";
 import { isPreview, type PerformerRef, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
-import {
-  mergeLegacyPerformerSide,
-  mergePerformerSideEntry,
-  oldestPerformerSideKeys,
-  PERFORMER_SIDE_CAP,
-  parsePerformerSideEntry,
-  performerSideNeedsRefresh,
-  type PerformerSideEntry,
-} from "../../domain/performer-side";
 import {
   type BadgePos,
   type Caps,
@@ -110,6 +109,13 @@ import {
   overviewLayoutFromPrefs,
   type StudioBadge,
 } from "../../domain/settings-prefs";
+import {
+  initialSceneSortFor,
+  isPreviewSceneSortView,
+  isSharedSceneSortView,
+  PREVIEW_SORT_DEFAULT,
+  sceneSortDefault,
+} from "../../domain/sort-policy";
 import { collectTags, isTagActive, newTagRules, type TagRules } from "../../domain/tags";
 import {
   type FollowGroup,
@@ -120,6 +126,11 @@ import {
 } from "../../domain/unread";
 import { windowStart } from "../../domain/window";
 import {
+  BACKFILL_ENABLED_EVENT,
+  cacheBackfillEnabled,
+  readBackfillEnabled,
+} from "../../store/backfill-switch";
+import {
   emptyFollow,
   type FollowSync,
   importFollowing,
@@ -128,6 +139,7 @@ import {
   readFollowLocal,
   toggleFollow,
 } from "../../store/follow";
+import { saveGenders, syncGender } from "../../store/gender";
 import { dbExists } from "../../store/idb";
 import {
   bootstrapIgnore,
@@ -156,29 +168,40 @@ import {
   finishBackgroundRound,
   finishNetworkRoundMirror,
   type NetworkRoundToken,
+  networkStatsEpoch,
   recordNetworkModule,
+  resetNetworkStats,
 } from "../../store/network-stats";
-import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
-import { saveGenders, syncGender } from "../../store/gender";
-import { SHARED_PREFS_EVENT, queueSharedPrefs, syncSharedPrefs } from "../../store/shared-prefs";
+import { onPagePrefsWriteFailed, readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import { readPollState } from "../../store/poll";
+import { readRaw } from "../../store/prefs-local";
 import { bootstrapRead, flushRead, isRead, markRead, markReadAll } from "../../store/read";
+import { notifyMuted, setNotifyMuted } from "../../store/notify-prefs";
+import { queueSharedPrefs, SHARED_PREFS_EVENT, syncSharedPrefs } from "../../store/shared-prefs";
 import { getViewCache, readBootHint, writeBootHint } from "../../store/view-cache";
+import { BF_ICONS } from "../backfill-icons";
 import { showPerformerCard } from "../cards/performer-card";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
+import { clearAllCoverFailures } from "../components/cover";
 import { createImportBtn } from "../components/import-btn";
 import { buildPager } from "../components/pager";
+import { bindBackClose } from "../dialogs/back-stack";
 import { mountFindSection } from "../dialogs/find-dialog";
 import { closeImageViewer, openImageViewer } from "../dialogs/image-viewer";
-import { bindBackClose } from "../dialogs/back-stack";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { openPerformerImport } from "../dialogs/performer-import";
 import { openSceneDialog } from "../dialogs/scene-dialog";
 import { clear, el } from "../dom";
 import { applyBackendBadge } from "../follow-poll";
 import { ICONS, MODAL_X_ICON } from "../icons";
-import { notifyMuted, publishUnread, setNotifyMuted } from "../nav-badge";
+import {
+  ensureMediaPrefetchWorker,
+  runMediaCacheRefreshAction,
+  setMediaPrefetchSourcesProvider,
+} from "../media-prefetch";
+import { publishUnread } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
+import { networkStatusBox } from "../settings/network-status";
 import { readWhisparrProfile } from "../settings/push-profile";
 import {
   renderSettingsGenderModule,
@@ -187,15 +210,7 @@ import {
 } from "../settings/sections";
 import { syncStickyEnv } from "../sticky-env";
 import { showToast } from "../toast";
-import { runMediaCacheRefreshAction } from "../media-prefetch";
 import { mountToolbar, sceneSortOptions, type ToolbarSortOption } from "../toolbar/toolbar";
-import type {
-  DegradedFlags,
-  IgnoredRow,
-  MirrorInfo,
-  SettingsPatch,
-  ViewContext,
-} from "../views/context";
 import {
   backfillCanSelect,
   backfillSelectAllKeys,
@@ -207,6 +222,13 @@ import {
   setBackfillSubFilter,
   syncBackfillSelection,
 } from "../views/backfill";
+import type {
+  DegradedFlags,
+  IgnoredRow,
+  MirrorInfo,
+  SettingsPatch,
+  ViewContext,
+} from "../views/context";
 import { renderFollowBody, renderFollowView } from "../views/follow";
 import { IGNORED_CHUNK, renderIgnoredView } from "../views/ignored";
 import { renderLatestView } from "../views/latest";
@@ -216,33 +238,33 @@ import {
   cardGrid,
   errorBox,
   filterScenes,
-  inLibraryRow,
   type ItemNode,
+  inLibraryRow,
   loadingBox,
-  scenePage,
   SEARCH_LIMIT,
+  scenePage,
   sceneRows,
   stateBox,
   titleMatchedCount,
 } from "../views/shared";
 import { renderStudiosView } from "../views/studios";
 import { renderTrendingView } from "../views/trending";
-import { mountHeader } from "./header";
 import { type BatchSceneImportResult, importScenesBatch } from "./batch-import";
+import { mountHeader } from "./header";
 import { planSceneImport, submitSceneImport } from "./scene-import";
 import { REFRESH_NOTE_MS, type RefreshNote, staleAgeLabel } from "./status";
 import {
   createViewData,
+  type LocalPerformerMeta,
   type PerformerDataset,
   type PerformerItem,
   type PerformerLocalInfo,
-  type LocalPerformerMeta,
   type PerformerSideInfo,
   popularDateAfter,
   popularSinceDateAfter,
   type SceneDataset,
-  shapeSceneDataset,
   type StudioDataset,
+  shapeSceneDataset,
   type ViewData,
 } from "./view-data";
 import {
@@ -289,12 +311,6 @@ function sessionStore(): StorageLike | null {
   } catch {
     return null;
   }
-}
-
-function defaultSort(view: ViewId, persisted: SortKey): SortKey {
-  if (view === "trending") return "hot";
-  if (view === "follow" || view === "studios") return "date-desc";
-  return persisted;
 }
 
 /** 发现演员专属排序选项：按各子 tab 真实可用字段提供 */
@@ -440,6 +456,8 @@ interface ShellState {
   search: string;
   tags: TagRules;
   sortByView: Record<string, SortKey>;
+  /** 最新 → 预告的会话排序：只在内存里，刷新/重开页面回到 date-asc */
+  previewSort: SortKey;
   perPage: number;
   mode: ViewMode;
   csize: CardSize;
@@ -616,6 +634,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     search: restored?.search ?? "",
     tags: newTagRules(),
     sortByView: {},
+    previewSort: PREVIEW_SORT_DEFAULT,
     perPage: prefs.perPage,
     mode: prefs.mode,
     csize: prefs.csize,
@@ -679,6 +698,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       codes: new Set<string>(),
       sceneIds: new Map<string, string>(),
       codeSceneIds: new Map<string, string>(),
+      sourceEndpoints: new Map<string, string[]>(),
     },
     ignoredKind: "scenes",
     ignoredQ: "",
@@ -690,17 +710,43 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     ignoredChunk: -1,
     ignoredReturnView: "follow",
   };
-  state.sortByView[state.view] = defaultSort(state.view, prefs.sort);
+  let prefsWarned = false;
+  onPagePrefsWriteFailed(() => {
+    if (prefsWarned) return;
+    prefsWarned = true;
+    showToast({
+      text: tc(
+        "设置未能保存：浏览器存储写不进去（可能已满），这次修改刷新后会丢失",
+        "Setting not saved — browser storage rejected the write (it may be full). This change is lost on reload.",
+      ),
+      duration: 8000,
+    });
+  });
+  function sharedSortNow(): SortKey {
+    return normalizeSort(readPagePrefs().sort);
+  }
+  function syncSharedSort(sort: SortKey): void {
+    state.sortByView.overview = sort;
+    state.sortByView.latest = sort;
+  }
+  state.sortByView[state.view] = initialSceneSortFor(
+    state.view,
+    prefs.sort,
+    state.latestTab,
+    state.previewSort,
+  );
   state.pageByView[state.view] = restored?.page ?? 1;
   function rawCurrentSort(): SortKey {
     if (state.drill !== null) {
       return (
         state.sortByView.drill ??
         state.sortByView[state.view] ??
-        defaultSort(state.view, prefs.sort)
+        sceneSortDefault(state.view, sharedSortNow())
       );
     }
-    return state.sortByView[state.view] ?? defaultSort(state.view, prefs.sort);
+    if (isPreviewSceneSortView(state.view, false, state.latestTab)) return state.previewSort;
+    if (isSharedSceneSortView(state.view, false, state.latestTab)) return sharedSortNow();
+    return state.sortByView[state.view] ?? sceneSortDefault(state.view, sharedSortNow());
   }
   function effectiveCurrentSort(): SortKey {
     return effectiveSortFor(
@@ -844,15 +890,19 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       ) {
         return;
       }
+      if (isPreviewSceneSortView(state.view, state.drill !== null, state.latestTab)) {
+        state.previewSort = sceneSort;
+        state.pageByView[state.view] = 1;
+        render();
+        return;
+      }
       state.sortByView[state.drill !== null ? "drill" : state.view] = sceneSort;
       state.pageByView[state.view] = 1;
       // 关注页组内顺序在 rebuildFollow 里按排序键生成；组顺序由 followSeq 冻住
       if (state.view === "follow" && state.drill === null) rebuildFollow(false);
-      if (
-        state.drill === null &&
-        (state.view === "overview" || (state.view === "latest" && state.latestTab === "published"))
-      ) {
+      if (isSharedSceneSortView(state.view, state.drill !== null, state.latestTab)) {
         writePagePrefs({ sort: sceneSort });
+        syncSharedSort(sceneSort);
       }
       render();
     },
@@ -1521,6 +1571,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       batch = await importScenesBatch(items, (item) => canonicalEndpointFor(item.host), {
         codeDedupe: state.codeDedupe,
         ownedKeys: state.owned.ids,
+        ownedEndpoints: state.owned.sourceEndpoints,
         onProgress: (done, total) =>
           setImportProgress(
             tc(done + "/" + total + " 入库中…", "importing " + done + "/" + total + "…"),
@@ -2293,6 +2344,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       busyModules: overviewBusyModules(),
       trendingTab: state.trendingTab,
       latestTab: state.latestTab,
+      latestPublishedSort: sharedSortNow(),
+      latestPreviewSort: state.previewSort,
       popRange: state.popRange,
       popSince: state.popSince,
       popularFetchedAt: state.popular?.fetchedAt ?? 0,
@@ -2586,13 +2639,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       onLatestTab: (tab) => {
         state.latestTab = tab;
         state.pageByView.latest = 1;
-        state.sortByView.latest = effectiveSortFor(
-          "latest",
-          tab === "preview" ? "date-asc" : normalizeSort(prefs.sort),
-          false,
-          tab,
-          state.previewCounted,
-        );
+        if (tab === "preview") {
+          state.sortByView.latest = state.previewSort;
+        } else {
+          const shared = sharedSortNow();
+          syncSharedSort(shared);
+          state.sortByView.latest = shared;
+        }
         render();
       },
       onPopRange: (days) => {
@@ -2683,10 +2736,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   function persistPrefs(patch: Parameters<typeof writePagePrefs>[0]): boolean {
     if (writePagePrefs(patch)) return true;
-    showToast({
-      text: tc("保存失败：本地存储已满", "Could not save: local storage is full"),
-      duration: 7000,
-    });
+    // 失败提示由 mountShell 里注册的 onPagePrefsWriteFailed 统一 toast（每个页面会话一次）
     render();
     return false;
   }
@@ -2939,7 +2989,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     await bootstrapRead(days);
     await loadDataset("latest");
-    await doRefresh({ silent: true });
+    await doRefresh({ silent: true, track: false });
     ensureDatasets();
     if (isSettingsView()) {
       refreshSettingsLookbackLabel();
@@ -3022,17 +3072,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
     const endpoint = endpointFor(latest.host);
-    const wanted = endpoint.toLowerCase();
     const followed = Object.values(state.follow.store.performers).filter(
       (record) =>
-        record.endpoint.toLowerCase() === wanted &&
+        sameBoxEndpoint(record.endpoint, endpoint) &&
         !isPerformerIgnored(record.endpoint, record.stashId),
     );
     const options = unreadOptions(endpoint);
     const items = visibleLatestItems();
     const followSort = effectiveSortFor(
       "follow",
-      state.sortByView.follow ?? defaultSort("follow", prefs.sort),
+      state.sortByView.follow ?? sceneSortDefault("follow", sharedSortNow()),
       false,
       state.latestTab,
       state.previewCounted,
@@ -3083,7 +3132,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     };
     const overviewSort = effectiveSortFor(
       "overview",
-      state.sortByView.overview ?? defaultSort("overview", prefs.sort),
+      sharedSortNow(),
       false,
       state.latestTab,
       state.previewCounted,
@@ -3136,6 +3185,37 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const sources = collectMediaPrefetchSources();
     void runMediaCacheRefreshAction(sources);
   }
+
+  /** 设置页直接打开时点击「重写名单」：补拉名单来源所需数据集与关注名单 */
+  async function ensureMediaPrefetchSourcesReady(): Promise<void> {
+    const enabled = state.overview.enabled;
+    const jobs: Promise<void>[] = [];
+    if ((enabled.latest !== false || enabled.preview !== false) && state.latest === null) {
+      jobs.push(loadDataset("latest"));
+    }
+    if (enabled.trending !== false && state.trending === null) {
+      jobs.push(loadDataset("trending"));
+    }
+    if (enabled.studios !== false && state.studios === null) {
+      jobs.push(loadDataset("studios"));
+    }
+    jobs.push(
+      loadFollow()
+        .then((result) => {
+          state.follow = result;
+        })
+        .catch(() => {
+          // 关注读取失败时保留当前关注快照，不阻断名单重写
+        }),
+    );
+    await Promise.all(jobs);
+    if (state.follow !== null) rebuildFollow(true);
+  }
+
+  setMediaPrefetchSourcesProvider(async () => {
+    await ensureMediaPrefetchSourcesReady();
+    return collectMediaPrefetchSources();
+  });
 
   function setFollowNote(text: string | null): void {
     state.followNote = text;
@@ -3329,12 +3409,27 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     rebuildFollow(true);
     if (outcome.imported > 0) refreshFollowBodyAfterImport();
     else paintImportFollowButtons();
-    if (!outcome.failed && outcome.imported > 0) void doRefresh({ silent: true });
+    if (!outcome.failed && outcome.imported > 0) void doRefresh({ silent: true, track: false });
   }
 
   // ── 库内拥有 / 忽略 / 入库 ──────────────────────────────────────────────
+  function rememberOwnedEndpoint(endpoint: string, sceneId: string): void {
+    const id = String(sceneId ?? "")
+      .trim()
+      .toLowerCase();
+    if (id === "") return;
+    const map = state.owned.sourceEndpoints;
+    const list = map.get(id) ?? [];
+    if (!list.some((ep) => sameBoxEndpoint(ep, endpoint))) list.push(endpoint);
+    map.set(id, list);
+  }
+
   function rememberOwned(endpoint: string, item: SceneItem): void {
-    state.owned.ids.add(ignoreKey(endpoint, item.id));
+    const key = ignoreKey(endpoint, item.id);
+    state.owned.ids.add(key);
+    rememberOwnedEndpoint(endpoint, item.id);
+    const localId = item.inLib?.id ?? "";
+    if (localId !== "") state.owned.sceneIds.set(key, localId);
     if (state.codeDedupe) {
       const code = normalizeCodeKey(item.code);
       if (code !== "") state.owned.codes.add(code);
@@ -3348,7 +3443,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function ownedInLibFor(item: SceneItem): { id?: string; how: "id" | "code" } | null {
     if (!isOwnedItem(item)) return null;
     const endpoint = endpointFor(item.host);
-    const byId = state.owned.sceneIds.get(`${endpoint.toLowerCase()}:${item.id.toLowerCase()}`);
+    const byId = ownedSceneLocalId(state.owned, endpoint, item.id);
     if (byId !== undefined && byId !== "") return { id: byId, how: "id" };
     if (state.codeDedupe) {
       const code = normalizeCodeKey(item.code);
@@ -3369,6 +3464,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     await addSceneSourceId(localId, endpoint, item.id);
     const key = ignoreKey(endpoint, item.id);
     state.owned.ids.add(key);
+    rememberOwnedEndpoint(endpoint, item.id);
     state.owned.sceneIds.set(key, localId);
     item.inLib = { id: localId, how: "id" };
   }
@@ -3795,6 +3891,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const plan = await planSceneImport(item, endpoint, {
         codeDedupe: state.codeDedupe,
         ownedKeys: state.owned.ids,
+        ownedEndpoints: state.owned.sourceEndpoints,
       });
       if (plan.existingId !== null) {
         rememberOwned(endpoint, item);
@@ -4055,7 +4152,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (
       localSource !== "" &&
       hint.endpoint !== "" &&
-      localSource.toLowerCase() !== hint.endpoint.toLowerCase()
+      !sameBoxEndpoint(localSource, hint.endpoint)
     ) {
       return null;
     }
@@ -4229,7 +4326,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
 
     if (!cacheShown) state.loading.add(key);
-    // 网络状态采样：只统计真正发起的加载（新鲜缓存直接 return 的上方已走掉）
+    // 网络状态采样：latest/studios 的模块耗时由后端 sync_fetch 的 fetchMs 记录；
+    // 这里只给浏览器直查源站的三个榜单累计真实 HTTP 请求耗时。
+    const meter =
+      key === "trending" || key === "popular" || key === "performers" ? createRequestMeter() : null;
+    const statsEpoch = networkStatsEpoch();
     const timingStart = performance.now();
     let timingDone = false;
     const finishRoundTask = round === undefined ? null : claimNetworkRoundTask(round);
@@ -4238,7 +4339,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       timingDone = true;
       const ms = Math.max(0, Math.round(performance.now() - timingStart));
       const ok = forcedOk ?? (networkOk && !timedOut && myEpoch === dataEpoch);
-      recordNetworkModule(key, ms, ok);
+      if (meter !== null && meter.requests > 0 && networkStatsEpoch() === statsEpoch) {
+        recordNetworkModule(key, meter.ms, ok);
+      }
       finishRoundTask?.(key, ms, ok);
     };
     // 每个数据集自己带一道闸：源站/镜像挂住时不能让页头/模块永远停在加载态。
@@ -4287,7 +4390,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
         networkOk = true;
       } else if (key === "trending") {
-        const raw = await data.trendingRaw(state.host);
+        const raw = await data.trendingRaw(state.host, meter ?? undefined);
         if (myEpoch !== dataEpoch || timedOut) return;
         state.trending = shapeSceneDataset(raw, genderOptions());
         state.degraded.trending = raw.degraded;
@@ -4295,17 +4398,25 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         networkOk = true;
       } else if (key === "popular") {
         const dateAfter = popularDateAfterFor();
-        const result = await data.popular(state.host, {
-          ...genderOptions(),
-          ...(dateAfter === undefined ? {} : { dateAfter }),
-        });
+        const result = await data.popular(
+          state.host,
+          {
+            ...genderOptions(),
+            ...(dateAfter === undefined ? {} : { dateAfter }),
+          },
+          meter ?? undefined,
+        );
         if (myEpoch !== dataEpoch || timedOut) return;
         state.popular = result;
         state.degraded.popular = result.degraded;
         writeDatasetCache(key, requestCacheKey, result);
         networkOk = true;
       } else if (key === "performers") {
-        const result = await data.performers(state.host, { genders: state.genders });
+        const result = await data.performers(
+          state.host,
+          { genders: state.genders },
+          meter ?? undefined,
+        );
         if (myEpoch !== dataEpoch || timedOut) return;
         state.performers = result;
         state.degraded.performers = result.degraded;
@@ -4370,15 +4481,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return keys;
   }
 
-  // 数据集按需加载只记模块耗时 + 服务端操作侧项，不计入刷新轮次
-  //（刷新耗时只来自手动刷新 / 后台 doRefresh，见 network-stats.ts 口径）
-  function ensureDatasets(): void {
-    const round = beginNetworkRound({ background: true, track: false });
+  // 按需加载默认只记模块耗时 + 服务端侧项，不计入刷新轮次；
+  // 超 12 小时后台自动更新会把它的数据集任务挂到同一轮，再统一收尾
+  //（刷新耗时只来自手动刷新 / 超 12 小时后台更新，见 network-stats.ts 口径）
+  function ensureDatasets(existingRound?: NetworkRoundToken): void {
+    const round = existingRound ?? beginNetworkRound({ background: true, track: false });
     const loads: Promise<void>[] = [];
     for (const key of loadKeys()) {
       if (bootHydrated.has(key) || (!isLoaded(key) && !state.loading.has(key))) {
         loads.push(loadDataset(key, false, round));
       }
+    }
+    if (loads.length === 0) {
+      finishBackgroundRound(round);
+      return;
     }
     void Promise.allSettled(loads).finally(() => finishBackgroundRound(round));
   }
@@ -5869,11 +5985,25 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     });
   }
 
-  async function doRefresh(options: { silent?: boolean; track?: boolean } = {}): Promise<void> {
-    if (data === null || state.refreshing) return;
+  async function doRefresh(
+    options: {
+      silent?: boolean;
+      track?: boolean;
+      round?: NetworkRoundToken;
+      holdRound?: boolean;
+    } = {},
+  ): Promise<void> {
+    const abandonExternalRound = (): void => {
+      if (options.round !== undefined) cancelNetworkRound(options.round);
+    };
+    if (data === null || state.refreshing) {
+      abandonExternalRound();
+      return;
+    }
     const myEpoch = dataEpoch;
     host.classList.remove("is-refresh-fail");
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      abandonExternalRound();
       state.note = {
         text: tc(
           "已离线：暂不刷新，继续显示本机镜像",
@@ -5891,14 +6021,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return;
     }
 
+    if (options.silent !== true) clearAllCoverFailures();
     state.refreshing = true;
     state.refreshDone = 0;
     state.refreshTotal = 1;
     state.note = null;
-    const round = beginNetworkRound({
-      background: options.silent === true,
-      track: options.track !== false,
-    });
+    const round =
+      options.round ??
+      beginNetworkRound({
+        background: options.silent === true,
+        track: options.track !== false,
+      });
     let mirrorStartedAt = performance.now();
     armRefreshWatch();
     renderHeaderAndToolbar();
@@ -5960,7 +6093,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
       }
       // 任务已同步登记 pending，镜像完成后即可在最后一个模块落定时收尾这一轮
-      finishNetworkRoundMirror(round, mirrorMs, true);
+      finishNetworkRoundMirror(round, mirrorMs, true, options.holdRound === true);
     } catch (error) {
       watchdog.disarm("refresh");
       state.refreshing = false;
@@ -5970,7 +6103,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         renderAfterDataChange();
         return;
       }
-      finishNetworkRoundMirror(round, Math.max(0, performance.now() - mirrorStartedAt), false);
+      finishNetworkRoundMirror(
+        round,
+        Math.max(0, performance.now() - mirrorStartedAt),
+        false,
+        options.holdRound === true,
+      );
       state.refreshDone = 1;
       const kind = classifyError(error);
       const message = error instanceof AppError ? error.message : describeError(error);
@@ -6102,6 +6240,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         watchdog.disarm("boot");
         render();
         restoreScroll();
+        void ensureMediaPrefetchWorker();
         return;
       }
 
@@ -6126,9 +6265,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       renderHeaderAndToolbar();
       if (state.view !== "overview" || state.drill !== null) renderContent();
       if (picker.isOn()) renderSelCount();
-      if (state.latest === null || state.stale) await doRefresh({ silent: true, track: false });
-      ensureDatasets();
+      let autoRound: NetworkRoundToken | null = null;
+      if (state.latest === null || state.stale) {
+        autoRound = beginNetworkRound({ background: true, autoUpdate: true });
+        await doRefresh({ silent: true, round: autoRound, holdRound: true });
+      }
+      ensureDatasets(autoRound ?? undefined);
       restoreScroll();
+      void ensureMediaPrefetchWorker();
     } catch (error) {
       state.booting = false;
       watchdog.disarm("boot");
@@ -6149,6 +6293,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     // 代次自增：上一源在途的取数回来会被 loadDataset 丢弃；
     // 同时清空在途标记，让新源这一轮不必等旧请求跑完。
     dataEpoch += 1;
+    resetNetworkStats();
     loadEpoch.clear();
     loadRun.clear();
     inFlight.clear();
@@ -6179,9 +6324,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       codeDedupe: state.codeDedupe,
     });
     renderAfterDataChange();
+    if (isSettingsView()) {
+      const currentBox = content.querySelector(".ssd-net-box");
+      if (currentBox !== null) currentBox.replaceWith(networkStatusBox());
+    }
     await loadDataset("latest");
     ensurePerformerLibrary();
-    if (state.latest === null) await doRefresh({ silent: true });
+    if (state.latest === null) await doRefresh({ silent: true, track: false });
     ensureDatasets();
   }
 
@@ -6264,7 +6413,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     drillReturn = null;
     // 多选不跨 tab：切到任何视图都退出多选，新 tab 只显示自己的动作按钮
     if (picker.isOn()) picker.setOn(false);
-    if (!(view in state.sortByView)) state.sortByView[view] = defaultSort(view, prefs.sort);
+    if (!(view in state.sortByView)) {
+      state.sortByView[view] = initialSceneSortFor(
+        view,
+        sharedSortNow(),
+        state.latestTab,
+        state.previewSort,
+      );
+    }
     if (!(view in state.pageByView)) state.pageByView[view] = 1;
     if (view !== "settings" && state.latest === null && !state.booting) {
       // 初始化后第一次离开设置页：这时才建镜像 / 取源站数据
@@ -6402,6 +6558,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     },
     destroy: () => {
       active = false;
+      onPagePrefsWriteFailed(null);
       window.clearInterval(poll);
       window.clearInterval(clock);
       window.clearTimeout(noteTimer);

@@ -13,7 +13,7 @@ import {
 } from "../../../src/store/shared-prefs.ts";
 import { PAGE_PREF_KEY, readPagePrefs, writePagePrefs } from "../../../src/store/page-prefs.ts";
 import { IMPORT_PREF_KEY, readPerformerImportPrefs } from "../../../src/store/import-prefs.ts";
-import { NOTIFY_KEY } from "../../../src/ui/nav-badge.ts";
+import { NOTIFY_KEY } from "../../../src/store/notify-prefs.ts";
 
 function makeStorage() {
   const map = new Map();

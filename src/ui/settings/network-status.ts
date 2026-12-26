@@ -1,7 +1,9 @@
 /**
- * 设置页「网络状态」模块：分块棍状图（模块加载占比）+ 网格折线图（近 7 次刷新总耗时）
- * + 文字指标（本次/平均耗时、抖动、失败率、最慢模块）。只读本地 `SSD:dp:network.v1`。
+ * 设置页「网络状态」模块：分块棍状图（各网络链路最近一次真实耗时）+ 网格折线图
+ * （近 7 次整轮刷新总耗时）+ 文字指标（本次/平均耗时、网络抖动、最慢模块）。
+ * 只读本地 `SSD:dp:network.v1`；打开时发一次轻量 ping 更新「服务端」通信延迟。
  */
+import { probeServerLatency } from "../../api/server-ping";
 import { tc } from "../../core/i18n";
 import type { DatasetKey } from "../../domain/datasets";
 import {
@@ -12,7 +14,10 @@ import {
   type NetworkSideKey,
   type NetworkSideTiming,
   networkModuleShares,
+  networkStatsEpoch,
   readNetworkStats,
+  recordNetworkSide,
+  resetNetworkStats,
   summarizeNetworkStats,
 } from "../../store/network-stats";
 import { el } from "../dom";
@@ -46,6 +51,62 @@ const POPULAR_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-5 .5 1.5 1.5 2 2.5 2C11 7 11 5 12 3z"/></svg>';
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+const SERVER_PROBE_GAP_MS = 30_000;
+let serverProbeRunning = false;
+let serverProbeAt = 0;
+
+function scheduleServerProbe(): void {
+  if (serverProbeRunning || typeof document === "undefined") return;
+  const now = Date.now();
+  if (serverProbeAt > 0 && now - serverProbeAt < SERVER_PROBE_GAP_MS) return;
+  serverProbeRunning = true;
+  serverProbeAt = now;
+  const epoch = networkStatsEpoch();
+  void probeServerLatency()
+    .then((result) => {
+      serverProbeRunning = false;
+      if (networkStatsEpoch() !== epoch) return;
+      recordNetworkSide("server", result.ms, result.ok, result.at);
+      const current = document.querySelector(".ssd-net-box");
+      if (current !== null && current.isConnected) {
+        current.replaceWith(networkStatusBox({ probe: false }));
+      }
+    })
+    .catch(() => {
+      serverProbeRunning = false;
+    });
+}
+
+function moduleTitle(key: DatasetKey): string {
+  switch (key) {
+    case "latest":
+      return tc(
+        "服务端回源刷新最新镜像的耗时（不含镜像拉块与本地拼装）",
+        "Server sync_fetch time for the latest mirror (excludes chunk pulls and local assembly)",
+      );
+    case "studios":
+      return tc(
+        "服务端回源刷新工作室镜像的耗时（仅实际回源时记录）",
+        "Server sync_fetch time for the studios mirror (only when a source fetch happens)",
+      );
+    case "trending":
+      return tc(
+        "浏览器直查源站获取近期热门的请求耗时",
+        "Browser → source request time for trending scenes",
+      );
+    case "performers":
+      return tc(
+        "浏览器直查源站获取发现演员的请求耗时",
+        "Browser → source request time for trending performers",
+      );
+    case "popular":
+      return tc(
+        "浏览器直查源站获取累计热门的请求耗时（按需加载，不计入占比）",
+        "Browser → source request time for popular scenes (on demand, excluded from share)",
+      );
+  }
+}
 
 function svgEl<K extends keyof SVGElementTagNameMap>(
   tag: K,
@@ -118,8 +179,8 @@ function renderBar(
     wrap.appendChild(
       renderEmpty(
         tc(
-          "刷新一次发现页后，这里会记录各模块的加载耗时与占比。",
-          "Refresh Discover once to record each module's load time and share here.",
+          "发起源站查询或刷新后，这里会记录各模块的回源/直查耗时与占比。",
+          "Refresh Discover or query a source to record each module's network time and share here.",
         ),
       ),
     );
@@ -128,7 +189,7 @@ function renderBar(
     bar.dataset.testid = "net-bar";
     bar.setAttribute(
       "aria-label",
-      tc("各模块最近一次加载耗时占比", "Share of latest module load times"),
+      tc("各模块最近一次回源或直查耗时占比", "Share of latest source-fetch or direct-query times"),
     );
     for (const share of shares) {
       const meta = MODULE_META[share.key];
@@ -137,7 +198,7 @@ function renderBar(
       seg.dataset.key = share.key;
       seg.style.width = `${share.weight * 100}%`;
       seg.style.background = share.ok ? meta.color : "var(--ssd-danger)";
-      seg.title = `${label}: ${fmtMs(share.ms)} (${fmtPct(share.pct)})${share.ok ? "" : tc(" · 失败", " · failed")}`;
+      seg.title = `${label}: ${fmtMs(share.ms)} (${fmtPct(share.pct)})${share.ok ? "" : tc(" · 失败", " · failed")} · ${moduleTitle(share.key)}`;
       bar.appendChild(seg);
     }
     wrap.appendChild(bar);
@@ -149,6 +210,7 @@ function renderBar(
     const label = moduleLabel(share.key);
     const row = el("div", "ssd-net-legend-item" + (share.ok ? "" : " is-bad"));
     row.dataset.key = share.key;
+    row.title = moduleTitle(share.key);
     const dot = el("span", "ssd-net-dot");
     dot.style.background = meta.color;
     const name = el("span", "ssd-net-legend-name");
@@ -183,11 +245,17 @@ function renderBar(
       name.textContent = label;
       const value = el("span", "ssd-net-legend-val");
       value.textContent = key === "followPoll" && !recorded ? "—" : fmtMs(timing.ms);
+      if (key === "server") {
+        row.title = tc(
+          "浏览器与 Stash 服务端最近一次轻量通信往返延迟（不含源站查询）",
+          "Latest lightweight round-trip between the browser and the Stash server (excludes source queries)",
+        );
+      }
       if (key === "followPoll") {
         row.title = recorded
           ? tc(
-              `上次轮询：${fmtAgo(timing.at)} · ${timing.ok ? "成功" : "失败"}`,
-              `Last poll: ${fmtAgo(timing.at)} · ${timing.ok ? "OK" : "failed"}`,
+              `服务端回源耗时 · 上次轮询：${fmtAgo(timing.at)} · ${timing.ok ? "成功" : "失败"}`,
+              `Server source-fetch time · last poll: ${fmtAgo(timing.at)} · ${timing.ok ? "OK" : "failed"}`,
             )
           : tc("尚未轮询", "Not polled yet");
       }
@@ -201,6 +269,7 @@ function renderBar(
     if (popular !== undefined) {
       const row = el("div", "ssd-net-legend-item is-side" + (popular.ok ? "" : " is-bad"));
       row.dataset.key = "popular";
+      row.title = moduleTitle("popular");
       const icon = el("span", "ssd-net-sideico");
       icon.innerHTML = POPULAR_ICON;
       const name = el("span", "ssd-net-legend-name");
@@ -310,6 +379,7 @@ function renderTrendChart(rounds: readonly NetworkRound[]): HTMLElement {
         const dot = svgEl("circle", {
           class:
             "ssd-net-point" +
+            (point.round.background === true ? " is-bg" : "") +
             (point.round.ok ? "" : " is-bad") +
             (i === points.length - 1 ? " is-latest" : ""),
           cx: point.x,
@@ -318,7 +388,7 @@ function renderTrendChart(rounds: readonly NetworkRound[]): HTMLElement {
         });
         const title = svgEl("title");
         title.textContent = `${fmtClock(point.round.at)} · ${fmtMs(point.round.totalMs)}${
-          point.round.background === true ? tc(" · 后台更新", " · background") : ""
+          point.round.background === true ? tc(" · 后台自动更新", " · auto-update") : ""
         }${point.round.ok ? "" : tc(" · 有失败", " · failed")}`;
         dot.appendChild(title);
         svg.appendChild(dot);
@@ -348,19 +418,29 @@ function renderTrendChart(rounds: readonly NetworkRound[]): HTMLElement {
   return wrap;
 }
 
-export function networkStatusBox(): HTMLElement {
+export function networkStatusBox(options: { probe?: boolean } = {}): HTMLElement {
+  if (options.probe !== false) scheduleServerProbe();
   const box = settingBox("ssd-net-box");
   const stats = readNetworkStats();
   const summary = summarizeNetworkStats(stats);
   const shares = networkModuleShares(stats);
 
+  const resetBtn = el("button", "ssd-net-reset");
+  resetBtn.type = "button";
+  resetBtn.textContent = tc("重置", "Reset");
+  resetBtn.title = tc("清空网络状态记录", "Clear network stats");
+  resetBtn.addEventListener("click", () => {
+    resetNetworkStats();
+    box.replaceWith(networkStatusBox({ probe: false }));
+  });
+
   const cards = el("div", "ssd-net-stats");
-  const statItems: { key: string; label: string; value: string; sub: string }[] = [
+  const statItems: { key: string; label: string; value: string; sub?: string }[] = [
     {
       key: "latest",
       label: tc("本次耗时", "Latest"),
       value: summary.latestMs === null ? "—" : fmtMs(summary.latestMs),
-      sub: tc("最近一次刷新", "Most recent refresh"),
+      sub: tc("最近一次整轮刷新", "Most recent refresh round"),
     },
     {
       key: "avg",
@@ -375,34 +455,29 @@ export function networkStatusBox(): HTMLElement {
       key: "jitter",
       label: tc("网络抖动", "Jitter"),
       value: summary.jitterMs === null ? "—" : `±${fmtMs(summary.jitterMs)}`,
-      sub: tc("相邻刷新耗时差均值", "Mean Δ between refreshes"),
+      sub: summary.jitterMs === null ? tc("暂无耗时差", "No Δ yet") : tc("耗时差均值", "Mean Δ"),
     },
     {
-      key: "fail",
-      label: tc("失败率", "Failure rate"),
-      value: summary.failPct === null ? "—" : fmtPct(summary.failPct),
+      key: "slowest",
+      label: tc("最慢模块", "Slowest module"),
+      value: summary.slowest === null ? "—" : moduleLabel(summary.slowest.key),
       sub:
-        summary.requests === 0
-          ? tc("暂无请求记录", "No requests recorded")
-          : tc(
-              `${summary.failures}/${summary.requests} 次失败`,
-              `${summary.failures}/${summary.requests} failed`,
-            ),
+        summary.slowest === null ? tc("暂无模块记录", "No module data") : fmtMs(summary.slowest.ms),
     },
   ];
   for (const item of statItems) {
-    const card = el(
-      "div",
-      "ssd-net-stat" + (item.key === "fail" && summary.failures > 0 ? " is-bad" : ""),
-    );
+    const card = el("div", "ssd-net-stat");
     card.dataset.stat = item.key;
     const label = el("div", "ssd-net-stat-label");
     label.textContent = item.label;
     const value = el("div", "ssd-net-stat-value");
     value.textContent = item.value;
-    const sub = el("div", "ssd-net-stat-sub");
-    sub.textContent = item.sub;
-    card.append(label, value, sub);
+    card.append(label, value);
+    if (item.sub) {
+      const sub = el("div", "ssd-net-stat-sub");
+      sub.textContent = item.sub;
+      card.appendChild(sub);
+    }
     cards.appendChild(card);
   }
   box.appendChild(cards);
@@ -412,7 +487,11 @@ export function networkStatusBox(): HTMLElement {
   );
   const barPanel = el("section", "ssd-net-panel");
   const barHead = el("div", "ssd-net-panel-head");
-  const barTitle = el("span", "ssd-net-panel-title", tc("模块加载耗时占比", "Module load share"));
+  const barTitle = el(
+    "span",
+    "ssd-net-panel-title",
+    tc("模块网络耗时占比", "Module network share"),
+  );
   const barBadge = el("span", "ssd-net-badge");
   barBadge.textContent =
     latestModule.length === 0
@@ -437,20 +516,16 @@ export function networkStatusBox(): HTMLElement {
   layout.append(barPanel, trendPanel);
   box.appendChild(layout);
 
-  const slowest = summary.slowest;
-  const slowText = slowest
-    ? tc(
-        `最慢：${moduleLabel(slowest.key)}（${fmtMs(slowest.ms)}）`,
-        `Slowest: ${moduleLabel(slowest.key)} (${fmtMs(slowest.ms)})`,
-      )
-    : "";
-  box.appendChild(
+  const foot = el("div", "ssd-net-foot");
+  foot.append(
     hint(
       tc(
-        "耗时取最近一次加载；失败率=失败请求占比；抖动=相邻刷新耗时差均值。",
-        "Times = latest load; failure rate = failed request share; jitter = mean Δ between refreshes.",
-      ) + (slowText === "" ? "" : " " + slowText),
+        "模块取各链路最近一次真实回源/直查耗时；服务端=浏览器与服务端通信延迟；抖动=相邻同模块刷新耗时差均值。",
+        "Modules = latest actual source-fetch/direct-query time per path; Server = browser↔server latency; jitter = mean Δ between matching rounds.",
+      ),
     ),
+    resetBtn,
   );
+  box.appendChild(foot);
   return box;
 }

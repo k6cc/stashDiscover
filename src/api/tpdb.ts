@@ -11,7 +11,7 @@
 import { AppError } from "../core/errors";
 import { type SourceBox } from "../domain/source";
 import { type SourceContext } from "./context";
-import { requestJson } from "./transport";
+import { requestJson, type RequestMeter } from "./transport";
 
 export const TPDB_BASE = "https://api.theporndb.net";
 /** TPDB 单独降速：实测桶约「10 条 / 10 秒」，900ms 一条 ≈ 1.1 条/秒 */
@@ -49,6 +49,7 @@ export interface TpdbPage {
 export interface TpdbOptions {
   timeoutMs: number;
   budgetMs?: number;
+  meter?: RequestMeter;
   ctx: SourceContext;
 }
 
@@ -212,6 +213,7 @@ export async function tpdbGet(
         softWaitMs: TPDB_NET_RETRY_MS,
         gateKey: gateKey(box),
         ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+        ...(options.meter === undefined ? {} : { meter: options.meter }),
       },
       ctx,
     );

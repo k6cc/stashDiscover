@@ -14,6 +14,7 @@ import {
 } from "../../../src/api/box";
 import { createSourceContext } from "../../../src/api/context";
 import { normalizeTpdbGender } from "../../../src/api/tpdb";
+import { createRequestMeter } from "../../../src/api/transport";
 import { discoveryTimeout, tabPageTimeout } from "../../../src/core/timeouts";
 
 const fixture = (name) =>
@@ -120,6 +121,25 @@ describe("场景列表", () => {
     expect(calls).toHaveLength(2);
     expect(sleeps).toContain(2000); // 源要求的 2s
     expect(sleeps.some((ms) => ms > 900 && ms <= 1000)).toBe(true); // 惩罚期内的 1s 排队间隔
+  });
+
+  it("meter 只累计实际 fetch 耗时，不含 429 退避与重试之间的等待", async () => {
+    const page = fixture("box-scene-page.json");
+    const { calls, fetchImpl } = fakeFetch((_url, _init, index) =>
+      index === 0
+        ? jsonResponse({ message: "slow down" }, 429, { "Retry-After": "2" })
+        : jsonResponse({ data: { queryScenes: page } }),
+    );
+    const ticks = [0, 25, 100, 140];
+    const perfNow = () => ticks.shift() ?? 140;
+    const { ctx, sleeps } = contextFor(fetchImpl, { perfNow });
+    const meter = createRequestMeter();
+    const result = await sceneList(BOX, INPUT, { ctx, meter });
+    expect(result.count).toBe(2);
+    expect(calls).toHaveLength(2);
+    expect(sleeps.length).toBeGreaterThan(0);
+    expect(meter.requests).toBe(2);
+    expect(meter.ms).toBe(65);
   });
 
   it("连续 429：重试两次后抛「被限流」，该源进入 5 分钟惩罚期", async () => {

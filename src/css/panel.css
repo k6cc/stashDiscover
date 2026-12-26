@@ -536,12 +536,14 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 /* ─── 分页 ─── */
 /* ─── Pager ──────────────────────────────────────────────────────────────── */
 
-/* 吸底翻页条：位置与行为对齐 Stash 原生 .pagination-footer-container。
+/* 原生发现 tab 面板的吸底翻页条：位置与行为对齐 Stash 原生
+   .pagination-footer-container。只作用于 `.ssd-tab-pane`，发现页组件自己的
+   `.ssd-pager` 由 pager.css 管（只有底部 `.is-dock` 吸底，顶部不吸）。
    外层只吸底、放行点击（透明区域不挡卡片），按钮组才接事件；
    移动端 bottom 由 JS 按底部 tab 栏实测高度写入 --ssd-pager-offset。
    容器背景透明，实心条由紧贴的实色按钮拼成（原生同款，按钮间距 -1px 无缝）；
    投影也照抄原生 .pagination-footer .pagination。 */
-.ssd-pager {
+.ssd-tab-pane .ssd-pager {
   position: sticky;
   bottom: var(--ssd-pager-offset, 0px);
   z-index: 10;
@@ -551,7 +553,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
   padding: 8px 0 12px;
   pointer-events: none;
 }
-.ssd-pager > .pagination {
+.ssd-tab-pane .ssd-pager > .pagination {
   pointer-events: auto;
   width: fit-content;
   margin: 0 auto;
@@ -560,7 +562,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
 /* 照抄原生 `.pagination-footer .pagination .btn:disabled`：禁用键只把文字调灰，
    不降整体透明度 —— Bootstrap 默认的 opacity .65 会连按钮底色一起变透，
    压在封面图上就透出底图（原生是实心）。 */
-.ssd-pager .pagination .btn:disabled {
+.ssd-tab-pane .ssd-pager .pagination .btn:disabled {
   color: #888;
   opacity: 1;
 }
@@ -569,7 +571,7 @@ body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-ch
    ".pagination .btn.page-count { padding-right: 5px }" are tuned for the
    "第X页，共Y页 ⌄" label — a bare page number needs symmetric padding
    to stay visually centered inside the button */
-.ssd-pager .pagination .btn.page-count {
+.ssd-tab-pane .ssd-pager .pagination .btn.page-count {
   padding-left: 10.5px;
   padding-right: 10.5px;
 }

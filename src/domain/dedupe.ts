@@ -4,6 +4,7 @@
  * `codeDedupe` 决定番号能否作为判重键：关闭（默认）时只认 stash-box 身份，
  * 打开时番号也参与在库判定、列表去重与多源合并。空番号永远不参与去重。
  */
+import { sameBoxEndpoint, sourceIdKey } from "../core/endpoints";
 
 /** 番号归一：去首尾空白 + 小写（空串表示没有番号） */
 export function normalizeCodeKey(code: string): string {
@@ -16,11 +17,53 @@ export function normalizeCodeKey(code: string): string {
 export interface OwnedSceneIndex {
   ids: ReadonlySet<string>;
   codes: ReadonlySet<string>;
+  /** stash_id（小写）→ 本地 stash_ids 里的源端点列表；用于端点别名等价匹配 */
+  sourceEndpoints?: ReadonlyMap<string, readonly string[]>;
+  /** `endpoint:stash_id` → 本地场景 id（已入库卡片可直接跳本地详情） */
+  sceneIds?: ReadonlyMap<string, string>;
 }
 
-/** 源站身份键：`endpoint:stash_id`（小写） */
+/** 源站身份键：`endpoint:stash_id`（小写）；比较时用端点别名等价规则 */
 export function ownedSceneIdKey(endpoint: string, sceneId: string): string {
-  return String(endpoint ?? "").toLowerCase() + ":" + String(sceneId ?? "").toLowerCase();
+  return sourceIdKey(endpoint, sceneId);
+}
+
+/** 源站身份是否命中（含 `javstash` ↔ `javastash.org` 这类端点别名） */
+export function isOwnedSceneId(
+  index: Pick<OwnedSceneIndex, "ids" | "sourceEndpoints">,
+  endpoint: string,
+  sceneId: string,
+): boolean {
+  if (index.ids.has(ownedSceneIdKey(endpoint, sceneId))) return true;
+  const endpoints =
+    index.sourceEndpoints?.get(
+      String(sceneId ?? "")
+        .trim()
+        .toLowerCase(),
+    ) ?? [];
+  return endpoints.some((ep) => sameBoxEndpoint(ep, endpoint));
+}
+
+/** 已拥有场景对应的本地场景 id（按端点别名匹配） */
+export function ownedSceneLocalId(
+  index: Pick<OwnedSceneIndex, "sceneIds" | "sourceEndpoints">,
+  endpoint: string,
+  sceneId: string,
+): string | undefined {
+  const direct = index.sceneIds?.get(ownedSceneIdKey(endpoint, sceneId));
+  if (direct !== undefined && direct !== "") return direct;
+  const endpoints =
+    index.sourceEndpoints?.get(
+      String(sceneId ?? "")
+        .trim()
+        .toLowerCase(),
+    ) ?? [];
+  for (const ep of endpoints) {
+    if (!sameBoxEndpoint(ep, endpoint)) continue;
+    const hit = index.sceneIds?.get(ownedSceneIdKey(ep, sceneId));
+    if (hit !== undefined && hit !== "") return hit;
+  }
+  return undefined;
 }
 
 /** 库内是否已拥有：源站身份命中，或开关打开且番号命中 */
@@ -31,7 +74,7 @@ export function isOwnedScene(
   code: string,
   codeDedupe: boolean,
 ): boolean {
-  if (index.ids.has(ownedSceneIdKey(endpoint, sceneId))) return true;
+  if (isOwnedSceneId(index, endpoint, sceneId)) return true;
   if (!codeDedupe) return false;
   const key = normalizeCodeKey(code);
   return key !== "" && index.codes.has(key);

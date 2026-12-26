@@ -20,8 +20,8 @@
 import { bootstrapMetaGet } from "../api/bootstrap";
 import { metaGet, metaPut, type MetaWriteResult } from "../api/meta";
 import { tc } from "../core/i18n";
-import { notifyMuted, setNotifyMuted } from "../ui/nav-badge";
 import { type ImportDoc, normalizeImportDoc, readImportDoc, writeImportDoc } from "./import-prefs";
+import { notifyMuted, setNotifyMuted } from "./notify-prefs";
 import { type PagePrefs, readPagePrefs, writePagePrefs } from "./page-prefs";
 
 /** 服务器文档里的偏好键（原版 `SHARED_PREF_KEYS`，键名不改） */

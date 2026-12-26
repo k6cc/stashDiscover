@@ -2,9 +2,10 @@
 //   打开设置页 → 自动化开关保存开启自动搜索后自动拉起守护 → 停守护模拟重启后打开页面自动续起
 //   → 全关保存清掉 daemon.want、不残留启动意图 → 弹窗没有「启动守护」按钮。
 // 跑法：本地 Stash（9999）已部署并配置好补档、配置 api_key 可读；`node tools/verify/verify-auto-daemon.mjs`。
-// 可选环境变量：CHROME、SSD_CDP_PORT（默认 9397）。首次读取的 auto 开关若开着会先临时全关再测，结束还原。
+// 可选环境变量：CHROME、SSD_CDP_PORT（默认自动选一个空闲端口，避免撞本机其他服务）。首次读取的 auto 开关若开着会先临时全关再测，结束还原。
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 const CHROME = process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
@@ -46,8 +47,19 @@ const assert = (name, cond, extra = "") => {
   if (!cond) throw new Error("FAIL " + name + " " + extra);
 };
 
-const port = Number(process.env.SSD_CDP_PORT || 9397),
-  profile = path.join(os.tmpdir(), `ssd-chrome-auto-${process.pid}`);
+const envPort = Number(process.env.SSD_CDP_PORT || 0);
+const port =
+  envPort > 0
+    ? envPort
+    : await new Promise((resolve, reject) => {
+        const srv = net.createServer();
+        srv.once("error", reject);
+        srv.listen(0, "127.0.0.1", () => {
+          const p = srv.address().port;
+          srv.close(() => resolve(p));
+        });
+      });
+const profile = path.join(os.tmpdir(), `ssd-chrome-auto-${process.pid}`);
 fs.rmSync(profile, { recursive: true, force: true });
 const proc = spawn(
   CHROME,
@@ -161,7 +173,7 @@ try {
     `(()=>{const modal=document.querySelector('.ssd-sb-modal'); const txt=modal?.innerText||''; return {hasToggleBtn:!!document.querySelector('[data-sb-action="toggle-worker"]'), hasStartWord:/启动守护|停止守护/.test(txt), tag:document.querySelector('.ssd-sb-panel--auto .ssd-sb-panel-tag')?.textContent||''};})()`,
   );
   assert("no manual daemon button", !ui0.hasToggleBtn && !ui0.hasStartWord, JSON.stringify(ui0));
-  assert("idle status pill shown", /守护未运行/.test(ui0.tag), ui0.tag);
+  assert("idle status pill shown", /自动补档未运行/.test(ui0.tag), ui0.tag);
   await ev(
     `(()=>{const cb=document.querySelector('label.ssd-sb-toggle[data-sb-key="autoSearch"] input'); cb.click(); return cb.checked;})()`,
   );
@@ -177,7 +189,7 @@ try {
   const ui1 = await ev(
     `(()=>{const modal=document.querySelector('.ssd-sb-modal'); const txt=modal?.innerText||''; return {tag:document.querySelector('.ssd-sb-panel--auto .ssd-sb-panel-tag')?.textContent||'', toast:[...document.querySelectorAll('.ssd-toast')].map(e=>e.textContent).join('|'), hasToggleBtn:!!document.querySelector('[data-sb-action="toggle-worker"]'), hasStartWord:/启动守护|停止守护/.test(txt)};})()`,
   );
-  assert("status pill shows daemon running", /守护中/.test(ui1.tag), JSON.stringify(ui1));
+  assert("status pill shows daemon running", /自动补档中/.test(ui1.tag), JSON.stringify(ui1));
   assert(
     "still no manual daemon button after save",
     !ui1.hasToggleBtn && !ui1.hasStartWord,

@@ -2,19 +2,21 @@
  * 发现页网络状态采样（设置页「网络状态」模块）。
  *
  * 只保存本机、跨刷新保留的一小份 JSON（`SSD:dp:network.v1`）：
- *   · modules：每个数据集最近一次真实加载的耗时与成败；
- *   · rounds：最近 7 次刷新（`doRefresh`）的总耗时与模块请求统计。
+ *   · modules：各条网络链路最近一次真实耗时与成败（不是整轮加载耗时）；
+ *   · rounds：最近 7 次刷新（`doRefresh`）的整轮总耗时与任务统计（指标卡/折线图口径）。
  *
  * 口径：
- *   · 命中新鲜缓存、直接跳过源站加载的那次不算采样；
- *   · 缓存先出后的后台刷新算一次真实加载；
- *   · 超时/失败/被新请求替换的加载都记为该模块失败（用于失败率估算）；
- *   · 刷新轮次从 `doRefresh` 开始计时：镜像刷新计入 latest，其余模块是这一轮
- *     手动刷新强制拉取的数据集（静默刷新只刷新镜像，因此只有 latest 一次请求）；
- *   · 按需加载的数据集（`ensureDatasets` / 轮询重读）只更新模块采样与服务端侧项，
- *     不写 `rounds`，不进入「本次耗时」与折线图；
+ *   · latest / studios = 服务端 sync_fetch 回源耗时（后端 fetchMs，不含镜像拉块与本地拼装）；
+ *   · trending / performers / popular = 浏览器直查源站请求耗时（不含排队、过滤、排序、拼装）；
+ *   · side.server = 浏览器 ↔ Stash 服务端轻量 ping 延迟；
+ *   · side.followPoll = 服务端关注轮询 worker 最近一次真实回源耗时（无关注/无源不记）；
+ *   · 没有真实回源/直查就不采样；重置后只有更新的真实轮询才写入；
+ *   · `rounds` 记录两类整轮刷新：手动主刷新，以及打开页面时超过 12 小时触发的
+ *     后台静默全量更新（带 `background: true` 与 `autoUpdate: true`）；
+ *   · 改回看窗口、导入关注、切源、轮询重读等辅助静默刷新与首屏按需加载
+ *     不写 `rounds`，只更新模块/侧项采样；
  *   · 累计热门（popular）按需加载，不计入模块耗时占比、最慢模块与占比图例；
- *   · 抖动 = 相邻两次刷新总耗时之差的平均值；失败率 = 失败模块请求 / 总模块请求（近 7 轮）。
+ *   · 抖动 = 相邻且模块集合相同的两轮刷新总耗时之差的平均值。
  */
 import type { DatasetKey } from "../domain/datasets";
 import { readJson, writeJson } from "./prefs-local";
@@ -51,10 +53,10 @@ export interface NetworkRound {
   requests: number;
   failures: number;
   modules: Partial<Record<DatasetKey, NetworkRoundModule>>;
-  /** 后台更新轮次（自动 / SWR / 轮询触发，不是手动刷新按钮） */
+  /** 超 12 小时打开页面触发的后台静默全量更新轮次 */
   background?: boolean;
-  /** 本轮内服务端插件操作耗时合计（仅展示在「服务端」侧项，不进模块占比） */
-  serverMs?: number;
+  /** 新口径的后台自动更新标记（旧版遗留的 background 轮次读取时丢弃） */
+  autoUpdate?: boolean;
 }
 
 export type NetworkSideKey = "server" | "followPoll";
@@ -68,8 +70,12 @@ export interface NetworkSideTiming {
 export interface NetworkStats {
   modules: Partial<Record<DatasetKey, NetworkModuleTiming>>;
   rounds: NetworkRound[];
-  /** 侧项耗时：服务端 / 关注轮询，单独展示，不计入模块耗时占比 */
+  /** 侧项耗时：浏览器↔服务端通信延迟 / 关注轮询回源，单独展示，不计入模块耗时占比 */
   side: Partial<Record<NetworkSideKey, NetworkSideTiming>>;
+  /** 重置基线：关注轮询只接受 lastPollAt 晚于该值的真实新轮询 */
+  followPollAfter?: number;
+  /** 重置时还不知道当前 lastPollAt：首个快照只作为基线，不记录 */
+  followPollBaselinePending?: boolean;
 }
 
 export interface NetworkModuleShare {
@@ -89,10 +95,6 @@ export interface NetworkSummary {
   minMs: number | null;
   maxMs: number | null;
   jitterMs: number | null;
-  requests: number;
-  failures: number;
-  /** 近 7 轮失败模块请求占比（0–100） */
-  failPct: number | null;
   slowest: { key: DatasetKey; ms: number } | null;
   rounds: number;
 }
@@ -109,10 +111,10 @@ export interface NetworkRoundToken {
   /** 本轮是否已停止接收新任务（手动轮镜像结束 / 后台轮所有 loadDataset 发起完） */
   closed: boolean;
   background: boolean;
+  /** 超 12 小时后台自动更新（写入 rounds 并带 autoUpdate 标记） */
+  autoUpdate: boolean;
   /** 是否把本轮写入 rounds（首屏加载只更新侧项与模块耗时，不计入刷新耗时） */
   track: boolean;
-  serverMs: number;
-  serverFailures: number;
   ended: boolean;
 }
 
@@ -189,6 +191,9 @@ export function normalizeNetworkStats(raw: unknown): NetworkStats {
       if (!isRecord(value)) continue;
       const totalMs = finiteAtLeast(value.totalMs, 0);
       if (totalMs === null) continue;
+      // 旧版遗留的后台轮次（无 autoUpdate 标记）不是整轮刷新，读取时丢弃
+      const isAutoUpdate = value.autoUpdate === true;
+      if (value.background === true && !isAutoUpdate) continue;
       const modules = cleanRoundModules(value.modules);
       const moduleCount = Object.keys(modules).length;
       const rawRequests = finiteAtLeast(value.requests, 0);
@@ -198,7 +203,6 @@ export function normalizeNetworkStats(raw: unknown): NetworkStats {
           ? Object.values(modules).filter((item) => !item.ok).length
           : Math.round(rawFailures);
       const requests = rawRequests === null ? moduleCount : Math.round(rawRequests);
-      const serverMs = finiteAtLeast(value.serverMs, 0);
       rounds.push({
         at: finiteAtLeast(value.at, 0) ?? 0,
         totalMs: Math.round(totalMs),
@@ -206,8 +210,7 @@ export function normalizeNetworkStats(raw: unknown): NetworkStats {
         requests: Math.max(requests, failures),
         failures: Math.min(failures, Math.max(requests, failures)),
         modules,
-        ...(value.background === true ? { background: true } : {}),
-        ...(serverMs === null ? {} : { serverMs: Math.round(serverMs) }),
+        ...(isAutoUpdate ? { background: true, autoUpdate: true } : {}),
       });
     }
     out.rounds = rounds.slice(-NETWORK_ROUND_LIMIT);
@@ -220,6 +223,11 @@ export function normalizeNetworkStats(raw: unknown): NetworkStats {
       if (timing !== null) out.side[key] = timing;
     }
   }
+  const followPollAfter = finiteAtLeast(raw.followPollAfter, 0);
+  if (followPollAfter !== null && followPollAfter > 0) {
+    out.followPollAfter = Math.round(followPollAfter);
+  }
+  if (raw.followPollBaselinePending === true) out.followPollBaselinePending = true;
 
   return out;
 }
@@ -231,6 +239,7 @@ export function readNetworkStats(): NetworkStats {
 /** 追加一轮刷新记录，只保留最近 7 轮（不就地修改入参）。 */
 export function appendNetworkRound(stats: NetworkStats, round: NetworkRound): NetworkStats {
   return {
+    ...stats,
     modules: { ...stats.modules },
     rounds: [...stats.rounds, round].slice(-NETWORK_ROUND_LIMIT),
     side: { ...(stats.side ?? {}) },
@@ -258,18 +267,18 @@ export function networkModuleShares(stats: NetworkStats): NetworkModuleShare[] {
 export function summarizeNetworkStats(stats: NetworkStats): NetworkSummary {
   const rounds = stats.rounds;
   const totals = rounds.map((round) => round.totalMs);
-  const requests = rounds.reduce((sum, round) => sum + round.requests, 0);
-  const failures = rounds.reduce((sum, round) => sum + round.failures, 0);
   let jitter: number | null = null;
-  if (totals.length >= 2) {
-    let delta = 0;
-    for (let i = 1; i < totals.length; i += 1) {
-      const current = totals[i];
-      const previous = totals[i - 1];
-      if (current !== undefined && previous !== undefined) delta += Math.abs(current - previous);
-    }
-    jitter = delta / (totals.length - 1);
+  let delta = 0;
+  let pairs = 0;
+  for (let i = 1; i < rounds.length; i += 1) {
+    const current = rounds[i];
+    const previous = rounds[i - 1];
+    if (current === undefined || previous === undefined) continue;
+    if (roundModuleSetKey(current) !== roundModuleSetKey(previous)) continue;
+    delta += Math.abs(current.totalMs - previous.totalMs);
+    pairs += 1;
   }
+  if (pairs > 0) jitter = delta / pairs;
   let slowest: { key: DatasetKey; ms: number } | null = null;
   for (const key of NETWORK_SHARE_KEYS) {
     const timing = stats.modules[key];
@@ -282,12 +291,13 @@ export function summarizeNetworkStats(stats: NetworkStats): NetworkSummary {
     minMs: totals.length > 0 ? Math.min(...totals) : null,
     maxMs: totals.length > 0 ? Math.max(...totals) : null,
     jitterMs: jitter,
-    requests,
-    failures,
-    failPct: requests > 0 ? (failures / requests) * 100 : null,
     slowest,
     rounds: rounds.length,
   };
+}
+
+function roundModuleSetKey(round: NetworkRound): string {
+  return Object.keys(round.modules).sort().join("|");
 }
 
 // ── 运行时采样（页面内）─────────────────────────────────────────────────────
@@ -302,17 +312,36 @@ function persistStats(stats: NetworkStats): void {
   writeJson(NETWORK_STATS_KEY, stats);
 }
 
-/** 记录某个数据集最近一次真实加载的耗时；只在真正发起请求时调用。 */
+/** 重置代次：在途采样完成时若代次已变（期间点过重置/切源），丢弃旧结果 */
+let resetEpoch = 0;
+
+export function networkStatsEpoch(): number {
+  return resetEpoch;
+}
+
+/** 记录某个网络链路最近一次真实耗时；只在真正发起回源/直查时调用。 */
 export function recordNetworkModule(key: DatasetKey, ms: number, ok: boolean): void {
   const stats = readNetworkStats();
   stats.modules[key] = { ms: cleanMs(ms), ok, at: Date.now() };
   persistStats(stats);
 }
 
-/** 运行中的轮次：服务端操作耗时累加到当前轮（同一时刻一般只有一个） */
+/** 记录服务端 sync_fetch 返回的回源耗时（latest/studios）；无 fetchMs 或已重置则忽略。 */
+export function recordSyncFetchModule(
+  key: "latest" | "studios",
+  row: { fetchMs?: unknown; ok?: unknown } | undefined,
+  epoch: number = resetEpoch,
+): void {
+  if (epoch !== resetEpoch || row === undefined) return;
+  const ms = finiteAtLeast(row.fetchMs, 0);
+  if (ms === null) return;
+  recordNetworkModule(key, ms, row.ok === true);
+}
+
+/** 运行中的轮次（同一时刻一般只有一个） */
 const activeRounds = new Set<NetworkRoundToken>();
 
-/** 记录「服务端」/「关注轮询」最近一次耗时（不参与模块占比分母） */
+/** 记录侧项「服务端」最近一次通信延迟（不参与模块占比分母） */
 export function recordNetworkSide(
   key: NetworkSideKey,
   ms: number,
@@ -325,22 +354,50 @@ export function recordNetworkSide(
   persistStats({ ...stats, side });
 }
 
-/** 服务端插件操作（runPluginOperation）计时：累加到当前进行中的刷新/后台轮次 */
-export function recordServerOperation(ms: number, ok: boolean): void {
-  let current: NetworkRoundToken | null = null;
-  for (const token of activeRounds) {
-    if (!token.ended) current = token;
+/**
+ * 记录服务端 worker 的「关注轮询」结果。
+ * 重置后以 lastPollAt 为基线：旧共享快照不会复活，只有更新时间的真实轮询才写入。
+ */
+export function recordFollowPoll(ms: number, ok: boolean, at: number): boolean {
+  const pollAt = finiteAtLeast(at, 0);
+  if (pollAt === null) return false;
+  const stats = readNetworkStats();
+  if (stats.followPollBaselinePending) {
+    const next: NetworkStats = { ...stats };
+    delete next.followPollBaselinePending;
+    const floor = Math.max(stats.followPollAfter ?? 0, Math.round(pollAt));
+    if (floor > 0) next.followPollAfter = floor;
+    persistStats(next);
+    return false;
   }
-  if (current === null) return;
-  current.serverMs += Math.max(0, ms);
-  if (!ok) current.serverFailures += 1;
+  const floor = Math.max(stats.followPollAfter ?? 0, stats.side.followPoll?.at ?? 0);
+  if (pollAt <= floor) return false;
+  const side = { ...(stats.side ?? {}) };
+  side.followPoll = { ms: cleanMs(ms), ok, at: Math.round(pollAt) };
+  persistStats({ ...stats, side, followPollAfter: Math.round(pollAt) });
+  return true;
 }
 
 export interface NetworkRoundOptions {
-  /** 后台更新轮次（自动 / SWR / 轮询触发）：不需要镜像完成即可收尾 */
+  /** 后台轮次（不需要镜像完成即可收尾） */
   background?: boolean;
-  /** 是否计入刷新耗时（默认 true；刷新网页的首屏加载传 false） */
+  /** 是否计入刷新耗时（默认 true；首屏/辅助静默加载传 false） */
   track?: boolean;
+  /** 超 12 小时后台自动全量更新（计入 rounds，带 autoUpdate 标记） */
+  autoUpdate?: boolean;
+}
+
+/** 清空网络状态记录（切源 / 手动重置）；进行中的轮次与在途采样一并作废 */
+export function resetNetworkStats(): void {
+  const prev = readNetworkStats();
+  const floor = Math.max(prev.followPollAfter ?? 0, prev.side.followPoll?.at ?? 0);
+  resetEpoch += 1;
+  for (const token of activeRounds) token.ended = true;
+  activeRounds.clear();
+  const empty: NetworkStats = { modules: {}, rounds: [], side: {} };
+  if (floor > 0) empty.followPollAfter = Math.round(floor);
+  else empty.followPollBaselinePending = true;
+  persistStats(empty);
 }
 
 export function beginNetworkRound(options: NetworkRoundOptions = {}): NetworkRoundToken {
@@ -354,9 +411,8 @@ export function beginNetworkRound(options: NetworkRoundOptions = {}): NetworkRou
     mirrorOk: true,
     closed: false,
     background: options.background === true,
+    autoUpdate: options.autoUpdate === true,
     track: options.track !== false,
-    serverMs: 0,
-    serverFailures: 0,
     ended: false,
   };
   activeRounds.add(token);
@@ -372,7 +428,7 @@ export function finishBackgroundRound(token: NetworkRoundToken): void {
 
 /**
  * 登记一个参与本轮刷新的模块任务（`loadDataset` 真正开始加载前调用）。
- * 返回的完成回调可重入安全；若轮次已收尾则退化为只记录全局模块耗时。
+ * 返回的完成回调可重入安全；轮次已作废则忽略。
  */
 export function claimNetworkRoundTask(
   token: NetworkRoundToken,
@@ -392,16 +448,24 @@ export function claimNetworkRoundTask(
   };
 }
 
-/** 镜像刷新结束：记为 latest 模块请求；所有模块任务结束后落盘这一轮。 */
-export function finishNetworkRoundMirror(token: NetworkRoundToken, ms: number, ok: boolean): void {
+/**
+ * 镜像刷新结束：整轮统计里记为 latest 请求；所有模块任务结束后落盘这一轮。
+ * `hold = true` 时先不关闸，留给后续 `ensureDatasets` 挂上同一轮任务后再收尾。
+ * 注意这里只记整轮，不再写模块采样（latest 的模块采样取服务端 sync_fetch fetchMs）。
+ */
+export function finishNetworkRoundMirror(
+  token: NetworkRoundToken,
+  ms: number,
+  ok: boolean,
+  hold = false,
+): void {
   if (token.ended) return;
   token.mirrorDone = true;
   token.mirrorOk = ok;
-  token.closed = true;
+  token.closed = !hold;
   token.modules.latest = { ms: cleanMs(ms), ok };
   token.requests += 1;
   if (!ok) token.failures += 1;
-  recordNetworkModule("latest", ms, ok);
   maybeFinishRound(token);
 }
 
@@ -417,33 +481,18 @@ function maybeFinishRound(token: NetworkRoundToken): void {
   activeRounds.delete(token);
   // 没有任何真实网络加载（全部新鲜缓存跳过了）时不记一轮
   if (token.requests === 0) return;
+  if (!token.track) return;
   const at = Date.now();
   const totalMs = Math.max(0, Math.round(nowMs() - token.startedAt));
-  let stats = readNetworkStats();
-  if (token.track) {
-    const round: NetworkRound = {
-      at,
-      totalMs,
-      ok: token.mirrorOk && token.failures === 0,
-      requests: token.requests,
-      failures: token.failures,
-      modules: token.modules,
-      ...(token.background ? { background: true } : {}),
-      ...(token.serverMs > 0 ? { serverMs: Math.round(token.serverMs) } : {}),
-    };
-    stats = appendNetworkRound(stats, round);
-  }
-  let changed = token.track;
-  if (token.serverMs > 0) {
-    stats.side = {
-      ...(stats.side ?? {}),
-      server: {
-        ms: Math.round(token.serverMs),
-        ok: token.serverFailures === 0,
-        at,
-      },
-    };
-    changed = true;
-  }
-  if (changed) persistStats(stats);
+  const round: NetworkRound = {
+    at,
+    totalMs,
+    ok: token.mirrorOk && token.failures === 0,
+    requests: token.requests,
+    failures: token.failures,
+    modules: token.modules,
+    ...(token.autoUpdate ? { background: true, autoUpdate: true } : {}),
+  };
+  const stats = appendNetworkRound(readNetworkStats(), round);
+  persistStats(stats);
 }

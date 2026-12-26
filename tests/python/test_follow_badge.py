@@ -146,6 +146,59 @@ class FollowBadgeComputeTests(FollowBadgeBase):
         self.assertEqual(unread, 0)
 
 
+class FollowBadgeAliasTests(FollowBadgeBase):
+    ALIAS = "stashdb"
+
+    def test_endpoint_alias_helpers(self):
+        self.assertTrue(SD._same_box_endpoint(self.ALIAS, EP))
+        self.assertTrue(SD._same_box_endpoint("https://www.stashdb.org/graphql", EP))
+        self.assertTrue(SD._same_box_endpoint("http://stashdb.org/graphql", EP))
+        self.assertFalse(SD._same_box_endpoint(EP2, EP))
+        self.assertTrue(SD._same_box_endpoint("", ""))
+        self.assertFalse(SD._same_box_endpoint("", EP))
+
+    def test_follow_target_matches_alias_endpoint_and_ignored_performer(self):
+        self.seed()
+        self.meta("follow", {"performers": {
+            "p1": {"stashId": "p1", "endpoint": self.ALIAS, "name": "Perf p1"},
+            "p2": {"stashId": "p2", "endpoint": EP, "name": "Perf p2"},
+        }})
+        self.meta("ignore", {
+            "performers": {(EP + ":p2").lower(): {"at": 1000}},
+            "scenes": {(EP + ":s-ign").lower(): {"at": 1000}},
+        })
+        docs = SD._follow_docs()
+        # 选中的源是规范端点：关注记录里写成别名/规范端点都算，p2 被忽略
+        self.assertEqual(SD._follow_target_ids(docs, EP), ["p1"])
+        # 反过来用别名端点查询，也能识别规范端点记录
+        self.assertEqual(SD._follow_target_ids(docs, self.ALIAS), ["p1"])
+
+    def test_unread_matches_alias_keys_in_ignore_owned_read(self):
+        self.seed()
+        self.meta("follow", {"performers": {
+            "p1": {"stashId": "p1", "endpoint": self.ALIAS, "name": "Perf p1"},
+            "p2": {"stashId": "p2", "endpoint": EP, "name": "Perf p2"},
+        }})
+        self.meta("read", {"marks": {(self.ALIAS + ":s-read").lower(): 1000}})
+        self.meta("ignore", {
+            "performers": {},
+            "scenes": {(self.ALIAS + ":s-ign").lower(): {"at": 1000}},
+        })
+        docs = SD._follow_docs()
+        owned = [(self.ALIAS + ":s-owned").lower()]
+        unread, _ = SD._follow_compute_unread(
+            {"host": HOST, "endpoint": EP}, docs, owned_keys=owned
+        )
+        # 与精确键同口径：p1 s1,s2 + p2 s2 = 3；别名键的已读/忽略/已入库照样排除
+        self.assertEqual(unread, 3)
+
+    def test_follow_pick_box_matches_alias_prefs_source(self):
+        boxes = SD._follow_boxes([box_row(EP, "stashdb")])
+        picked = SD._follow_pick_box(boxes, self.ALIAS)
+        self.assertIsNotNone(picked)
+        self.assertEqual(picked["endpoint"], EP)
+
+
 class FollowBadgeSharedTests(FollowBadgeBase):
     def test_badge_get_shared_snapshot_immediate_across_clients(self):
         self.seed()
@@ -253,7 +306,7 @@ class FollowWorkerTests(FollowBadgeBase):
             poll.assert_called_once()
             self.assertTrue(out2.get("ok"))
 
-    def test_worker_poll_without_follow_writes_zero_and_timer(self):
+    def test_worker_poll_without_follow_writes_timer_but_no_network_timing(self):
         self.seed(follow=())
         g = self.gql()
         now = 1_800_000_000_000
@@ -264,15 +317,16 @@ class FollowWorkerTests(FollowBadgeBase):
         self.assertEqual(saved["unread"], 0)
         self.assertEqual(saved["lastAt"], now)
         self.assertEqual(saved["nextAt"], now + SD.FOLLOW_POLL_MS)
-        self.assertEqual(saved["lastPollAt"], now)
-        self.assertTrue(saved["lastOk"])
-        self.assertGreaterEqual(saved["lastMs"], 1)
+        # 没有关注演员时不会请求源站：不伪造「关注轮询」网络耗时
+        self.assertEqual(saved["lastPollAt"], 0)
+        self.assertEqual(saved["lastMs"], 0)
+        self.assertFalse(saved["lastOk"])
         shared = SD.do_follow_badge_get({}, gql=g, now_ms=now + 100)
-        self.assertEqual(shared["lastPollAt"], now)
-        self.assertTrue(shared["lastOk"])
-        self.assertGreaterEqual(shared["lastMs"], 1)
+        self.assertEqual(shared["lastPollAt"], 0)
+        self.assertFalse(shared["lastOk"])
+        self.assertEqual(shared["lastMs"], 0)
 
-    def test_worker_poll_source_success_records_elapsed(self):
+    def test_worker_poll_source_success_records_fetch_ms(self):
         self.seed()
         g = self.gql()
         now = 1_800_000_000_000
@@ -280,11 +334,8 @@ class FollowWorkerTests(FollowBadgeBase):
             {"host": HOST, "endpoint": EP}, SD._follow_docs(), owned_keys=[],
             reset_timer=True, source="refresh", now_ms=now - SD.FOLLOW_POLL_MS,
         )
-        fake_sync = {"sources": [{"host": HOST, "scope": "perf", "ok": True}]}
-        with (
-            mock.patch.object(SD, "do_sync_fetch", return_value=fake_sync),
-            mock.patch.object(SD.time, "perf_counter", side_effect=[10.0, 10.236]),
-        ):
+        fake_sync = {"sources": [{"host": HOST, "scope": "perf", "ok": True, "fetchMs": 236}]}
+        with mock.patch.object(SD, "do_sync_fetch", return_value=fake_sync):
             out = SD._follow_poll_now(g, now_ms=now)
         self.assertTrue(out["ok"])
         self.assertTrue(out["polled"])
@@ -296,15 +347,12 @@ class FollowWorkerTests(FollowBadgeBase):
         self.assertEqual(saved["lastPollAt"], now)
         self.assertTrue(saved["lastOk"])
 
-    def test_worker_poll_source_failure_records_failed_elapsed(self):
+    def test_worker_poll_source_failure_records_failed_fetch_ms(self):
         self.seed()
         g = self.gql()
         now = 1_800_000_000_000
-        fake_sync = {"sources": [{"host": HOST, "scope": "perf", "ok": False}]}
-        with (
-            mock.patch.object(SD, "do_sync_fetch", return_value=fake_sync),
-            mock.patch.object(SD.time, "perf_counter", side_effect=[20.0, 20.512]),
-        ):
+        fake_sync = {"sources": [{"host": HOST, "scope": "perf", "ok": False, "fetchMs": 512}]}
+        with mock.patch.object(SD, "do_sync_fetch", return_value=fake_sync):
             out = SD._follow_poll_now(g, now_ms=now)
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "source-fetch-failed")
