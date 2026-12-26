@@ -71,23 +71,29 @@ export function inLibraryRow(
   onToggle: () => void,
 ): HTMLElement | null {
   if (count <= 0) return null;
-  const row = el("div", "ssd-inlib-row");
-  const text = el("span", "ssd-inlib-text");
-  text.textContent = shown
-    ? tc("已在库中：临时显示 " + count + " 个", "In library: showing " + count)
-    : tc(count + " 个已在库中 · 已隐藏", count + " already in library · hidden");
+  const group = el("div", "ssd-window-group ssd-inlib-row");
+  const chip = el(
+    "span",
+    "ssd-chip ssd-chip--muted",
+    shown
+      ? tc("已在库中：临时显示 " + count + " 个", "In library: showing " + count)
+      : tc(count + " 个已在库中 · 已隐藏", count + " already in library · hidden"),
+  );
   if (!shown) {
-    text.title = tc(
+    chip.title = tc(
       "库里有这些场景的副本，但没有这个源的编号（按标题认出来的）。点「显示」可以核对。",
       "Your library already has a copy of these without this source's ID (matched by title). Show them to check.",
     );
   }
-  const button = el("button", "ssd-inlib-toggle");
+  const button = el(
+    "button",
+    "ssd-btn ssd-btn-sm ssd-btn-secondary",
+    shown ? tc("隐藏", "Hide") : tc("显示", "Show"),
+  );
   button.type = "button";
-  button.textContent = shown ? tc("隐藏", "Hide") : tc("显示", "Show");
   button.addEventListener("click", onToggle);
-  row.append(text, button);
-  return row;
+  group.append(chip, button);
+  return group;
 }
 
 export type UnreadMark = boolean | ((item: SceneItem) => boolean);

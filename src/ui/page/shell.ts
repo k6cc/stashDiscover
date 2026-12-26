@@ -188,6 +188,7 @@ import { showPerformerCard } from "../cards/performer-card";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
 import { clearAllCoverFailures } from "../components/cover";
 import { createImportBtn } from "../components/import-btn";
+import { confirmLinkSourceId } from "../components/link-source";
 import { buildPager } from "../components/pager";
 import { bindBackClose } from "../dialogs/back-stack";
 import { mountFindSection } from "../dialogs/find-dialog";
@@ -2535,27 +2536,33 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             rebuildFollow();
           }
           let dialog: ReturnType<typeof openSceneDialog> | null = null;
+          const titleMatched = current.inLib?.how === "title";
           // 发现页开启 → 「订阅」（默认只入补档队列；开关「同时保存无文件场景元数据」时先建无文件场景再订阅）
           // 发现页关闭 → 「入库」保存无文件场景元数据（原流程不变）
           const subscribeMode = discoverPageEnabled();
-          const importNode = createImportBtn({
-            owned: isOwnedItem(current),
-            variant: subscribeMode ? "subscribe" : "import",
-            onImport: () => {
-              if (subscribeMode) {
-                void startSceneSubscribe(current, importNode);
-                return;
-              }
-              void startSceneImport(current, () => {
-                // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
-                if (!importNode.isConnected) return;
-                importNode.textContent = tc("在库中", "In Library");
-                importNode.disabled = true;
-                importNode.classList.add("is-owned");
-              });
-            },
-          });
-          if (subscribeMode) void markIfSubscribed(current, importNode);
+          let importNode: HTMLButtonElement | null = null;
+          if (!titleMatched) {
+            importNode = createImportBtn({
+              owned: isOwnedItem(current),
+              variant: subscribeMode ? "subscribe" : "import",
+              onImport: () => {
+                if (importNode === null) return;
+                const node = importNode;
+                if (subscribeMode) {
+                  void startSceneSubscribe(current, node);
+                  return;
+                }
+                void startSceneImport(current, () => {
+                  // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
+                  if (!node.isConnected) return;
+                  node.textContent = tc("在库中", "In Library");
+                  node.disabled = true;
+                  node.classList.add("is-owned");
+                });
+              },
+            });
+            if (subscribeMode) void markIfSubscribed(current, importNode);
+          }
           const whisperNode = createWhisparrAction(current, endpoint);
           dialog = openSceneDialog(current, {
             ...(anchor === undefined ? {} : { anchor }),
@@ -2598,7 +2605,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
                 },
               });
             },
-            addNode: importNode,
+            ...(importNode === null ? {} : { addNode: importNode }),
             source: { url: boxSceneUrl(endpoint, current.id), label: boxBrandName(endpoint) },
             ...(whisperNode === null ? {} : { whisperNode }),
             isLocalPerformer: (performer) => {
@@ -2610,16 +2617,51 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
               );
             },
             actions: {
-              find: (host, onBusy) =>
-                mountFindSection(host, {
-                  scene: current,
-                  endpoint,
-                  ...(onBusy === undefined ? {} : { onBusy }),
-                }),
               ignore: () => {
                 dialog?.close();
                 ignoreItem(current);
               },
+              ...(titleMatched
+                ? {
+                    link: () => {
+                      if (
+                        !confirmLinkSourceId(current, current.sourceName || boxBrandName(endpoint))
+                      ) {
+                        return;
+                      }
+                      void (async () => {
+                        try {
+                          await addSourceIdFor(current);
+                          dialog?.close();
+                          showToast({ text: tc("已关联", "Linked") });
+                        } catch (cause) {
+                          showToast({
+                            text:
+                              tc("关联失败：", "Link failed: ") +
+                              (cause instanceof AppError ? cause.message : describeError(cause)),
+                            duration: 7000,
+                          });
+                        }
+                      })();
+                    },
+                    openLocal: () => {
+                      const id = current.inLib?.id ?? "";
+                      if (id === "") return;
+                      window.open(
+                        appUrl("/scenes/" + encodeURIComponent(id)),
+                        "_blank",
+                        "noopener,noreferrer",
+                      );
+                    },
+                  }
+                : {
+                    find: (host, onBusy) =>
+                      mountFindSection(host, {
+                        scene: current,
+                        endpoint,
+                        ...(onBusy === undefined ? {} : { onBusy }),
+                      }),
+                  }),
             },
             onClose: () => {
               rebuildFollow();
@@ -5520,7 +5562,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.pageByView[state.view] = 1;
       renderContent();
     });
-    if (inLibRow !== null) wrap.appendChild(inLibRow);
+    if (inLibRow !== null) {
+      const metaRow = el("div", "ssd-window-row");
+      metaRow.appendChild(inLibRow);
+      wrap.appendChild(metaRow);
+    }
 
     wrap.appendChild(
       pageItems.length === 0
@@ -5683,7 +5729,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.pageByView[state.view] = 1;
       renderContent();
     });
-    if (inLibRow !== null) wrap.appendChild(inLibRow);
+    if (inLibRow !== null) {
+      const metaRow = el("div", "ssd-window-row");
+      metaRow.appendChild(inLibRow);
+      wrap.appendChild(metaRow);
+    }
 
     wrap.appendChild(
       pageItems.length === 0

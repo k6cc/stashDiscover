@@ -44,6 +44,10 @@ export interface SceneDialogActions {
   /** 点「找资源」：把搜索区挂进传进来的 section（原版同位置）；onBusy 同步搜索中状态 */
   find?: (host: HTMLElement, onBusy?: (busy: boolean) => void) => void;
   add?: () => void;
+  /** 按标题认领的在库场景：主按钮改为「关联」（补当前源编号） */
+  link?: () => void;
+  /** 按标题认领的在库场景：「找资源」改为「打开场景」（新窗口打开本地场景页） */
+  openLocal?: () => void;
 }
 
 export interface SceneDialogOptions {
@@ -404,41 +408,54 @@ export function openSceneDialog(item: SceneItem, options: SceneDialogOptions = {
   // 搜索区：原版是动作区之后的第 4 个 section，点「找资源」才挂内容
   const searchSection = el("div", "ssd-modal-section");
   searchSection.dataset.ssdSearch = "";
+  const linkNode =
+    actions.link === undefined
+      ? null
+      : actionButton(tc("关联", "Link"), actions.link, {
+          icon: ICONS.link,
+          className: "primary",
+        });
   const addNode =
-    options.addNode === undefined
+    linkNode ??
+    (options.addNode === undefined
       ? actionButton(tc("加入库", "Add to library"), actions.add, {
           icon: isZh() ? PLUS_ICON : "",
           className: "primary",
         })
-      : adoptButton(options.addNode, "primary", isZh() ? PLUS_ICON : "");
+      : adoptButton(options.addNode, "primary", isZh() ? PLUS_ICON : ""));
   let findNode: HTMLButtonElement | null = null;
-  findNode = actionButton(
-    tc("找资源", "Find sources"),
-    actions.find === undefined
-      ? undefined
-      : () => {
-          let busy = false;
-          if (findNode !== null) {
-            findNode.disabled = true;
-            findNode.setAttribute("aria-busy", "true");
-          }
-          // 找资源区只在真正开始找时才挂到 body：未点之前不留空 section 的底部留白
-          if (!searchSection.isConnected) body.appendChild(searchSection);
-          actions.find?.(searchSection, (next) => {
-            busy = next;
-            if (findNode === null || !findNode.isConnected) return;
-            findNode.disabled = busy;
-            findNode.toggleAttribute("aria-busy", busy);
-          });
-          if (!busy && findNode !== null) {
-            findNode.disabled = false;
-            findNode.removeAttribute("aria-busy");
-          }
-          // 滚动交给 find-dialog 自己的原版逻辑：只在 loading 行落到视口外时滚最小一段，
-          // 结果回来把结果抬头对齐顶部，不推整个搜索区底边。
-        },
-    { icon: SEARCH_ICON },
-  );
+  findNode =
+    actions.openLocal === undefined
+      ? actionButton(
+          tc("找资源", "Find sources"),
+          actions.find === undefined
+            ? undefined
+            : () => {
+                let busy = false;
+                if (findNode !== null) {
+                  findNode.disabled = true;
+                  findNode.setAttribute("aria-busy", "true");
+                }
+                // 找资源区只在真正开始找时才挂到 body：未点之前不留空 section 的底部留白
+                if (!searchSection.isConnected) body.appendChild(searchSection);
+                actions.find?.(searchSection, (next) => {
+                  busy = next;
+                  if (findNode === null || !findNode.isConnected) return;
+                  findNode.disabled = busy;
+                  findNode.toggleAttribute("aria-busy", busy);
+                });
+                if (!busy && findNode !== null) {
+                  findNode.disabled = false;
+                  findNode.removeAttribute("aria-busy");
+                }
+                // 滚动交给 find-dialog 自己的原版逻辑：只在 loading 行落到视口外时滚最小一段，
+                // 结果回来把结果抬头对齐顶部，不推整个搜索区底边。
+              },
+          { icon: SEARCH_ICON },
+        )
+      : actionButton(tc("打开场景", "Open scene"), actions.openLocal, {
+          icon: EXTERNAL_ICON,
+        });
   const source = options.source;
   const openNode =
     source === undefined

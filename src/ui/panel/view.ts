@@ -33,6 +33,7 @@ import {
   unignore,
 } from "../../store/ignore";
 import { panelCardGrid } from "../components/tab-cards";
+import { confirmLinkSourceId } from "../components/link-source";
 import { showPerformerCard } from "../cards/performer-card";
 import { mountDateRangePicker, type RangeOption } from "../components/date-range";
 import { openDialog } from "../dialogs/base";
@@ -755,7 +756,10 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
 
   function appendInLibRow(): void {
     const row = inLibraryRow(inLibHiddenCount(), showInLib, toggleInLib);
-    if (row !== null) pane.appendChild(row);
+    if (row === null) return;
+    const metaRow = el("div", "ssd-window-row");
+    metaRow.appendChild(row);
+    pane.appendChild(metaRow);
   }
 
   function openPanelLocal(item: SceneItem): void {
@@ -882,6 +886,9 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
   /** 详情页发现 tab 的场景详情弹窗：原版动作（忽略 / 入库 / 找资源）就地接到当前 tab */
   function openPanelScene(item: SceneItem, anchor?: HTMLElement): void {
     const endpoint = endpointOf(item.host);
+    const sourceName =
+      result?.sources.find((state) => state.host === item.host)?.name || boxBrandName(endpoint);
+    const titleMatched = item.inLib?.how === "title";
     let dialog: ReturnType<typeof openSceneDialog> | null = null;
     let addBusy = false;
     const actions: SceneDialogActions = {
@@ -893,60 +900,93 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         renderBody();
         showToast({ text: tc("已忽略 1 部场景", "1 scene ignored") });
       },
-      find: (host, onBusy) =>
-        mountFindSection(host, {
-          scene: item,
-          endpoint,
-          ...(onBusy === undefined ? {} : { onBusy }),
-        }),
-      add: () => {
-        if (endpoint === "" || addBusy) return;
-        addBusy = true;
-        void (async () => {
-          const codeDedupe = await readSettings()
-            .then((settings) => settings.codeDedupe)
-            .catch(() => false);
-          try {
-            // 与发现页单条入库同路径：先判重 + 生成入库预览，
-            // 用户确认后 sceneCreate（不连文件，建的是空文件场景）。
-            const plan = await planSceneImport(item, endpoint, {
-              codeDedupe,
-              ownedKeys: new Set<string>(),
-            });
-            if (plan.existingId !== null) {
-              item.inLib = plan.existingId === "" ? {} : { id: plan.existingId };
-              showToast({
-                text: tc("该场景已在库中，未重复创建", "Already in library — nothing created"),
-              });
-              renderBody();
-              return;
-            }
-            openSceneImportConfirm({
-              plan,
-              codeLocked: codeDedupe,
-              onSubmit: async (pick) => {
-                const result = await submitSceneImport(plan, pick);
-                item.inLib = { id: result.id };
-                renderBody();
-                dialog?.close();
-                showToast({ text: tc("已加入库", "Added to library") });
-              },
-            });
-          } catch (cause) {
-            showToast({
-              text:
-                tc("入库失败：", "Import failed: ") +
-                (cause instanceof AppError ? cause.message : describeError(cause)),
-              duration: 7000,
-            });
-          } finally {
-            addBusy = false;
+      ...(titleMatched
+        ? {
+            link: () => {
+              if (!confirmLinkSourceId(item, sourceName)) return;
+              void (async () => {
+                try {
+                  await addPanelSourceId(item);
+                  dialog?.close();
+                  renderBody();
+                  showToast({ text: tc("已关联", "Linked") });
+                } catch (cause) {
+                  showToast({
+                    text:
+                      tc("关联失败：", "Link failed: ") +
+                      (cause instanceof AppError ? cause.message : describeError(cause)),
+                    duration: 7000,
+                  });
+                }
+              })();
+            },
+            openLocal: () => {
+              const id = item.inLib?.id ?? "";
+              if (id === "") return;
+              window.open(
+                appUrl("/scenes/" + encodeURIComponent(id)),
+                "_blank",
+                "noopener,noreferrer",
+              );
+            },
           }
-        })();
-      },
+        : {
+            find: (host, onBusy) =>
+              mountFindSection(host, {
+                scene: item,
+                endpoint,
+                ...(onBusy === undefined ? {} : { onBusy }),
+              }),
+            add: () => {
+              if (endpoint === "" || addBusy) return;
+              addBusy = true;
+              void (async () => {
+                const codeDedupe = await readSettings()
+                  .then((settings) => settings.codeDedupe)
+                  .catch(() => false);
+                try {
+                  // 与发现页单条入库同路径：先判重 + 生成入库预览，
+                  // 用户确认后 sceneCreate（不连文件，建的是空文件场景）。
+                  const plan = await planSceneImport(item, endpoint, {
+                    codeDedupe,
+                    ownedKeys: new Set<string>(),
+                  });
+                  if (plan.existingId !== null) {
+                    item.inLib = plan.existingId === "" ? {} : { id: plan.existingId };
+                    showToast({
+                      text: tc(
+                        "该场景已在库中，未重复创建",
+                        "Already in library — nothing created",
+                      ),
+                    });
+                    renderBody();
+                    return;
+                  }
+                  openSceneImportConfirm({
+                    plan,
+                    codeLocked: codeDedupe,
+                    onSubmit: async (pick) => {
+                      const result = await submitSceneImport(plan, pick);
+                      item.inLib = { id: result.id };
+                      renderBody();
+                      dialog?.close();
+                      showToast({ text: tc("已加入库", "Added to library") });
+                    },
+                  });
+                } catch (cause) {
+                  showToast({
+                    text:
+                      tc("入库失败：", "Import failed: ") +
+                      (cause instanceof AppError ? cause.message : describeError(cause)),
+                    duration: 7000,
+                  });
+                } finally {
+                  addBusy = false;
+                }
+              })();
+            },
+          }),
     };
-    const sourceName =
-      result?.sources.find((state) => state.host === item.host)?.name || boxBrandName(endpoint);
     const source =
       endpoint !== "" && item.id !== ""
         ? { url: boxSceneUrl(endpoint, item.id), label: sourceName }
@@ -2000,20 +2040,20 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const tagOn = tagFiltering();
     const needle = search.trim().toLowerCase();
     const hasFilter = needle !== "" || tagOn;
-    appendInLibRow();
 
-    // meta row（原版顺序：时间窗口 chip → 已忽略 chip → 缺标签 chip）
-    const metaChips: HTMLElement[] = [];
+    // meta row（原版顺序：时间窗口 / 已忽略组 → 已在库中组 → 回退源 / 缺标签组）
+    const winChips: HTMLElement[] = [];
+    const fallbackChips: HTMLElement[] = [];
     if (rangeKey === "all") {
       const chip = el(
         "span",
         "ssd-chip ssd-chip--muted",
         tc("时间范围：不限 · 本次", "Time range: unlimited · this session"),
       );
-      metaChips.push(chip);
+      winChips.push(chip);
     }
     if (showIgnored) {
-      metaChips.push(
+      winChips.push(
         el(
           "span",
           "ssd-chip ssd-chip--muted",
@@ -2030,7 +2070,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         showIgnored = false;
         renderBody();
       });
-      metaChips.push(hideBtn);
+      winChips.push(hideBtn);
     }
     if (current.preferredFallback) {
       const fbChip = el(
@@ -2045,7 +2085,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         "首选源没有编号，改查其他有编号的源。可在插件设置里改「首选源」。",
         "No ID on the preferred source, so sources that have one were queried. Change it in the plugin settings.",
       );
-      metaChips.push(fbChip);
+      fallbackChips.push(fbChip);
     }
     const missingSource = current.sources.find((source) => source.missingTags.length > 0);
     if (missingSource !== undefined) {
@@ -2061,13 +2101,22 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         "这个源上找不到这些「必须有」的标签，所以没有查它。换一个源、或去掉这个标签就会照常查。",
         "This source has no such must-have tag, so it was skipped. Another source, or dropping that tag, queries it again.",
       );
-      metaChips.push(chip);
+      fallbackChips.push(chip);
     }
-    if (metaChips.length > 0) {
+    const inLibGroup = inLibraryRow(inLibHiddenCount(), showInLib, toggleInLib);
+    if (winChips.length > 0 || inLibGroup !== null || fallbackChips.length > 0) {
       const metaRow = el("div", "ssd-window-row");
-      const group = el("div", "ssd-window-group");
-      group.append(...metaChips);
-      metaRow.appendChild(group);
+      if (winChips.length > 0) {
+        const group = el("div", "ssd-window-group");
+        group.append(...winChips);
+        metaRow.appendChild(group);
+      }
+      if (inLibGroup !== null) metaRow.appendChild(inLibGroup);
+      if (fallbackChips.length > 0) {
+        const group = el("div", "ssd-window-group");
+        group.append(...fallbackChips);
+        metaRow.appendChild(group);
+      }
       pane.appendChild(metaRow);
     }
 

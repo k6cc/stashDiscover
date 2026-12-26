@@ -11,6 +11,7 @@ import { tc } from "../../core/i18n";
 import { formatDuration, localDate } from "../../domain/format";
 import type { PerformerRef, SceneItem } from "../../domain/scene";
 import { mountCover } from "../components/cover";
+import { confirmLinkSourceId } from "../components/link-source";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import {
@@ -172,43 +173,15 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
     details.appendChild(description);
   }
   section.appendChild(details);
-  if (
-    item.inLib?.how === "title" &&
-    options.onAddSourceId !== undefined &&
-    options.canAddSourceId?.(item) !== false
-  ) {
-    const sourceLabel = options.boxName || item.sourceName || "stash-box";
-    const addId = el(
-      "button",
-      "ssd-inlib-add",
-      tc(
-        "把 " + sourceLabel + " 编号加到库里的片",
-        "Add the " + sourceLabel + " ID to the library copy",
-      ),
-    );
-    addId.type = "button";
-    addId.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (addId.disabled) return;
-      addId.disabled = true;
-      addId.textContent = tc("正在添加…", "Adding…");
-      void (async () => {
-        try {
-          await options.onAddSourceId?.(item);
-          addId.textContent = tc("已加上 ✓", "Added ✓");
-          card.classList.add("ssd-inlib-done");
-        } catch {
-          addId.disabled = false;
-          addId.textContent = tc("失败，再试", "Failed, retry");
-        }
-      })();
-    });
-    section.appendChild(addId);
-  }
   card.appendChild(section);
 
-  if (item.tags.length > 0 || item.performers.length > 0) {
+  const sourceLabel = options.boxName || item.sourceName || "stash-box";
+  const canAddId =
+    item.inLib?.how === "title" &&
+    options.onAddSourceId !== undefined &&
+    options.canAddSourceId?.(item) !== false;
+
+  if (item.tags.length > 0 || item.performers.length > 0 || canAddId) {
     card.appendChild(document.createElement("hr"));
     const popovers = el("div", "card-popovers btn-group");
     popovers.setAttribute("role", "group");
@@ -245,6 +218,38 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
       });
       perfCount.appendChild(badge);
       popovers.appendChild(perfCount);
+    }
+
+    if (canAddId) {
+      const addId = el("button", "ssd-inlib-add");
+      addId.type = "button";
+      addId.innerHTML = ICONS.link;
+      const label = tc("关联 " + sourceLabel + " 编号", "Link the " + sourceLabel + " ID");
+      addId.title = label;
+      addId.setAttribute("aria-label", label);
+      addId.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (addId.disabled) return;
+        if (!confirmLinkSourceId(item, sourceLabel)) return;
+        addId.disabled = true;
+        void (async () => {
+          try {
+            await options.onAddSourceId?.(item);
+            addId.innerHTML = ICONS.check;
+            const doneLabel = tc("已关联", "Linked");
+            addId.title = doneLabel;
+            addId.setAttribute("aria-label", doneLabel);
+            card.classList.add("ssd-inlib-done");
+          } catch {
+            addId.disabled = false;
+            const failLabel = tc("关联失败，再试", "Link failed, retry");
+            addId.title = failLabel;
+            addId.setAttribute("aria-label", failLabel);
+          }
+        })();
+      });
+      popovers.appendChild(addId);
     }
     card.appendChild(popovers);
   }
