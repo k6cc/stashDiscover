@@ -85,8 +85,6 @@ const ALL_READ: UnreadSort = { mode: "all", isUnread: () => false };
 export interface SortOptions {
   /** 今日 ISO 日期；不传时「已发布」不区分预告 */
   today?: string;
-  /** 预告计入统计：预告等同已发布 */
-  previewCounted?: boolean;
 }
 
 function isPreviewDate(item: SceneItem, today: string | undefined): boolean {
@@ -111,7 +109,8 @@ export function sortItems(
   const out = items.slice();
   switch (sort) {
     case "published": {
-      if (options.previewCounted === true || options.today === undefined || options.today === "") {
+      // 已发布优先、预告沉底且档期近的在前；不受「预告计入统计」开关影响
+      if (options.today === undefined || options.today === "") {
         out.sort((a, b) => -byDate(a, b));
         return out;
       }
@@ -167,8 +166,8 @@ export function sortItems(
 /**
  * 全局排序对总览模块的生效规则（原版 orderModuleItems 同口径）：
  *   最新发布 / 工作室新发布 —— 跟随所选排序；
- *   即将发布 —— 日期方向恒为「档期近的在前」，标题 / 演员数照选；选「未读」时
- *              未读优先，档内仍按档期升序；
+ *   即将发布 —— 全为预告：「已发布」/「发布日期升序」按档期近的在前，发布日期倒序纯倒序；
+ *              标题 / 演员数照选；选「未读」时未读优先，档内仍按档期升序；
  *   热门 / 有新发布的演员 / 发现演员 —— 不跟随（榜单序与演员维度没有场景字段可排）。
  *
  * 未读档位按模块取（原版 `orderModuleItems`）：最新发布 `follow3`、
@@ -194,10 +193,7 @@ export function sortOverviewItems(
         return a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0;
       });
     }
-    // 「已发布」在未开启预告统计时沿用即将发布的档期近的在前；开启后预告等同已发布走日期倒序
-    if (sort === "published" && options.previewCounted !== true) {
-      return sortItems(items, "date-asc", scoped, options);
-    }
+    // 即将发布模块全是预告：按「已发布」排序时落入预告块，仍按档期近的在前
     return sortItems(items, sort, scoped, options);
   }
   return items.slice();

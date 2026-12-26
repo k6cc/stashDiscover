@@ -46,7 +46,7 @@ describe("排序", () => {
     expect(sortItems(items, "date-asc").map((s) => s.id)).toEqual(["c", "a", "d", "b"]);
   });
 
-  it("已发布：已发布日期倒序在前、预告沉底且档期近的在前；开启预告统计后纯日期倒序", () => {
+  it("已发布：始终已发布日期倒序在前、预告沉底且档期近的在前；发布日期倒序纯日期倒序", () => {
     const mixed = [
       scene("future-late", "2026-12-25"),
       scene("released-old", "2026-12-05"),
@@ -54,7 +54,7 @@ describe("排序", () => {
       scene("released-new", "2026-12-08"),
       scene("no-date", ""),
     ];
-    const opts = { today: "2026-12-10", previewCounted: false };
+    const opts = { today: "2026-12-10" };
     expect(sortItems(mixed, "published", undefined, opts).map((s) => s.id)).toEqual([
       "released-new",
       "released-old",
@@ -69,9 +69,6 @@ describe("排序", () => {
       "released-old",
       "no-date",
     ]);
-    expect(
-      sortItems(mixed, "published", undefined, { ...opts, previewCounted: true }).map((s) => s.id),
-    ).toEqual(["future-late", "future-near", "released-new", "released-old", "no-date"]);
   });
 
   it("标题用标题、没有标题用番号", () => {
@@ -140,19 +137,18 @@ describe("总览模块排序", () => {
     ]);
   });
 
-  it("即将发布：发布日期倒序纯日期倒序；已发布 / 发布日期升序为档期近的在前；未读仍档内升序", () => {
+  it("即将发布：全为预告，已发布按档期近的在前（预告块升序）；发布日期倒序纯日期倒序", () => {
     expect(sortOverviewItems("preview", items, "date-desc").map((s) => s.id)).toEqual([
       "b",
       "d",
       "a",
       "c",
     ]);
-    expect(sortOverviewItems("preview", items, "published").map((s) => s.id)).toEqual([
-      "c",
-      "a",
-      "d",
-      "b",
-    ]);
+    expect(
+      sortOverviewItems("preview", items, "published", undefined, { today: "2026-11-01" }).map(
+        (s) => s.id,
+      ),
+    ).toEqual(["c", "a", "d", "b"]);
     expect(sortOverviewItems("preview", items, "date-asc").map((s) => s.id)).toEqual([
       "c",
       "a",

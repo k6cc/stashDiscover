@@ -3214,10 +3214,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const sorted =
         overviewSort === "hot"
           ? latest
-          : sortItems(latest, overviewSort, unread, {
-              today: todayIso(),
-              previewCounted: state.previewCounted,
-            });
+          : sortItems(latest, overviewSort, unread, { today: todayIso() });
       append(sorted, Math.max(0, rows.latest) * ROW_CAP);
     }
     if (enabled.trending !== false) {
@@ -5508,7 +5505,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             mode: "all",
             isUnread: (item) => !ctx.isReadScene(item),
           },
-          { today: ctx.today, previewCounted: ctx.previewCounted },
+          { today: ctx.today },
         ),
     });
     const { pageItems, page, pages, total, searchCapped } = pageData;
@@ -5645,7 +5642,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             mode: "all",
             isUnread: (item) => !ctx.isReadScene(item),
           },
-          { today: ctx.today, previewCounted: ctx.previewCounted },
+          { today: ctx.today },
         ),
     });
     const { pageItems, page, pages, total, searchCapped } = pageData;

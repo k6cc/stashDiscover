@@ -27,7 +27,7 @@ export function renderLatestView(ctx: ViewContext): HTMLElement {
           isUnread: (item) => !ctx.isReadScene(item),
           isFollowUnread: (item) => ctx.isFollowUnread(item),
         },
-        { today: ctx.today, previewCounted: ctx.previewCounted },
+        { today: ctx.today },
       );
   // 子 tab 计数按各自 tab 的排序 + 演员上限口径算，不读当前激活 tab 的 ctx.sort；
   // 否则切到预告（会话升序）后，已发布计数会被另一套排序裁法带偏。

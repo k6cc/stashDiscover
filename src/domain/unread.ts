@@ -103,9 +103,8 @@ function orderGroupItems(
     if (options.previewCounted) return orderUnreadFirst([...published, ...preview], options);
     return [...orderUnreadFirst(published, options), ...preview.slice().sort(byDateAsc)];
   }
-  // 已发布：沿用原版默认（未开启预告统计时已发布在前、预告沉底；开启时并集保持取数序）
-  if (options.previewCounted) return [...published, ...preview];
-  return [...published, ...preview.slice().sort(byDateAsc)];
+  // 已发布：已发布按发布日期倒序在前，预告按档期近的在前沉底（与预告计入统计无关）
+  return [...published.slice().sort(byDateDesc), ...preview.slice().sort(byDateAsc)];
 }
 
 function groupTier(group: FollowGroup): number {

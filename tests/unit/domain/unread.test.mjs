@@ -90,8 +90,7 @@ describe("按关注演员分组", () => {
     expect(group.unread).toBe(2);
   });
 
-  it("组内默认保持取数顺序；选「未读」排序时才未读优先（预告沉底且档期升序）", () => {
-    // 原版口径：默认不重排组内，只有排序键选「未读」时才 orderByUnread（discover.js:7587）
+  it("组内已发布排序：已发布倒序在前、预告沉底且档期升序；未读排序仍按未读优先", () => {
     const plain = groupFollowedScenes(items, [performer("p1")], options({ read: ["a"] }));
     expect(plain[0].items.map((item) => item.id)).toEqual(["a", "b", "c"]);
     const byUnread = groupFollowedScenes(
@@ -122,11 +121,23 @@ describe("按关注演员分组", () => {
     expect(groups.map((group) => group.performer.stashId)).toEqual(["p1", "p2", "p3"]);
   });
 
-  it("预告计入统计时：预告与已发布并集，默认按取数序、选「未读」才排序且不再沉底", () => {
+  it("预告计入统计时：统计与未读计入预告，已发布排序仍沉底预告（不受开关影响）", () => {
     const plain = groupFollowedScenes(items, [performer("p1")], options({ previewCounted: true }));
     expect(plain[0].published).toBe(3);
     expect(plain[0].unread).toBe(3);
     expect(plain[0].items.map((item) => item.id)).toEqual(["a", "b", "c"]);
+    const twoPreviews = [
+      scene("a", "2026-12-10", ["p1"]),
+      scene("b", "2026-12-05", ["p1"]),
+      scene("c", "2026-12-25", ["p1"]),
+      scene("d", "2026-12-20", ["p1"]),
+    ];
+    const ordered = groupFollowedScenes(
+      twoPreviews,
+      [performer("p1")],
+      options({ previewCounted: true }),
+    );
+    expect(ordered[0].items.map((item) => item.id)).toEqual(["a", "b", "d", "c"]);
     const byUnread = groupFollowedScenes(
       items,
       [performer("p1")],
