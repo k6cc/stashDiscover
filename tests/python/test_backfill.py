@@ -299,6 +299,76 @@ class BackfillStateTests(unittest.TestCase):
         self.assertEqual(again["added"], [])
         self.assertEqual(again["skipped"][0]["reason"], "already")
 
+    def test_import_supersedes_same_source_task_into_history(self):
+        from backend.backfill import engine, history, ops, subs
+
+        st = engine.load_state(self.ctx)
+        subs.subscribe(
+            self.ctx,
+            st,
+            [{"host": "stashdb.org", "remoteId": "r1", "code": "ABC-001", "title": "Old"}],
+        )
+        scene = {
+            "id": "77",
+            "code": "ABC-001",
+            "title": "Library",
+            "stash_ids": [{"endpoint": "https://stashdb.org/graphql", "stash_id": "r1"}],
+        }
+        with (
+            mock.patch.object(history, "append_history") as appended,
+            mock.patch.object(engine, "drop_scene_torrents") as dropped,
+        ):
+            added = ops._import_one_scene(self.ctx, st, scene, code_dedupe=False)
+        self.assertTrue(added)
+        self.assertIn("77", st["scenes"])
+        self.assertNotIn("src:stashdb.org:r1", st["scenes"])
+        self.assertNotIn("src:stashdb.org:r1", st["subs"])
+        self.assertEqual(dropped.call_count, 1)
+        entry = appended.call_args[0][1]
+        self.assertEqual(entry["kind"], "deleted")
+        self.assertEqual(entry["reason"], "同源同 ID")
+        self.assertEqual(entry["host"], "stashdb.org")
+        self.assertEqual(entry["remoteId"], "r1")
+
+    def test_import_code_dedupe_cleans_same_code_task(self):
+        from backend.backfill import engine, history, ops, subs
+
+        st = engine.load_state(self.ctx)
+        subs.subscribe(
+            self.ctx,
+            st,
+            [{"host": "other.test", "remoteId": "x1", "code": "ABC-002", "title": "Old"}],
+        )
+        scene = {
+            "id": "88",
+            "code": "ABC-002",
+            "title": "Library",
+            "stash_ids": [{"endpoint": "https://stashdb.org/graphql", "stash_id": "r2"}],
+        }
+        with (
+            mock.patch.object(history, "append_history") as appended,
+            mock.patch.object(engine, "drop_scene_torrents"),
+        ):
+            ops._import_one_scene(self.ctx, st, scene, code_dedupe=False)
+        self.assertIn("src:other.test:x1", st["scenes"])
+        self.assertEqual(appended.call_count, 0)
+
+        st2 = engine.load_state(self.ctx)
+        st2["scenes"].clear()
+        st2.setdefault("subs", {}).clear()
+        subs.subscribe(
+            self.ctx,
+            st2,
+            [{"host": "other.test", "remoteId": "x1", "code": "ABC-002", "title": "Old"}],
+        )
+        with (
+            mock.patch.object(history, "append_history") as appended2,
+            mock.patch.object(engine, "drop_scene_torrents"),
+        ):
+            ops._import_one_scene(self.ctx, st2, scene, code_dedupe=True)
+        self.assertNotIn("src:other.test:x1", st2["scenes"])
+        self.assertEqual(appended2.call_args[0][1]["reason"], "同番号去重")
+
     def test_b_type_search_terms_from_snapshot(self):
         from backend.backfill import engine
 

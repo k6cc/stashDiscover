@@ -15,6 +15,7 @@ import {
 import type { SourcePerformerDetail } from "../../api/box";
 import { initPlugin } from "../../api/maintenance";
 import { metaQuery } from "../../api/meta";
+import { runPluginOp } from "../../api/plugin-op";
 import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
 import { createRequestMeter } from "../../api/transport";
@@ -963,24 +964,26 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   selbar.append(selExit, selCount, selAll, selFollow, selRead, selIgnore, selImport, selBfWrap);
   selbar.hidden = true;
   selAll.addEventListener("click", () => {
-    if (state.view === "overview") {
-      selectAllOverview();
-      return;
-    }
-    if (state.view === "performers") {
-      selectAllPerformers();
-      return;
-    }
-    if (state.view === "backfill") {
-      const keys = backfillSelectAllKeys() ?? backfillGroupSelectKeys();
-      if (keys.length === 0) return;
-      if (keys.every((key) => picker.has(key))) {
-        picker.clear();
+    if (state.drill === null) {
+      if (state.view === "overview") {
+        selectAllOverview();
         return;
       }
-      picker.clear();
-      picker.selectAll(keys);
-      return;
+      if (state.view === "performers") {
+        selectAllPerformers();
+        return;
+      }
+      if (state.view === "backfill") {
+        const keys = backfillSelectAllKeys() ?? backfillGroupSelectKeys();
+        if (keys.length === 0) return;
+        if (keys.every((key) => picker.has(key))) {
+          picker.clear();
+          return;
+        }
+        picker.clear();
+        picker.selectAll(keys);
+        return;
+      }
     }
     // 原版同款：从眼前渲染出的卡 / 行回读本页条目，已全选则整页取消
     const items = pageSelectItems();
@@ -1800,6 +1803,37 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   let perfLibQueued = false;
   let perfLibRetryAt = 0;
   let perfLibGen = 0;
+  const perfFillChecked = new Set<string>();
+
+  /** 进入发现页后按当前源检查一次新增的库内关联演员；单次页面会话内每个源只查一次 */
+  function maybeFillNewPerformers(): void {
+    if (data === null || state.host === null || state.perfLibIds === null) return;
+    if (state.booting || state.refreshing || state.stale || state.latest === null) return;
+    if (state.view === "settings") return;
+    const host = state.host;
+    const endpoint = endpointFor(host).trim().toLowerCase();
+    if (endpoint === "") return;
+    const checkKey = host + "|" + endpoint;
+    if (perfFillChecked.has(checkKey)) return;
+    perfFillChecked.add(checkKey);
+    const ids = [...state.perfLibIds];
+    if (ids.length === 0) return;
+    const windowDays = state.lookbackDays;
+    void runPluginOp<{ updated?: boolean }>({
+      mode: "perf_fill_new",
+      host,
+      endpoint,
+      performerIds: ids,
+      windowDays,
+    })
+      .then(async (res) => {
+        if (res.updated !== true || state.host !== host) return;
+        await data?.mirror.syncScope(host, "perf", { fresh: true });
+        if (state.host !== host) return;
+        await loadDataset("latest", true);
+      })
+      .catch(() => {});
+  }
 
   function renderAfterPerformerLibrary(): void {
     // 演员钻取页打开时库内映射刚到：直读新映射重绘本地档案
@@ -1928,6 +1962,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           return;
         }
         renderAfterPerformerLibrary();
+        maybeFillNewPerformers();
       });
   }
 
@@ -5810,7 +5845,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       selExit.setAttribute("aria-label", selExit.title);
       selFollow.textContent = tc("关注", "Follow");
       selRead.textContent = tc("已读", "Read");
-      const sceneSubscribe = state.view !== "performers" && discoverPageEnabled();
+      const sceneSubscribe =
+        (state.drill !== null || state.view !== "performers") && discoverPageEnabled();
       const profile = selectionProfile();
       selImport.textContent =
         profile.importKind === "performer"
@@ -6082,9 +6118,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
               until: Date.now() + REFRESH_NOTE_MS,
             };
       host.classList.remove("is-refresh-fail");
+      // 手动刷新与超 12 小时静默后台更新成功后都重读本地已拥有场景
+      await loadOwned(false);
       if (options.silent !== true) {
-        // 手动刷新：重读本地已拥有场景与库内演员锚点，并清掉演员钻取页短缓存
-        await loadOwned(false);
+        // 手动刷新：清掉演员钻取页短缓存并重读库内演员锚点
         invalidatePerformerLibrary();
         // 手动刷新：强制绕过缓存重取当前视图的源站数据集（保留旧卡直到新数据到达）
         for (const key of loadKeys()) {
@@ -6092,6 +6129,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           void loadDataset(key, true, round);
         }
       }
+      maybeFillNewPerformers();
       // 任务已同步登记 pending，镜像完成后即可在最后一个模块落定时收尾这一轮
       finishNetworkRoundMirror(round, mirrorMs, true, options.holdRound === true);
     } catch (error) {
@@ -6271,6 +6309,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         await doRefresh({ silent: true, round: autoRound, holdRound: true });
       }
       ensureDatasets(autoRound ?? undefined);
+      maybeFillNewPerformers();
       restoreScroll();
       void ensureMediaPrefetchWorker();
     } catch (error) {

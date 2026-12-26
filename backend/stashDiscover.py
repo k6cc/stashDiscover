@@ -2018,12 +2018,96 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
            "sources": results, "skipped": skipped_boxes}
     if scope == "perf":
         try:
-            badge = _follow_handle_sync(boxes, results, gql, root)
+            badge = _follow_handle_sync(
+                boxes, results, gql, root, code_dedupe=_code_dedupe_enabled(gql)
+            )
             if badge is not None:
                 out["badge"] = badge
         except Exception as error:  # noqa: BLE001 - 角标失败不能拖垮整轮刷新
             _log("warn", "关注角标刷新失败: %s" % error)
     return out
+
+
+def _merge_linked_ids(host, scope, ids, root=None):
+    """成功补抓新演员后，把新演员并回 catalog 基线（不改 rev）。"""
+    with _SYNC_LOCK:
+        d = _scope_dir(host, scope, root)
+        cat = _load_catalog(d)
+        prev = cat.get("linkedIds")
+        prev = [str(x).strip() for x in prev if str(x).strip()] if isinstance(prev, list) else []
+        seen = {x.lower() for x in prev}
+        for item in ids or []:
+            text = str(item or "").strip()
+            if text and text.lower() not in seen:
+                prev.append(text)
+                seen.add(text.lower())
+        cat["linkedIds"] = prev
+        _write_atomic(_catalog_path(d), _canonical(cat))
+        return prev
+
+
+def do_perf_fill_new(args, gql=None, http=None, root=None):
+    """发现页进入时：只给当前源新增的库内演员补一次完整回看窗口旧片。"""
+    host = str(args.get("host") or "").strip().lower()
+    endpoint = str(args.get("endpoint") or "").strip()
+    raw_ids = args.get("performerIds")
+    if not host or not endpoint or not isinstance(raw_ids, list):
+        return {"updated": False, "added": 0, "skipped": "invalid-args"}
+    current = []
+    seen = set()
+    for item in raw_ids:
+        sid = str(item or "").strip()
+        if sid and sid.lower() not in seen:
+            seen.add(sid.lower())
+            current.append(sid)
+    if not current:
+        return {"updated": False, "added": 0, "skipped": "empty"}
+    d = _scope_dir(host, "perf", root)
+    cat = _load_catalog(d)
+    prev = cat.get("linkedIds")
+    if not isinstance(prev, list) or not cat.get("chunks"):
+        return {"updated": False, "added": 0, "skipped": "no-baseline"}
+    prev_norm = {str(x).strip().lower() for x in prev if str(x).strip()}
+    diff = [sid for sid in current if sid.lower() not in prev_norm]
+    if not diff:
+        return {"updated": False, "added": 0, "rev": int(cat.get("rev") or 0)}
+    try:
+        window = max(1, min(3650, int(args.get("windowDays") or 30)))
+    except (TypeError, ValueError):
+        window = 30
+    out = do_sync_fetch(
+        {
+            "syncMode": "full",
+            "windowDays": window,
+            "scope": "perf",
+            "host": host,
+            "endpoint": endpoint,
+            "performerIds": diff,
+        },
+        gql=gql,
+        http=http,
+        root=root,
+    )
+    ok_rows = [
+        row for row in (out.get("sources") or [])
+        if isinstance(row, dict) and row.get("ok") and row.get("partial")
+    ]
+    if not ok_rows:
+        return {
+            "updated": False,
+            "added": 0,
+            "skipped": "source-failed",
+            "sources": out.get("sources") or [],
+            "skippedBoxes": out.get("skipped") or [],
+        }
+    linked = _merge_linked_ids(host, "perf", diff, root)
+    return {
+        "updated": True,
+        "added": len(diff),
+        "rev": int(ok_rows[0].get("rev") or 0),
+        "linkedCount": len(linked),
+        "sources": out.get("sources") or [],
+    }
 
 
 # ─── 关注轮询：后台驱动 + 跨设备共享角标 ────────────────────────────────────
@@ -2140,12 +2224,38 @@ def _follow_record_poll_timing(ms, ok, root=None, at=None):
     return _follow_badge_save(state, root)
 
 
+def _plugin_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def _code_dedupe_enabled(gql):
+    """读取插件 yml 的「按番号判定去重」；读不到按关闭处理。"""
+    if gql is None:
+        return False
+    try:
+        data = gql("query{configuration{plugins}}")
+        raw = (((data or {}).get("configuration") or {}).get("plugins") or {}).get(PLUGIN_ID) or {}
+        return _plugin_bool(raw.get("codeDedupe"))
+    except Exception:  # noqa: BLE001 - 旧版 Stash / 查询异常：保持默认关闭
+        return False
+
+
+def _norm_code_key(code):
+    return str(code or "").strip().lower()
+
+
 def _follow_owned_load(root=None):
     raw = _follow_read_json(_follow_data_file(FOLLOW_OWNED_FILE, root))
     if not isinstance(raw, dict):
-        return {"host": "", "endpoint": "", "keys": [], "at": 0}
+        return {"host": "", "endpoint": "", "keys": [], "codes": [], "codeDedupe": False, "at": 0}
     keys = raw.get("keys")
     keys = [str(x).lower() for x in keys] if isinstance(keys, list) else []
+    codes = raw.get("codes")
+    codes = [_norm_code_key(x) for x in codes if _norm_code_key(x)] if isinstance(codes, list) else []
     try:
         at = int(raw.get("at") or 0)
     except (TypeError, ValueError):
@@ -2154,16 +2264,20 @@ def _follow_owned_load(root=None):
         "host": str(raw.get("host") or ""),
         "endpoint": str(raw.get("endpoint") or ""),
         "keys": keys,
+        "codes": codes,
+        "codeDedupe": bool(raw.get("codeDedupe")),
         "at": at,
     }
 
 
 @_serialized(_FOLLOW_LOCK, "follow")
-def _follow_owned_save(host, endpoint, keys, root=None, now_ms=None):
+def _follow_owned_save(host, endpoint, keys, root=None, now_ms=None, codes=None, code_dedupe=False):
     row = {
         "host": str(host or ""),
         "endpoint": str(endpoint or "").lower(),
         "keys": sorted({str(k).lower() for k in keys if str(k)}),
+        "codes": sorted({_norm_code_key(c) for c in (codes or []) if _norm_code_key(c)}),
+        "codeDedupe": bool(code_dedupe),
         "at": _follow_now_ms() if now_ms is None else int(now_ms),
     }
     _write_atomic(
@@ -2173,26 +2287,40 @@ def _follow_owned_save(host, endpoint, keys, root=None, now_ms=None):
     return row
 
 
-def _follow_owned_from_gql(gql):
-    """从本地 Stash 读已入库键；读不到返回 None（调用方保留旧缓存）。"""
+def _follow_owned_scan(gql, code_dedupe=False):
+    """从本地 Stash 读已入库键；关番号去重时不查全库番号。读不到返回 None。"""
     if gql is None:
         return None
+    fields = "stash_ids{endpoint stash_id}"
+    if code_dedupe:
+        fields = "code " + fields
     try:
         data = gql(
             "query{findScenes(scene_filter:{stash_id_endpoint:{modifier:NOT_NULL}},"
-            "filter:{per_page:-1}){scenes{stash_ids{endpoint stash_id}}}}"
+            "filter:{per_page:-1}){scenes{%s}}}" % fields
         )
     except Exception:  # noqa: BLE001 - 查询失败按降级处理
         return None
     rows = ((data or {}).get("findScenes") or {}).get("scenes") or []
     keys = []
+    codes = []
     for scene in rows:
+        if code_dedupe:
+            code = _norm_code_key((scene or {}).get("code"))
+            if code:
+                codes.append(code)
         for link in (scene or {}).get("stash_ids") or []:
             ep = str((link or {}).get("endpoint") or "").strip()
             sid = str((link or {}).get("stash_id") or "").strip()
             if ep and sid:
                 keys.append(("%s:%s" % (ep.lower(), sid.lower())))
-    return keys
+    return {"keys": keys, "codes": codes, "codeDedupe": bool(code_dedupe)}
+
+
+def _follow_owned_from_gql(gql):
+    """兼容旧调用：只取已入库身份键。"""
+    out = _follow_owned_scan(gql, False)
+    return None if out is None else out["keys"]
 
 
 def _follow_poll_state_load(root=None):
@@ -2308,7 +2436,8 @@ def _follow_signature(box, docs, root=None):
         "read": docs["read"].get("rev"),
         "prefs": docs["prefs"].get("rev"),
         "catalog": [cat.get("rev"), cat.get("generatedAt")],
-        "owned": [owned.get("at"), owned.get("host"), len(owned.get("keys") or [])],
+        "owned": [owned.get("at"), owned.get("host"), len(owned.get("keys") or []),
+                  len(owned.get("codes") or []), bool(owned.get("codeDedupe"))],
     }
     return hashlib.sha1(_canonical(body).encode("utf-8")).hexdigest()
 
@@ -2340,7 +2469,8 @@ def _follow_target_ids(docs, endpoint):
     return out
 
 
-def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None, now_ms=None):
+def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None, now_ms=None,
+                           owned_codes=None):
     """按前端 groupFollowedScenes / totalUnread 同口径计算共享角标。"""
     endpoint = box["endpoint"].lower()
     host = box["host"]
@@ -2360,6 +2490,7 @@ def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None
     ignored_scene_idx = _source_key_index(ignored_scene)
     owned = {str(k).lower() for k in (owned_keys or [])}
     owned_idx = _source_key_index(owned)
+    owned_codes = {_norm_code_key(c) for c in (owned_codes or []) if _norm_code_key(c)}
     day = today_iso or today().isoformat()
     window_days = prefs["windowDays"]
     start = None
@@ -2387,6 +2518,8 @@ def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None
                 owned_idx, endpoint, sid
             ):
                 continue
+            if owned_codes and _norm_code_key((sc or {}).get("code")) in owned_codes:
+                continue
             release_date = str((sc or {}).get("release_date") or "")
             if release_date:
                 if release_date > day and not prefs["previewCounted"]:
@@ -2409,10 +2542,12 @@ def _follow_compute_unread(box, docs, root=None, owned_keys=None, today_iso=None
 
 @_serialized(_FOLLOW_LOCK, "follow")
 def _follow_recompute(box, docs, root=None, owned_keys=None, reset_timer=False,
-                      source="", now_ms=None):
+                      source="", now_ms=None, owned_codes=None):
     now = _follow_now_ms() if now_ms is None else int(now_ms)
     prev = follow_badge_load(root)
-    unread, gen_at = _follow_compute_unread(box, docs, root, owned_keys, now_ms=now)
+    unread, gen_at = _follow_compute_unread(
+        box, docs, root, owned_keys, now_ms=now, owned_codes=owned_codes
+    )
     same_source = (
         str(prev.get("host") or "").lower() == str(box["host"]).lower()
         and str(prev.get("endpoint") or "").lower() == str(box["endpoint"]).lower()
@@ -2439,7 +2574,7 @@ def _follow_recompute(box, docs, root=None, owned_keys=None, reset_timer=False,
     return _follow_badge_save(state, root)
 
 
-def _follow_handle_sync(raw_boxes, results, gql, root=None):
+def _follow_handle_sync(raw_boxes, results, gql, root=None, code_dedupe=None):
     """sync_fetch（perf）成功：选中源刷新成功就重算并重置 6 小时计时。"""
     boxes = _follow_boxes(raw_boxes)
     if not boxes:
@@ -2456,18 +2591,28 @@ def _follow_handle_sync(raw_boxes, results, gql, root=None):
     if not ok_host:
         return None
     now = _follow_now_ms()
-    owned_keys = _follow_owned_from_gql(gql)
-    if owned_keys is not None:
-        _follow_owned_save(box["host"], box["endpoint"], owned_keys, root, now)
+    if code_dedupe is None:
+        code_dedupe = _code_dedupe_enabled(gql)
+    scan = _follow_owned_scan(gql, bool(code_dedupe))
+    if scan is not None:
+        owned_keys = scan["keys"]
+        owned_codes = scan["codes"] if code_dedupe else []
+        _follow_owned_save(
+            box["host"], box["endpoint"], owned_keys, root, now,
+            codes=scan["codes"], code_dedupe=bool(code_dedupe),
+        )
     else:
         cached = _follow_owned_load(root)
-        owned_keys = cached["keys"] if (
+        same = (
             cached.get("host") == box["host"]
             and cached.get("endpoint", "").lower() == box["endpoint"].lower()
-        ) else []
+            and bool(cached.get("codeDedupe")) == bool(code_dedupe)
+        )
+        owned_keys = cached["keys"] if same else []
+        owned_codes = cached["codes"] if (same and code_dedupe) else []
     state = _follow_recompute(
         box, docs, root, owned_keys=owned_keys, reset_timer=True,
-        source="refresh", now_ms=now,
+        source="refresh", now_ms=now, owned_codes=owned_codes,
     )
     return _follow_public_badge(state)
 
@@ -2488,22 +2633,26 @@ def do_follow_badge_get(args, root=None, gql=None, now_ms=None):
     if box is None:
         return _follow_public_badge(follow_empty_badge())
 
+    code_dedupe = _code_dedupe_enabled(gql)
     cached = _follow_owned_load(root)
     owned_ok = (
         cached.get("host") == box["host"]
         and cached.get("endpoint", "").lower() == box["endpoint"].lower()
         and int(cached.get("at") or 0) > 0
+        and bool(cached.get("codeDedupe")) == bool(code_dedupe)
     )
     if not owned_ok and gql is not None:
-        owned_fresh = _follow_owned_from_gql(gql)
-        if owned_fresh is not None:
+        own_scan = _follow_owned_scan(gql, bool(code_dedupe))
+        if own_scan is not None:
             _follow_owned_save(
-                box["host"], box["endpoint"], owned_fresh, root,
+                box["host"], box["endpoint"], own_scan["keys"], root,
                 _follow_now_ms() if now_ms is None else now,
+                codes=own_scan["codes"], code_dedupe=bool(code_dedupe),
             )
             cached = _follow_owned_load(root)
             owned_ok = True
     owned_keys = cached["keys"] if owned_ok else []
+    owned_codes = cached["codes"] if (owned_ok and code_dedupe) else []
 
     sig = _follow_signature(box, docs, root)
     same_box = (
@@ -2516,6 +2665,7 @@ def do_follow_badge_get(args, root=None, gql=None, now_ms=None):
     state = _follow_recompute(
         box, docs, root, owned_keys=owned_keys, reset_timer=False,
         source=str(existing.get("source") or "badge"), now_ms=now,
+        owned_codes=owned_codes,
     )
     return _follow_public_badge(state)
 
@@ -2776,6 +2926,10 @@ def run_plugin_operation(payload):
             # 唯一需要 Stash 连接上下文的操作；其余只吃 args。
             result = dict(base)
             result.update(do_sync_fetch(args, gql=_server_gql(payload)) or {})
+            return result
+        if mode == "perf_fill_new":
+            result = dict(base)
+            result.update(do_perf_fill_new(args, gql=_server_gql(payload)) or {})
             return result
         if mode == "follow_badge_get":
             result = dict(base)

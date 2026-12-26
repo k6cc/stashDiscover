@@ -134,6 +134,64 @@ class BackfillLifecycleTests(unittest.TestCase):
         self.assertTrue(engine._ensure_scene_for_push(ctx, st, "42"))
         self.assertIn("42", st["scenes"])
 
+    def test_push_scene_archives_task_when_scene_has_files(self):
+        from backend.backfill import engine, history
+
+        ctx = self._ctx()
+        ctx.gql = lambda q, v=None: {
+            "findScene": {"id": "42", "files": [{"id": "f1"}]}
+        }
+        st = {"scenes": {"42": {"id": "42", "status": "matched", "candidates": []}}}
+        with (
+            mock.patch.object(engine, "drop_scene_torrents") as dropped,
+            mock.patch.object(engine, "save_state") as saved,
+            mock.patch.object(history, "append_history") as appended,
+        ):
+            self.assertFalse(engine._ensure_scene_for_push(ctx, st, "42"))
+        self.assertNotIn("42", st["scenes"])
+        self.assertEqual(dropped.call_count, 1)
+        self.assertEqual(saved.call_count, 1)
+        entry = appended.call_args[0][1]
+        self.assertEqual(entry["reason"], "已有文件")
+        self.assertEqual(entry["deletedFrom"], "待推送")
+
+    def test_push_scene_keeps_task_when_files_query_fails(self):
+        from backend.backfill import engine
+
+        ctx = self._ctx()
+
+        def flaky_gql(query, _variables=None):
+            if "files" in query:
+                raise RuntimeError("stash hiccup")
+            return {"findScene": {"id": "42"}}
+
+        ctx.gql = flaky_gql
+        st = {"scenes": {"42": {"id": "42", "status": "matched", "candidates": []}}}
+        self.assertTrue(engine._ensure_scene_for_push(ctx, st, "42"))
+        self.assertIn("42", st["scenes"])
+
+    def test_capture_cleanup_archives_scene_with_files(self):
+        from backend.backfill import engine, history
+
+        ctx = self._ctx()
+
+        def fake_gql(query, variables=None):
+            v = variables or {}
+            if "ids" in v:
+                return {"findScenes": {"scenes": [{"id": "42", "files": [{"id": "f1"}]}]}}
+            return {"findScenes": {"scenes": []}}
+
+        ctx.gql = fake_gql
+        st = {"scenes": {"42": {"id": "42", "status": "matched"}}}
+        with (
+            mock.patch.object(engine, "drop_scene_torrents") as dropped,
+            mock.patch.object(history, "append_history") as appended,
+        ):
+            engine.capture_scenes(ctx, st)
+        self.assertNotIn("42", st["scenes"])
+        self.assertEqual(dropped.call_count, 1)
+        self.assertEqual(appended.call_args[0][1]["reason"], "已有文件")
+
     # ── 第一批 4：B 型 link_ready 回填 scene / studio / performer stash_ids ─
     def test_b_type_link_ready_backfills_stash_ids(self):
         from backend.backfill import engine, history, subs
@@ -409,6 +467,83 @@ class MirrorActorLifecycleTests(unittest.TestCase):
         self.assertEqual(after["linkedIds"], before["linkedIds"])
         self.assertEqual(after["rev"], before["rev"])
         self.assertEqual(self._scene_ids(root), {"s_base"})
+
+    def test_perf_fill_new_fetches_only_new_actor_and_updates_baseline(self):
+        root = self.tmp.name
+        self.sd.ingest(
+            self.HOST,
+            [make_scene("s_base", self._day(3), (self.P1,))],
+            mode="full",
+            window=30,
+            spill=7,
+            extra={"linkedIds": [self.P1]},
+            root=root,
+        )
+        calls = []
+
+        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None):
+            calls.append({"ids": list(ids), "since": since})
+            return [make_scene("s_old", self._day(12), (self.P2,))]
+
+        with mock.patch.object(self.sd, "_box_scenes", side_effect=fake_box):
+            out = self.sd.do_perf_fill_new(
+                {
+                    "host": self.HOST,
+                    "endpoint": self.EP,
+                    "performerIds": [self.P1, self.P2],
+                    "windowDays": 30,
+                },
+                gql=self._gql,
+                root=root,
+            )
+        self.assertTrue(out["updated"])
+        self.assertEqual(out["added"], 1)
+        self.assertEqual(calls[0]["ids"], [self.P2])
+        self.assertEqual(calls[0]["since"], self._day(30))
+        self.assertEqual(sorted(self._catalog(root)["linkedIds"]), sorted([self.P1, self.P2]))
+        self.assertIn("s_old", self._scene_ids(root))
+
+        again = self.sd.do_perf_fill_new(
+            {
+                "host": self.HOST,
+                "endpoint": self.EP,
+                "performerIds": [self.P1, self.P2],
+                "windowDays": 30,
+            },
+            gql=self._gql,
+            root=root,
+        )
+        self.assertFalse(again["updated"])
+        self.assertEqual(len(calls), 1)
+
+    def test_perf_fill_new_keeps_baseline_when_fetch_fails(self):
+        root = self.tmp.name
+        self.sd.ingest(
+            self.HOST,
+            [make_scene("s_base", self._day(3), (self.P1,))],
+            mode="full",
+            window=30,
+            spill=7,
+            extra={"linkedIds": [self.P1]},
+            root=root,
+        )
+
+        def fail_box(*_args, **_kwargs):
+            raise RuntimeError("source down")
+
+        with mock.patch.object(self.sd, "_box_scenes", side_effect=fail_box):
+            out = self.sd.do_perf_fill_new(
+                {
+                    "host": self.HOST,
+                    "endpoint": self.EP,
+                    "performerIds": [self.P1, self.P2],
+                    "windowDays": 30,
+                },
+                gql=self._gql,
+                root=root,
+            )
+        self.assertFalse(out["updated"])
+        self.assertEqual(self._catalog(root)["linkedIds"], [self.P1])
 
 
 if __name__ == "__main__":

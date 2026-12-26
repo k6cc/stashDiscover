@@ -98,7 +98,98 @@ def active_keys(st):
     return keys
 
 
-def subscribe(ctx, st, items):
+def _bare_host(value):
+    raw = str(value or "").strip().lower()
+    if raw.startswith(("http://", "https://")):
+        raw = raw.split("://", 1)[1]
+    host = raw.split("/", 1)[0]
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def _same_source(left, right):
+    a, b = _bare_host(left), _bare_host(right)
+    if not a or not b:
+        return False
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
+
+
+def _scene_refs(rec, snap=None):
+    refs = []
+    for row in (rec or {}).get("stashIds") or []:
+        if not isinstance(row, dict):
+            continue
+        endpoint = str(row.get("endpoint") or "").strip()
+        stash_id = str(row.get("stash_id") or row.get("stashId") or "").strip()
+        if endpoint and stash_id:
+            refs.append((endpoint, stash_id))
+    for source in (rec or {}, snap or {}):
+        host = str(source.get("host") or "").strip()
+        remote_id = str(source.get("remoteId") or "").strip()
+        if host and remote_id and (host, remote_id) not in refs:
+            refs.append((host, remote_id))
+        for row in source.get("stash_ids") or []:
+            if not isinstance(row, dict):
+                continue
+            endpoint = str(row.get("endpoint") or "").strip()
+            stash_id = str(row.get("stash_id") or row.get("stashId") or "").strip()
+            if endpoint and stash_id and (endpoint, stash_id) not in refs:
+                refs.append((endpoint, stash_id))
+    return refs
+
+
+def _refs_conflict(left_refs, right_refs):
+    for left_ep, left_id in left_refs:
+        for right_ep, right_id in right_refs:
+            if left_id.lower() == right_id.lower() and _same_source(left_ep, right_ep):
+                return True
+    return False
+
+
+def _norm_code(rec):
+    return str((rec or {}).get("code") or "").strip().lower()
+
+
+def cleanup_conflicts(ctx, st, new_rec, snap=None, code_dedupe=False):
+    """新任务入队前，把同源 + 同 stash_id（或按番号去重开启时同番号）的旧任务移入记录·已删除。"""
+    new_refs = _scene_refs(new_rec, snap)
+    new_code = _norm_code(new_rec)
+    if not new_refs and not (code_dedupe and new_code):
+        return []
+    new_key = str((new_rec or {}).get("id") or "")
+    removed = []
+    scenes = st.get("scenes") or {}
+    subs_map = st.get("subs") or {}
+    for sid in list(scenes.keys()):
+        if sid == new_key:
+            continue
+        rec = scenes.get(sid) or {}
+        if rec.get("status") == "imported":
+            continue
+        sub_snap = subs_map.get(sid) or {}
+        same_ref = _refs_conflict(new_refs, _scene_refs(rec, sub_snap))
+        same_code = bool(code_dedupe and new_code and _norm_code(rec) == new_code)
+        if not same_ref and not same_code:
+            continue
+        reason = "同源同 ID" if same_ref else "同番号去重"
+        entry = history.deleted_entry(
+            sid, rec, sub_snap or rec, deleted_from=history.deleted_from_status(rec),
+            reason=reason,
+        )
+        history.append_history(ctx, entry)
+        try:
+            from . import engine
+            engine.drop_scene_torrents(ctx, rec)
+        except Exception:  # noqa: BLE001 - 清理本地种子失败不影响记录迁移
+            pass
+        scenes.pop(sid, None)
+        subs_map.pop(sid, None)
+        removed.append(sid)
+    return removed
+
+
+def subscribe(ctx, st, items, code_dedupe=False):
     """Queue B-type subscriptions. Returns {added, skipped} lists."""
     added, skipped = [], []
     now = int(time.time())
@@ -125,6 +216,7 @@ def subscribe(ctx, st, items):
             "status": "captured",
             "subscribedAt": now,
         }
+        cleanup_conflicts(ctx, st, rec, snap, code_dedupe=code_dedupe)
         st.setdefault("scenes", {})[key] = rec
         st.setdefault("subs", {})[key] = dict(snap, key=key, subscribedAt=now)
         added.append(key)

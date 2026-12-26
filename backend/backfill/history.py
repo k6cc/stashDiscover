@@ -119,3 +119,40 @@ def history_entry(kind, rec_or_snapshot, **extra):
         entry["linkedAt"] = now_ms
     entry.update(extra)
     return entry
+
+
+def deleted_from_status(rec):
+    rec = rec or {}
+    status = rec.get("status")
+    if status == "matched":
+        return "待推送"
+    if status == "low_confidence":
+        return "待判断"
+    if status in ("captured", "no_result"):
+        return "待搜索"
+    if status == "downloaded":
+        return "待关联"
+    if status in ("pushed", "importing"):
+        return "下载中"
+    return "待搜索"
+
+
+def deleted_entry(sid, rec, snap=None, deleted_from="", torrent_removed=False, reason=""):
+    """构建已删除记录：rec 带任务状态，snap 带源站快照字段，reason 说明清理原因。"""
+    src = rec or {}
+    snapshot = snap or src
+    extra = {
+        "deletedFrom": deleted_from or deleted_from_status(src),
+        "torrentRemoved": bool(torrent_removed),
+    }
+    if reason:
+        extra["reason"] = reason
+    if not str(sid).startswith("src:"):
+        extra["sceneId"] = str(sid)
+    entry = history_entry("deleted", src, **extra)
+    for field in ("host", "remoteId", "code", "title", "studio", "date", "image"):
+        if snapshot.get(field):
+            entry[field] = snapshot.get(field)
+    if snapshot.get("performers"):
+        entry["performers"] = list(snapshot.get("performers"))
+    return entry

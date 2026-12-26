@@ -198,7 +198,7 @@ needsFullRefetch = !windowCovers
 | 重建镜像 | `maintenance_reset` + full |
 | 源切换 | 页面代次（epoch）自增，旧请求结果丢弃，不写新源状态；清空 `perfLib*` 与演员钻取页源站短缓存 |
 | 本地演员库变更（单演员 / 场景 / 批量入库） | 成功后重读库内关联演员锚点 `perfLib`（失败保留旧映射、不写 endpoint、15s 冷却重试）；同时作废演员钻取页源站短缓存 |
-| 手动主刷新 | 重读本地已拥有场景集合 `state.owned` 并重算关注；同时重读 `perfLib` 并作废演员钻取页源站短缓存 |
+| 手动主刷新 / 超 12 小时静默后台更新 | 两者成功后都重读本地已拥有场景集合 `state.owned` 并重算关注；手动刷新还重读 `perfLib` 并作废演员钻取页源站短缓存 |
 | 性别 / 番号去重 / 累计热度条件变化 | `popular` / `performers` / `studios` 缓存键变化，按新键未命中重取（旧键保留供切回命中）；`trending` 原榜缓存键不变，读取时按新偏好本地裁剪重算 |
 | 场景刷新（手动 / 重建镜像） | 共演侧信息 `performerSide`（头像 + 别名）整体作废（内存 + IDB + 旧键；在途回写按 epoch 丢弃），下次重算 |
 | 缓存刷新动作（主刷新 / 页面驱动的后台更新） | 前端 `runMediaCacheRefreshAction` 调 `media_prefetch_prepare`；后端先 `store.sweep(refresh_action=true)`（短时模式清预告片文件；持久模式按 TTL / 容量淘汰），再读/建预取名单，名单有待处理且未暂停时拉起服务端短命预取 worker |
@@ -231,6 +231,7 @@ needsFullRefetch = !windowCovers
 | 增量同步检测演员新增 | catalog 保存 `linkedIds` 基线（首次升级无基线只记录、不追溯增删）；`incr` 下新增演员按完整回看窗口另抓一轮，按场景 id 去重合并进现有镜像 |
 | 增量同步检测演员删除 | 扫描分块：场景演员集合与被删演员有交集、且与当前仍关联 / 关注演员无交集时才移除（共演或其他仍关联演员支撑的场景保留）；只重建实际变化的周块并更新 catalog |
 | 新增演员抓取失败 | 整轮返回失败，不写半截数据、不推进 `linkedIds` 基线，保留原缓存 |
+| 发现页补新关联演员旧片 | 进入发现页且镜像已就绪时，按当前源把库内关联演员与 catalog `linkedIds` 做差集；有新增才按完整回看窗口定向补抓，合并进受影响周块并成功后并入 `linkedIds`（失败不写）；单次页面会话每个源只检查一次，不挂常驻轮询，其他 Stash 页面不触发 |
 
 ## 5. 已读
 
@@ -310,8 +311,8 @@ needsFullRefetch = !windowCovers
 
 轮询已从浏览器迁到后端，所有设备 / 浏览器共用同一份共享快照：
 
-- **共享状态**：`plugin-data/stashDiscover/follow-badge.json`（`unread / lastAt / nextAt / genAt / host / endpoint / source / signature / updatedAt / lastMs / lastOk / lastPollAt`），写入统一走 `follow` 跨进程锁；`lastMs / lastOk / lastPollAt` 记录 worker 最近一次实际回源轮询的源站回源耗时（取该轮 `sync_fetch` 行的 `fetchMs`）、成败与时间；无关注 / 未配置源时不写新耗时（保留上一次真实值），拉源站失败也记失败与 `fetchMs` 且不重置 `lastAt`；`follow_badge_get` 原样返回给设置页网络状态；`follow-owned.json` 缓存最近一次从本地 Stash 读到的已入库键集合（仅首读/刷新时查一次 `findScenes`）；`follow-poll.json` 保存关注轮询独立的 `{host, endpoint, watermark, fullAt, at}`。
-- **后端计算口径**：与前端 `groupFollowedScenes` / `totalUnread` 完全一致——回看窗口、预告是否计入、已读、忽略演员 / 忽略场景、已入库排除，同一部片有两位关注演员按组累加两次。
+- **共享状态**：`plugin-data/stashDiscover/follow-badge.json`（`unread / lastAt / nextAt / genAt / host / endpoint / source / signature / updatedAt / lastMs / lastOk / lastPollAt`），写入统一走 `follow` 跨进程锁；`lastMs / lastOk / lastPollAt` 记录 worker 最近一次实际回源轮询的源站回源耗时（取该轮 `sync_fetch` 行的 `fetchMs`）、成败与时间；无关注 / 未配置源时不写新耗时（保留上一次真实值），拉源站失败也记失败与 `fetchMs` 且不重置 `lastAt`；`follow_badge_get` 原样返回给设置页网络状态；`follow-owned.json` 缓存最近一次从本地 Stash 读到的已入库键集合（仅首读/刷新时查一次 `findScenes`）；`codeDedupe` 关闭时不读全库番号，打开时同时缓存已入库番号 `codes` 并参与未读排除；`follow-poll.json` 保存关注轮询独立的 `{host, endpoint, watermark, fullAt, at}`。
+- **后端计算口径**：与前端 `groupFollowedScenes` / `totalUnread` 完全一致——回看窗口、预告是否计入、已读、忽略演员 / 忽略场景、已入库排除（`codeDedupe` 打开时同番号也算已入库），同一部片有两位关注演员按组累加两次。
 - **页面读取**：任意页面（包括发现页）打开时，入口调用 `startFollowPoll()` → `follow_badge_get`。后端在 meta rev / catalog rev / owned 缓存变化时即时重算（不拉源站），否则直接返回缓存快照；前端写 `poll.v1` 并 `publishUnread`，所以不同设备打开就是同一个数字。首次无 owned 缓存时后端顺带查一次本地库（正常情况后续走缓存）。`follow_badge_get` 还会按需非阻塞拉起 worker（文件锁单实例）。
 - **后台 worker**：`backend/follow_worker.py` → `run_follow_worker`，持有 `follow-worker` 跨进程锁常驻，每 60 秒醒来检查计时：
   - `now - lastAt < 6h` → 不拉源站（`FOLLOW_POLL_MS = 6h`）；
@@ -827,7 +828,8 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
   - 订阅：待搜索（`captured`/`no_result`）→ 搜索中 → 待判断（`low_confidence`）→ 待推送（`matched`）→ 移入下载；
   - 下载：下载中（`pushed`/`importing`）→ 待关联（`downloaded`）→ 关联成功 → 记录·已关联；
   - 待关联（`downloaded`）发现原 Stash 场景已被删除：不再反复合并，直接把补档记录迁移到新扫描场景（记录键与 `sceneId` 一起改绑，多个新场景时先合并到第一个再记入该场景），后续按新场景完成导入；已导入（`imported`）记录保留历史不改绑；
-  - 待推送（`matched`）手动推送前先校验 Stash 场景存在：已删则移除待推送任务与关联种子并提示「该场景已从 Stash 删除，已移除待推送任务」；查询异常按存在处理、保留记录；
+  - 待推送（`matched`）推送前先校验 Stash 场景存在且没有文件（不扩大检查到搜索前）：已删或已有文件则清理待推送任务与关联种子，并写入记录·已删除（原因「场景不存在 / 已有文件」）而非静默移除；查询异常保守保留记录。捕获轮转清理与其他自动推送清理走同一口径；
+  - 新导入 / 订阅场景时，同源 + 同 `stash_id` 的旧补档任务移入记录·已删除（原因「同源同 ID」）；`codeDedupe` 打开时同番号的旧任务也按此清理（原因「同番号去重」）；已导入记录不参与清理；
   - 任意活动态删除（`backfill_delete`）→ 记录·已删除；删除与下载器联动按桶精确匹配本任务（不按 tag / category 批量删，不碰其他任务）：待关联 / 关联失败只删插件任务与仍在的下载器任务、不删磁盘文件；下载中 / 已暂停同时删除下载器任务与磁盘文件；下载器里已无该任务（任务丢失）只删插件任务、不删文件。Whisparr `remove` 传 `deleteFiles` 开关，qB / aria2 / Motrix 仅对选中记录的 `chosen.hash` 调 `delete(hash, delete_files=...)`；历史 `deletedFrom` 写实际桶（下载中 / 已暂停 / 待关联 / 关联失败 / 任务丢失）；
   - 取消/搁置（parked）不写入记录。
 - 发现页开关对按钮的影响：开 →「订阅」（默认只入内嵌队列；全局 `saveBackfillMeta` 开启时先走现有入库预览建无文件场景再按 A 型订阅）；关 →「入库」（原流程不变）。工具栏场景批量同理改「订阅 / 批量订阅」。
@@ -836,7 +838,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 - 限额由引擎 tick 消耗 `maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；失败任务按引擎既有退避重试。下载失败 / 任务丢失 / 关联失败只作告警（下载子 tab 用红色三角+感叹号 alert 图标覆盖数字、胶囊第 2 组图标红点 + 胶囊红边框），不计入胶囊「下载中」数字，也不混入待推送等其它数字。
 - 下载完成后由 `backfill_progress` / tick 调 `subs.link_ready()` 扫新场景回填；未找到保持「待关联」等待下次重试，不主动触发 Stash 扫描。
-- 记录只收终态：`history.json` 由 `history.append_history` 追加、`trim` 到最多 1000 条循环删最旧、原子写；字段含 kind（linked/deleted）、title/code/studio/performers/size/resolution/release、at、sceneId 或 host+remoteId、deletedFrom、torrentRemoved 等；**不存「待关联」**。删除行「重新订阅」经 `backfill_resubscribe` 做防重（B 型按 `src:host:remoteId`，A 型按 `sceneId`）。
+- 记录只收终态：`history.json` 由 `history.append_history` 追加、`trim` 到最多 1000 条循环删最旧、原子写；字段含 kind（linked/deleted）、title/code/studio/performers/size/resolution/release、at、sceneId 或 host+remoteId、deletedFrom、torrentRemoved、reason（自动清理原因）等；**不存「待关联」**。删除行「重新订阅」经 `backfill_resubscribe` 做防重（B 型按 `src:host:remoteId`，A 型按 `sceneId`）。
 
 ### 22.4 胶囊、导航角标与响应式布局
 
@@ -866,7 +868,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 导入弹窗：`ssd-bf-import-dialog`（宽 `min(920px, 94vw)` 且 `max-width: 920px` 覆盖 `.ssd-modal` 默认 820 上限，1280 宽下卡片 5 列）结构：
   - 头部 `.ssd-bf-import-head`：强调色图标块（34px）+ 标题「导入库内无文件场景」（16px / 行高 1.3），标题下方不再有说明副标题，而是直接显示动态状态「正在读取… / 共 N 条，可选 M 条 / 读取失败…」（`.ssd-bf-import-status`，12px / 行高 1.35）；上下 padding 12/11（移动端 11/10、徽章 32px），整行高约 62px；底部 1px 分隔线，右侧给关闭按钮留位。
   - 无独立扫描条：`.ssd-bf-import-list` 卡片网格直接放在弹窗内容区（`repeat(auto-fill, minmax(160px, 1fr))`，≤520px 两列），默认排序把已订阅卡片放到末尾（稳定排序，其余保持扫描顺序）；列表区顶部留 14px（窄屏 12px）内边距，滚动只发生在 `.ssd-bf-import-listwrap`（桌面 `max-height: min(60vh, 600px)`，≤560px 不再全屏拉满，与全局弹窗一致 8px 留边、高度随内容收缩并垂直居中，超过 `calc(100dvh - 16px)` 时列表区内部滚动）；`.ssd-modal-body` 明确 `scrollbar-gutter: auto` 避免右侧预留滚动条空槽；空态 / 读取失败显示虚线条。
-  - 底部操作条 `.ssd-bf-import-bar`：独立底框 + 上分隔线；左侧依次为「全选」胶囊与「刷新」按钮，两者相邻（「导入选中 (N)」由 `margin-left: auto` 推到最右）；三个控件统一 32px 高、上下对齐；保留 `scanBackfillImport(1, 200)` 与 `pickBackfillImport(ids)`。
+  - 底部操作条 `.ssd-bf-import-bar`：独立底框 + 上分隔线；左侧依次为「全选」胶囊与「刷新」按钮，两者相邻（「导入选中 (N)」由 `margin-left: auto` 推到最右）；三个控件统一 32px 高、上下对齐；保留 `scanBackfillImport(1, 200)` 与 `pickBackfillImport(ids)`。导入提交按后端真实结果提示已导入 / 跳过 / 已失效数量并重扫列表，弹窗保持打开。
   - 卡片：封面 16:9，无图时显示中性影片图标占位；番号不做强调色、不占信息区，只在封面左下角显示中性小徽章（无番号不显示，inset 3px）；左上勾选框 18px、已订阅徽章 9px 字号（inset 5px 贴近封面边缘）；下方显示标题（两行截断）/ 日期 · 工作室 / 演员。
   - 扫描缓存：`importScanCache` 为模块级状态，单次网页内首次打开扫描一次，关闭重开直接复用不重复请求；「刷新」强制重新扫描并更新缓存；导入成功后在缓存里把对应行标为已订阅，避免重开仍可选。网页刷新后缓存清空。
 - 下载页列表条：删除顶部汇总文案；左侧连接文案对齐原版（`qBittorrent 已连接` / `qBittorrent 连接失败：...`，名称取 `backfill_progress.downloader`，失败为短句，已知英文原因走中文映射如 `qBittorrent URL is empty` →「地址未填写」）；窄屏 ≤640px 且已连接时只显示「已连接」（保留前面的圆形状态点，失败文案仍完整）；右侧为图标+文字按钮「启动 / 暂停 / 移除」（对应原「全部继续 / 全部暂停 / 移除任务丢失」，功能不变：Whisparr 隐藏前两个；无实时任务或无丢失时置灰；移除丢失先确认）。`backfill_torrent` 支持 `ids` 批量继续/暂停/移除与 `bulk=1` 移除丢失。下载卡片日期（进入下载 / 进入待关联）兼容后端秒级时间戳，展示前统一换算为毫秒。待关联组头 / 状态胶囊改用 `link` 图标，待关联卡片、列表行与下载弹窗均提供手动「关联」按钮（`importBackfillScene(sceneId)`，`backfill_import` 只传 `sceneId`，已关联行不显示）。
@@ -899,7 +901,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 #### 通用工具栏、选择与弹窗
 
-- 多选入口为「笔 + 框」，全选按钮用空框 / 框 + 勾两态并同步 title。选中动作按视图 `selectionProfile()` 分工：总览=关注+订阅（混合选演员时只留忽略）；关注=已读+订阅；最新已发布=已读+订阅（预告子 tab 取决于 `previewCounted`）；热门=仅订阅；发现演员本地有更新=关注，其他子源=仅入库；工作室 / 钻取=已读+订阅；其余默认关注+订阅。
+- 多选入口为「笔 + 框」，全选按钮用空框 / 框 + 勾两态并同步 title。选中动作按视图 `selectionProfile()` 分工：总览=关注+订阅（混合选演员时只留忽略）；关注=已读+订阅；最新已发布=已读+订阅（预告子 tab 取决于 `previewCounted`）；热门=仅订阅；发现演员本地有更新=关注，其他子源=仅入库；工作室 / 钻取=已读+订阅；其余默认关注+订阅。演员钻取与工作室钻取一样支持全选当前页场景卡 / 行并批量已读、忽略、订阅、入库。
 - 多选工具条吸顶只把 `position !== static` 且贴顶的 `.top-nav` 高度写入 `--ssd-stick-top`；移动端底部 `.navbar` 不算顶栏。总览网格 / 列表切换固定网格常亮、列表置灰（`aria-disabled=true`、`cursor:not-allowed`、提示「总览页不支持」），不改写 `SSD:dp:prefs.mode`；多选态隐藏切换。
 - 通用弹窗关闭钮：`.ssd-modal-close` 半透明底、`--ssd-hi` 45% 描边、× `stroke-width:2.1px`；补档弹窗关闭钮走 `--bf-sink` 底 + `--bf-hi` 38%/55% 描边。遮罩关闭需从遮罩 `pointerdown` 起手、位移 ≤8px、时长 ≤700ms 且非键盘触发（`detail===0`）的 `click` 才生效，防止拖拽误关和 click 穿透。场景 / 补档弹窗均按此口径。
 - 场景详情弹窗：恢复 `.ssd-modal-section` 分隔线、`.ssd-modal-acts` 居中；标题右侧不再预留 40px，`.ssd-modal-body` `scrollbar-gutter:auto`；六项信息单行省略并带全文 `title`；番号点击复制（Clipboard API + `execCommand` 兜底）并染绿；「找资源」展开搜索区时按钮置灰，仅 `find-dialog` 状态 / 结果最小平滑滚动，搜索中按钮文案切「搜索中」；「忽略」采用两次点击确认：首次点击整颗转红、文案变「确认忽略？」，4 秒无操作复位，第二次点击才执行忽略；本地演员名前用订书针（回形针）关联图标 `ICONS.paperclip`（16×16 不透明主题色，`top:-4px; left:-5px`，`pointer-events:none`）。

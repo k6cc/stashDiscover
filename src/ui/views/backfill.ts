@@ -25,6 +25,7 @@ import {
   type BackfillPrefetchJob,
   type ImportScanScene,
 } from "../../api/backfill";
+import { describeError } from "../../core/errors";
 import { tc } from "../../core/i18n";
 import {
   SUB_GROUPS,
@@ -1666,16 +1667,39 @@ async function openImportDialog(): Promise<void> {
   const selected = new Set<string>();
   let rows: ImportScanScene[] = [];
 
+  let importing = false;
   const submit = btn(tc("导入选中", "Import selected"), "primary", () => {
-    if (selected.size === 0) return;
+    if (selected.size === 0 || importing) return;
     const ids = [...selected];
-    void runAction(
-      () => pickBackfillImport(ids),
-      tc(`已导入 ${ids.length} 条`, `Imported ${ids.length}`),
-    ).then((ok) => {
-      if (ok) markImported(ids);
-      dialog.close();
-    });
+    importing = true;
+    updateBar();
+    void (async () => {
+      try {
+        const res = await pickBackfillImport(ids);
+        const added = res.added ?? [];
+        const skipped = res.skipped ?? [];
+        const done = new Set([...added, ...skipped]);
+        const missing = ids.filter((id) => !done.has(id));
+        const parts = [tc(`已导入 ${added.length} 条`, `Imported ${added.length}`)];
+        if (skipped.length > 0)
+          parts.push(tc(`跳过 ${skipped.length} 条`, `${skipped.length} skipped`));
+        if (missing.length > 0)
+          parts.push(tc(`已失效 ${missing.length} 条`, `${missing.length} missing`));
+        showToast({ text: parts.join(tc("，", ", ")), duration: 4500 });
+        markImported([...added, ...skipped]);
+        for (const id of ids) selected.delete(id);
+        await load(true);
+        void refreshData(true);
+      } catch (error) {
+        showToast({
+          text: tc("导入失败：", "Import failed: ") + describeError(error),
+          duration: 7000,
+        });
+      } finally {
+        importing = false;
+        updateBar();
+      }
+    })();
   });
   submit.disabled = true;
   submit.classList.add("ssd-bf-import-submit");
@@ -1715,10 +1739,10 @@ async function openImportDialog(): Promise<void> {
 
   function updateBar(): void {
     const selectable = selectableRows();
-    allBox.disabled = selectable.length === 0;
+    allBox.disabled = importing || selectable.length === 0;
     allBox.checked = selectable.length > 0 && selected.size === selectable.length;
     allBox.indeterminate = selected.size > 0 && selected.size < selectable.length;
-    submit.disabled = selected.size === 0;
+    submit.disabled = importing || selected.size === 0;
     setSubmitLabel();
   }
 
@@ -3188,6 +3212,9 @@ function historyBadges(entry: BackfillHistoryEntry): HTMLElement[] {
   if (db) out.push(db);
   if (entry.deletedFrom) {
     out.push(badge("tx3", tc("删除前：", "From: ") + entry.deletedFrom));
+  }
+  if (entry.reason) {
+    out.push(badge("tx3", tc("原因：", "Reason: ") + entry.reason));
   }
   return out;
 }

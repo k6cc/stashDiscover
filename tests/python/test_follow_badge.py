@@ -145,6 +145,39 @@ class FollowBadgeComputeTests(FollowBadgeBase):
         )
         self.assertEqual(unread, 0)
 
+    def test_owned_codes_filter_same_code_when_dedupe_enabled(self):
+        coded = scene("s-code", "2026-12-10", ("p1",))
+        coded["code"] = "ABC-001"
+        self.seed(scenes=[coded], follow=("p1",))
+        docs = SD._follow_docs()
+        box = {"host": HOST, "endpoint": EP}
+        unread, _ = SD._follow_compute_unread(box, docs, owned_keys=[])
+        self.assertEqual(unread, 1)
+        unread, _ = SD._follow_compute_unread(
+            box, docs, owned_keys=[], owned_codes=["abc-001"]
+        )
+        self.assertEqual(unread, 0)
+
+    def test_owned_scan_queries_codes_only_when_dedupe_enabled(self):
+        queries = []
+
+        def gql(query):
+            queries.append(query)
+            return {
+                "findScenes": {"scenes": [{
+                    "code": "ABC-001",
+                    "stash_ids": [{"endpoint": EP, "stash_id": "s1"}],
+                }]}
+            }
+
+        plain = SD._follow_owned_scan(gql, False)
+        self.assertNotIn("code stash_ids", queries[-1])
+        self.assertEqual(plain["codes"], [])
+        coded = SD._follow_owned_scan(gql, True)
+        self.assertIn("code stash_ids", queries[-1])
+        self.assertEqual(coded["codes"], ["abc-001"])
+        self.assertEqual(coded["keys"], [(EP + ":s1").lower()])
+
 
 class FollowBadgeAliasTests(FollowBadgeBase):
     ALIAS = "stashdb"

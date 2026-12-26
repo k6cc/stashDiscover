@@ -102,6 +102,7 @@ export interface BackfillHistoryEntry {
   readyAt?: number;
   linkedAt?: number;
   deletedFrom?: string;
+  reason?: string;
   torrentRemoved?: boolean;
 }
 

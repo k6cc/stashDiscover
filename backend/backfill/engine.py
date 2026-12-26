@@ -3946,6 +3946,39 @@ def _scene_exists(ctx, sid):
     return bool(data.get("findScene"))
 
 
+def _push_guard(ctx, sid):
+    """推送前核对场景：已删除或已有文件时清理；查询异常保守保留。"""
+    if str(sid).startswith("src:"):
+        return True, ""
+    if not _scene_exists(ctx, sid):
+        return False, "场景不存在"
+    try:
+        data = ctx.gql("query($id:ID!){findScene(id:$id){id files{id}}}", {"id": str(sid)})
+    except Exception:
+        return True, ""
+    if not isinstance(data, dict) or data.get("findScene") is None:
+        return True, ""
+    if data["findScene"].get("files"):
+        return False, "已有文件"
+    return True, ""
+
+
+def _archive_deleted_task(ctx, st, sid, rec, reason):
+    """被清理的补档任务写入「记录·已删除」，不静默移除。"""
+    if rec is None:
+        return
+    try:
+        from . import history
+        snap = (st.get("subs") or {}).get(sid) or rec
+        entry = history.deleted_entry(sid, rec, snap, reason=reason)
+        history.append_history(ctx, entry)
+    except Exception as e:  # noqa: BLE001 - 记录失败不阻断清理
+        log_warn("archive deleted task failed: %s" % _safe_text(str(e))[:160])
+    drop_scene_torrents(ctx, rec)
+    st["scenes"].pop(sid, None)
+    (st.get("subs") or {}).pop(sid, None)
+
+
 def capture_scenes(ctx, st, limit=300):
     """Refresh the empty-scene list and fold it into state. Returns (total, rows)."""
     data = ctx.gql(CAPTURE_QUERY, {"n": limit})
@@ -4011,6 +4044,7 @@ def capture_scenes(ctx, st, limit=300):
         (int(rec.get("chkAt") or 0), sid)
         for sid, rec in st["scenes"].items()
         if sid not in seen and rec.get("status") != "imported"
+        and not str(sid).startswith("src:")
     ]
     pool.sort()
     pool = pool[:PRUNE_BATCH]
@@ -4029,8 +4063,7 @@ def capture_scenes(ctx, st, limit=300):
                 rec = st["scenes"].get(sid) or {}
                 if sid not in have:
                     # Stash no longer knows this scene
-                    drop_scene_torrents(ctx, rec)
-                    st["scenes"].pop(sid, None)
+                    _archive_deleted_task(ctx, st, sid, rec, "场景不存在")
                     continue
                 if not have[sid]:
                     rec["chkAt"] = now
@@ -4040,8 +4073,7 @@ def capture_scenes(ctx, st, limit=300):
                     # task: keep the record so the import/merge can finish.
                     rec["chkAt"] = now
                     continue
-                drop_scene_torrents(ctx, rec)
-                st["scenes"].pop(sid, None)
+                _archive_deleted_task(ctx, st, sid, rec, "已有文件")
 
     scenes = []
     for sid, s, rec, status in keep:
@@ -5333,12 +5365,13 @@ def do_push(ctx):
 
 
 def _ensure_scene_for_push(ctx, st, sid):
-    """Drop a pending push task when its Stash scene was deleted elsewhere."""
-    if _scene_exists(ctx, sid):
+    """Drop a pending push task when its Stash scene was deleted or already has files."""
+    ok, reason = _push_guard(ctx, sid)
+    if ok:
         return True
-    rec = st["scenes"].pop(sid, None)
+    rec = st["scenes"].get(sid)
     if rec is not None:
-        drop_scene_torrents(ctx, rec)
+        _archive_deleted_task(ctx, st, sid, rec, reason)
     save_state(ctx, st)
     return False
 
@@ -5346,7 +5379,8 @@ def _ensure_scene_for_push(ctx, st, sid):
 def push_scene(ctx, st, sid, idx, file_index="", lock_wait=None):
     if not _ensure_scene_for_push(ctx, st, sid):
         raise RuntimeError(
-            t_(ctx, "该场景已从 Stash 删除，已移除待推送任务", "Scene was deleted from Stash; pending push removed")
+            t_(ctx, "该场景已不存在或已有文件，已移除待推送任务",
+               "Scene is gone or already has files; pending push removed")
         )
     if pipeline_kind(ctx.config()) == "whisparr":
         return whisparr_push_scene(ctx, st, sid)
@@ -6694,9 +6728,10 @@ def run_tick(ctx, st, ctrl, src):
             if rec.get("holdAt"):
                 # The user removed this torrent by hand; do not put it back.
                 continue
-            if not _scene_exists(ctx, sid):
-                drop_scene_torrents(ctx, rec)
-                st["scenes"].pop(sid, None)
+            ok_guard, guard_reason = _push_guard(ctx, sid)
+            if not ok_guard:
+                _archive_deleted_task(ctx, st, sid, rec, guard_reason)
+                save_state(ctx, st)
                 continue
             # 清单还在取：现在选出来的「最佳」只是半份清单的结果，等队列跑完
             if job_running(ctx, sid):
@@ -6757,10 +6792,9 @@ def run_tick(ctx, st, ctrl, src):
             if not sid:
                 break
             rec = st["scenes"][sid]
-            if not _scene_exists(ctx, sid):
+            if not str(sid).startswith("src:") and not _scene_exists(ctx, sid):
                 # Deleted between captures: stop searching a scene that is gone.
-                drop_scene_torrents(ctx, rec)
-                st["scenes"].pop(sid, None)
+                _archive_deleted_task(ctx, st, sid, rec, "场景不存在")
                 save_state(ctx, st)
                 continue
             try:
@@ -7653,9 +7687,10 @@ def run_tick_whisparr(ctx, st, ctrl, src):
             rec = st["scenes"][sid]
             if rec.get("holdAt"):
                 continue
-            if not _scene_exists(ctx, sid):
-                drop_scene_torrents(ctx, rec)
-                st["scenes"].pop(sid, None)
+            ok_guard, guard_reason = _push_guard(ctx, sid)
+            if not ok_guard:
+                _archive_deleted_task(ctx, st, sid, rec, guard_reason)
+                save_state(ctx, st)
                 continue
             if not whisparr_stash_id(rec):
                 if not rec.get("error"):

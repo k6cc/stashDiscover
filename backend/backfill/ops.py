@@ -162,7 +162,14 @@ def do_import_scan(ctx):
     return {"total": int(node.get("count") or 0), "page": page, "perPage": per_page, "scenes": rows}
 
 
-def _import_one_scene(ctx, st, s):
+def _code_dedupe(ctx):
+    try:
+        return bool(engine._as_bool(ctx.config().get("codeDedupe")))
+    except Exception:  # noqa: BLE001 - 读不到设置按关闭处理
+        return False
+
+
+def _import_one_scene(ctx, st, s, code_dedupe=False):
     sid = str(s.get("id"))
     if sid in st.get("scenes", {}):
         return False
@@ -191,6 +198,7 @@ def _import_one_scene(ctx, st, s):
     ]
     if ids:
         rec["stashIds"] = ids
+    subs.cleanup_conflicts(ctx, st, rec, None, code_dedupe=code_dedupe)
     st.setdefault("scenes", {})[sid] = rec
     return True
 
@@ -201,13 +209,14 @@ def do_import_pick(ctx):
         raise RuntimeError("import: ids is required")
     st = engine.load_state(ctx)
     st.setdefault("scenes", {})
+    code_dedupe = _code_dedupe(ctx)
     want = [sid for sid in ids if sid not in st["scenes"]]
     added, skipped = [], [sid for sid in ids if sid in st["scenes"]]
     if want:
         data = ctx.gql(BY_IDS_QUERY, {"ids": want})
         rows = ((data.get("findScenes") or {}).get("scenes")) or []
         for s in rows:
-            if _import_one_scene(ctx, st, s):
+            if _import_one_scene(ctx, st, s, code_dedupe=code_dedupe):
                 added.append(str(s.get("id")))
     if added:
         engine.save_state(ctx, st)
@@ -225,6 +234,7 @@ def do_subscribe(ctx):
         raise RuntimeError("subscribe: items is required")
     st = engine.load_state(ctx)
     st.setdefault("scenes", {})
+    code_dedupe = _code_dedupe(ctx)
     # A 型条目：只带 sceneId 的库内场景（含「同时保存无文件场景元数据」新建出的场景）
     a_ids = [str(x.get("sceneId") or x.get("id") or "").strip() for x in raw if isinstance(x, dict)]
     a_ids = [sid for sid in a_ids if sid and not str(sid).startswith("src:")]
@@ -242,11 +252,11 @@ def do_subscribe(ctx):
         if want:
             data = ctx.gql(BY_IDS_QUERY, {"ids": want})
             for s in ((data.get("findScenes") or {}).get("scenes")) or []:
-                if _import_one_scene(ctx, st, s):
+                if _import_one_scene(ctx, st, s, code_dedupe=code_dedupe):
                     out["added"].append(str(s.get("id")))
     b_items = [x for x in raw if isinstance(x, dict) and x.get("remoteId")]
     if b_items:
-        b_out = subs.subscribe(ctx, st, b_items)
+        b_out = subs.subscribe(ctx, st, b_items, code_dedupe=code_dedupe)
         out["added"].extend(b_out["added"])
         out["skipped"].extend(b_out["skipped"])
     if out["added"]:
@@ -255,18 +265,7 @@ def do_subscribe(ctx):
 
 
 def _deleted_from(rec):
-    status = rec.get("status")
-    if status == "matched":
-        return "待推送"
-    if status == "low_confidence":
-        return "待判断"
-    if status in ("captured", "no_result"):
-        return "待搜索"
-    if status == "downloaded":
-        return "待关联"
-    if status in ("pushed", "importing"):
-        return "下载中"
-    return "待搜索"
+    return history.deleted_from_status(rec)
 
 
 _PAUSED_TORRENT_STATES = ("pauseddl", "pausedup", "stoppeddl", "stoppedup")
@@ -387,15 +386,9 @@ def do_delete(ctx):
         torrent_removed, bucket = dl_results.get(sid, (False, ""))
         dead_from = bucket or _deleted_from(rec)
         snap = (st.get("subs") or {}).get(sid) or rec
-        extra = {"deletedFrom": dead_from, "torrentRemoved": torrent_removed}
-        if not subs.is_src(sid):
-            extra["sceneId"] = sid
-        entry = history.history_entry("deleted", rec, **extra)
-        for k in ("host", "remoteId", "code", "title", "studio", "date", "image"):
-            if snap.get(k):
-                entry[k] = snap.get(k)
-        if snap.get("performers"):
-            entry["performers"] = list(snap.get("performers"))
+        entry = history.deleted_entry(
+            sid, rec, snap, deleted_from=dead_from, torrent_removed=torrent_removed,
+        )
         history.append_history(ctx, entry)
         st["scenes"].pop(sid, None)
         (st.get("subs") or {}).pop(sid, None)
@@ -431,6 +424,7 @@ def do_resubscribe(ctx):
     if not isinstance(raw, dict) or not raw:
         raise RuntimeError("resubscribe: item is required")
     st = engine.load_state(ctx)
+    code_dedupe = _code_dedupe(ctx)
     host = str(raw.get("host") or "").strip()
     remote_id = str(raw.get("remoteId") or "").strip()
     scene_id = str(raw.get("sceneId") or "").strip()
@@ -438,7 +432,7 @@ def do_resubscribe(ctx):
         key = subs.key_for(host, remote_id)
         if key in (st.get("scenes") or {}) or key in (st.get("subs") or {}):
             return {"ok": False, "duplicate": True, "message": "已在订阅中"}
-        out = subs.subscribe(ctx, st, [raw])
+        out = subs.subscribe(ctx, st, [raw], code_dedupe=code_dedupe)
         if out["added"]:
             engine.save_state(ctx, st)
         return {"ok": bool(out["added"]), "added": out["added"], "skipped": out["skipped"]}
@@ -449,7 +443,7 @@ def do_resubscribe(ctx):
         rows = ((data.get("findScenes") or {}).get("scenes")) or []
         if not rows:
             raise RuntimeError("resubscribe: scene no longer exists")
-        added = _import_one_scene(ctx, st, rows[0])
+        added = _import_one_scene(ctx, st, rows[0], code_dedupe=code_dedupe)
         if added:
             engine.save_state(ctx, st)
         return {"ok": added, "added": [scene_id] if added else [], "skipped": []}
