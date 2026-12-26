@@ -160,6 +160,16 @@
     height: 104px;
   }
 
+  /* 统计行窄屏折行不截断：优先整段折行，单段超宽时在段内自然换行，避免逐字拆开 */
+  .ssd-dp-studio-drill .ssd-dp-statseg {
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
   .ssd-dp-pfname {
     font-size: 17px;
   }

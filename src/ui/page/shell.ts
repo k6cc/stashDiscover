@@ -5551,7 +5551,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const name = el("div", "ssd-dp-pfname");
     name.textContent = drill.name;
     const meta = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
-    const seg = el("span", "ssd-dp-statseg");
     // 工作室头部：`39 部新作品 · 36 部预告 · 最新 YYYY-MM-DD`。
     // 列表照常给全量，「预告计入统计」开着时不再单列预告段（预告当已发布算）。
     const today = todayIso();
@@ -5566,8 +5565,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       "",
     );
     if (newest !== "") statParts.push(tc("最新 " + newest, "newest " + newest));
-    seg.textContent = statParts.join(" · ");
-    meta.appendChild(seg);
+    fillStatLine(meta, statParts.join(" · "));
     info.append(name, meta);
 
     const back = el("button", "ssd-dp-extbtn");

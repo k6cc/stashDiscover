@@ -919,7 +919,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 #### 钻取、关注、热门与响应式
 
-- 工作室钻取头 `.ssd-dp-studiopic` 1:1 方框：主体 `object-fit:contain`，背景 `::before` 用同一张图 cover + `blur(18px) saturate(1.2) brightness(0.46)` 铺满并压暗，封面通过 `--ssd-studio-bg` 传入；无图 / 失败回退首字并清除变量。演员 / 工作室钻取右上角返回按钮 `.ssd-dp-extbtn` 有 1px `--ssd-ui3` 边框，悬停文字与边框同步到 `--ssd-accent-text`；工作室钻取动作区含「工作室主页」与「源站打开」外链（`boxStudioUrl`，新标签 `noopener noreferrer`）。
+- 工作室钻取头 `.ssd-dp-studiopic` 1:1 方框：主体 `object-fit:contain`，背景 `::before` 用同一张图 cover + `blur(18px) saturate(1.2) brightness(0.46)` 铺满并压暗，封面通过 `--ssd-studio-bg` 传入；无图 / 失败回退首字并清除变量。工作室钻取统计行按「 · 」分段渲染，窄屏自动折行不截断：优先整段折行，单段超宽时在段内自然换行，避免逐字拆开。演员 / 工作室钻取右上角返回按钮 `.ssd-dp-extbtn` 有 1px `--ssd-ui3` 边框，悬停文字与边框同步到 `--ssd-accent-text`；工作室钻取动作区含「工作室主页」与「源站打开」外链（`boxStudioUrl`，新标签 `noopener noreferrer`）。
 - 发现演员排序按子 tab 专属并记忆（§9.4 / §8.2）；热门 `since` 模式用 `date-range.ts` 的 `[▾][日期框][日历]` 三格连体与自绘月历（自动补 `-`、700ms/失焦/回车生效），等价窗口仅重绘不重查 `popular`；热门子 tab 在 ≤760px 撑满整行两等分。宽屏布局开启但视口 `<561px` 时工具栏回退整行满宽、可见底边框、默认对齐。
 - 关注页：组头展开贴顶并避让固定顶栏 / 吸顶工具栏；组内超过「每页个数」显示尾部 `.ssd-dp-fgrp-more`「查看全部 →」；「详情」和「查看全部」都直接进关注镜像内的本地演员钻取（不查源站）；「全部标记为已读」用原版双勾图标，分组间距 12px，未读点 / 红框用提醒粉红 `--ssd-re`（组副标题用 `--ssd-re-tx`）。
 - 场景详情翻页：按打开锚点所在容器（`.ssd-scene-card` / `.ssd-scene-row` / `tr`）收集序列，桌面弹窗外侧左右箭头（窄屏隐藏、不循环、边界禁用），底部提示与等宽 `n / N`；键盘 ←/→ 翻页（忽略输入框 / 选区 / 导入预览），触屏单指横滑阈值 50px、横向 ≥ 纵向 2 倍、起点排除封面；翻页静默关闭旧弹窗重开新场景。场景演员 pill 按性别整颗着色（`pf-f` / `pf-m` / `pf-tf` / `pf-tm` / `pf-nb` / `pf-u`），点击本地演员弹原版浮动卡（96×144 头像 + 左下年龄 / 右下国旗，点卡片新标签开源站演员页，点击外部 / 滚动 / 切弹窗 / 再点同 pill 收起）。
