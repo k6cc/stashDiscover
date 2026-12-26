@@ -265,8 +265,8 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     const scopeSelect = document.createElement("select");
     scopeSelect.className = "ssd-set-select";
     for (const [value, label] of [
-      ["all", tc("全部场景", "All scenes")],
       ["unread", tc("仅未读场景", "Unread only")],
+      ["all", tc("全部场景", "All scenes")],
     ] as const) {
       const option = document.createElement("option");
       option.value = value;
