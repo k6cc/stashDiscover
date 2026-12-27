@@ -3584,7 +3584,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function openLocalCopy(item: SceneItem): void {
     const known = item.inLib?.id ?? "";
     if (known !== "") {
-      window.location.assign(appUrl("/scenes/" + encodeURIComponent(known)));
+      window.open(appUrl("/scenes/" + encodeURIComponent(known)), "_blank", "noopener,noreferrer");
       return;
     }
     const endpoint = endpointFor(item.host);
@@ -3594,7 +3594,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           showToast({ text: tc("库里找不到这部片，可能已删除", "Library copy not found") });
           return;
         }
-        window.location.assign(appUrl("/scenes/" + encodeURIComponent(id)));
+        window.open(appUrl("/scenes/" + encodeURIComponent(id)), "_blank", "noopener,noreferrer");
       })
       .catch(() => {
         showToast({ text: tc("库里找不到这部片，可能已删除", "Library copy not found") });

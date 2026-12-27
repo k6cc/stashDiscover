@@ -97,12 +97,16 @@
   gap: 4px;
   max-width: calc(100% - 12px);
   pointer-events: none;
+}
+
+/* 鼠标悬停卡片时与原生工作室/时长角标一起淡出，露出完整封面；多选态不隐藏。
+   可点击的封面元素单独保留，不跟其他徽章一起隐藏。 */
+.ssd-badges > * {
   transition: opacity 0.12s ease;
 }
 
-/* 鼠标悬停卡片时与原生工作室/时长角标一起淡出，露出完整封面；多选态不隐藏 */
 @media (hover: hover) {
-  .ssd-scene-card:not(.is-selecting):hover .ssd-badges {
+  .ssd-scene-card:not(.is-selecting):hover .ssd-badges > :not(.ssd-cover-action) {
     opacity: 0;
   }
 }

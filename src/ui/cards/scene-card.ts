@@ -81,7 +81,7 @@ export function buildBadges(options: SceneBadgeOptions): HTMLElement {
   if (item.inLib !== undefined) {
     const lib = libraryBadge(item.inLib.how);
     if (options.onOpenLocal !== undefined) {
-      lib.classList.add("ssd-owned-link");
+      lib.classList.add("ssd-owned-link", "ssd-cover-action");
       lib.setAttribute("role", "link");
       lib.tabIndex = 0;
       const openLocal = (event: Event): void => {
