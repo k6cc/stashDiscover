@@ -44,9 +44,11 @@ pnpm zip          # creates stashDiscover-vX.Y.Z.zip
 
 ### Docker / Linux
 
-- The official `stashapp/stash` image does not include Python; install `python3` yourself, or find-sources, pushing, and backfill will not work.
-- Inside the Stash container, `localhost` refers to the container itself; use the host IP or `host.docker.internal` for the indexer and downloader.
-- The plugin directory must be writable.
+- The official `stashapp/stash` production image includes Python 3; custom images must make `python3` available to the Stash process.
+- Set `init: true` in Compose so the container reaps background processes started by the plugin.
+- The plugin directory must be writable and support symlinks; a read-only plugin directory or a share without symlink support prevents local trailer / screenshot caching.
+- Inside the Stash container, `localhost` refers to the container itself; use the host IP or `host.docker.internal` for the indexer, downloader, Whisparr, and proxy.
+- When the downloader / Whisparr and Stash see different mount paths, fill in the save path / Stash path or the Whisparr root mapping.
 
 ## Configuration
 

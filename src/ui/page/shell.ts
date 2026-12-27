@@ -13,6 +13,7 @@ import {
   subscribeBackfill,
 } from "../../api/backfill";
 import type { SourcePerformerDetail } from "../../api/box";
+import { costarsSync } from "../../api/costars";
 import { initPlugin } from "../../api/maintenance";
 import { metaQuery } from "../../api/meta";
 import { runPluginOp } from "../../api/plugin-op";
@@ -53,6 +54,18 @@ import {
   type OverviewModule,
 } from "../../domain/datasets";
 import {
+  COSTAR_SYNC_MS,
+  coStarGroupsFromCache,
+  coStarKnown,
+  coStarRanksHash,
+  coStarSetFingerprint,
+  coStarStatusOf,
+  emptyCoStarCache,
+  mergeCoStarResult,
+  type CoStarCache,
+  type CoStarSyncResult,
+} from "../../domain/costars";
+import {
   dedupeByCode,
   isOwnedScene,
   normalizeCodeKey,
@@ -84,7 +97,6 @@ import {
   performerSideNeedsRefresh,
 } from "../../domain/performer-side";
 import {
-  buildCoStars,
   buildLocalPerformers,
   type CoStarGroup,
   normalizePerformerSort,
@@ -106,6 +118,7 @@ import {
   normalizeDurationBadge,
   normalizeLookbackDays,
   normalizeStudioBadge,
+  OVERVIEW_ROW_MAX_COLS,
   type OverviewLayout,
   overviewLayoutFromPrefs,
   type StudioBadge,
@@ -134,6 +147,7 @@ import {
   cacheBackfillEnabled,
   readBackfillEnabled,
 } from "../../store/backfill-switch";
+import { readCoStarCache, writeCoStarCache } from "../../store/costars";
 import {
   emptyFollow,
   type FollowSync,
@@ -153,6 +167,7 @@ import {
   type IgnoreRecord,
   ignoreCount,
   ignoreCountByKind,
+  ignoreHasPending,
   ignoreKey,
   ignorePerformer,
   ignoreScene,
@@ -173,6 +188,7 @@ import {
   finishNetworkRoundMirror,
   type NetworkRoundToken,
   networkStatsEpoch,
+  recordCoStarLookup,
   recordNetworkModule,
   resetNetworkStats,
 } from "../../store/network-stats";
@@ -642,6 +658,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   const inFlight = new Set<DatasetKey>();
   /** 首屏渲染前从持久缓存预填的数据集（后续仍需做一次校验 / 后台刷新） */
   const bootHydrated = new Map<DatasetKey, { cacheKey: string; fresh: boolean }>();
+  let coStarCache: CoStarCache | null = null;
+  let coStarCacheHost = "";
+  const coStarInFlight = new Set<string>();
+  const coStarPending = new Map<string, { force: boolean }>();
+  let coStarRetryTimer = 0;
+  let coStarRetryDelay = 0;
+  let coStarFailAt = 0;
+  let coStarFailSig = "";
+  let coStarFailed = false;
 
   const backfillInitial = readBackfillEnabled();
   const requestedView =
@@ -1857,6 +1882,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         await data?.mirror.syncScope(host, "perf", { fresh: true });
         if (state.host !== host) return;
         await loadDataset("latest", true);
+        if (state.host !== host) return;
+        markCoStarsDirty();
       })
       .catch(() => {});
   }
@@ -2111,7 +2138,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return task;
   }
 
-  /** 场景刷新后作废共演侧信息：内存 + IDB 一起清；旧别名键一并清掉 */
+  /** 场景刷新后作废外部演员侧信息：内存 + IDB 一起清；旧别名键一并清掉 */
   async function invalidatePerformerSideCache(endpoint: string): Promise<void> {
     if (endpoint === "") return;
     sideEpochs.set(endpoint, (sideEpochs.get(endpoint) ?? 0) + 1);
@@ -2339,6 +2366,224 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     };
   }
 
+  async function hydrateCoStarsCache(): Promise<void> {
+    const host = state.host;
+    if (host === null || host === "") {
+      coStarCache = null;
+      coStarCacheHost = "";
+      return;
+    }
+    const cache = await readCoStarCache(host);
+    if (state.host !== host) return;
+    coStarCache = cache;
+    coStarCacheHost = host;
+  }
+
+  function coStarSignature(): string {
+    const endpoint = currentEndpoint().trim().toLowerCase();
+    const ignored = exportIgnoreKeys();
+    return [
+      state.host ?? "",
+      endpoint,
+      state.lookbackDays,
+      [...state.genders].sort().join(","),
+      state.previewCounted ? 1 : 0,
+      state.codeDedupe ? 1 : 0,
+      state.follow?.rev ?? 0,
+      coStarSetFingerprint(followedPerformerIds()),
+      coStarSetFingerprint([...ignored.scenes, ...ignored.performers]),
+      coStarSetFingerprint(state.owned.ids),
+      coStarSetFingerprint(state.owned.codes),
+      coStarSetFingerprint(state.perfLibIds ?? []),
+      state.perfLibEndpoint,
+      state.latest?.generatedAt ?? 0,
+    ].join("|");
+  }
+
+  function clearCoStarsRetry(): void {
+    if (coStarRetryTimer !== 0) {
+      window.clearTimeout(coStarRetryTimer);
+      coStarRetryTimer = 0;
+    }
+  }
+
+  function rerenderCoStars(): void {
+    if (state.view === "overview" || state.view === "performers") renderAfterDataChange();
+  }
+
+  function retryCoStarsNow(force: boolean): void {
+    coStarFailed = false;
+    coStarFailAt = 0;
+    coStarFailSig = "";
+    maybeSyncCostars(force);
+    rerenderCoStars();
+  }
+
+  function currentCoStarStatus(): ReturnType<typeof coStarStatusOf> {
+    const host = state.host;
+    const cache = host !== null && host !== "" && coStarCacheHost === host ? coStarCache : null;
+    const endpoint = host !== null && host !== "" ? currentEndpoint().trim().toLowerCase() : "";
+    const inFlight =
+      host !== null && host !== "" && endpoint !== "" && coStarInFlight.has(host + "|" + endpoint);
+    return coStarStatusOf({
+      hasCache: cache !== null,
+      inFlight,
+      failed: coStarFailed,
+      degraded: cache?.degraded === true,
+    });
+  }
+
+  function scheduleCoStarsRetry(host: string, epoch: number): void {
+    if (state.host !== host || epoch !== dataEpoch) return;
+    if (state.view !== "overview" && state.view !== "performers") return;
+    if (coStarRetryTimer !== 0) return;
+    const delay = coStarRetryDelay > 0 ? coStarRetryDelay : 15_000;
+    coStarRetryDelay = Math.min(Math.max(delay * 2, 15_000), 5 * 60_000);
+    coStarRetryTimer = window.setTimeout(() => {
+      coStarRetryTimer = 0;
+      if (state.host !== host || epoch !== dataEpoch) return;
+      if (state.view !== "overview" && state.view !== "performers") return;
+      retryCoStarsNow(false);
+    }, delay);
+  }
+
+  function markCoStarsDirty(): void {
+    if (coStarCache !== null) coStarCache = { ...coStarCache, sig: "" };
+    maybeSyncCostars();
+  }
+
+  function maybeSyncCostars(force = false): void {
+    const host = state.host;
+    if (host === null || host === "" || data === null) return;
+    if (ignoreHasPending()) {
+      void flushIgnore().then(() => {
+        if (!ignoreHasPending()) {
+          maybeSyncCostars(force);
+          rerenderCoStars();
+        }
+      });
+      return;
+    }
+    const endpoint = currentEndpoint().trim();
+    if (endpoint === "") return;
+    const sig = coStarSignature();
+    const cache = coStarCacheHost === host ? coStarCache : null;
+    const stale =
+      cache === null || cache.at <= 0 || cache.degraded || Date.now() - cache.at > COSTAR_SYNC_MS;
+    if (!force && !stale && cache?.sig === sig) return;
+    if (!force && coStarFailAt > 0 && Date.now() - coStarFailAt < 15_000 && coStarFailSig === sig) {
+      scheduleCoStarsRetry(host, dataEpoch);
+      return;
+    }
+    const hostKey = host + "|" + endpoint.toLowerCase();
+    if (coStarInFlight.has(hostKey)) {
+      const prev = coStarPending.get(hostKey);
+      coStarPending.set(hostKey, { force: force || (prev?.force ?? false) });
+      return;
+    }
+    clearCoStarsRetry();
+    coStarInFlight.add(hostKey);
+    coStarFailed = false;
+    const epoch = dataEpoch;
+    const networkEpoch = networkStatsEpoch();
+    const sentCache = cache;
+    void costarsSync({
+      host,
+      endpoint,
+      known: coStarKnown(sentCache),
+      ranksHash: sentCache === null ? "" : coStarRanksHash(sentCache.ranks),
+      ...(force ? { force: true } : {}),
+    })
+      .then(async (raw) => {
+        if (epoch !== dataEpoch || state.host !== host) return;
+        const result = raw as unknown as CoStarSyncResult;
+        if (typeof result.host !== "string") return;
+        recordCoStarLookup(
+          typeof result.profileMs === "number" ? result.profileMs : null,
+          result.profileOk !== false,
+          networkEpoch,
+        );
+        const base = sentCache ?? emptyCoStarCache(host);
+        const merged = mergeCoStarResult(base, result, host, sig);
+        coStarCache = merged.cache;
+        coStarCacheHost = host;
+        coStarFailAt = 0;
+        coStarFailSig = "";
+        coStarFailed = false;
+        try {
+          await writeCoStarCache(host, merged.cache);
+        } catch {
+          // 本地存储不可用：保留本次内存结果，照常展示
+        }
+        if (epoch !== dataEpoch || state.host !== host) return;
+        if (state.view === "overview" || state.view === "performers") {
+          renderAfterDataChange();
+        }
+        if (merged.cache.degraded) {
+          scheduleCoStarsRetry(host, epoch);
+        } else {
+          coStarRetryDelay = 0;
+          clearCoStarsRetry();
+        }
+      })
+      .catch(() => {
+        if (epoch === dataEpoch && state.host === host) {
+          coStarFailAt = Date.now();
+          coStarFailSig = sig;
+          coStarFailed = true;
+          scheduleCoStarsRetry(host, epoch);
+          rerenderCoStars();
+        }
+      })
+      .finally(() => {
+        coStarInFlight.delete(hostKey);
+        const pending = coStarPending.get(hostKey);
+        coStarPending.delete(hostKey);
+        if (epoch !== dataEpoch || state.host !== host) return;
+        if (pending !== undefined) {
+          const current = coStarCacheHost === host ? coStarCache : null;
+          if (pending.force || current === null || current.sig !== coStarSignature()) {
+            maybeSyncCostars(pending.force);
+          }
+          return;
+        }
+        if (
+          coStarCacheHost === host &&
+          coStarCache !== null &&
+          coStarCache.sig !== coStarSignature()
+        ) {
+          maybeSyncCostars();
+        }
+      });
+  }
+
+  function coStarScenesFor(
+    id: string,
+    anchorItems: readonly SceneItem[],
+    anchorIds: ReadonlySet<string>,
+    today: string,
+  ): SceneItem[] {
+    const wanted = id.toLowerCase();
+    const endpoint = currentEndpoint();
+    const out: SceneItem[] = [];
+    for (const item of anchorItems) {
+      if (!state.previewCounted && isPreview(item, today)) continue;
+      const performers = item.performers;
+      if (!performers.some((p) => p.id.toLowerCase() === wanted)) continue;
+      const hasAnchor = performers.some(
+        (p) =>
+          p.id !== "" && anchorIds.has(p.id.toLowerCase()) && !isPerformerIgnored(endpoint, p.id),
+      );
+      if (!hasAnchor) continue;
+      out.push(item);
+      if (out.length >= 12) break;
+    }
+    out.sort((a, b) =>
+      a.releaseDate === b.releaseDate ? 0 : a.releaseDate < b.releaseDate ? 1 : -1,
+    );
+    return out;
+  }
+
   function viewContext(): ViewContext {
     const view = state.view;
     const sort = effectiveCurrentSort();
@@ -2366,15 +2611,32 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const local = buildLocalPerformers(anchorItems, anchors, buildOptions);
       performerGroups = local.groups;
       performerPreviewOnly = local.previewOnly;
-      // 总览「发现演员」按原版给同一个第一共演源头限 2 个主候选名额；发现演员页不限额
-      coStars = buildCoStars(
-        anchorItems,
-        anchors,
-        view === "overview"
-          ? { ...buildOptions, perSource: state.caps.overviewCoStarPerSource }
-          : buildOptions,
-      );
+      // 共同出演由服务端按同一套权威口径选固定 96 位；浏览器只读缓存并本地排序
+      if (coStarCache !== null && coStarCacheHost === state.host) {
+        const lowerAnchors = new Set([...anchors].map((id) => id.toLowerCase()));
+        const groups = coStarGroupsFromCache(coStarCache, (id) =>
+          coStarScenesFor(id, anchorItems, lowerAnchors, today),
+        );
+        if (view === "overview" && groups !== null && state.caps.overviewCoStarPerSource > 0) {
+          const used = new Map<string, number>();
+          const cap = state.caps.overviewCoStarPerSource;
+          coStars = groups.filter((group) => {
+            const source = group.coWith[0]?.id ?? "";
+            if (source === "") return true;
+            const count = used.get(source) ?? 0;
+            if (count >= cap) return false;
+            used.set(source, count + 1);
+            return true;
+          });
+        } else {
+          coStars = groups;
+        }
+      } else {
+        coStars = null;
+      }
+      maybeSyncCostars();
     }
+    const coStarStatus = currentCoStarStatus();
     return {
       view,
       today: todayIso(),
@@ -2398,6 +2660,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       perfSort: state.perfSortByTab[state.perfSrc],
       performerGroups,
       coStars,
+      coStarStatus,
       performerPreviewOnly,
       degraded: state.degraded,
       errors: state.errors,
@@ -2759,6 +3022,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       },
       performerSideInfo: performerSideInfoFor,
       onRetry: (key) => void loadDataset(key, true),
+      onRetryCoStars: () => retryCoStarsNow(true),
       onTrendingTab: (tab) => {
         state.trendingTab = tab;
         writePagePrefs({ trendSub: tab });
@@ -2983,6 +3247,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.resetLayoutFace = null;
         refreshSettingsUiModule();
       }, 1400);
+      renderChrome();
       refreshSettingsUiModule();
       return;
     }
@@ -3037,6 +3302,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       patch.caps !== undefined ||
       patch.overview !== undefined;
     if (uiPatch && isSettingsView()) {
+      if (patch.wideLayout !== undefined) renderChrome();
       refreshSettingsUiModule();
       return;
     }
@@ -3251,7 +3517,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     followAll: SceneItem[];
     followUnread: SceneItem[];
   } {
-    const ROW_CAP = 12;
+    const ROW_CAP = OVERVIEW_ROW_MAX_COLS;
     const rows = state.overview.rows;
     const enabled = state.overview.enabled;
     const overview: SceneItem[] = [];
@@ -6220,7 +6486,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.host = state.host ?? outcome.host;
       if (outcome.generatedAt > 0) state.displayAt = Math.max(state.displayAt, outcome.generatedAt);
       rebuildFollow(true);
-      // 场景缓存换了一代：共演头像跟着作废（原版 coAvatarInvalidate）
+      // 场景缓存换了一代：外部演员侧信息跟着作废（原版 coAvatarInvalidate）
       void invalidatePerformerSideCache(endpointFor(state.host).trim().toLowerCase());
       // 手动刷新与静默后台更新都走后端 sync_fetch：计时已在服务端重置，角标用共享快照校正
       applyBackendBadge(outcome.badge);
@@ -6251,6 +6517,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
       }
       maybeFillNewPerformers();
+      maybeSyncCostars(options.silent !== true);
       // 任务已同步登记 pending，镜像完成后即可在最后一个模块落定时收尾这一轮
       finishNetworkRoundMirror(round, mirrorMs, true, options.holdRound === true);
     } catch (error) {
@@ -6352,6 +6619,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const settings = await settingsPromise;
       if (settings !== null) state.codeDedupe = settings.codeDedupe;
       else if (hydrated !== null) state.codeDedupe = hydrated.codeDedupe;
+      await hydrateCoStarsCache();
       if (state.host !== null) {
         writeBootHint({
           host: state.host,
@@ -6427,6 +6695,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       await loadDataset("latest");
       // 页头「M 位演员」= 本地关联演员数：首屏就把这份锚点备好，别等切 tab
       ensurePerformerLibrary();
+      maybeSyncCostars();
       state.booting = false;
       watchdog.disarm("boot");
       // 首屏可能完全命中镜像缓存（不触发刷新与后续取数），这里必须自己重绘一次：
@@ -6489,6 +6758,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     state.followOpenKey = null;
     state.pageByView[state.view] = 1;
     state.host = nextHost;
+    coStarCache = null;
+    coStarCacheHost = "";
+    coStarPending.clear();
+    clearCoStarsRetry();
+    coStarRetryDelay = 0;
+    coStarFailAt = 0;
+    coStarFailSig = "";
+    coStarFailed = false;
+    await hydrateCoStarsCache();
     const picked = state.sources.find((source) => source.host === nextHost);
     writeBootHint({
       host: nextHost,
@@ -6502,6 +6780,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     await loadDataset("latest");
     ensurePerformerLibrary();
+    maybeSyncCostars();
     if (state.latest === null) await doRefresh({ silent: true, track: false });
     ensureDatasets();
   }
@@ -6647,6 +6926,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   const onIgnoreChanged = (): void => {
     rebuildFollow();
+    markCoStarsDirty();
     if (state.view === "ignored") renderContent();
     else renderAfterDataChange();
   };

@@ -477,7 +477,7 @@ def _seed_image_cache(ctx, data_root, scene_remote_id, shots, blobs):
     }
     for idx, url in enumerate(shots):
         rel = "shots/%s-%d.png" % (scene_remote_id, idx)
-        target = media_store.asset_path(ctx.plugin_dir, rel)
+        target = media_store.asset_path(data_root, rel)
         data = blobs[urllib.parse.urlsplit(url).path]
         _write_file(target, data)
         entry["shotsLocal"][url] = rel

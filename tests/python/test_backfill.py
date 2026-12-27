@@ -612,6 +612,22 @@ class BackfillMergedSettingsTests(unittest.TestCase):
                 self.assertEqual(engine.load_settings(ctx)["pushCategory"], "")
                 self.assertTrue(Path(tmp, "settings.json").is_file())
 
+    def test_backfill_data_dir_prefers_server_dir(self):
+        from backend.backfill import engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            config_dir = base / "custom-config"
+            config_dir.mkdir()
+            plugin_dir = config_dir / "plugins" / "k6cc" / "stashDiscover"
+            plugin_dir.mkdir(parents=True)
+            ctx = engine.Ctx({"server_connection": {"Dir": str(config_dir)}, "args": {}})
+            ctx.plugin_dir = str(plugin_dir)
+            self.assertEqual(ctx.config_dir(), str(config_dir))
+            self.assertEqual(
+                Path(engine.data_dir(ctx)), config_dir / "plugin-data" / "stashDiscover" / "backfill"
+            )
+
     def test_backfill_data_dir_isolated_from_original_scenebackfill(self):
         from backend.backfill import engine
 

@@ -102,6 +102,9 @@ export interface OverviewLayout {
   rows: Record<OverviewModule, number>;
 }
 
+/** 宽屏布局 + 最小档卡片时单行最多铺 14 列，总览预取上限与渲染截断共用 */
+export const OVERVIEW_ROW_MAX_COLS = 14;
+
 /** 原版 DEFAULT_ROWS：有新发布的演员 1 / 最新发布 2 / 其余 1 */
 export const DEFAULT_OVERVIEW_ROWS: Record<OverviewModule, number> = {
   actors: 1,

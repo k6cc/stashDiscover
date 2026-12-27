@@ -14,7 +14,7 @@ import { sortOverviewItems, type UnreadSort } from "../../domain/list";
 import { TRENDING_POOL } from "../../domain/performers";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
-import { enabledOverviewModules } from "../../domain/settings-prefs";
+import { enabledOverviewModules, OVERVIEW_ROW_MAX_COLS } from "../../domain/settings-prefs";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import type { PerformerItem } from "../page/view-data";
@@ -30,6 +30,7 @@ import {
 import {
   blockedBy,
   cardGrid,
+  coStarStatusBox,
   filterScenes,
   loadingBox,
   noLinkedBox,
@@ -38,8 +39,8 @@ import {
 } from "./shared";
 import { orderedStudioGroups, studioVisibleItems } from "./studios";
 
-/** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
-const ROW_CAP = 12;
+/** 单行最多铺多少张（宽屏最小档最多 14 列；行数由设置决定，乘出来就是上限） */
+const ROW_CAP = OVERVIEW_ROW_MAX_COLS;
 
 type TrimJob = { grid: HTMLElement; rows: number };
 const trimQueue: TrimJob[] = [];
@@ -393,72 +394,72 @@ function performersBlock(ctx: ViewContext): HTMLElement {
   if (blocked !== null) body.appendChild(blocked);
   else if (blockedLatest !== null) body.appendChild(blockedLatest);
   else if (ctx.noLinkedPerformers) body.appendChild(noLinkedBox());
-  else if (chosenCo.length === 0 && chosenHot.length === 0)
-    body.appendChild(
-      stateBox(
-        ctx.degraded.performers
-          ? tc(
-              "该源不提供热门演员榜；共同出演暂无可发现演员",
-              "No trending list on this source; no co-starred performers to discover",
-            )
-          : tc("暂无可发现的演员", "No performers to discover"),
-      ),
-    );
   else {
-    const grid = el("div", "ssd-perf-grid mini");
-    grid.dataset.csize = String(ctx.csize);
-    const cards = new Map<string, HTMLElement>();
-    for (const group of chosenCo) {
-      const performer: PerformerItem = {
-        id: group.id,
-        name: group.name,
-        gender: group.gender,
-        sceneCount: group.count,
-        image: "",
-        // 总览「发现演员」里的共演演员也是外部演员（不在本地库），按 0 占位让
-        // selectionProfile 归入外部演员（多选给「入库 / 忽略」而不是「关注 / 忽略」）
-        rank: 0,
-        coWith: group.coWith,
-      };
-      const card = performerCard(performer, ctx, {
-        module: true,
-        selectable: true,
-        sub: coSub(group),
-        ...coBadgeOptions(group),
-        onOpen: (item) => ctx.onOpenPerformerModal(item, group.scenes.slice()),
-      });
-      cards.set(group.id, card);
-      grid.appendChild(card);
-    }
-    for (const performer of chosenHot) {
-      grid.appendChild(
-        performerCard(performer, ctx, {
+    const hasContent = chosenCo.length > 0 || chosenHot.length > 0;
+    const status = coStarStatusBox(ctx, hasContent);
+    if (status !== null) body.appendChild(status);
+    if (!hasContent) {
+      if (status === null) {
+        body.appendChild(
+          stateBox(
+            ctx.degraded.performers
+              ? tc(
+                  "该源不提供热门演员榜；共同出演暂无可发现演员",
+                  "No trending list on this source; no co-starred performers to discover",
+                )
+              : tc("暂无可发现的演员", "No performers to discover"),
+          ),
+        );
+      }
+    } else {
+      const grid = el("div", "ssd-perf-grid mini");
+      grid.dataset.csize = String(ctx.csize);
+      for (const group of chosenCo) {
+        const performer: PerformerItem = {
+          id: group.id,
+          name: group.name,
+          aliases: group.aliases ?? [],
+          gender: group.gender,
+          sceneCount: group.count,
+          image: group.image ?? "",
+          birthdate: group.birthdate ?? "",
+          country: group.country ?? "",
+          // 总览「发现演员」里的共演演员也是外部演员（不在本地库），按 0 占位让
+          // selectionProfile 归入外部演员（多选给「入库 / 忽略」而不是「关注 / 忽略」）
+          rank: 0,
+          coWith: group.coWith,
+        };
+        const card = performerCard(performer, ctx, {
           module: true,
           selectable: true,
-          sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
-          badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
-          badgeKind: "hot",
-          badgeTitle: tc(
-            "热门榜第 " + (performer.rank ?? "?") + " 位",
-            "Trending #" + (performer.rank ?? "?"),
-          ),
-          // 发现演员模块列的是榜单演员（不在库）：开演员详情弹窗
-          onOpen: (item) => ctx.onOpenPerformerModal(item, null),
-        }),
-      );
-    }
-    body.appendChild(grid);
-    queueTrim(grid, ctx.overview.rows.performers);
-    const ids = chosenCo.filter((group) => group.id !== "").map((group) => group.id);
-    if (ids.length > 0) {
-      void ctx.performerSideInfo(ids).then((map) => {
-        for (const group of chosenCo) {
-          const url = map[group.id]?.image ?? "";
-          if (url !== "") {
-            applyCardImage(cards.get(group.id), group.name, url);
-          }
-        }
-      });
+          sub: coSub(group),
+          ...coBadgeOptions(group),
+          onOpen: (item) => ctx.onOpenPerformerModal(item, group.scenes.slice()),
+        });
+        grid.appendChild(card);
+      }
+      for (const performer of chosenHot) {
+        grid.appendChild(
+          performerCard(performer, ctx, {
+            module: true,
+            selectable: true,
+            sub: tc(
+              (performer.sceneCount || 0) + " 部作品",
+              (performer.sceneCount || 0) + " scenes",
+            ),
+            badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
+            badgeKind: "hot",
+            badgeTitle: tc(
+              "热门榜第 " + (performer.rank ?? "?") + " 位",
+              "Trending #" + (performer.rank ?? "?"),
+            ),
+            // 发现演员模块列的是榜单演员（不在库）：开演员详情弹窗
+            onOpen: (item) => ctx.onOpenPerformerModal(item, null),
+          }),
+        );
+      }
+      body.appendChild(grid);
+      queueTrim(grid, ctx.overview.rows.performers);
     }
   }
   return section;

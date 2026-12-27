@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """媒体规则 / 台账 / 清理 / 预取快照的后端单测。"""
+import errno
 import http.server
 import json
 import os
@@ -260,7 +261,7 @@ class MediaStoreTest(unittest.TestCase):
 
     def _put_file(self, state, kind, url, size_bytes, fetched_at, last_at, rel=None):
         rel = rel or ("trailers/%s.mp4" % store.file_name(url, ""))
-        target = store.asset_path(self.plugin, rel)
+        target = store.asset_path(self.data, rel)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "wb") as handle:
             handle.write(b"x")
@@ -281,14 +282,14 @@ class MediaStoreTest(unittest.TestCase):
         state = store.empty_state()
         self._put_file(state, "trailer", "https://a/x.mp4", 10, now - store.SHORT_TTL_MS - 10, now)
         self._put_file(state, "shot", "https://a/x.jpg", 10, now - 1000, now)
-        store.sweep(state, self.plugin, now=now)
+        store.sweep(state, self.data, now=now)
         self.assertEqual(len(state["files"]), 1)
         # refresh_action 且持久关闭：预告片缓存清空
         state["config"]["persistent"] = False
         rel = self._put_file(state, "trailer", "https://a/y.mp4", 10, now - 1000, now)
-        store.sweep(state, self.plugin, now=now, refresh_action=True)
+        store.sweep(state, self.data, now=now, refresh_action=True)
         self.assertNotIn(store.file_id("trailer", "https://a/y.mp4"), state["files"])
-        self.assertFalse(os.path.exists(store.asset_path(self.plugin, rel)))
+        self.assertFalse(os.path.exists(store.asset_path(self.data, rel)))
 
     def test_persistent_keeps_and_capacity_lru(self):
         now = store.now_ms()
@@ -297,7 +298,7 @@ class MediaStoreTest(unittest.TestCase):
         state["config"]["persistentLimitMb"] = 64
         self._put_file(state, "trailer", "https://a/old.mp4", 40 * 1024 * 1024, now - 1000, 1)
         self._put_file(state, "trailer", "https://a/new.mp4", 40 * 1024 * 1024, now - 1000, now)
-        store.sweep(state, self.plugin, now=now)
+        store.sweep(state, self.data, now=now)
         self.assertNotIn(store.file_id("trailer", "https://a/old.mp4"), state["files"])
         self.assertIn(store.file_id("trailer", "https://a/new.mp4"), state["files"])
 
@@ -305,7 +306,7 @@ class MediaStoreTest(unittest.TestCase):
         now = store.now_ms()
         state = store.empty_state()
         self._put_file(state, "trailer", "https://a/x.mp4", 12, now, now)
-        stats = store.stats(state, self.plugin)
+        stats = store.stats(state, self.data)
         self.assertEqual(stats["mode"], "short")
         self.assertEqual(stats["trailerCount"], 1)
         self.assertEqual(stats["trailerBytes"], 1)
@@ -348,9 +349,9 @@ class MediaStoreTest(unittest.TestCase):
         rel = self._put_file(state, "trailer", "https://a/x.mp4", 10, now, now)
         state["entries"]["h|1"] = {"source": "h", "sceneId": "1"}
         state["prefetch"] = {"signature": "sig", "items": [], "statuses": {}}
-        result = store.clear_all(state, self.plugin)
+        result = store.clear_all(state, self.data)
         self.assertEqual(result["removed"], 1)
-        self.assertFalse(os.path.exists(store.asset_path(self.plugin, rel)))
+        self.assertFalse(os.path.exists(store.asset_path(self.data, rel)))
         self.assertEqual(state["files"], {})
         self.assertEqual(state["entries"], {})
         self.assertIsNone(state["prefetch"])
@@ -526,10 +527,10 @@ class MediaOpsTest(unittest.TestCase):
         state = store.load_state(self.data)
         state["config"]["persistent"] = True
         state["config"]["cacheTtlDays"] = 30
-        store.sweep(state, self.plugin, now=now)
+        store.sweep(state, self.data, now=now)
         self.assertIn("r18|s1", state["entries"])
         state["config"]["persistent"] = False
-        store.sweep(state, self.plugin, now=now)
+        store.sweep(state, self.data, now=now)
         self.assertNotIn("r18|s1", state["entries"])
 
     def test_probe_passes_trailer_proxy_only_when_trailer_enabled(self):
@@ -707,7 +708,7 @@ class MediaOpsTest(unittest.TestCase):
         try:
             url = "http://127.0.0.1:%d/demo.mp4" % server.server_address[1]
             rel = "trailers/" + store.file_name(url, ".mp4")
-            part = store.asset_path(self.plugin, rel) + ".part"
+            part = store.asset_path(self.data, rel) + ".part"
             os.makedirs(os.path.dirname(part), exist_ok=True)
             with open(part, "wb") as handle:
                 handle.write(payload[:1000])
@@ -716,7 +717,7 @@ class MediaOpsTest(unittest.TestCase):
             )
             self.assertTrue(result["ok"])
             self.assertEqual(result["bytes"], len(payload))
-            self.assertTrue(os.path.exists(store.asset_path(self.plugin, rel)))
+            self.assertTrue(os.path.exists(store.asset_path(self.data, rel)))
             ensured = ops.media_trailer_ensure(
                 {"trailer_url": url, "persist": False}, self.plugin, self.data
             )
@@ -1070,20 +1071,22 @@ class MediaWorkerTest(unittest.TestCase):
             self.assertEqual(worker.step(self.plugin, self.data), {"action": "paused"})
             probe.assert_not_called()
 
-    def test_step_marks_skip_when_both_switches_off(self):
-        self._prepare(
+    def test_step_idles_when_both_switches_off(self):
+        prepared = self._prepare(
             [{"source": "h", "scene_id": "a", "links": []}],
             signature="sig-off",
             enable_trailer=False,
             enable_shots=False,
         )
+        self.assertEqual(prepared["status"], "off")
+        self.assertIsNone(prepared["prefetch"])
         with mock.patch.object(ops, "media_probe") as probe:
             outcome = worker.step(self.plugin, self.data)
             probe.assert_not_called()
-        self.assertEqual(outcome["action"], "continue")
-        self.assertEqual(outcome["status"], "skip")
+        self.assertEqual(outcome, {"action": "idle"})
         snap = ops.media_prefetch_get({}, self.plugin, self.data)
-        self.assertEqual(snap["prefetch"]["items"][0]["status"], "skip")
+        self.assertIsNone(snap["prefetch"])
+        self.assertFalse(snap["stats"]["config"]["persistent"])
 
     def test_step_probe_error_marks_error(self):
         self._prepare([{"source": "h", "scene_id": "a", "links": []}])
@@ -1139,6 +1142,208 @@ class MediaWorkerTest(unittest.TestCase):
         ):
             outcome = worker.step(self.plugin, self.data)
         self.assertEqual(outcome["status"], "error")
+
+
+class MediaStorageTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.plugin = str(self.root / "plugin")
+        self.data = str(self.root / "data")
+        os.makedirs(self.plugin, exist_ok=True)
+        os.makedirs(self.data, exist_ok=True)
+
+    def tearDown(self):
+        link = store.serve_link_path(self.plugin)
+        if store._is_dir_link(link):
+            if getattr(os.path, "isjunction", lambda _p: False)(link):
+                os.rmdir(link)
+            else:
+                os.unlink(link)
+        self.tmp.cleanup()
+
+    def test_asset_files_live_in_data_and_link_serves_them(self):
+        store.ensure_serve_link(self.data, self.plugin)
+        target = store.asset_path(self.data, "trailers/a.mp4")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as handle:
+            handle.write(b"video")
+        served = os.path.join(store.serve_link_path(self.plugin), "trailers", "a.mp4")
+        self.assertTrue(os.path.isfile(served))
+        self.assertTrue(store._is_dir_link(store.serve_link_path(self.plugin)))
+        # 链接已指向同一目标时重复调用不应重建
+        store.ensure_serve_link(self.data, self.plugin)
+        self.assertTrue(os.path.isfile(served))
+
+    def test_legacy_plugin_dir_files_are_migrated_before_link(self):
+        legacy = store.serve_link_path(self.plugin)
+        legacy_file = os.path.join(legacy, "shots", "old.png")
+        os.makedirs(os.path.dirname(legacy_file), exist_ok=True)
+        with open(legacy_file, "wb") as handle:
+            handle.write(b"img")
+        store.ensure_serve_link(self.data, self.plugin)
+        self.assertFalse(os.path.isdir(os.path.join(legacy, "..", "..", "..", "assets", "cache", "media"))
+                         and not store._is_dir_link(legacy))
+        self.assertTrue(store._is_dir_link(legacy))
+        migrated = store.asset_path(self.data, "shots/old.png")
+        self.assertTrue(os.path.isfile(migrated))
+        self.assertTrue(os.path.isfile(os.path.join(legacy, "shots", "old.png")))
+
+    def test_legacy_migration_works_across_filesystems(self):
+        legacy = store.serve_link_path(self.plugin)
+        legacy_file = os.path.join(legacy, "trailers", "old.mp4")
+        os.makedirs(os.path.dirname(legacy_file), exist_ok=True)
+        with open(legacy_file, "wb") as handle:
+            handle.write(b"video")
+        real_rename = os.rename
+
+        def rename(src, dst):
+            if os.path.commonpath([os.path.abspath(src), os.path.abspath(self.plugin)]) == os.path.abspath(self.plugin):
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            return real_rename(src, dst)
+
+        with mock.patch.object(store.shutil.os, "rename", side_effect=rename):
+            store.ensure_serve_link(self.data, self.plugin)
+        self.assertTrue(store._is_dir_link(legacy))
+        migrated = store.asset_path(self.data, "trailers/old.mp4")
+        self.assertTrue(os.path.isfile(migrated))
+        with open(migrated, "rb") as handle:
+            self.assertEqual(handle.read(), b"video")
+
+    def test_run_keeps_media_ops_working_when_serve_link_unavailable(self):
+        found = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg"],
+            "trailer": "https://sample.example/t.mp4",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True}, self.plugin, self.data
+        )
+        args = {
+            "source": "host",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/x"}],
+            "enable_trailer": True,
+            "enable_shots": True,
+            "persist": True,
+        }
+        with mock.patch.object(store, "ensure_serve_link", side_effect=OSError("read-only")), mock.patch.object(
+            rules, "find", return_value=found
+        ), mock.patch.object(ops, "_download_image") as download, mock.patch.object(
+            ops.media_worker, "ensure_worker"
+        ) as ensure_worker:
+            config = ops.run({"mode": "media_config_get"}, self.plugin, self.data)
+            self.assertTrue(config["config"]["persistent"])
+            probed = ops.run({"mode": "media_probe", **args}, self.plugin, self.data)
+            self.assertEqual(probed["shots"], ["https://pics.dmm.co.jp/a.jpg"])
+            self.assertEqual(probed["shotsLocal"], [False])
+            self.assertEqual(download.call_count, 0)
+            cached = ops.run({"mode": "media_probe", **args}, self.plugin, self.data)
+            self.assertTrue(cached["cached"])
+            self.assertEqual(cached["shots"], ["https://pics.dmm.co.jp/a.jpg"])
+            self.assertEqual(cached["shotsLocal"], [False])
+            ensured = ops.run(
+                {"mode": "media_trailer_ensure", "trailer_url": found["trailer"]},
+                self.plugin,
+                self.data,
+            )
+            self.assertEqual(ensured["status"], "ok")
+            self.assertEqual(ensured["url"], found["trailer"])
+            prepared = ops.run(
+                {
+                    "mode": "media_prefetch_prepare",
+                    "items": [{"source": "h", "scene_id": "a", "links": []}],
+                    "signature": "sig-ro",
+                },
+                self.plugin,
+                self.data,
+            )
+            self.assertEqual(prepared["status"], "off")
+            self.assertIsNone(prepared["prefetch"])
+            ens = ops.run({"mode": "media_prefetch_ensure"}, self.plugin, self.data)
+            self.assertFalse(ens["started"])
+            self.assertEqual(ensure_worker.call_count, 0)
+        with open(os.path.join(self.data, "media.log"), encoding="utf-8") as handle:
+            self.assertIn("serve link unavailable", handle.read())
+
+    def test_media_task_checks_serve_link_before_download(self):
+        with mock.patch.object(store, "ensure_serve_link", side_effect=OSError("read-only")), mock.patch.object(
+            ops, "_trailer_fetch"
+        ) as fetch:
+            failed = ops.run(
+                {"task": "Media: Trailer", "trailer_url": "https://sample.example/t.mp4"},
+                self.plugin,
+                self.data,
+                task=True,
+            )
+            self.assertFalse(failed["ok"])
+            self.assertEqual(failed["status"], "error")
+            fetch.assert_not_called()
+        with mock.patch.object(store, "ensure_serve_link") as ensure, mock.patch.object(
+            ops, "_trailer_fetch", return_value={"ok": True, "status": "ok", "url": "/plugin/x"}
+        ) as fetch:
+            ok = ops.run(
+                {"task": "Media: Trailer", "trailer_url": "https://sample.example/t.mp4"},
+                self.plugin,
+                self.data,
+                task=True,
+            )
+            self.assertTrue(ok["ok"])
+            ensure.assert_called_once_with(self.data, self.plugin)
+            fetch.assert_called_once()
+
+    def test_worker_exits_when_serve_link_unavailable(self):
+        with mock.patch.object(store, "ensure_serve_link", side_effect=OSError("read-only")):
+            self.assertEqual(worker.run({"plugin_dir": self.plugin, "data_dir": self.data}), 0)
+
+    def test_feature_off_clears_media_cache_and_disables_flags(self):
+        ops.media_config_set(
+            {"persistent": True, "prefetchEnabled": True}, self.plugin, self.data
+        )
+        rel = "trailers/x.mp4"
+        target = store.asset_path(self.data, rel)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as handle:
+            handle.write(b"x")
+        now = store.now_ms()
+        with store.edit_state(self.data) as state:
+            state["entries"]["h|a"] = {"checkedAt": now, "trailerStatus": "ok"}
+            state["files"][store.file_id("trailer", "https://a/x.mp4")] = {
+                "kind": "trailer",
+                "relPath": rel,
+                "sourceUrl": "https://a/x.mp4",
+                "bytes": 1,
+                "fetchedAt": now,
+                "expiresAt": now + store.PERSIST_TTL_MS,
+                "lastAccessAt": now,
+                "status": "ok",
+            }
+            state["prefetch"] = {"items": [{"key": "h|a"}], "statuses": {}}
+        result = ops.media_prefetch_prepare(
+            {
+                "items": [{"source": "h", "scene_id": "a", "links": []}],
+                "signature": "sig-feature-off",
+                "enable_trailer": False,
+                "enable_shots": False,
+            },
+            self.plugin,
+            self.data,
+        )
+        self.assertEqual(result["status"], "off")
+        self.assertFalse(os.path.exists(target))
+        state = store.load_state(self.data)
+        self.assertFalse(state["config"]["persistent"])
+        self.assertFalse(state["config"]["prefetchEnabled"])
+        self.assertEqual(state["entries"], {})
+        self.assertEqual(state["files"], {})
+        self.assertIsNone(state["prefetch"])
+        again = ops.media_feature_off({}, self.plugin, self.data)
+        self.assertTrue(again["ok"])
+        self.assertFalse(again["cleared"])
+        status = ops.media_cache_status({}, self.plugin, self.data)
+        self.assertEqual(status["mode"], "short")
 
 
 if __name__ == "__main__":

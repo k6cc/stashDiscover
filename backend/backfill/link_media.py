@@ -635,7 +635,7 @@ def _cached_shot_bytes(ctx, cache, url):
             return None
         if media_store.effective_expiry_ms(state, record) <= media_store.now_ms():
             return None
-        path = media_store.asset_path(ctx.plugin_dir, rel)
+        path = media_store.asset_path(_media_data_dir(ctx), rel)
         if not os.path.isfile(path):
             return None
         with open(path, "rb") as handle:

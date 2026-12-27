@@ -1,6 +1,6 @@
 name: stashDiscover
 description: Finds unowned scenes on your stash-box instances through Discover tabs and a Discover page, with backfill and download-source search.
-version: 3.0.0-rc1
+version: 3.0.0-rc2
 url: https://discourse.stashapp.cc/t/stash-discover/17710
 errLog: info
 
@@ -62,7 +62,7 @@ settings:
     type: STRING
   whisparrUrl:
     displayName: "Whisparr URL"
-    description: "Whisparr v3 base URL, e.g. http://127.0.0.1:6969; empty disables Whisparr."
+    description: "Whisparr v3 base URL, e.g. http://127.0.0.1:6969 (in Docker use the host IP or host.docker.internal); empty disables Whisparr."
     type: STRING
   whisparrApiKey:
     displayName: "Whisparr API Key"
@@ -98,7 +98,7 @@ settings:
     type: BOOLEAN
   trailerProxy:
     displayName: "Trailer Proxy"
-    description: "HTTP/HTTPS proxy URL for trailer requests (e.g. http://127.0.0.1:7890). Tries the proxy first and falls back to direct on connection failure; empty = direct. SOCKS5 is not supported."
+    description: "HTTP/HTTPS proxy URL for trailer requests (e.g. http://127.0.0.1:7890; in Docker use the host IP or host.docker.internal). Tries the proxy first and falls back to direct on connection failure; empty = direct. SOCKS5 is not supported."
     type: STRING
 
 exec:

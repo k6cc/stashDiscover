@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 import time
 
 PROBE_TTL_MS = 12 * 60 * 60 * 1000
@@ -50,16 +51,82 @@ def cache_path(data_dir):
     return os.path.join(media_dir(data_dir), "cache.json")
 
 
-def asset_root(plugin_dir):
-    return os.path.join(plugin_dir, "assets", "cache", "media")
+def asset_root(data_dir):
+    """下载的预告片 / 剧照文件放在 plugin-data，插件目录只保留可服务的目录链接。"""
+    return os.path.join(media_dir(data_dir), "files")
 
 
-def asset_path(plugin_dir, rel_path):
-    return os.path.join(asset_root(plugin_dir), rel_path)
+def asset_path(data_dir, rel_path):
+    return os.path.join(asset_root(data_dir), rel_path)
 
 
 def asset_url(rel_path):
     return "/plugin/stashDiscover/assets/cache/media/%s" % rel_path.replace("\\", "/").lstrip("/")
+
+
+def serve_link_path(plugin_dir):
+    return os.path.join(plugin_dir, "assets", "cache", "media")
+
+
+def _is_dir_link(path):
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
+def _migrate_tree(src, dst):
+    for base, _dirs, files in os.walk(src):
+        rel = os.path.relpath(base, src)
+        out_dir = dst if rel == "." else os.path.join(dst, rel)
+        os.makedirs(out_dir, exist_ok=True)
+        for name in files:
+            source = os.path.join(base, name)
+            target = os.path.join(out_dir, name)
+            if os.path.exists(target):
+                os.remove(source)
+            else:
+                shutil.move(source, target)
+
+
+def ensure_serve_link(data_dir, plugin_dir):
+    """确保 Stash 静态路由可访问的目录链接指向 plugin-data 下的媒体文件。"""
+    target = asset_root(data_dir)
+    os.makedirs(target, exist_ok=True)
+    if not plugin_dir:
+        return target
+    link = serve_link_path(plugin_dir)
+    if _is_dir_link(link):
+        if os.path.realpath(link) == os.path.realpath(target):
+            return target
+        try:
+            if getattr(os.path, "isjunction", lambda _p: False)(link):
+                os.rmdir(link)
+            else:
+                os.unlink(link)
+        except OSError:
+            try:
+                os.rmdir(link)
+            except OSError:
+                raise
+    elif os.path.isdir(link):
+        _migrate_tree(link, target)
+        shutil.rmtree(link)
+    elif os.path.exists(link):
+        os.remove(link)
+    os.makedirs(os.path.dirname(link), exist_ok=True)
+    try:
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(target, link)
+        else:
+            os.symlink(target, link, target_is_directory=True)
+    except FileExistsError:
+        if _is_dir_link(link) and os.path.realpath(link) == os.path.realpath(target):
+            return target
+        raise
+    return target
 
 
 def file_id(kind, source_url):
@@ -254,11 +321,11 @@ def effective_expiry_ms(state, record):
     return stored or cap
 
 
-def _remove_file(plugin_dir, rel_path):
+def _remove_file(data_dir, rel_path):
     if not rel_path:
         return True
     try:
-        os.remove(asset_path(plugin_dir, rel_path))
+        os.remove(asset_path(data_dir, rel_path))
         return True
     except FileNotFoundError:
         return True
@@ -267,7 +334,7 @@ def _remove_file(plugin_dir, rel_path):
         return False
 
 
-def clear_all(state, plugin_dir):
+def clear_all(state, data_dir):
     """删除全部缓存文件、探测台账与预取名单；保留 config 设置。"""
     files = state.get("files") or {}
     removed = 0
@@ -276,10 +343,10 @@ def clear_all(state, plugin_dir):
             files.pop(fid, None)
             continue
         rel_path = str(record.get("relPath") or "")
-        if rel_path and not _remove_file(plugin_dir, rel_path):
+        if rel_path and not _remove_file(data_dir, rel_path):
             continue
         if rel_path:
-            _remove_file(plugin_dir, rel_path + ".part")
+            _remove_file(data_dir, rel_path + ".part")
         files.pop(fid, None)
         removed += 1
     state["entries"] = {}
@@ -288,7 +355,7 @@ def clear_all(state, plugin_dir):
     return {"removed": removed, "freedBytes": 0}
 
 
-def sweep(state, plugin_dir, now=None, refresh_action=False):
+def sweep(state, data_dir, now=None, refresh_action=False):
     """清理过期/失踪/超限文件；持久缓存关闭时 refresh_action 清空预告片缓存。"""
     now = now_ms() if now is None else now
     cfg = normalize_config(state.get("config"))
@@ -303,19 +370,19 @@ def sweep(state, plugin_dir, now=None, refresh_action=False):
         rel_path = str(record.get("relPath") or "")
         fetched_at = int(record.get("fetchedAt") or 0)
         last_at = int(record.get("lastAccessAt") or fetched_at or 0)
-        path = asset_path(plugin_dir, rel_path) if rel_path else ""
+        path = asset_path(data_dir, rel_path) if rel_path else ""
         if status == "ok":
             expired = last_at <= 0 or now - fetched_at >= ttl
             missing = not path or not os.path.exists(path)
             if expired or missing:
-                if not missing and not _remove_file(plugin_dir, rel_path):
+                if not missing and not _remove_file(data_dir, rel_path):
                     continue
                 files.pop(fid, None)
                 removed.append(rel_path)
         elif status == "downloading":
             if now - last_at > DOWNLOADING_STALE_MS:
-                _remove_file(plugin_dir, rel_path + ".part")
-                _remove_file(plugin_dir, rel_path)
+                _remove_file(data_dir, rel_path + ".part")
+                _remove_file(data_dir, rel_path)
                 files.pop(fid, None)
         elif status == "error":
             if now - fetched_at > ERROR_TTL_MS:
@@ -332,7 +399,7 @@ def sweep(state, plugin_dir, now=None, refresh_action=False):
             if record.get("status") == "downloading":
                 continue
             rel_path = str(record.get("relPath") or "")
-            if not _remove_file(plugin_dir, rel_path):
+            if not _remove_file(data_dir, rel_path):
                 continue
             files.pop(fid, None)
             removed.append(rel_path)
@@ -363,7 +430,7 @@ def sweep(state, plugin_dir, now=None, refresh_action=False):
             if total <= limit_bytes:
                 break
             rel_path = str(record.get("relPath") or "")
-            if not _remove_file(plugin_dir, rel_path):
+            if not _remove_file(data_dir, rel_path):
                 continue
             total -= int(record.get("bytes") or 0)
             files.pop(fid, None)
@@ -392,19 +459,19 @@ def sweep(state, plugin_dir, now=None, refresh_action=False):
     return {"removed": len(removed), "freedBytes": 0}
 
 
-def file_bytes(plugin_dir, record):
+def file_bytes(data_dir, record):
     if not isinstance(record, dict):
         return 0
     rel_path = str(record.get("relPath") or "")
     if not rel_path:
         return int(record.get("bytes") or 0)
     try:
-        return os.path.getsize(asset_path(plugin_dir, rel_path))
+        return os.path.getsize(asset_path(data_dir, rel_path))
     except OSError:
         return int(record.get("bytes") or 0)
 
 
-def stats(state, plugin_dir):
+def stats(state, data_dir):
     cfg = normalize_config(state.get("config"))
     files = state.get("files") or {}
     trailer_count = 0
@@ -414,7 +481,7 @@ def stats(state, plugin_dir):
     for record in files.values():
         if not isinstance(record, dict) or record.get("status") != "ok":
             continue
-        size = file_bytes(plugin_dir, record)
+        size = file_bytes(data_dir, record)
         if record.get("kind") == "trailer":
             trailer_count += 1
             trailer_bytes += size

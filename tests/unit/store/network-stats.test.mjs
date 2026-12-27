@@ -13,6 +13,7 @@ import {
   networkStatsEpoch,
   normalizeNetworkStats,
   readNetworkStats,
+  recordCoStarLookup,
   recordFollowPoll,
   recordNetworkModule,
   recordNetworkSide,
@@ -195,14 +196,31 @@ describe("刷新轮次采样", () => {
     withMemoryStorage(() => {
       recordNetworkSide("server", 18.4, true, 1700000000100);
       recordFollowPoll(321.6, true, 1700000000200);
+      recordCoStarLookup(456.7, true);
       const stats = readNetworkStats();
       expect(stats.side.server).toEqual({ ms: 18, ok: true, at: 1700000000100 });
       expect(stats.side.followPoll).toEqual({ ms: 322, ok: true, at: 1700000000200 });
+      expect(stats.side.costars).toMatchObject({ ms: 457, ok: true });
+      expect(stats.side.costars.at).toBeGreaterThan(0);
       recordNetworkModule("latest", 100, true);
       recordNetworkModule("trending", 90, true);
       const shares = networkModuleShares(readNetworkStats());
       expect(shares.map((item) => item.key)).toEqual(["latest", "trending"]);
       expect(shares[0].pct).toBeCloseTo((100 / 190) * 100, 5);
+    });
+  });
+
+  it("共同出演未补查时清掉旧耗时，重置后在途结果不回填", () => {
+    withMemoryStorage(() => {
+      recordCoStarLookup(900, true);
+      const epoch = networkStatsEpoch();
+      recordCoStarLookup(null, true, epoch);
+      expect(readNetworkStats().side.costars).toBeUndefined();
+      recordCoStarLookup(500, true, epoch);
+      expect(readNetworkStats().side.costars).toMatchObject({ ms: 500, ok: true });
+      resetNetworkStats();
+      recordCoStarLookup(300, true, epoch);
+      expect(readNetworkStats().side.costars).toBeUndefined();
     });
   });
 

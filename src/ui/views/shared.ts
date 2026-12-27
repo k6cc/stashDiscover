@@ -653,6 +653,39 @@ export function stateBox(text: string): HTMLElement {
   return box;
 }
 
+function coStarBadgeRow(text: string, onRetry?: () => void): HTMLElement {
+  const row = el("div", "ssd-window-row");
+  const group = el("div", "ssd-window-group");
+  group.appendChild(el("span", "ssd-chip ssd-chip--muted", text));
+  if (onRetry !== undefined) {
+    const button = el("button", "ssd-btn ssd-btn-sm ssd-btn-secondary", tc("重试", "Retry"));
+    button.type = "button";
+    button.addEventListener("click", onRetry);
+    group.appendChild(button);
+  }
+  row.appendChild(group);
+  return row;
+}
+
+/** 共演榜单未就绪 / 同步中 / 失败：有内容时显示徽章提示行，没有内容时显示占位框 */
+export function coStarStatusBox(ctx: ViewContext, hasContent: boolean): HTMLElement | null {
+  if (ctx.coStarStatus === "ready") return null;
+  if (ctx.coStarStatus === "failed") {
+    const hasCached = ctx.coStars !== null && ctx.coStars.length > 0;
+    const text = hasCached
+      ? tc("共演同步失败 · 显示上次结果", "Co-star sync failed · showing cached results")
+      : tc("共演名单同步失败", "Co-star sync failed");
+    if (hasContent) return coStarBadgeRow(text, () => ctx.onRetryCoStars());
+    return errorBox(tc("共演名单同步失败", "Co-star sync failed"), () => ctx.onRetryCoStars());
+  }
+  const syncing = ctx.coStarStatus === "syncing";
+  const text = syncing
+    ? tc("正在同步共演名单…", "Syncing co-stars…")
+    : tc("共演名单尚未同步", "Co-stars have not synced yet");
+  if (hasContent) return coStarBadgeRow(text);
+  return syncing ? loadingBox(text) : stateBox(text);
+}
+
 export function noLinkedBox(): HTMLElement {
   return stateBox(
     tc(

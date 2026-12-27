@@ -10,6 +10,7 @@
  */
 import {
   mediaConfigGet,
+  mediaFeatureOff,
   mediaPrefetchEnsure,
   mediaPrefetchPause,
   mediaPrefetchPrepare,
@@ -84,17 +85,34 @@ export async function pauseMediaPrefetch(): Promise<void> {
 /** 继续服务端预取：清暂停标记并按需拉起短命 worker。 */
 export async function resumeMediaPrefetch(): Promise<void> {
   const settings = await readSettings().catch(() => null);
+  if (settings === null) return;
+  const enableTrailer = settings.sceneTrailerEnabled === true;
+  const enableShots = settings.sceneShotsEnabled === true;
+  if (!enableTrailer && !enableShots) {
+    const result = await mediaFeatureOff();
+    notify(result.stats ?? null);
+    return;
+  }
   const result = await mediaPrefetchResume({
-    enable_trailer: settings?.sceneTrailerEnabled === true,
-    enable_shots: settings?.sceneShotsEnabled === true,
-    trailer_proxy: (settings?.trailerProxy ?? "").trim(),
+    enable_trailer: enableTrailer,
+    enable_shots: enableShots,
+    trailer_proxy: (settings.trailerProxy ?? "").trim(),
   });
   notify(result.stats ?? null);
 }
 
 /** 页面启动 / 弹窗打开时恢复：名单仍待处理且未暂停时，确保服务端 worker 在跑。 */
 export async function ensureMediaPrefetchWorker(): Promise<void> {
+  const settings = await readSettings().catch(() => null);
+  if (settings === null) return;
+  const enableTrailer = settings.sceneTrailerEnabled === true;
+  const enableShots = settings.sceneShotsEnabled === true;
   try {
+    if (!enableTrailer && !enableShots) {
+      const off = await mediaFeatureOff();
+      notify(off.stats ?? null);
+      return;
+    }
     const result = await mediaPrefetchEnsure();
     notify(result.stats ?? null);
   } catch {
@@ -113,12 +131,13 @@ export async function runMediaCacheRefreshAction(input: {
   } catch {
     return { kind: "failed" };
   }
+  const settings = await readSettings().catch(() => null);
+  if (settings === null) return { kind: "failed" };
   const follow = config.followScope === "unread" ? input.followUnread : input.followAll;
   const items =
     config.persistent && config.prefetchEnabled
       ? buildPrefetchList({ overview: input.overview, follow, config })
       : [];
-  const settings = await readSettings().catch(() => null);
   let prepared: {
     status: string;
     prefetch: PrefetchSnapshot | null;
@@ -128,9 +147,9 @@ export async function runMediaCacheRefreshAction(input: {
     prepared = await mediaPrefetchPrepare({
       items,
       signature: prefetchSignature(config, items),
-      enable_trailer: settings?.sceneTrailerEnabled === true,
-      enable_shots: settings?.sceneShotsEnabled === true,
-      trailer_proxy: (settings?.trailerProxy ?? "").trim(),
+      enable_trailer: settings.sceneTrailerEnabled === true,
+      enable_shots: settings.sceneShotsEnabled === true,
+      trailer_proxy: (settings.trailerProxy ?? "").trim(),
     });
   } catch {
     return { kind: "failed" };

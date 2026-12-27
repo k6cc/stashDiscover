@@ -577,6 +577,11 @@ function mergePendingBack(ops: PendingOps): void {
   }
 }
 
+/** 是否还有未成功写到服务端的忽略变更 */
+export function ignoreHasPending(): boolean {
+  return pendingCount() > 0;
+}
+
 /** 把排队的新增 / 删除合并到服务端；失败保留 pending，下次触发再试 */
 export function flushIgnore(): Promise<void> {
   if (timer !== 0) {

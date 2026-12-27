@@ -32,11 +32,12 @@ const MODULE_META: Record<DatasetKey, { zh: string; en: string; color: string }>
   studios: { zh: "工作室", en: "Studios", color: "#22d3ee" },
 };
 
-const SIDE_KEYS: readonly NetworkSideKey[] = ["server", "followPoll"];
+const SIDE_KEYS: readonly NetworkSideKey[] = ["server", "followPoll", "costars"];
 
 const SIDE_META: Record<NetworkSideKey, { zh: string; en: string }> = {
   server: { zh: "服务端", en: "Server" },
   followPoll: { zh: "关注轮询", en: "Follow poll" },
+  costars: { zh: "共同出演", en: "Co-stars" },
 };
 
 /** 侧项不用彩色圆点（不代表占比），改用线性图标区分 */
@@ -44,6 +45,7 @@ const SIDE_ICON: Record<NetworkSideKey, string> = {
   server:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/></svg>',
   followPoll: ICONS.follow,
+  costars: ICONS.performers,
 };
 
 /** 累计热门仅按需加载，不计占比；延时跟着侧项排在图例下方，用火焰图标区分 */
@@ -174,7 +176,7 @@ function renderBar(
   popular?: NetworkModuleTiming,
 ): HTMLElement {
   const wrap = el("div", "ssd-net-bars");
-  const sideItems = SIDE_KEYS.filter((key) => side[key] !== undefined);
+  const sideItems = SIDE_KEYS.filter((key) => key === "costars" || side[key] !== undefined);
   if (shares.length === 0) {
     wrap.appendChild(
       renderEmpty(
@@ -232,11 +234,11 @@ function renderBar(
     legend.appendChild(divider);
     for (const key of sideItems) {
       const timing = side[key];
-      if (timing === undefined) continue;
+      if (timing === undefined && key !== "costars") continue;
       const meta = SIDE_META[key];
       const label = tc(meta.zh, meta.en);
-      const recorded = timing.at > 0;
-      const failed = recorded && !timing.ok;
+      const recorded = timing !== undefined && timing.at > 0;
+      const failed = recorded && timing.ok !== true;
       const row = el("div", "ssd-net-legend-item is-side" + (failed ? " is-bad" : ""));
       row.dataset.key = key;
       const icon = el("span", "ssd-net-sideico");
@@ -244,7 +246,8 @@ function renderBar(
       const name = el("span", "ssd-net-legend-name");
       name.textContent = label;
       const value = el("span", "ssd-net-legend-val");
-      value.textContent = key === "followPoll" && !recorded ? "—" : fmtMs(timing.ms);
+      value.textContent =
+        (key === "followPoll" || key === "costars") && !recorded ? "—" : fmtMs(timing?.ms ?? 0);
       if (key === "server") {
         row.title = tc(
           "浏览器与 Stash 服务端最近一次轻量通信往返延迟（不含源站查询）",
@@ -258,6 +261,14 @@ function renderBar(
               `Server source-fetch time · last poll: ${fmtAgo(timing.at)} · ${timing.ok ? "OK" : "failed"}`,
             )
           : tc("尚未轮询", "Not polled yet");
+      }
+      if (key === "costars") {
+        row.title = recorded
+          ? tc(
+              `服务端向源站补查演员资料的耗时 · 上次同步：${fmtAgo(timing.at)} · ${timing.ok ? "成功" : "失败"}`,
+              `Server source lookup time for performer profiles · last sync: ${fmtAgo(timing.at)} · ${timing.ok ? "OK" : "failed"}`,
+            )
+          : tc("最近一次同步无需补查或尚未补查", "No lookup needed or not synced yet");
       }
       row.append(icon, name, value);
       if (failed) {

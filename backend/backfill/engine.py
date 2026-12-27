@@ -103,7 +103,6 @@ def emit_result(obj):
 
 
 def emit_error(msg):
-    log_warn(f"error -> {msg[:300]}")
     print(json.dumps({"error": msg}, ensure_ascii=False), flush=True)
 
 
@@ -135,6 +134,7 @@ class Ctx:
         cname = cookie.get("name") or cookie.get("Name") or ""
         cvalue = cookie.get("value") or cookie.get("Value") or ""
         self.cookie = f"{cname}={cvalue}" if cname and cvalue else ""
+        self.config_dir_hint = str(conn.get("Dir") or conn.get("dir") or "").strip()
         self.args = self.fragment.get("args") or {}
         self.plugin_dir = _plugin_dir_from_here()
         self.lang = str(self.arg("lang", "") or "").strip().lower()
@@ -177,7 +177,10 @@ class Ctx:
         return _normalize_config(raw)
 
     def config_dir(self):
-        """Stash config dir: the ancestor holding config.yml."""
+        """Stash config dir: prefer server_connection.Dir, else the ancestor holding config.yml."""
+        hint = getattr(self, "config_dir_hint", "")
+        if hint and os.path.isdir(hint):
+            return os.path.normpath(hint)
         p = self.plugin_dir
         for _ in range(5):
             p = os.path.dirname(p)

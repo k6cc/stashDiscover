@@ -116,6 +116,16 @@ export async function mediaCacheClear(): Promise<MediaStats & { removed: number 
   return runPluginOp<MediaStats & { removed: number }>({ mode: "media_cache_clear" });
 }
 
+export async function mediaFeatureOff(): Promise<{
+  ok: boolean;
+  cleared: boolean;
+  stats: MediaStats;
+}> {
+  return runPluginOp<{ ok: boolean; cleared: boolean; stats: MediaStats }>({
+    mode: "media_feature_off",
+  });
+}
+
 export async function mediaPrefetchPrepare(args: {
   items: PrefetchItem[];
   signature: string;

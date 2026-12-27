@@ -10,6 +10,7 @@
  *   · trending / performers / popular = 浏览器直查源站请求耗时（不含排队、过滤、排序、拼装）；
  *   · side.server = 浏览器 ↔ Stash 服务端轻量 ping 延迟；
  *   · side.followPoll = 服务端关注轮询 worker 最近一次真实回源耗时（无关注/无源不记）；
+ *   · side.costars = 服务端共演同步最近一次实际向源站补查演员资料的耗时（本次未补查显示 —）；
  *   · 没有真实回源/直查就不采样；重置后只有更新的真实轮询才写入；
  *   · `rounds` 记录两类整轮刷新：手动主刷新，以及打开页面时超过 12 小时触发的
  *     后台静默全量更新（带 `background: true` 与 `autoUpdate: true`）；
@@ -59,7 +60,7 @@ export interface NetworkRound {
   autoUpdate?: boolean;
 }
 
-export type NetworkSideKey = "server" | "followPoll";
+export type NetworkSideKey = "server" | "followPoll" | "costars";
 
 export interface NetworkSideTiming {
   ms: number;
@@ -127,7 +128,7 @@ function isModuleKey(value: string): value is DatasetKey {
 }
 
 function isSideKey(value: string): value is NetworkSideKey {
-  return value === "server" || value === "followPoll";
+  return value === "server" || value === "followPoll" || value === "costars";
 }
 
 function cleanSideTiming(raw: unknown): NetworkSideTiming | null {
@@ -351,6 +352,28 @@ export function recordNetworkSide(
   const stats = readNetworkStats();
   const side = { ...(stats.side ?? {}) };
   side[key] = { ms: cleanMs(ms), ok, at: cleanMs(at) };
+  persistStats({ ...stats, side });
+}
+
+/**
+ * 记录服务端共演同步最近一次实际补查演员资料的耗时。
+ * `ms === null` 表示本次同步没发生补查，清掉旧值让界面显示「—」；重置后忽略旧结果。
+ */
+export function recordCoStarLookup(
+  ms: number | null,
+  ok: boolean,
+  epoch: number = resetEpoch,
+): void {
+  if (epoch !== resetEpoch) return;
+  const stats = readNetworkStats();
+  const side = { ...(stats.side ?? {}) };
+  if (ms === null || !Number.isFinite(ms) || ms < 0) {
+    if (side.costars === undefined) return;
+    delete side.costars;
+    persistStats({ ...stats, side });
+    return;
+  }
+  side.costars = { ms: cleanMs(ms), ok, at: Date.now() };
   persistStats({ ...stats, side });
 }
 

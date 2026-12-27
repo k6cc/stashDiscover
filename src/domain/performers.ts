@@ -74,6 +74,11 @@ export interface CoStarAnchor {
 }
 
 export interface CoStarGroup extends PerformerSceneGroup {
+  /** 服务端演员资料（浏览器只读缓存） */
+  image?: string;
+  aliases?: string[];
+  birthdate?: string;
+  country?: string;
   /** 和谁同场：按同场部数排，关注演员优先 */
   coWith: CoStarAnchor[];
   followScenes: number;
@@ -298,7 +303,7 @@ export function buildCoStars(
         a.name.localeCompare(b.name),
     );
 
-  // 原版 opts.perSource：总览一行 12 格要覆盖更多人，限制同一第一共演源头的主候选数；
+  // 总览一行最多 14 格要覆盖更多人，限制同一第一共演源头的主候选数（原版 opts.perSource）；
   // 兜底弱候选仍走自己的每源上限（CO_STAR_FALLBACK_PER_SOURCE）。
   const perSource = Math.max(0, Math.trunc(options.perSource ?? 0));
   if (perSource > 0) {

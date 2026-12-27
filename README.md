@@ -44,9 +44,11 @@ pnpm zip          # 生成 stashDiscover-vX.Y.Z.zip
 
 ### Docker / Linux
 
-- 官方 `stashapp/stash` 镜像不含 Python，需要自行安装 `python3`；否则找资源、推送与补档不可用。
-- Stash 容器内的 `localhost` 指向容器自身；索引器与下载器使用宿主 IP 或 `host.docker.internal`。
-- 插件目录需可写。
+- 官方 `stashapp/stash` 生产镜像自带 Python 3；自建镜像需保证 Stash 进程能调用 `python3`。
+- Compose 建议设置 `init: true`，让容器回收插件启动的后台进程。
+- 插件目录需可写且支持符号链接；只读插件目录或不支持符号链接的共享盘会导致预告片 / 剧照无法本地缓存。
+- Stash 容器内的 `localhost` 指向容器自身；索引器、下载器、Whisparr 与代理使用宿主 IP 或 `host.docker.internal`。
+- 下载器 / Whisparr 与 Stash 的路径映射不同时，需填写保存路径 / Stash 路径或 Whisparr 根目录映射。
 
 ## 配置
 

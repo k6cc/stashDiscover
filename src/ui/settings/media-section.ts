@@ -3,7 +3,7 @@
  * - 基础开关来自 yml（发现页 + 发现 Tab 共用），这里只展示当前状态，不另造覆盖开关；
  * - 持久缓存开关 + 「预取设置与状态」按钮（关闭持久缓存时置灰不可点）。
  */
-import { mediaConfigGet, mediaConfigSet } from "../../api/media";
+import { mediaConfigGet, mediaConfigSet, mediaFeatureOff } from "../../api/media";
 import { readSettings } from "../../api/settings";
 import { tc } from "../../core/i18n";
 import { normalizeMediaConfig } from "../../domain/media";
@@ -43,23 +43,33 @@ export function mediaSection(): HTMLElement {
 
   let config = normalizeMediaConfig(null);
   let loaded = false;
+  let featureKnown = false;
+  let featureOn = false;
   let prefetchButton: HTMLButtonElement | null = null;
 
   function paint(): void {
-    persistSwitch.classList.toggle("on", config.persistent);
-    persistSwitch.setAttribute("aria-checked", config.persistent ? "true" : "false");
-    persistSwitch.disabled = false;
-    persistNote.textContent = config.persistent
-      ? tc(
-          `开启：预告片/剧照 持久保存到服务端 plugin-data 目录，可开启预取。`,
-          "On: trailers/shots are persisted in the server plugin-data directory; prefetch available.",
-        )
-      : tc(
-          "关闭：只保留 24 小时短时缓存，每次缓存刷新动作清理预告片缓存（默认容量 512MB）；发现 Tab 只读命中/短缓存。",
-          "Off: 24h short cache only; trailers are cleared on each cache refresh action (default 512MB); Discover tabs use read-only/short cache.",
-        );
+    const canUse = loaded && featureKnown && featureOn;
+    const persistOn = canUse && config.persistent;
+    persistSwitch.classList.toggle("on", persistOn);
+    persistSwitch.setAttribute("aria-checked", persistOn ? "true" : "false");
+    persistSwitch.disabled = !canUse;
+    persistNote.textContent =
+      featureKnown && !featureOn
+        ? tc(
+            "查询预告片与剧照都已关闭，缓存已关闭并清理。",
+            "Trailer and screenshot queries are both off; caching is disabled and cleared.",
+          )
+        : config.persistent
+          ? tc(
+              `开启：预告片/剧照 持久保存到服务端 plugin-data 目录，可开启预取。`,
+              "On: trailers/shots are persisted in the server plugin-data directory; prefetch available.",
+            )
+          : tc(
+              "关闭：只保留 24 小时短时缓存，每次缓存刷新动作清理预告片缓存（默认容量 512MB）；发现 Tab 只读命中/短缓存。",
+              "Off: 24h short cache only; trailers are cleared on each cache refresh action (default 512MB); Discover tabs use read-only/short cache.",
+            );
     if (prefetchButton !== null) {
-      prefetchButton.disabled = !config.persistent;
+      prefetchButton.disabled = !persistOn;
     }
   }
 
@@ -102,6 +112,7 @@ export function mediaSection(): HTMLElement {
         ymlShots.control.textContent = "—";
         ymlTrailerNote.textContent = tc("读取插件设置失败", "Failed to read plugin settings");
         ymlShotsNote.textContent = tc("读取插件设置失败", "Failed to read plugin settings");
+        paint();
         return;
       }
       ymlTrailer.control.textContent = settings.sceneTrailerEnabled
@@ -116,8 +127,17 @@ export function mediaSection(): HTMLElement {
         "控制是否显示并探测剧照（与预告片独立）。",
         "Controls screenshot slides and probing (independent of trailers).",
       );
+      featureKnown = true;
+      featureOn = settings.sceneTrailerEnabled || settings.sceneShotsEnabled;
+      paint();
+      if (!featureOn) {
+        void mediaFeatureOff()
+          .catch(() => null)
+          .then(() => refresh());
+      }
     });
 
+  paint();
   void refresh();
   return box;
 }

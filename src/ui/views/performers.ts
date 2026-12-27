@@ -23,6 +23,7 @@ import type { PerformerItem } from "../page/view-data";
 import type { ViewContext } from "./context";
 import {
   blockedBy,
+  coStarStatusBox,
   createListColumnsMenu,
   type ListColumnDef,
   loadingBox,
@@ -404,17 +405,6 @@ function aliasText(aliases: readonly string[] | undefined): string {
     .join(", ");
 }
 
-/** 共同出演批量补别名：写入列表行的「别名」单元格（卡片不展示别名） */
-function applyPerformerAliases(node: HTMLElement | undefined, aliases: readonly string[]): void {
-  if (node === undefined) return;
-  const textNode = node.querySelector<HTMLElement>(".aliases-data .ellips-data");
-  if (textNode === null) return;
-  const joined = aliasText(aliases);
-  const label = joined || "—";
-  if (textNode.textContent !== label) textNode.textContent = label;
-  textNode.title = joined;
-}
-
 export function renderPerformersView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-performers");
   const headrow = el("div", "ssd-dp-headrow");
@@ -606,9 +596,9 @@ function perfListColumns(tab: PerformerTab): ListColumnDef[] {
       PERF_COL_LATEST,
     );
   } else if (tab === "hot") {
-    cols.push(count, PERF_COL_RANK);
+    cols.push(PERF_COL_AGE, PERF_COL_COUNTRY, count, PERF_COL_RANK);
   } else {
-    cols.push(count, PERF_COL_CO, PERF_COL_LATEST);
+    cols.push(PERF_COL_AGE, PERF_COL_COUNTRY, count, PERF_COL_CO, PERF_COL_LATEST);
   }
   return cols;
 }
@@ -616,7 +606,7 @@ function perfListColumns(tab: PerformerTab): ListColumnDef[] {
 /**
  * 演员列表模式：复刻 Stash 原生 `.table-list.performer-table`（select-col + 图片 + 名称 + 数值列），
  * 字段按我们的关注点换成 新作/同场/作品、最新、共演、热门榜；字段开关沿用场景列表的
- * `.ssd-list-cols` 样式与持久化口径（键 `ssd3:perfListColumns`，名称列锁定）。
+ * `.ssd-list-cols` 样式与持久化口径（键 `ssd3:perfListColumns:<tab>`，名称列锁定）。
  */
 export function performerTable(
   entries: readonly PerformerRowEntry[],
@@ -645,6 +635,24 @@ export function performerTable(
         }
         if (names.length > 0) localStorage.setItem(storageKey, JSON.stringify(names));
         if (tab === "local") localStorage.setItem(marker, "1");
+      }
+    }
+    if (tab === "co" || tab === "hot") {
+      const marker = "ssd3:perfListAgeCountryAdopted:" + tab;
+      if (localStorage.getItem(marker) === null) {
+        const raw = localStorage.getItem(storageKey);
+        const parsed: unknown = raw === null ? null : JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const names = parsed.filter(
+            (name): name is string =>
+              typeof name === "string" && cols.some((col) => col.name === name),
+          );
+          for (const extra of ["age", "country"]) {
+            if (!names.includes(extra)) names.push(extra);
+          }
+          localStorage.setItem(storageKey, JSON.stringify(names));
+        }
+        localStorage.setItem(marker, "1");
       }
     }
   } catch {
@@ -936,13 +944,30 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
     wrap.appendChild(noLinkedBox());
     return wrap;
   }
-  if (ctx.performerGroups === null || ctx.coStars === null) {
+  const local = ctx.perfSrc === "local";
+  if (local) {
+    if (ctx.performerGroups === null) {
+      wrap.appendChild(loadingBox());
+      return wrap;
+    }
+  } else if (ctx.coStars === null) {
+    wrap.appendChild(coStarStatusBox(ctx, false) ?? loadingBox());
+    return wrap;
+  }
+  const all: (PerformerSceneGroup | CoStarGroup)[] | null = local
+    ? ctx.performerGroups
+    : ctx.coStars;
+  if (all === null) {
     wrap.appendChild(loadingBox());
     return wrap;
   }
-
-  const local = ctx.perfSrc === "local";
-  const all: (PerformerSceneGroup | CoStarGroup)[] = local ? ctx.performerGroups : ctx.coStars;
+  if (!local) {
+    const status = coStarStatusBox(ctx, all.length > 0);
+    if (status !== null) {
+      wrap.appendChild(status);
+      if (all.length === 0) return wrap;
+    }
+  }
   const needle = ctx.search.trim().toLowerCase();
   const matched = sortDerivedGroups(
     needle === "" ? all : all.filter((group) => group.name.toLowerCase().includes(needle)),
@@ -960,7 +985,9 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
           ? ctx.performerPreviewOnly
             ? tc("仅有预告内容（未计入统计）", "Preview-only releases (not counted in stats)")
             : tc("回看期内没有新作品", "No new releases in the lookback window")
-          : tc("暂无可发现的演员", "No performers to discover"),
+          : needle !== ""
+            ? tc("没有匹配的演员", "No matching performers")
+            : tc("暂无共同出演的演员", "No co-starred performers yet"),
       ),
     );
     return wrap;
@@ -985,10 +1012,12 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
     const performer: PerformerItem = {
       id: group.id,
       name: group.name,
-      aliases: local ? (ctx.libAliases?.get(group.id.toLowerCase()) ?? []) : [],
+      aliases: local
+        ? (ctx.libAliases?.get(group.id.toLowerCase()) ?? [])
+        : ((group as CoStarGroup).aliases ?? []),
       gender: localGender,
       sceneCount: group.count,
-      image: "",
+      image: local ? "" : ((group as CoStarGroup).image ?? ""),
       ...(local && meta !== undefined
         ? {
             birthdate: meta.birthdate,
@@ -997,7 +1026,13 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
             sceneTotal: meta.sceneTotal,
           }
         : {}),
-      ...(local ? {} : { coWith: (group as CoStarGroup).coWith }),
+      ...(local
+        ? {}
+        : {
+            birthdate: (group as CoStarGroup).birthdate ?? "",
+            country: (group as CoStarGroup).country ?? "",
+            coWith: (group as CoStarGroup).coWith,
+          }),
     };
     const followed = ctx.isFollowed({ id: group.id, name: group.name, gender: localGender });
     const open = (item: PerformerItem): void => {
@@ -1063,23 +1098,6 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
         appUrl(`/performer/${encodeURIComponent(localId)}/image`),
       );
     }
-  } else {
-    // 共同出演是外部演员：镜像只有 id/名字/性别，按需批量补源站头像与别名（同一次批查）
-    // 先应用内存 / IDB 缓存，超过 12h 的旧条目在后台复核后通过 onUpdate 再回填
-    const ids = shown.filter((group) => group.id !== "").map((group) => group.id);
-    const applySide = (
-      map: Record<string, { image: string; aliases: readonly string[] }>,
-    ): void => {
-      for (const group of shown) {
-        const card = cards.get(group.id);
-        if (card === undefined) continue;
-        const info = map[group.id];
-        if (info === undefined) continue;
-        if (info.image !== "") applyCardImage(card, group.name, info.image);
-        if (info.aliases.length > 0) applyPerformerAliases(card, info.aliases);
-      }
-    };
-    void ctx.performerSideInfo(ids, applySide).then(applySide);
   }
 
   if (!paged && matched.length > SEARCH_LIMIT) {

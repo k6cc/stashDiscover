@@ -306,6 +306,10 @@ def run(payload):
     data_dir = str(payload.get("data_dir") or "")
     if not plugin_dir or not data_dir:
         return 1
+    try:
+        store.ensure_serve_link(data_dir, plugin_dir)
+    except OSError:
+        return 0
     lock = _WorkerLock(_lock_path(data_dir))
     if not lock.acquire():
         return 0

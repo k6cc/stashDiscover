@@ -1,6 +1,5 @@
 """媒体 op：探测、预告片下载 task、缓存台账/状态、预取名单快照。"""
 import os
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -14,14 +13,7 @@ TRAILER_PROXY_TIMEOUT_S = 10
 TRAILER_CHUNK = 1024 * 256
 SHOT_MAX_BYTES = 30 * 1024 * 1024
 MEDIA_LOG_MAX = 256 * 1024
-
-
-def _progress(fraction):
-    try:
-        sys.stderr.write("\x01p\x02%s\n" % round(max(0.0, min(1.0, fraction)), 3))
-        sys.stderr.flush()
-    except Exception:  # noqa: BLE001
-        pass
+SERVE_UNAVAILABLE_DETAIL = "media cache directory is not writable"
 
 
 def _local_log(data_dir, message):
@@ -39,6 +31,15 @@ def _local_log(data_dir, message):
             handle.write(line)
     except OSError:
         pass
+
+
+def _prepare_serve(data_dir, plugin_dir):
+    try:
+        store.ensure_serve_link(data_dir, plugin_dir)
+        return True
+    except OSError as exc:
+        _local_log(data_dir, "serve link unavailable: %s" % exc)
+        return False
 
 
 def _int(value, fallback=0):
@@ -118,7 +119,7 @@ def _ttl_for(state, persist):
     return store.media_ttl_ms(state, persist)
 
 
-def _shot_plan(state, plugin_dir, source_urls, persist, now, force_local=False):
+def _shot_plan(state, data_dir, source_urls, persist, now, force_local=False, allow_local=True):
     """检查每张剧照是否需要本地化/是否已有有效本地文件；返回 (计划, 待下载列表)。"""
     plan = []
     downloads = []
@@ -126,6 +127,9 @@ def _shot_plan(state, plugin_dir, source_urls, persist, now, force_local=False):
     for url in source_urls[: store.MAX_SHOTS]:
         text = str(url or "").strip()
         if not text:
+            continue
+        if not allow_local:
+            plan.append({"url": text, "local": False})
             continue
         policy = rules.shots_policy(text) or {}
         needs_local = force_local or policy.get("cache") == "always" or bool(policy.get("headers"))
@@ -144,7 +148,7 @@ def _shot_plan(state, plugin_dir, source_urls, persist, now, force_local=False):
             isinstance(record, dict)
             and record.get("status") == "ok"
             and rel_path
-            and os.path.exists(store.asset_path(plugin_dir, rel_path))
+            and os.path.exists(store.asset_path(data_dir, rel_path))
             and expires_at > now
         ):
             plan.append({"url": text, "local": True, "existing": rel_path, "record": record})
@@ -163,6 +167,7 @@ def media_probe(args, plugin_dir, data_dir):
     persist = args.get("persist") is not False
     force = args.get("force") is True
     prefetch_mode = args.get("prefetch") is True
+    serve_ready = args.get("_serve_ready", True) is not False
     proxy = _trailer_proxy(args) if want_trailer else ""
     key = _entry_key(source, scene_id)
     if not source or not scene_id:
@@ -186,7 +191,8 @@ def media_probe(args, plugin_dir, data_dir):
     with store.edit_state(data_dir) as state:
         cfg_now = store.normalize_config(state.get("config"))
         force_local = bool(
-            persist
+            serve_ready
+            and persist
             and cfg_now["persistent"]
             and ((not prefetch_mode) or cfg_now.get("prefetchDownload") is True)
         )
@@ -206,21 +212,25 @@ def media_probe(args, plugin_dir, data_dir):
                 shots_status = str(entry.get("shotsStatus") or "none")
                 missing_local = False
                 if want_shots and shots_status == "ok":
-                    local = entry.get("shotsLocal") if isinstance(entry.get("shotsLocal"), dict) else {}
-                    for url in entry.get("shots") or []:
-                        rel = local.get(url) if isinstance(local, dict) else None
-                        if rel:
-                            if os.path.exists(store.asset_path(plugin_dir, str(rel))):
-                                shots.append(store.asset_url(str(rel)))
-                                shots_local_flags.append(True)
-                                continue
-                            missing_local = True
-                            break
-                        if force_local:
-                            missing_local = True
-                            break
-                        shots.append(str(url))
-                        shots_local_flags.append(False)
+                    if not serve_ready:
+                        shots = [str(url) for url in entry.get("shots") or []]
+                        shots_local_flags = [False] * len(shots)
+                    else:
+                        local = entry.get("shotsLocal") if isinstance(entry.get("shotsLocal"), dict) else {}
+                        for url in entry.get("shots") or []:
+                            rel = local.get(url) if isinstance(local, dict) else None
+                            if rel:
+                                if os.path.exists(store.asset_path(data_dir, str(rel))):
+                                    shots.append(store.asset_url(str(rel)))
+                                    shots_local_flags.append(True)
+                                    continue
+                                missing_local = True
+                                break
+                            if force_local:
+                                missing_local = True
+                                break
+                            shots.append(str(url))
+                            shots_local_flags.append(False)
                 if not missing_local:
                     return {
                         "key": key,
@@ -271,12 +281,19 @@ def media_probe(args, plugin_dir, data_dir):
             snapshot = store.load_state(data_dir)
             cfg_now = store.normalize_config(snapshot.get("config"))
             force_local = bool(
-                persist
+                serve_ready
+                and persist
                 and cfg_now["persistent"]
                 and ((not prefetch_mode) or cfg_now.get("prefetchDownload") is True)
             )
             plan, pending_downloads = _shot_plan(
-                snapshot, plugin_dir, shots_src, persist, now, force_local=force_local
+                snapshot,
+                data_dir,
+                shots_src,
+                persist,
+                now,
+                force_local=force_local,
+                allow_local=serve_ready,
             )
         for shot_url, headers in pending_downloads:
             try:
@@ -313,7 +330,7 @@ def media_probe(args, plugin_dir, data_dir):
                 data, content_type = pair
                 ext = _ext_for_type(content_type, shot_url)
                 rel_path = "shots/" + store.file_name(shot_url, ext)
-                target = store.asset_path(plugin_dir, rel_path)
+                target = store.asset_path(data_dir, rel_path)
                 try:
                     os.makedirs(os.path.dirname(target), exist_ok=True)
                     tmp = target + ".tmp-%d" % os.getpid()
@@ -407,6 +424,9 @@ def media_trailer_ensure(args, plugin_dir, data_dir):
     url = str(args.get("trailer_url") or args.get("url") or "").strip()
     if not url:
         return {"status": "none", "url": "", "bytes": 0, "totalBytes": 0}
+    if args.get("_serve_ready", True) is False:
+        # 无法建立本地静态目录链接时退回源地址直接播放，不落无效本地文件。
+        return {"status": "ok", "url": url, "bytes": 0, "totalBytes": 0}
     force = args.get("force") is True
     now = store.now_ms()
     with store.edit_state(data_dir) as state:
@@ -415,7 +435,7 @@ def media_trailer_ensure(args, plugin_dir, data_dir):
         if isinstance(record, dict):
             status = str(record.get("status") or "")
             rel_path = str(record.get("relPath") or "")
-            path = store.asset_path(plugin_dir, rel_path) if rel_path else ""
+            path = store.asset_path(data_dir, rel_path) if rel_path else ""
             expires_at = store.effective_expiry_ms(state, record)
             if status == "ok" and rel_path and os.path.exists(path) and expires_at > now:
                 record["lastAccessAt"] = now
@@ -458,6 +478,13 @@ def _resolve_total(header, offset):
 
 def trailer_fetch_task(args, plugin_dir, data_dir):
     url = str(args.get("trailer_url") or args.get("url") or "").strip()
+    if args.get("_serve_ready", True) is False:
+        _local_log(
+            data_dir,
+            "trailer error source=%s scene=%s url=%s detail=%s"
+            % (_source_key(args) or "-", _scene_id(args) or "-", url or "-", SERVE_UNAVAILABLE_DETAIL),
+        )
+        return {"ok": False, "status": "error", "detail": SERVE_UNAVAILABLE_DETAIL}
     if not url:
         detail = "missing trailer url"
         _local_log(data_dir, "trailer error source=- scene=- url=- detail=%s" % detail)
@@ -487,7 +514,7 @@ def _trailer_fetch(args, plugin_dir, data_dir, url):
     }
     headers.update({str(k): str(v) for k, v in (policy.get("headers") or {}).items()})
     rel_path = "trailers/" + store.file_name(url, ".mp4")
-    target = store.asset_path(plugin_dir, rel_path)
+    target = store.asset_path(data_dir, rel_path)
     part = target + ".part"
     os.makedirs(os.path.dirname(target), exist_ok=True)
     fid = store.file_id("trailer", url)
@@ -570,8 +597,6 @@ def _trailer_fetch(args, plugin_dir, data_dir, url):
                             _update_progress(data_dir, fid, written, total)
                         except Exception:  # noqa: BLE001
                             pass
-                        if total > 0:
-                            _progress(written / total)
         if written <= 0:
             raise ValueError("empty trailer")
         if total and written != total:
@@ -596,7 +621,6 @@ def _trailer_fetch(args, plugin_dir, data_dir, url):
                 }
             )
             state.setdefault("files", {})[fid] = record
-        _progress(1.0)
         return {
             "ok": True,
             "status": "ok",
@@ -634,7 +658,7 @@ def _mark_error(data_dir, fid, message):
 
 def media_cache_status(args, plugin_dir, data_dir):
     with store.edit_state(data_dir) as state:
-        return store.stats(state, plugin_dir)
+        return store.stats(state, data_dir)
 
 
 def media_config_get(args, plugin_dir, data_dir):
@@ -654,8 +678,8 @@ def media_config_set(args, plugin_dir, data_dir):
 
 def media_cache_clear(args, plugin_dir, data_dir):
     with store.edit_state(data_dir) as state:
-        result = store.clear_all(state, plugin_dir)
-        result.update(store.stats(state, plugin_dir))
+        result = store.clear_all(state, data_dir)
+        result.update(store.stats(state, data_dir))
         return result
 
 
@@ -681,16 +705,35 @@ def _prefetch_can_run(state):
     return media_worker.has_pending(prefetch)
 
 
-def _prefetch_state_result(state, plugin_dir):
+def _prefetch_state_result(state, data_dir):
     return {
         "prefetch": store.prefetch_payload(state),
-        "stats": store.stats(state, plugin_dir),
+        "stats": store.stats(state, data_dir),
     }
 
 
 
 
-def _prefetch_cached_status(state, plugin_dir, item, now, cfg, enable_trailer, enable_shots):
+def _feature_off_state(state, data_dir):
+    """预告片与剧照查询都关闭：关闭持久缓存/预取并清空媒体缓存。"""
+    cfg = store.normalize_config(state.get("config"))
+    if not (
+        cfg["persistent"]
+        or cfg["prefetchEnabled"]
+        or state.get("files")
+        or state.get("entries")
+        or state.get("prefetch")
+        or state.get("prefetchPaused")
+    ):
+        return False
+    store.clear_all(state, data_dir)
+    cfg["persistent"] = False
+    cfg["prefetchEnabled"] = False
+    state["config"] = store.normalize_config(cfg)
+    return True
+
+
+def _prefetch_cached_status(state, data_dir, item, now, cfg, enable_trailer, enable_shots):
     """重建预取名单时复用仍然有效的探测/文件缓存，避免重复预取同一场景。"""
     if not enable_trailer and not enable_shots:
         return ""
@@ -717,7 +760,7 @@ def _prefetch_cached_status(state, plugin_dir, item, now, cfg, enable_trailer, e
         for url in entry.get("shots") or []:
             rel = local.get(url) if isinstance(local, dict) else None
             if rel:
-                if not os.path.exists(store.asset_path(plugin_dir, str(rel))):
+                if not os.path.exists(store.asset_path(data_dir, str(rel))):
                     return ""
                 continue
             if download:
@@ -730,12 +773,18 @@ def _prefetch_cached_status(state, plugin_dir, item, now, cfg, enable_trailer, e
         rel_path = str(record.get("relPath") or "")
         if not rel_path or store.effective_expiry_ms(state, record) <= now:
             return ""
-        if not os.path.exists(store.asset_path(plugin_dir, rel_path)):
+        if not os.path.exists(store.asset_path(data_dir, rel_path)):
             return ""
     return "ok" if (trailer_ok or shots_ok) else "none"
 
 
 def media_prefetch_prepare(args, plugin_dir, data_dir):
+    if args.get("_serve_ready", True) is False:
+        with store.edit_state(data_dir) as state:
+            state["prefetch"] = None
+            state["prefetchPaused"] = False
+            result = {"status": "off", **_prefetch_state_result(state, data_dir)}
+        return result
     signature = str(args.get("signature") or "")
     raw_items = args.get("items") if isinstance(args.get("items"), list) else []
     enable_trailer = args.get("enable_trailer") is not False
@@ -744,64 +793,68 @@ def media_prefetch_prepare(args, plugin_dir, data_dir):
     now = store.now_ms()
     should_start = False
     with store.edit_state(data_dir) as state:
-        store.sweep(state, plugin_dir, now, refresh_action=True)
-        cfg = store.normalize_config(state.get("config"))
-        if not cfg["persistent"] or not cfg["prefetchEnabled"]:
-            state["prefetch"] = None
-            state["prefetchPaused"] = False
-            result = {"status": "off", **_prefetch_state_result(state, plugin_dir)}
+        if not enable_trailer and not enable_shots:
+            _feature_off_state(state, data_dir)
+            result = {"status": "off", **_prefetch_state_result(state, data_dir)}
         else:
-            current = state.get("prefetch")
-            if (
-                isinstance(current, dict)
-                and _int(current.get("expiresAt")) > now
-                and str(current.get("signature") or "") == signature
-                and isinstance(current.get("items"), list)
-            ):
-                current["options"] = options
-                should_start = _prefetch_can_run(state)
-                result = {"status": "resumed", **_prefetch_state_result(state, plugin_dir)}
+            store.sweep(state, data_dir, now, refresh_action=True)
+            cfg = store.normalize_config(state.get("config"))
+            if not cfg["persistent"] or not cfg["prefetchEnabled"]:
+                state["prefetch"] = None
+                state["prefetchPaused"] = False
+                result = {"status": "off", **_prefetch_state_result(state, data_dir)}
             else:
-                items = []
-                seen = set()
-                # 每个来源的上限由前端按 prefetchLimit 截断；这里只兜一个总量上限。
-                for raw in raw_items:
-                    if not isinstance(raw, dict):
-                        continue
-                    source = str(raw.get("source") or "").strip().lower()
-                    scene_id = str(raw.get("scene_id") or raw.get("sceneId") or "").strip()
-                    key = _entry_key(source, scene_id)
-                    if not source or not scene_id or key in seen:
-                        continue
-                    seen.add(key)
-                    items.append(
-                        {
-                            "key": key,
-                            "source": source,
-                            "scene_id": scene_id,
-                            "links": _normalize_links(raw.get("links")),
-                            "title": str(raw.get("title") or ""),
-                        }
-                    )
-                    if len(items) >= 400:
-                        break
-                statuses = {}
-                for item in items:
-                    cached = _prefetch_cached_status(
-                        state, plugin_dir, item, now, cfg, enable_trailer, enable_shots
-                    )
-                    if cached:
-                        statuses[item["key"]] = cached
-                state["prefetch"] = {
-                    "createdAt": now,
-                    "expiresAt": now + store.PREFETCH_TTL_MS,
-                    "signature": signature,
-                    "items": items,
-                    "statuses": statuses,
-                    "options": options,
-                }
-                should_start = _prefetch_can_run(state)
-                result = {"status": "created", **_prefetch_state_result(state, plugin_dir)}
+                current = state.get("prefetch")
+                if (
+                    isinstance(current, dict)
+                    and _int(current.get("expiresAt")) > now
+                    and str(current.get("signature") or "") == signature
+                    and isinstance(current.get("items"), list)
+                ):
+                    current["options"] = options
+                    should_start = _prefetch_can_run(state)
+                    result = {"status": "resumed", **_prefetch_state_result(state, data_dir)}
+                else:
+                    items = []
+                    seen = set()
+                    # 每个来源的上限由前端按 prefetchLimit 截断；这里只兜一个总量上限。
+                    for raw in raw_items:
+                        if not isinstance(raw, dict):
+                            continue
+                        source = str(raw.get("source") or "").strip().lower()
+                        scene_id = str(raw.get("scene_id") or raw.get("sceneId") or "").strip()
+                        key = _entry_key(source, scene_id)
+                        if not source or not scene_id or key in seen:
+                            continue
+                        seen.add(key)
+                        items.append(
+                            {
+                                "key": key,
+                                "source": source,
+                                "scene_id": scene_id,
+                                "links": _normalize_links(raw.get("links")),
+                                "title": str(raw.get("title") or ""),
+                            }
+                        )
+                        if len(items) >= 400:
+                            break
+                    statuses = {}
+                    for item in items:
+                        cached = _prefetch_cached_status(
+                            state, data_dir, item, now, cfg, enable_trailer, enable_shots
+                        )
+                        if cached:
+                            statuses[item["key"]] = cached
+                    state["prefetch"] = {
+                        "createdAt": now,
+                        "expiresAt": now + store.PREFETCH_TTL_MS,
+                        "signature": signature,
+                        "items": items,
+                        "statuses": statuses,
+                        "options": options,
+                    }
+                    should_start = _prefetch_can_run(state)
+                    result = {"status": "created", **_prefetch_state_result(state, data_dir)}
     if should_start:
         result["worker"] = media_worker.ensure_worker(plugin_dir, data_dir)
     return result
@@ -820,12 +873,12 @@ def media_prefetch_mark(args, plugin_dir, data_dir):
         if key not in keys:
             return {"ok": False, "error": "unknown prefetch item"}
         prefetch.setdefault("statuses", {})[key] = status
-        return {"ok": True, "stats": store.stats(state, plugin_dir)}
+        return {"ok": True, "stats": store.stats(state, data_dir)}
 
 
 def media_prefetch_get(args, plugin_dir, data_dir):
     with store.edit_state(data_dir) as state:
-        return _prefetch_state_result(state, plugin_dir)
+        return _prefetch_state_result(state, data_dir)
 
 
 def media_prefetch_pause(args, plugin_dir, data_dir):
@@ -835,11 +888,12 @@ def media_prefetch_pause(args, plugin_dir, data_dir):
         return {
             "ok": True,
             "paused": state.get("prefetchPaused") is True,
-            **_prefetch_state_result(state, plugin_dir),
+            **_prefetch_state_result(state, data_dir),
         }
 
 
 def media_prefetch_resume(args, plugin_dir, data_dir):
+    serve_ready = args.get("_serve_ready", True) is not False
     with_options = any(
         key in args for key in ("enable_trailer", "enable_shots", "trailer_proxy")
     )
@@ -849,11 +903,11 @@ def media_prefetch_resume(args, plugin_dir, data_dir):
         prefetch = state.get("prefetch")
         if isinstance(prefetch, dict) and with_options:
             prefetch["options"] = _prefetch_options(args)
-        should_start = _prefetch_can_run(state)
+        should_start = serve_ready and _prefetch_can_run(state)
         result = {
             "ok": True,
             "paused": False,
-            **_prefetch_state_result(state, plugin_dir),
+            **_prefetch_state_result(state, data_dir),
         }
     if should_start:
         result["worker"] = media_worker.ensure_worker(plugin_dir, data_dir)
@@ -865,15 +919,25 @@ def media_prefetch_ensure(args, plugin_dir, data_dir):
         state = store.load_state(data_dir)
     result = {
         "prefetch": store.prefetch_payload(state),
-        "stats": store.stats(state, plugin_dir),
+        "stats": store.stats(state, data_dir),
         "started": False,
         "alive": False,
     }
-    if _prefetch_can_run(state):
+    if args.get("_serve_ready", True) is not False and _prefetch_can_run(state):
         info = media_worker.ensure_worker(plugin_dir, data_dir)
         result["started"] = bool(info.get("started"))
         result["alive"] = bool(info.get("alive"))
     return result
+
+
+def media_feature_off(args, plugin_dir, data_dir):
+    changed = False
+    with store.lock(data_dir):
+        state = store.load_state(data_dir)
+        changed = _feature_off_state(state, data_dir)
+        if changed:
+            store.save_state(data_dir, state)
+    return {"ok": True, "cleared": changed, "stats": store.stats(state, data_dir)}
 
 
 def run(args, plugin_dir, data_dir, task=False):
@@ -881,12 +945,16 @@ def run(args, plugin_dir, data_dir, task=False):
     if task:
         task_name = str(args.get("task") or "")
         if task_name in ("MediaTrailer", "Media: Trailer", "Trailer"):
+            if not _prepare_serve(data_dir, plugin_dir):
+                return {"ok": False, "status": "error", "detail": SERVE_UNAVAILABLE_DETAIL}
             return trailer_fetch_task(args, plugin_dir, data_dir)
         return {"ok": False, "error": "Unknown media task: %s" % task_name}
+    serve_ready = _prepare_serve(data_dir, plugin_dir)
     handlers = {
         "media_probe": media_probe,
         "media_trailer_ensure": media_trailer_ensure,
         "media_trailer_fetch": trailer_fetch_task,
+        "media_feature_off": media_feature_off,
         "media_cache_status": media_cache_status,
         "media_cache_clear": media_cache_clear,
         "media_config_get": media_config_get,
@@ -901,4 +969,6 @@ def run(args, plugin_dir, data_dir, task=False):
     handler = handlers.get(mode)
     if handler is None:
         return {"ok": False, "error": "Unknown media mode: %s" % mode}
-    return handler(args, plugin_dir, data_dir)
+    call_args = dict(args)
+    call_args["_serve_ready"] = serve_ready
+    return handler(call_args, plugin_dir, data_dir)

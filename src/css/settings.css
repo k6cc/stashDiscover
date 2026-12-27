@@ -940,7 +940,7 @@
 
 .ssd-set-nsel-panel {
   position: fixed;
-  z-index: 30000;
+  z-index: 100100;
   box-sizing: border-box;
   padding: 4px;
   overflow: auto;

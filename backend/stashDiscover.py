@@ -1493,6 +1493,14 @@ def do_maintenance_reset(args, root=None):
                         pass
         else:
             shutil.rmtree(target, ignore_errors=True)
+    # 对应源的演员资料缓存一起清掉；全局清理由 maintenance_init 处理
+    cache = _actor_cache_path(host) if host else ""
+    if cache and os.path.isfile(cache):
+        try:
+            os.remove(cache)
+            removed += 1
+        except OSError:
+            pass
     return {"host": host, "removedFiles": removed}
 
 
@@ -1510,8 +1518,20 @@ def do_maintenance_init(args, root=None):
             except OSError:
                 pass
     removed_sync = do_maintenance_reset({}, root).get("removedFiles", 0)
+    removed_actor = 0
+    try:
+        d = plugin_data_dir(root)
+        for name in os.listdir(d):
+            if name.startswith("actor-cache-") and name.endswith(".json"):
+                try:
+                    os.remove(os.path.join(d, name))
+                    removed_actor += 1
+                except OSError:
+                    pass
+    except OSError:
+        pass
     return {"ok": True, "metas": removed_meta, "metaNames": meta_names,
-            "syncFiles": removed_sync}
+            "syncFiles": removed_sync, "actorCacheFiles": removed_actor}
 
 
 def _norm_scope(value):
@@ -1811,6 +1831,32 @@ _BOX_UUID_RE = re.compile(
 )
 
 
+def _linked_ids_warn(scope, skipped):
+    """同一组非法关联 ID 只提示一次；跳过项变化或修复后再更新状态。"""
+    current = sorted(set(skipped))
+    try:
+        path = os.path.join(plugin_data_dir(), "linked-warn.json")
+        if not current and not os.path.isfile(path):
+            return False
+        raw = _follow_read_json(path)
+    except OSError:
+        return bool(current)
+    doc = raw if isinstance(raw, dict) else {}
+    prev = doc.get(scope) if isinstance(doc.get(scope), list) else []
+    if current == prev:
+        return bool(current)
+    if current:
+        doc[scope] = current
+    else:
+        doc.pop(scope, None)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _write_atomic(path, json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
+    except OSError:
+        pass
+    return bool(current)
+
+
 def _linked_ids(gql, scope):
     """链接到各源的演员 / 收藏工作室的 stash-box id。"""
     if scope == "studios":
@@ -1834,7 +1880,7 @@ def _linked_ids(gql, scope):
                 bucket = out.setdefault(ep, [])
                 if box_id not in bucket:
                     bucket.append(box_id)
-    if skipped:
+    if _linked_ids_warn(scope, skipped):
         _log("warn", "忽略 %d 个非法 stash-box 关联 ID: %s" % (
             len(skipped), ", ".join(skipped[:5])))
     return out
@@ -2118,6 +2164,575 @@ def do_perf_fill_new(args, gql=None, http=None, root=None):
         "linkedCount": len(linked),
         "sources": out.get("sources") or [],
     }
+
+
+# ─── 共演名单与演员资料：服务端缓存最多 1024 位，浏览器只读当前 96 位 ─────────
+ACTOR_CACHE_CAP = 1024
+ACTOR_FRESH_MS = 12 * 3600 * 1000
+COSTAR_CAP = 96
+COSTAR_MAIN_MIN = 12
+COSTAR_FALLBACK_MAX = 24
+COSTAR_FALLBACK_PER_SOURCE = 4
+COSTAR_BOX_BATCH = 96
+_ACTOR_LOCK = threading.RLock()
+
+
+def _actor_cache_path(host, root=None):
+    d = plugin_data_dir(root)
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "actor-cache-%s.json" % _safe_host(host))
+
+
+def _actor_cache_load(host, root=None):
+    p = _actor_cache_path(host, root)
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        if not isinstance(doc, dict) or not isinstance(doc.get("actors"), dict):
+            return {"fm": 1, "host": host, "updatedAt": 0, "actors": {}}
+        return {
+            "fm": 1,
+            "host": host,
+            "updatedAt": int(doc.get("updatedAt") or 0),
+            "actors": doc.get("actors") if isinstance(doc.get("actors"), dict) else {},
+        }
+    except (OSError, ValueError):
+        return {"fm": 1, "host": host, "updatedAt": 0, "actors": {}}
+
+
+def _actor_cache_save(host, cache, root=None):
+    doc = {
+        "fm": 1,
+        "host": host,
+        "updatedAt": int(time.time() * 1000),
+        "actors": cache.get("actors") or {},
+    }
+    _write_atomic(_actor_cache_path(host, root), _canonical(doc))
+
+
+def _valid_genders(raw):
+    values = {"FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "NON_BINARY"}
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        value = str(item or "").strip().upper()
+        if value in values and value not in out:
+            out.append(value)
+    return out or ["FEMALE", "TRANSGENDER_FEMALE"]
+
+
+def _mirror_scene_items(host, root=None):
+    """把镜像块还原成共演计算需要的场景（演员 id/名字/性别 + 基础字段）。"""
+    d = _scope_dir(host, "perf", root)
+    cat = _load_catalog(d)
+    scenes = []
+    seen = set()
+    for meta in cat.get("chunks") or []:
+        key = str((meta or {}).get("key") or "")
+        if not key:
+            continue
+        ch = _read_chunk(d, key)
+        if not isinstance(ch, dict):
+            continue
+        pidx = ch.get("perfIndex") or {}
+        for raw in ch.get("scenes") or []:
+            sid = str(raw.get("id") or "").strip()
+            if not sid or sid.lower() in seen:
+                continue
+            seen.add(sid.lower())
+            performers = []
+            for pid in raw.get("performers") or []:
+                key_pid = str(pid or "").strip()
+                if not key_pid:
+                    continue
+                rec = pidx.get(key_pid) or pidx.get(key_pid.lower()) or {}
+                performers.append({
+                    "id": key_pid.lower(),
+                    "name": str(rec.get("n") or ""),
+                    "gender": str(rec.get("g") or "").upper(),
+                })
+            studio = raw.get("studio")
+            studio_name = studio.get("name") if isinstance(studio, dict) else str(studio or "")
+            scenes.append({
+                "id": sid,
+                "release_date": str(raw.get("release_date") or ""),
+                "code": _norm_code_key(raw.get("code")),
+                "studio": studio_name or "",
+                "performers": performers,
+            })
+    return scenes, cat
+
+
+def _add_days(day, delta):
+    return (datetime.date.fromisoformat(day) + datetime.timedelta(days=delta)).isoformat()
+
+
+def _co_star_gender_ok(gender, allowed):
+    if not allowed:
+        return True
+    value = str(gender or "").strip().upper()
+    if value == "":
+        return True
+    return value in allowed
+
+
+def _scene_gender_ok(performers, allowed, allow_unknown):
+    if not allowed:
+        return True
+    if not performers:
+        return True
+    for performer in performers:
+        value = str((performer or {}).get("gender") or "").upper()
+        if value == "" and allow_unknown:
+            return True
+        if value in allowed:
+            return True
+    return False
+
+
+def _co_star_sort_name(value):
+    return unicodedata.normalize("NFKC", str(value or "")).casefold()
+
+
+def _build_co_star_rows(items, anchor_ids, followed_ids, ignored_pid, genders, preview_counted, today_iso):
+    """与浏览器 buildCoStars 同口径，返回最多 96 位（按默认排名顺序）。"""
+    acc = {}
+    for item in items:
+        date = item.get("release_date") or ""
+        if not preview_counted and date and date > today_iso:
+            continue
+        performers = item.get("performers") or []
+        if not performers:
+            continue
+        anchors = [
+            p for p in performers
+            if p.get("id") and p["id"] in anchor_ids and not ignored_pid(p["id"])
+        ]
+        if not anchors:
+            continue
+        lib_n = len(anchors)
+        followed_here = any(a["id"] in followed_ids for a in anchors)
+        for performer in performers:
+            pid = str(performer.get("id") or "").lower()
+            if not pid or pid in anchor_ids:
+                continue
+            if ignored_pid(pid):
+                continue
+            if not _co_star_gender_ok(performer.get("gender"), genders):
+                continue
+            entry = acc.get(pid)
+            if entry is None:
+                entry = {
+                    "id": pid,
+                    "name": performer.get("name") or "",
+                    "gender": str(performer.get("gender") or "").upper(),
+                    "count": 0,
+                    "newest": "",
+                    "coWith": {},
+                    "followScenes": 0,
+                    "strongScenes": 0,
+                    "weakScenes": 0,
+                    "weakSmallScenes": 0,
+                    "multiScenes": 0,
+                    "fallback": False,
+                }
+                acc[pid] = entry
+            entry["count"] += 1
+            if date > entry["newest"]:
+                entry["newest"] = date
+            if lib_n >= 2:
+                entry["multiScenes"] += 1
+                if lib_n <= 3:
+                    entry["strongScenes"] += 1
+            else:
+                entry["weakScenes"] += 1
+                if len(performers) <= 3:
+                    entry["weakSmallScenes"] += 1
+            if followed_here:
+                entry["followScenes"] += 1
+            for anchor in anchors:
+                aid = anchor["id"]
+                slot = entry["coWith"].get(aid)
+                if slot is None:
+                    entry["coWith"][aid] = {
+                        "id": aid,
+                        "name": anchor.get("name") or "",
+                        "count": 1,
+                        "followed": aid in followed_ids,
+                    }
+                else:
+                    slot["count"] += 1
+
+    all_rows = list(acc.values())
+    for row in all_rows:
+        row["coWith"] = sorted(
+            row["coWith"].values(),
+            key=lambda a: (
+                -int(a.get("count") or 0),
+                -int(bool(a.get("followed"))),
+                _co_star_sort_name(a.get("name")),
+            ),
+        )
+        row["fallback"] = row.get("followScenes", 0) == 0 and row.get("multiScenes", 0) == 0
+
+    def date_ord(value):
+        digits = re.sub(r"\D", "", str(value or ""))
+        return int(digits[:8] or 0)
+
+    main = [r for r in all_rows if not r.get("fallback")]
+    # 同分桶按 newest desc + name asc；日期降序取负的 YYYYMMDD。
+    main.sort(key=lambda r: (
+        -int(r.get("followScenes") or 0),
+        -int(r.get("strongScenes") or 0),
+        -int(r.get("count") or 0),
+        -date_ord(r.get("newest")),
+        _co_star_sort_name(r.get("name")),
+    ))
+
+    out = list(main)
+    if len(out) < COSTAR_MAIN_MIN:
+        used = {}
+        fallback = [r for r in all_rows if r.get("fallback")]
+        fallback.sort(key=lambda r: (
+            -int(r.get("weakSmallScenes") or 0),
+            -int(r.get("weakScenes") or 0),
+            -int(r.get("count") or 0),
+            -date_ord(r.get("newest")),
+            _co_star_sort_name(r.get("name")),
+        ))
+        room = COSTAR_FALLBACK_MAX - len(out)
+        for row in fallback:
+            if room <= 0:
+                break
+            source = (row.get("coWith") or [{}])[0].get("id") or ""
+            if source and used.get(source, 0) >= COSTAR_FALLBACK_PER_SOURCE:
+                continue
+            if source:
+                used[source] = used.get(source, 0) + 1
+            out.append(row)
+            room -= 1
+    return out[:COSTAR_CAP]
+
+
+def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEAVY, tries=3, http=None):
+    """批量查演员资料（头像第一张 / 别名 / 生日 / 国籍）；只按 96 位一批。"""
+    ids = [str(x or "").strip() for x in ids if str(x or "").strip()]
+    if not ids:
+        return {}
+    http = http or _http_json
+    url = str(endpoint or "").strip().rstrip("/")
+    if not url.endswith("/graphql"):
+        url += "/graphql"
+    headers = {"Content-Type": "application/json", "Accept": "application/json",
+               "ApiKey": api_key or "", "User-Agent": SYNC_BOX_UA}
+    fields = ("id name aliases gender birth_date country images{url}")
+    parts = []
+    for idx, pid in enumerate(ids):
+        parts.append("p%d:findPerformer(id:%s){%s}" % (idx, json.dumps(pid), fields))
+    payload = json.dumps({"query": "query{" + " ".join(parts) + "}"})
+    last = None
+    for attempt in range(max(1, tries)):
+        try:
+            body = http(url, "POST", headers, payload, int(timeout * 1000))
+            data = _unwrap(body)
+            out = {}
+            for idx, pid in enumerate(ids):
+                key = "p%d" % idx
+                if key not in data:
+                    continue
+                row = data.get(key)
+                if row is None:
+                    out[pid.lower()] = None
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                images = row.get("images") or []
+                image = ""
+                for img in images:
+                    if isinstance(img, dict) and img.get("url"):
+                        image = str(img["url"])
+                        break
+                aliases = [str(a) for a in (row.get("aliases") or []) if str(a).strip()]
+                out[pid.lower()] = {
+                    "image": image,
+                    "aliases": aliases,
+                    "birthdate": str(row.get("birth_date") or ""),
+                    "country": str(row.get("country") or ""),
+                }
+            return out
+        except SourceError as error:
+            last = error
+            if error.status and error.status < 500:
+                raise
+        except Exception as error:  # noqa: BLE001
+            last = error
+        if attempt + 1 < tries:
+            time.sleep(1.5 * (attempt + 1))
+    raise last if last else RuntimeError("stash-box performer request failed")
+
+
+def _costar_entry_ver(entry):
+    body = {k: entry.get(k) for k in (
+        "id", "name", "gender", "count", "newest", "coWith", "followScenes",
+        "strongScenes", "weakScenes", "weakSmallScenes", "multiScenes",
+        "fallback", "image", "aliases", "birthdate", "country",
+    )}
+    return hashlib.sha256(_canonical(body).encode("utf-8")).hexdigest()[:16]
+
+
+def _costar_box_for_host(gql, host, endpoint):
+    if gql is None:
+        return None
+    try:
+        data = gql("{configuration{general{stashBoxes{name endpoint api_key}}}}")
+    except Exception:  # noqa: BLE001
+        return None
+    boxes = ((data or {}).get("configuration") or {}).get("general", {}).get("stashBoxes") or []
+    wanted = endpoint or ("https://%s/graphql" % host)
+    for row in boxes:
+        if not isinstance(row, dict):
+            continue
+        ep = str(row.get("endpoint") or "")
+        if ep and (_same_box_endpoint(ep, wanted) or _same_box_endpoint(ep, host)):
+            return row
+    return None
+
+
+@_serialized(_ACTOR_LOCK, "actors")
+def do_costars_sync(args, gql=None, http=None, root=None):
+    """浏览器通知核对：返回当前固定前 96 位的变化块；资料缓存最多 1024 位。"""
+    host = str(args.get("host") or "").strip().lower()
+    if not host:
+        return {"ok": False, "error": "host required"}
+    endpoint = str(args.get("endpoint") or "").strip()
+    force = args.get("force") is True
+    known = args.get("known") if isinstance(args.get("known"), dict) else {}
+    ranks_hash = str(args.get("ranksHash") or "")
+    now = int(time.time() * 1000)
+
+    scenes, cat = _mirror_scene_items(host, root)
+    if not isinstance(cat.get("chunks"), list) or not cat.get("chunks"):
+        return {"ok": False, "error": "镜像尚未就绪", "retryable": True}
+    degraded = []
+    profile_ms = None
+    profile_ok = True
+    linked_raw = cat.get("linkedIds") if isinstance(cat.get("linkedIds"), list) else []
+    linked_ids = {str(x).strip().lower() for x in linked_raw if str(x or "").strip()}
+    follow_doc = meta_load("follow", root).get("data") or {}
+    follow_rows = follow_doc.get("performers") if isinstance(follow_doc, dict) else {}
+    followed_ids = set()
+    if isinstance(follow_rows, dict):
+        for rec in follow_rows.values():
+            if not isinstance(rec, dict):
+                continue
+            ep = str(rec.get("endpoint") or "")
+            sid = str(rec.get("stashId") or rec.get("stash_id") or "").strip().lower()
+            if sid and ep and (_same_box_endpoint(ep, endpoint) or _same_box_endpoint(ep, host)):
+                followed_ids.add(sid)
+    ignore_doc = meta_load("ignore", root).get("data") or {}
+    if not isinstance(ignore_doc, dict):
+        ignore_doc = {}
+    ignored_scene_index = _source_key_index(ignore_doc.get("scenes") or {})
+    ignored_pid_index = _source_key_index(ignore_doc.get("performers") or {})
+
+    def ignored_pid(pid):
+        return _source_key_matches(ignored_pid_index, endpoint or host, pid)
+
+    followed_ids = {pid for pid in followed_ids if not ignored_pid(pid)}
+    anchor_ids = set(linked_ids) | set(followed_ids)
+    # 已忽略的库内演员不能当锚点：先从锚点集合里去掉（buildCoStars 的 anchors filter）
+    anchor_ids = {pid for pid in anchor_ids if not ignored_pid(pid)}
+
+    prefs_doc = meta_load("prefs", root).get("data") or {}
+    prefs = prefs_doc.get("prefs") if isinstance(prefs_doc, dict) else {}
+    if not isinstance(prefs, dict):
+        prefs = {}
+    try:
+        raw_days = prefs.get("recentDays", 30)
+        if raw_days is None or raw_days == "":
+            days = 30
+        else:
+            days = int(raw_days)
+            days = 0 if days <= 0 else max(1, min(3650, days))
+    except (TypeError, ValueError):
+        days = 30
+    preview_counted = bool(prefs.get("notifyPreviewScenes"))
+    gender_doc = meta_load("gender", root).get("data") or {}
+    genders = _valid_genders(gender_doc.get("filter") if isinstance(gender_doc, dict) else None)
+
+    code_dedupe = False
+    if gql is None:
+        degraded.append("settings")
+    else:
+        try:
+            cfg = gql("query{configuration{plugins}}")
+            raw_cfg = (((cfg or {}).get("configuration") or {}).get("plugins") or {}).get(PLUGIN_ID) or {}
+            code_dedupe = _plugin_bool(raw_cfg.get("codeDedupe"))
+        except Exception:  # noqa: BLE001
+            degraded.append("settings")
+    owned_scan = _follow_owned_scan(gql, code_dedupe) if gql is not None else None
+    if owned_scan is None:
+        degraded.append("owned")
+    owned_index = _source_key_index((owned_scan or {}).get("keys") or [])
+    owned_codes = set((owned_scan or {}).get("codes") or []) if code_dedupe else set()
+
+    today_iso = today().isoformat()
+    since = _add_days(today_iso, -days) if days > 0 else None
+    allow_unknown = "theporndb" in host
+    filtered = []
+    seen_codes = set()
+    for item in scenes:
+        date = item.get("release_date") or ""
+        if since is not None and date and date < since:
+            continue
+        if not _scene_gender_ok(item.get("performers") or [], genders, allow_unknown):
+            continue
+        sid = str(item.get("id") or "")
+        if _source_key_matches(owned_index, endpoint or host, sid):
+            continue
+        if _source_key_matches(ignored_scene_index, endpoint or host, sid):
+            continue
+        if code_dedupe:
+            code = item.get("code") or ""
+            if code:
+                if code in seen_codes or code in owned_codes:
+                    continue
+                seen_codes.add(code)
+        filtered.append(item)
+
+    rows = _build_co_star_rows(
+        filtered, anchor_ids, followed_ids, ignored_pid, genders, preview_counted, today_iso
+    )
+
+    cache = _actor_cache_load(host, root)
+    actors = cache.get("actors") or {}
+    ranks = [str(row.get("id") or "").lower() for row in rows]
+    for pid in ranks:
+        if pid in actors and isinstance(actors[pid], dict):
+            actors[pid]["used"] = now
+
+    need_fetch = []
+    for pid in ranks:
+        rec = actors.get(pid)
+        if force or not isinstance(rec, dict) or int(rec.get("at") or 0) <= 0 \
+                or now - int(rec.get("at") or 0) > ACTOR_FRESH_MS:
+            if pid not in need_fetch:
+                need_fetch.append(pid)
+
+    if need_fetch:
+        box = None if "theporndb" in host else _costar_box_for_host(gql, host, endpoint)
+        if "theporndb" in host:
+            for pid in need_fetch:
+                prev = actors.get(pid) if isinstance(actors.get(pid), dict) else {}
+                actors[pid] = {
+                    "image": str(prev.get("image") or ""),
+                    "aliases": list(prev.get("aliases") or []),
+                    "birthdate": str(prev.get("birthdate") or ""),
+                    "country": str(prev.get("country") or ""),
+                    "at": now,
+                    "used": now,
+                }
+        elif box is None:
+            if "box" not in degraded:
+                degraded.append("box")
+        else:
+            fetched = {}
+            fetch_ok = True
+            started = time.perf_counter()
+            try:
+                for start in range(0, len(need_fetch), COSTAR_BOX_BATCH):
+                    batch = need_fetch[start:start + COSTAR_BOX_BATCH]
+                    fetched.update(_box_performer_profiles(
+                        box.get("endpoint"), box.get("api_key") or "", batch,
+                        timeout=SYNC_BOX_TIMEOUT_HEAVY, http=http,
+                    ))
+            except Exception:  # noqa: BLE001 - 单次资料失败不阻断榜单
+                fetch_ok = False
+                degraded.append("profiles")
+            finally:
+                profile_ms = max(0, int(round((time.perf_counter() - started) * 1000)))
+                profile_ok = fetch_ok
+            if fetch_ok:
+                for pid in need_fetch:
+                    prev = actors.get(pid) if isinstance(actors.get(pid), dict) else {}
+                    if pid not in fetched:
+                        if "profiles-partial" not in degraded:
+                            degraded.append("profiles-partial")
+                        continue
+                    got = fetched.get(pid)
+                    if isinstance(got, dict):
+                        actors[pid] = {
+                            "image": got.get("image") or str(prev.get("image") or ""),
+                            "aliases": got.get("aliases") if got.get("aliases") else list(prev.get("aliases") or []),
+                            "birthdate": got.get("birthdate") or str(prev.get("birthdate") or ""),
+                            "country": got.get("country") or str(prev.get("country") or ""),
+                            "at": now,
+                            "used": now,
+                        }
+                    else:
+                        # 源站返回 null（演员已删/查无此人）：保留旧字段，但记一次已查
+                        actors[pid] = {
+                            "image": str(prev.get("image") or ""),
+                            "aliases": list(prev.get("aliases") or []),
+                            "birthdate": str(prev.get("birthdate") or ""),
+                            "country": str(prev.get("country") or ""),
+                            "at": now,
+                            "used": now,
+                        }
+
+    # 单源上限 1024：最近最少使用的先淘汰
+    if len(actors) > ACTOR_CACHE_CAP:
+        ordered = sorted(
+            actors.items(),
+            key=lambda pair: (
+                int((pair[1] or {}).get("used") or 0),
+                int((pair[1] or {}).get("at") or 0),
+                str(pair[0]),
+            ),
+        )
+        for pid, _rec in ordered[:len(actors) - ACTOR_CACHE_CAP]:
+            actors.pop(pid, None)
+    cache["actors"] = actors
+    _actor_cache_save(host, cache, root)
+
+    entries = []
+    entry_by_id = {}
+    for row in rows:
+        pid = str(row.get("id") or "").lower()
+        prof = actors.get(pid) if isinstance(actors.get(pid), dict) else {}
+        entry = dict(row)
+        entry["image"] = str(prof.get("image") or "")
+        entry["aliases"] = list(prof.get("aliases") or [])
+        entry["birthdate"] = str(prof.get("birthdate") or "")
+        entry["country"] = str(prof.get("country") or "")
+        entry["ver"] = _costar_entry_ver(entry)
+        entries.append(entry)
+        entry_by_id[pid] = entry
+
+    changed = []
+    for pid in ranks:
+        entry = entry_by_id.get(pid)
+        if entry is None:
+            continue
+        if str(known.get(pid) or "") != entry["ver"]:
+            changed.append(entry)
+    removed = [str(pid) for pid in known.keys() if str(pid) not in entry_by_id]
+    new_hash = _fnv32("|".join(ranks))
+    out = {
+        "host": host,
+        "rev": int(cat.get("rev") or 0),
+        "at": now,
+        "changed": changed,
+        "removed": removed,
+        "ranksHash": new_hash,
+    }
+    if degraded:
+        out["degraded"] = list(dict.fromkeys(degraded))
+    if profile_ms is not None:
+        out["profileMs"] = profile_ms
+        out["profileOk"] = profile_ok
+    if new_hash != ranks_hash:
+        out["ranks"] = ranks
+    return out
 
 
 # ─── 关注轮询：后台驱动 + 跨设备共享角标 ────────────────────────────────────
@@ -2768,7 +3383,6 @@ def _follow_ensure_worker(payload=None):
 
 
 def _follow_worker_log(message, root=None):
-    _log("info", message)
     try:
         path = _follow_data_file("follow-worker.log", root)
         try:
@@ -2940,6 +3554,10 @@ def run_plugin_operation(payload):
         if mode == "perf_fill_new":
             result = dict(base)
             result.update(do_perf_fill_new(args, gql=_server_gql(payload)) or {})
+            return result
+        if mode == "costars_sync":
+            result = dict(base)
+            result.update(do_costars_sync(args, gql=_server_gql(payload)) or {})
             return result
         if mode == "follow_badge_get":
             result = dict(base)
@@ -4000,9 +4618,21 @@ OP_HANDLERS = {
 }
 
 
+_LOG_LEVEL_TAG = {
+    "info": "i",
+    "i": "i",
+    "warn": "w",
+    "warning": "w",
+    "w": "w",
+    "error": "e",
+    "e": "e",
+}
+
+
 def _log(level, message):
-    """Stash 的插件日志约定：stderr + \\x01<级别>\\x02 前缀。"""
-    print("\x01%s\x02[%s] %s" % (level, PLUGIN_ID, message), file=sys.stderr, flush=True)
+    """Stash 的插件日志约定：stderr + \\x01<级别>\\x02 前缀（i / w / e）。"""
+    tag = _LOG_LEVEL_TAG.get(str(level or "").strip().lower(), "i")
+    print("\x01%s\x02[%s] %s" % (tag, PLUGIN_ID, message), file=sys.stderr, flush=True)
 
 
 def _read_fragment():

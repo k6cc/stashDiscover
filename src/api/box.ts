@@ -543,7 +543,8 @@ export async function trendingPerformers(
 
 /**
  * 批量补演员头像与别名：`findPerformer(id){images{url} aliases}` 别名拼接，一条查询装 96 位。
- * 共同出演 / 本地有更新的镜像里只有 id + 名字 + 性别，头像和别名都按需补；
+ * 本地有更新的镜像 / 外部演员弹窗里只有 id + 名字 + 性别时，头像和别名按需补；
+ * 共同出演由服务端 `costars_sync` 下发，不经过这里。
  * 复用同一次批查，不额外增加请求。失败的那一批直接跳过，TPDB 没有 findPerformer 也不发。
  */
 export async function performerPortraits(

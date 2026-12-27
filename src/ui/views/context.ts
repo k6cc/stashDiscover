@@ -3,6 +3,7 @@
  * 每个数据集都可能独立失败（`errors`）或还在路上（`loading`）。
  */
 import type { DatasetKey, OverviewModule } from "../../domain/datasets";
+import type { CoStarStatus } from "../../domain/costars";
 import type { CardSize, SortKey, ViewMode } from "../../domain/list";
 import type {
   CoStarGroup,
@@ -173,8 +174,10 @@ export interface ViewContext {
   perfSort: PerformerSortKey;
   /** 本地有更新分组；null = 库内映射或 latest 还没就绪 */
   performerGroups: PerformerSceneGroup[] | null;
-  /** 共同出演候选；同样 null = 未就绪 */
+  /** 共同出演候选；null = 未就绪 */
   coStars: CoStarGroup[] | null;
+  /** 共演名单同步状态；有旧缓存时仍为 ready/syncing/failed 兼展示旧列表 */
+  coStarStatus: CoStarStatus;
   /** 本地有更新里全是预告（未计入统计）时的空态 */
   performerPreviewOnly: boolean;
 
@@ -282,6 +285,8 @@ export interface ViewContext {
     onUpdate?: (map: Record<string, PerformerSideInfo>) => void,
   ): Promise<Record<string, PerformerSideInfo>>;
   onRetry(key: DatasetKey): void;
+  /** 手动重试共演名单同步 */
+  onRetryCoStars(): void;
   onTrendingTab(tab: "recent" | "popular"): void;
   onLatestTab(tab: "published" | "preview"): void;
   onPopRange(days: number): void;
