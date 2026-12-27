@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -73,6 +74,10 @@ class CostarsSyncTest(unittest.TestCase):
         return {
             pid: {
                 "image": "https://img.test/" + pid + ".jpg",
+                "images": [
+                    "https://img.test/" + pid + ".jpg",
+                    "https://img.test/" + pid + "-2.jpg",
+                ],
                 "aliases": ["Alias " + pid],
                 "birthdate": "1995-02-03",
                 "country": "JP",
@@ -89,6 +94,10 @@ class CostarsSyncTest(unittest.TestCase):
         self.assertEqual(len(out["changed"]), 1)
         entry = out["changed"][0]
         self.assertEqual(entry["image"], "https://img.test/b1.jpg")
+        self.assertEqual(
+            entry["images"],
+            ["https://img.test/b1.jpg", "https://img.test/b1-2.jpg"],
+        )
         self.assertEqual(entry["aliases"], ["Alias b1"])
         self.assertEqual(entry["birthdate"], "1995-02-03")
         self.assertEqual(entry["country"], "JP")
@@ -101,6 +110,33 @@ class CostarsSyncTest(unittest.TestCase):
             doc = json.load(f)
         self.assertIn("b1", doc["actors"])
         self.assertEqual(doc["actors"]["b1"]["image"], "https://img.test/b1.jpg")
+        self.assertEqual(
+            doc["actors"]["b1"]["images"],
+            ["https://img.test/b1.jpg", "https://img.test/b1-2.jpg"],
+        )
+
+    def test_legacy_cache_without_images_refetches_fresh_actor(self):
+        now_ms = int(time.time() * 1000)
+        actors = {
+            "b1": {
+                "image": "https://img.test/old.jpg",
+                "aliases": ["Old Alias"],
+                "birthdate": "1995-02-03",
+                "country": "JP",
+                "at": now_ms,
+                "used": now_ms,
+            }
+        }
+        SD._actor_cache_save(HOST, {"actors": actors}, self.tmp.name)
+        with mock.patch.object(
+            SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")) as fetch:
+            out = self.sync()
+        fetch.assert_called_once()
+        self.assertEqual(
+            out["changed"][0]["images"],
+            ["https://img.test/b1.jpg", "https://img.test/b1-2.jpg"],
+        )
 
     def test_incremental_only_returns_changed_entry_and_no_ranks_when_same(self):
         with mock.patch.object(

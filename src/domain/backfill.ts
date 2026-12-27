@@ -583,7 +583,7 @@ export interface BackfillCapsulePending {
   en: string;
 }
 
-/** 胶囊第一组：沿用原版统计栏待处理卡的动态标签口径；全 0 时默认「待推送」。 */
+/** 胶囊第一组：沿用原版统计栏待处理卡的动态标签口径；全 0 时默认「待搜索」。 */
 export function pendingCapsule(counts: {
   push?: number;
   judge?: number;
@@ -595,7 +595,7 @@ export function pendingCapsule(counts: {
   if (judge > 0) return { n: judge, zh: "待判断", en: "To review" };
   const seek = counts.seek || 0;
   if (seek > 0) return { n: seek, zh: "待搜索", en: "To search" };
-  return { n: 0, zh: "待推送", en: "To push" };
+  return { n: 0, zh: "待搜索", en: "To search" };
 }
 
 export type BackfillBadgeTone = "gr" | "bl" | "cy" | "ye";

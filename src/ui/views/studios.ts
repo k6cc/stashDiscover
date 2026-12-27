@@ -1,9 +1,10 @@
 /** 工作室：收藏工作室的筛选 chip 条 + 合并网格（每组最多 6 条硬上限），chip 可钻取 */
 
 import { tc } from "../../core/i18n";
+import { appUrl } from "../../core/url";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { el } from "../dom";
-import type { StudioGroup } from "../page/view-data";
+import type { StudioEmptyReason, StudioGroup } from "../page/view-data";
 import type { ViewContext } from "./context";
 import { blockedBy, filterScenes, pagedScenes, stateBox } from "./shared";
 
@@ -72,6 +73,31 @@ export function orderedStudioGroups(
   });
 }
 
+export function studioEmptyState(reason: StudioEmptyReason | null): {
+  text: string;
+  goStudios: boolean;
+} {
+  if (reason === "no-favorites") {
+    return {
+      text: tc(
+        "还没有收藏工作室：在 Stash 里点 ♥ 收藏后，新作品会出现在这里。",
+        "No favorited studios yet — favorite (♥) one in Stash and its new releases show up here.",
+      ),
+      goStudios: true,
+    };
+  }
+  if (reason === "no-linked-favorites") {
+    return {
+      text: tc("当前源没有关联的收藏工作室", "No favorite studios linked to this source"),
+      goStudios: false,
+    };
+  }
+  return {
+    text: tc("没有符合条件的工作室场景", "No matching studio scenes"),
+    goStudios: false,
+  };
+}
+
 export function renderStudiosView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-studios");
   const blocked = blockedBy(ctx, "studios");
@@ -81,14 +107,15 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
   }
   const groups = ctx.studios ?? [];
   if (groups.length === 0) {
-    wrap.appendChild(
-      stateBox(
-        tc(
-          "还没有收藏工作室：在 Stash 里给工作室建好 stash-box 链接后就会出现",
-          "No favorite studios yet — link them to a stash-box in Stash first",
-        ),
-      ),
-    );
+    const empty = studioEmptyState(ctx.studioEmptyReason);
+    const box = stateBox(empty.text);
+    if (empty.goStudios) {
+      const go = el("button", "ssd-dp-btn primary", tc("去 Stash 查看", "Open Stash studios"));
+      go.type = "button";
+      go.addEventListener("click", () => window.location.assign(appUrl("/studios")));
+      box.appendChild(go);
+    }
+    wrap.appendChild(box);
     return wrap;
   }
 

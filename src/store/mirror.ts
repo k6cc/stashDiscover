@@ -591,14 +591,31 @@ export async function assemble(
   return { host: ns, scenes, perfIndex, tagDict, chunks: records.length };
 }
 
-/** 本机 meta 记着的镜像生成时间（服务端不可达时页头要用） */
+/** 本机 meta 记着的 catalog 元信息（生成时间、收藏指纹、窗口、块数） */
 export async function localInfo(
   deps: MirrorDeps,
   host: string,
   scope?: string,
-): Promise<{ generatedAt: number; at: number }> {
+): Promise<{
+  generatedAt: number;
+  at: number;
+  favSig: string;
+  windowDays: number;
+  chunks: number;
+}> {
   const meta = await readMeta(deps, nsKey(host, scope));
-  return { generatedAt: Number(meta?.generatedAt ?? 0), at: Number(meta?.at ?? 0) };
+  const rawChunks = meta?.chunks;
+  const chunks =
+    rawChunks !== null && typeof rawChunks === "object"
+      ? Object.keys(rawChunks as Record<string, string>).length
+      : 0;
+  return {
+    generatedAt: Number(meta?.generatedAt ?? 0),
+    at: Number(meta?.at ?? 0),
+    favSig: String(meta?.favSig ?? ""),
+    windowDays: Number(meta?.windowDays ?? 0),
+    chunks,
+  };
 }
 
 export async function stats(deps: MirrorDeps): Promise<{

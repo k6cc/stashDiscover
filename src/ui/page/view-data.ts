@@ -35,6 +35,7 @@ import { dedupeByCode } from "../../domain/dedupe";
 import { scenePassesGender } from "../../domain/gender";
 import { rankScenePreferences, rankScenes } from "../../domain/rank";
 import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
+import { matchFavoriteStudios } from "../../domain/studio-favorites";
 import { addDays, windowStart } from "../../domain/window";
 import {
   assemble,
@@ -69,6 +70,10 @@ export interface PerformerItem {
   gender: string;
   sceneCount: number;
   image: string;
+  /** 共演缓存里的全部头像 URL；弹窗头像翻页直接使用，不再回源查详情 */
+  images?: readonly string[];
+  /** 弹窗所需字段已由共演缓存给全，打开时不再后台查源站详情 */
+  detailCached?: boolean;
   /** 源站榜单位次（1 起，取数时按返回顺序记）：补位后角标仍用它，不重编号 */
   rank?: number;
   /** 共同出演弹窗统计行：与谁共演（first 等 coWith.length 位演员） */
@@ -91,9 +96,12 @@ export interface StudioGroup {
   items: SceneItem[];
 }
 
+export type StudioEmptyReason = "no-favorites" | "no-linked-favorites" | "no-scenes";
+
 export interface StudioDataset {
   groups: StudioGroup[];
   generatedAt: number;
+  emptyReason?: StudioEmptyReason | null;
 }
 
 export interface GenderOptions {
@@ -212,34 +220,6 @@ export function shapeSceneDataset(dataset: SceneDataset, options: GenderOptions)
     ...dataset,
     items: ranked.map(({ item, rank }) => ({ ...item, rank })),
   };
-}
-
-interface FavoriteStudioMeta {
-  name: string;
-  image: string;
-  localId: string;
-}
-
-/**
- * 收藏工作室映射（stash_id 小写 → 本地名字 / 头像 / 本地 id）。
- * 原版 `buildStudio` 用 `studioByStashId` 覆盖组名并带出 localId/image；查不到就用镜像里的名字、无头像。
- */
-async function favoriteStudioMeta(endpoint: string): Promise<Map<string, FavoriteStudioMeta>> {
-  const out = new Map<string, FavoriteStudioMeta>();
-  const target = endpoint.trim();
-  const rows = await favoriteStudioRows();
-  for (const row of rows) {
-    for (const link of row.stashIds) {
-      if (!sameBoxEndpoint(link.endpoint, target)) continue;
-      out.set(link.stashId.trim().toLowerCase(), {
-        name: row.name.trim(),
-        image: row.imagePath,
-        localId: /^\d+$/.test(row.id) ? row.id : "",
-      });
-      break;
-    }
-  }
-  return out;
 }
 
 export function createViewData(): ViewData {
@@ -428,14 +408,26 @@ export function createViewData(): ViewData {
     async studios(host, options) {
       const statsEpoch = networkStatsEpoch();
       const box = await boxOf(host);
+      const favoriteRows = await favoriteStudioRows();
+      if (favoriteRows.length === 0) {
+        return { groups: [], generatedAt: 0, emptyReason: "no-favorites" };
+      }
+      const favorite = matchFavoriteStudios(favoriteRows, box.endpoint);
+      if (favorite.linkedCount === 0) {
+        return { groups: [], generatedAt: 0, emptyReason: "no-linked-favorites" };
+      }
       const local = await mirrorDeps();
       const scope = "studios";
+      const before = await localInfo(local, box.host, scope);
+      let didFullPull = before.chunks === 0;
       const synced = await mirror.syncScope(box.host, scope);
-      const info = await localInfo(local, box.host, scope);
+      let info = await localInfo(local, box.host, scope);
       const stale = info.generatedAt <= 0 || Date.now() - info.generatedAt > MIRROR_FRESH_MS;
-      const needFull = options.force === true || !synced.hasCatalog;
+      const favChanged = info.favSig !== favorite.sig;
+      const windowExpanded = info.windowDays > 0 && options.windowDays > info.windowDays;
+      const needFull = !synced.hasCatalog || favChanged || windowExpanded;
 
-      if (needFull || stale) {
+      if (needFull || stale || options.force === true) {
         const result = await runPluginOp<SyncFetchResult>({
           mode: "sync_fetch",
           host: box.host,
@@ -449,20 +441,34 @@ export function createViewData(): ViewData {
         if (row === undefined) {
           const reason = String(result.skipped?.[0]?.reason ?? "");
           // 没有收藏工作室不是错误：空列表 + 说明
-          if (reason === "no-favorite-studios") return { groups: [], generatedAt: 0 };
+          if (reason === "no-favorite-studios") {
+            return { groups: [], generatedAt: 0, emptyReason: "no-linked-favorites" };
+          }
           throw new AppError(
             "source",
             "这个源取不到工作室新发布（" + (reason || "原因未知") + "）",
           );
         }
         if (row.ok === false) throw new AppError("source", String(row.error ?? "工作室取数失败"));
+        if (needFull) didFullPull = true;
         await mirror.syncScope(box.host, scope, { full: needFull, fresh: true });
+        info = await localInfo(local, box.host, scope);
       }
 
-      const assembled = await assemble(local, box.host, scope);
+      let assembled = await assemble(local, box.host, scope);
+      // 本地块缺失 / 损坏但 catalog 仍有块：强制全量重拉一次再拼
+      if (
+        (assembled === null || assembled.scenes.length === 0) &&
+        info.chunks > 0 &&
+        !didFullPull
+      ) {
+        await mirror.syncScope(box.host, scope, { full: true, fresh: true });
+        info = await localInfo(local, box.host, scope);
+        assembled = await assemble(local, box.host, scope);
+      }
       // 原版 buildStudio 的组名优先取本地收藏工作室（`Prestige`），
       // 镜像里场景自带的 `studio.name` 大小写常不一样（`PRESTIGE`），只作兜底。
-      const studioMeta = await favoriteStudioMeta(box.endpoint);
+      const studioMeta = favorite.meta;
       const grouped = new Map<string, StudioGroup>();
       for (const item of hydrateScenes(assembled, box.host, box.name)) {
         // 性别偏好按场景剪（与原版 buildStudio 同一处）：全无演员的条目不拦
@@ -484,11 +490,11 @@ export function createViewData(): ViewData {
         group.items.sort((a, b) =>
           a.releaseDate === b.releaseDate ? 0 : a.releaseDate < b.releaseDate ? 1 : -1,
         );
-        const local = studioMeta.get(group.id.trim().toLowerCase());
-        if (local === undefined) continue;
-        if (local.name !== "") group.name = local.name;
-        group.image = local.image;
-        group.localId = local.localId;
+        const localFav = studioMeta.get(group.id.trim().toLowerCase());
+        if (localFav === undefined) continue;
+        if (localFav.name !== "") group.name = localFav.name;
+        group.image = localFav.image;
+        group.localId = localFav.localId;
       }
       // 组顺序按最新日期降序；chips 的「按条数降序」在视图层再做一次（原版同处）
       groups.sort((a, b) => {
@@ -498,7 +504,11 @@ export function createViewData(): ViewData {
         return a.name.localeCompare(b.name);
       });
       const now = await localInfo(local, box.host, scope);
-      return { groups, generatedAt: now.generatedAt };
+      return {
+        groups,
+        generatedAt: now.generatedAt,
+        emptyReason: groups.length === 0 ? "no-scenes" : null,
+      };
     },
 
     async performerScenes(host, performerId, options) {

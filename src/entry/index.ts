@@ -27,6 +27,7 @@ import { SATELLITE_PATH } from "../ui/icons";
 import { NOTIFY_EVENT, notifyMuted } from "../store/notify-prefs";
 import { UNREAD_EVENT, badgeText, readCachedUnread } from "../ui/nav-badge";
 import { mountShell, type ShellHandle } from "../ui/page/shell";
+import { installSettingsTestButton } from "../ui/native-settings-test";
 import { createViewData } from "../ui/page/view-data";
 import { startPerformerTab } from "../ui/panel/performer";
 import { startStudioTab } from "../ui/panel/studio";
@@ -73,6 +74,13 @@ function start(pluginApi: PluginApi): void {
     warn("PluginApi.React 缺失，跳过界面装配");
   } else {
     installLocaleBridge(pluginApi, react);
+  }
+
+  // 原生设置卡片头部的「测试」按钮：关掉发现页也要能测连接
+  try {
+    installSettingsTestButton(pluginApi);
+  } catch (error) {
+    warn("设置页测试按钮挂载失败:", error);
   }
 
   // 两个详情页的 tab 与发现页总闸无关：关掉发现页也要能用

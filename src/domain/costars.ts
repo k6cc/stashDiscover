@@ -7,7 +7,7 @@
 import type { CoStarAnchor, CoStarGroup } from "./performers";
 import type { SceneItem } from "./scene";
 
-export const COSTAR_CACHE_FM = 1;
+export const COSTAR_CACHE_FM = 2;
 export const COSTAR_SHOW_CAP = 96;
 export const COSTAR_SYNC_MS = 12 * 3600 * 1000;
 
@@ -40,6 +40,7 @@ export interface CoStarActorEntry {
   multiScenes: number;
   fallback: boolean;
   image: string;
+  images: string[];
   aliases: string[];
   birthdate: string;
   country: string;
@@ -123,8 +124,10 @@ export function emptyCoStarCache(host: string): CoStarCache {
 export function normalizeCoStarCache(raw: unknown, host: string): CoStarCache {
   const empty = emptyCoStarCache(host);
   if (typeof raw !== "object" || raw === null) return empty;
-  const rec = raw as Partial<CoStarCache>;
-  if (rec.fm !== COSTAR_CACHE_FM || rec.host !== host) return empty;
+  const rec = raw as Partial<Omit<CoStarCache, "fm">> & { fm?: number };
+  if (rec.fm !== 1 && rec.fm !== COSTAR_CACHE_FM) return empty;
+  if (rec.host !== host) return empty;
+  const legacy = rec.fm === 1;
   const entries: Record<string, CoStarActorEntry> = {};
   const sourceEntries = typeof rec.entries === "object" && rec.entries !== null ? rec.entries : {};
   for (const [id, value] of Object.entries(sourceEntries)) {
@@ -145,6 +148,7 @@ export function normalizeCoStarCache(raw: unknown, host: string): CoStarCache {
       multiScenes: Number(entry.multiScenes ?? 0),
       fallback: entry.fallback === true,
       image: String(entry.image ?? ""),
+      images: Array.isArray(entry.images) ? entry.images.map(String).filter(Boolean) : [],
       aliases: Array.isArray(entry.aliases) ? entry.aliases.map(String) : [],
       birthdate: String(entry.birthdate ?? ""),
       country: String(entry.country ?? ""),
@@ -161,7 +165,8 @@ export function normalizeCoStarCache(raw: unknown, host: string): CoStarCache {
   return {
     fm: COSTAR_CACHE_FM,
     host,
-    at: Number(rec.at ?? 0),
+    // 旧版缓存缺多图字段：保留列表但标成未核对，打开页面立即补一次
+    at: legacy ? 0 : Number(rec.at ?? 0),
     degraded: rec.degraded === true,
     sig: String(rec.sig ?? ""),
     ranks,
@@ -182,7 +187,12 @@ export function mergeCoStarResult(
   }
   for (const entry of result.changed ?? []) {
     if (entry === null || typeof entry !== "object" || entry.id === "") continue;
-    entries[entry.id] = entry;
+    entries[entry.id] = {
+      ...entry,
+      images: Array.isArray(entry.images)
+        ? entry.images.map(String).filter(Boolean)
+        : (entries[entry.id]?.images ?? []),
+    };
   }
   const rawRanks = Array.isArray(result.ranks) ? result.ranks : cache.ranks;
   const ranks: string[] = [];
@@ -243,6 +253,7 @@ export function coStarGroupsFromCache(
       multiScenes: entry.multiScenes,
       fallback: entry.fallback,
       image: entry.image,
+      images: entry.images,
       aliases: entry.aliases,
       birthdate: entry.birthdate,
       country: entry.country,

@@ -25,6 +25,8 @@ export interface PanelCardGridOptions {
   /** 按标题认领的卡片：把当前源编号补写进本地场景 */
   onAddSourceId?: (item: SceneItem) => Promise<void>;
   canAddSourceId?: (item: SceneItem) => boolean;
+  /** 已订阅补档：卡片显示「已订阅」角标 */
+  isSubscribed?: (item: SceneItem) => boolean;
 }
 
 export function panelCardGrid(
@@ -45,6 +47,7 @@ export function panelCardGrid(
       today,
       ...(boxName === "" ? {} : { boxName }),
       ...(localIds === undefined ? {} : { localIds }),
+      subscribed: options.isSubscribed?.(item) === true,
       ...(options.onPerformer === undefined
         ? {}
         : {

@@ -171,21 +171,138 @@ class QbittorrentTest(unittest.TestCase):
         self.assertEqual(item["label"], "qBittorrent")
         self.assertEqual(item["detail"], "URL 未填写")
 
-    def test_test_mode_items_cover_three_targets(self):
+    def test_test_mode_items_cover_seven_targets(self):
         self.http.add("/auth/login", 200, "Ok.", cookie_headers("SID=abc"))
         self.http.add("/app/version", 200, "v5.0.0")
         self.http.add("/app/preferences", 200, "{}")
         out = SD.do_test({"downloaderUrl": "http://qb:8080",
                           "downloaderUsername": "u", "downloaderPassword": "p"})
         keys = [i["key"] for i in out["items"]]
-        self.assertEqual(keys, ["jackett", "qbittorrent", "whisparr"])
+        self.assertEqual(
+            keys,
+            ["jackett", "qbittorrent", "savePath", "stashPath", "pathMap", "whisparr", "trailerProxy"],
+        )
         jackett = out["items"][0]
         self.assertFalse(jackett["ok"])
         self.assertIn("未填写", jackett["detail"])
-        whisper = out["items"][2]
+        save = out["items"][2]
+        self.assertEqual(save["label"], "Downloader Save Path")
+        self.assertEqual(save["state"], "unknown")
+        self.assertEqual(save["detail"], "/downloads")
+        self.assertEqual(out["items"][3]["label"], "Stash-side Download Path")
+        self.assertEqual(out["items"][4]["label"], "路径一致性")
+        whisper = out["items"][5]
         # 未配置是 skip，不是 ok、也不是 fail
         self.assertEqual(whisper["state"], "skip")
+        proxy = out["items"][6]
+        self.assertEqual(proxy["state"], "skip")
+        self.assertTrue(proxy["ok"])
         self.assertFalse(out["ok"])
+
+    def test_test_mode_path_checks_use_saved_paths_and_library(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dl_dir = os.path.join(tmp, "dl")
+            os.makedirs(dl_dir)
+            gql_calls = []
+
+            def gql(query):
+                gql_calls.append(query)
+                return {"configuration": {"general": {"stashes": [{"path": tmp}]}}}
+
+            out = SD.do_test(
+                {
+                    "downloaderType": "qbittorrent",
+                    "downloaderUrl": "http://127.0.0.1:8080",
+                    "downloaderUsername": "u",
+                    "downloaderPassword": "p",
+                    "savePath": dl_dir,
+                    "stashPath": dl_dir,
+                    "lang": "zh",
+                },
+                gql=gql,
+            )
+        items = {item["key"]: item for item in out["items"]}
+        self.assertTrue(items["savePath"]["ok"])
+        self.assertEqual(items["savePath"]["state"] if "state" in items["savePath"] else "ok", "ok")
+        self.assertEqual(items["savePath"]["detail"], dl_dir)
+        self.assertTrue(items["stashPath"]["ok"])
+        self.assertEqual(items["stashPath"]["detail"], dl_dir)
+        self.assertIn("库路径", items["stashPath"]["hint"])
+        self.assertTrue(items["pathMap"]["ok"])
+        self.assertNotIn("state", items["pathMap"])
+        self.assertIn("两侧路径相同", items["pathMap"]["detail"])
+        self.assertTrue(gql_calls)
+
+        out_diff = SD.do_test(
+            {
+                "downloaderType": "qbittorrent",
+                "downloaderUrl": "http://127.0.0.1:8080",
+                "downloaderUsername": "u",
+                "downloaderPassword": "p",
+                "savePath": "/downloads",
+                "stashPath": "/mnt/downloads",
+                "lang": "zh",
+            },
+            gql=lambda _q: {"configuration": {"general": {"stashes": [{"path": "/mnt"}]}}},
+        )
+        diff_items = {item["key"]: item for item in out_diff["items"]}
+        self.assertTrue(diff_items["pathMap"]["ok"])
+        self.assertEqual(diff_items["pathMap"]["state"], "unknown")
+
+
+class TrailerProxyTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.orig = SD._proxy_reach
+
+        def fake_reach(proxy_url, url=SD.TRAILER_PROXY_PROBE_URL, timeout_ms=8000):
+            self.calls.append((proxy_url, url))
+            return self.result
+
+        SD._proxy_reach = fake_reach
+
+    def tearDown(self):
+        SD._proxy_reach = self.orig
+
+    def test_unconfigured_is_skip(self):
+        out = SD._test_trailer_proxy({"lang": "zh"})
+        self.assertEqual(out["state"], "skip")
+        self.assertTrue(out["ok"])
+        self.assertIn("未配置（可选）", out["detail"])
+        self.assertEqual(self.calls, [])
+
+    def test_invalid_proxy_rejected_before_probe(self):
+        for value in ("socks5://127.0.0.1:1080", "http://127.0.0.1:99999"):
+            out = SD._test_trailer_proxy({"trailerProxy": value, "lang": "zh"})
+            self.assertEqual(out["state"] if "state" in out else "bad", "bad")
+            self.assertFalse(out["ok"])
+            self.assertIn("代理地址无效", out["detail"])
+        self.assertEqual(self.calls, [])
+
+    def test_valid_proxy_ok_even_when_target_answers_http_error(self):
+        self.result = (403, "")
+        out = SD._test_trailer_proxy({"trailerProxy": "127.0.0.1:7890", "lang": "zh"})
+        self.assertTrue(out["ok"])
+        self.assertIn("可达", out["detail"])
+        self.assertEqual(self.calls[0][0], "http://127.0.0.1:7890")
+        self.assertEqual(self.calls[0][1], SD.TRAILER_PROXY_PROBE_URL)
+
+    def test_unreachable_proxy_reports_failure(self):
+        self.result = (0, "timed out")
+        out = SD._test_trailer_proxy({"trailerProxy": "http://127.0.0.1:7890", "lang": "zh"})
+        self.assertFalse(out["ok"])
+        self.assertIn("连不上代理", out["detail"])
+        self.assertEqual(out["hint"], "timed out")
+
+    def test_proxy_auth_required_is_failure(self):
+        self.result = (407, "")
+        out = SD._test_trailer_proxy({"trailerProxy": "http://u:p@127.0.0.1:7890", "lang": "zh"})
+        self.assertFalse(out["ok"])
+        self.assertIn("407", out["detail"])
+        self.assertIn("用户名和密码", out["hint"])
 
 
 class MotrixTest(unittest.TestCase):

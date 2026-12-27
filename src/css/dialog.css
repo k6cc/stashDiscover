@@ -293,8 +293,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   color: rgb(255 255 255 / 78%);
   background: rgb(0 0 0 / 65%);
   border-radius: 50%;
@@ -333,7 +333,7 @@
   width: 100%;
   height: 100%;
   padding: 4px;
-  color: var(--ssd-danger-soft, #ee9285);
+  color: inherit;
 }
 
 .ssd-carousel-trailer-spin {
@@ -347,8 +347,14 @@
 }
 
 .ssd-carousel-counter {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 10px;
   font-size: 12px;
+  line-height: 1;
   color: #fff;
   background: rgb(0 0 0 / 65%);
   border-radius: 12px;

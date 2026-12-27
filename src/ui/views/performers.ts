@@ -1018,6 +1018,12 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
       gender: localGender,
       sceneCount: group.count,
       image: local ? "" : ((group as CoStarGroup).image ?? ""),
+      ...(local
+        ? {}
+        : {
+            images: (group as CoStarGroup).images ?? [],
+            detailCached: true,
+          }),
       ...(local && meta !== undefined
         ? {
             birthdate: meta.birthdate,

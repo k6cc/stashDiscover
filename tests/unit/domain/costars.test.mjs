@@ -25,6 +25,7 @@ function entry(id, ver = "v1") {
     multiScenes: 0,
     fallback: true,
     image: "",
+    images: [],
     aliases: [],
     birthdate: "",
     country: "",
@@ -36,7 +37,7 @@ function cacheWith(ids) {
   const entries = {};
   for (const id of ids) entries[id] = entry(id);
   return {
-    fm: 1,
+    fm: 2,
     host: "javstash.org",
     at: 1,
     degraded: false,
@@ -143,11 +144,46 @@ describe("规范化与 hash", () => {
   it("坏数据归空缓存，名单里缺资料的 id 被忽略", () => {
     expect(normalizeCoStarCache(null, "h").ranks).toEqual([]);
     const out = normalizeCoStarCache(
-      { fm: 1, host: "h", at: 5, sig: "s", ranks: ["a", "missing"], entries: { a: entry("a") } },
+      { fm: 2, host: "h", at: 5, sig: "s", ranks: ["a", "missing"], entries: { a: entry("a") } },
       "h",
     );
+    expect(out.fm).toBe(2);
     expect(out.ranks).toEqual(["a"]);
     expect(out.at).toBe(5);
+    expect(out.entries.a.images).toEqual([]);
+  });
+
+  it("旧版 fm1 缓存保留名单但标成待核对，补上 images 数组", () => {
+    const out = normalizeCoStarCache(
+      {
+        fm: 1,
+        host: "h",
+        at: 5,
+        sig: "s",
+        ranks: ["a"],
+        entries: { a: entry("a") },
+      },
+      "h",
+    );
+    expect(out.fm).toBe(2);
+    expect(out.ranks).toEqual(["a"]);
+    expect(out.at).toBe(0);
+    expect(out.entries.a.images).toEqual([]);
+  });
+
+  it("merge 保留服务端下发的多图，缺字段时按空数组兜底", () => {
+    const base = cacheWith(["a"]);
+    const next = {
+      ...entry("a", "v2"),
+      images: ["https://img.test/1.jpg", "https://img.test/2.jpg"],
+    };
+    const { cache } = mergeCoStarResult(
+      base,
+      { host: "javstash.org", rev: 2, at: 300, changed: [next], removed: [], ranksHash: "h" },
+      "javstash.org",
+      "sig",
+    );
+    expect(cache.entries.a.images).toEqual(["https://img.test/1.jpg", "https://img.test/2.jpg"]);
   });
 
   it("ranks hash 与后端 FNV-1a 示例对齐", () => {

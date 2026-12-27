@@ -25,6 +25,7 @@ import type {
   LocalPerformerMeta,
   PerformerItem,
   PerformerSideInfo,
+  StudioEmptyReason,
   StudioGroup,
 } from "../page/view-data";
 import type { ViewId } from "../page/views";
@@ -167,6 +168,8 @@ export interface ViewContext {
   popular: SceneItem[] | null;
   performers: PerformerItem[] | null;
   studios: StudioGroup[] | null;
+  /** 工作室列表为空的原因；null = 非空或旧缓存未带原因 */
+  studioEmptyReason: StudioEmptyReason | null;
 
   /** 发现演员当前子源：本地有更新 / 共同出演 / 热门榜 */
   perfSrc: PerformerTab;
@@ -216,6 +219,8 @@ export interface ViewContext {
   /** 已入库场景对应的本地场景 id（热门保留已入库时补可点蓝标） */
   ownedInLib(item: SceneItem): { id?: string; how: "id" | "code" } | null;
   isIgnoredScene(item: SceneItem): boolean;
+  /** 已加入补档订阅：卡片 / 列表显示「已订阅」角标 */
+  isSubscribedScene(item: SceneItem): boolean;
   /** 打开库内副本（蓝标点击） */
   onOpenLocal(item: SceneItem): void;
   /** 按标题认领场景：把当前源编号补写进本地场景 */

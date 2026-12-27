@@ -162,6 +162,7 @@ export function cardGrid(
       canAddSourceId: (sceneItem) => ctx.canAddSourceId(sceneItem),
       ...(ctx.libLocalIds === null ? {} : { localIds: ctx.libLocalIds }),
       unread: markUnread(item),
+      subscribed: ctx.isSubscribedScene(item),
       ...(options.showRank === true ? { showRank: true } : {}),
       ...(options.previewDays === true ? { previewDays: true } : {}),
       today: ctx.today,
@@ -353,7 +354,9 @@ export type SceneRowsContext = Pick<
   | "onOpenLocal"
   | "onAddSourceId"
   | "canAddSourceId"
->;
+> & {
+  isSubscribedScene?: (item: SceneItem) => boolean;
+};
 
 export function sceneRows(
   items: readonly SceneItem[],
@@ -467,6 +470,7 @@ export function sceneRows(
       addSourceIdInBadges: true,
       onAddSourceId: (sceneItem) => ctx.onAddSourceId(sceneItem),
       canAddSourceId: (sceneItem) => ctx.canAddSourceId(sceneItem),
+      subscribed: ctx.isSubscribedScene?.(item) === true,
       ...(showRank ? { showRank: true } : {}),
       ...(options.previewDays === true ? { previewDays: true } : {}),
     });

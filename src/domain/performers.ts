@@ -76,6 +76,8 @@ export interface CoStarAnchor {
 export interface CoStarGroup extends PerformerSceneGroup {
   /** 服务端演员资料（浏览器只读缓存） */
   image?: string;
+  /** 全部头像 URL（多图翻页靠它，不再回源详情） */
+  images?: string[];
   aliases?: string[];
   birthdate?: string;
   country?: string;

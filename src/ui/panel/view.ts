@@ -23,6 +23,7 @@ import {
 } from "../../domain/tags";
 import { addSceneSourceId, findExistingScene, localPerformerRows } from "../../api/stash";
 import { readSettings } from "../../api/settings";
+import { readBackfillEnabled } from "../../store/backfill-switch";
 import { readPagePrefs } from "../../store/page-prefs";
 import {
   bootstrapIgnore,
@@ -42,6 +43,7 @@ import { openSceneDialog, type SceneDialogActions } from "../dialogs/scene-dialo
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { ICONS } from "../icons";
 import { syncStickyEnv } from "../sticky-env";
+import { isSubscribedItem, onSubscribedChange, refreshSubscribedKeys } from "../subscribed";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
 import { mountTagFilter, type TagFilterHandle } from "../toolbar/tag-filter";
@@ -2208,6 +2210,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             today: current.today,
             isReadScene: () => true,
             isFollowUnread: () => false,
+            isSubscribedScene: (item) => isSubscribedItem(item),
             onOpen: (item, options) => openPanelScene(item, options?.anchor),
             onOpenLocal: openPanelLocal,
             onAddSourceId: addPanelSourceId,
@@ -2228,6 +2231,7 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
           canAddSourceId: canAddPanelSourceId,
           localIdsOf: localIdsFor,
           onPerformer: openLocalPerformer,
+          isSubscribed: isSubscribedItem,
           ...(sourceNameOf === undefined ? {} : { sourceNameOf }),
         }),
       );
@@ -2455,12 +2459,21 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     renderBody();
   };
   window.addEventListener("ssd:locale-changed", relabel);
+  const offSubscribed = onSubscribedChange(() => {
+    if (!destroyed) renderBody();
+  });
+  if (readBackfillEnabled()) {
+    void refreshSubscribedKeys().then((changed) => {
+      if (changed && !destroyed) renderBody();
+    });
+  }
 
   renderBody();
   void load();
 
   return () => {
     destroyed = true;
+    offSubscribed();
     seq += 1;
     stopLoadingClock();
     window.clearTimeout(reloadTimer);

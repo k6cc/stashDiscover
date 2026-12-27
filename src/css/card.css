@@ -277,6 +277,11 @@
   background: color-mix(in srgb, #879a39 85%, #000);
 }
 
+/* 已订阅补档：青绿（与在库蓝 / 源名绿 / 预告紫区分） */
+.ssd-overlay-subscribed {
+  background: rgba(15, 118, 110, 0.94);
+}
+
 /* 已忽略：红 */
 .ssd-overlay-ignored {
   background: rgba(209, 77, 65, 0.94);

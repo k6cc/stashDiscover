@@ -242,7 +242,7 @@ describe("补档 · 卡片与列表派生", () => {
 });
 
 describe("补档 · 胶囊与导航角标", () => {
-  it("pendingCapsule 沿用原版统计栏动态标签，全 0 默认待推送", () => {
+  it("pendingCapsule 沿用原版统计栏动态标签，全 0 默认待搜索", () => {
     expect(pendingCapsule({ push: 2, judge: 3, seek: 4 })).toEqual({
       n: 2,
       zh: "待推送",
@@ -250,7 +250,7 @@ describe("补档 · 胶囊与导航角标", () => {
     });
     expect(pendingCapsule({ push: 0, judge: 3, seek: 4 }).zh).toBe("待判断");
     expect(pendingCapsule({ push: 0, judge: 0, seek: 4 }).zh).toBe("待搜索");
-    expect(pendingCapsule({})).toEqual({ n: 0, zh: "待推送", en: "To push" });
+    expect(pendingCapsule({})).toEqual({ n: 0, zh: "待搜索", en: "To search" });
   });
 
   it("pickBackfillBadge 按 found > ready > active > doneInc(+) > pending", () => {

@@ -51,6 +51,15 @@ export function previewDaysBadge(days: number): HTMLSpanElement {
   );
 }
 
+/** 已订阅：命中补档订阅队列的场景 */
+export function subscribedBadge(): HTMLSpanElement {
+  return badge(
+    "ssd-overlay-subscribed",
+    tc("已订阅", "Subscribed"),
+    tc("已加入补档订阅", "This scene is subscribed to backfill"),
+  );
+}
+
 export function ignoredBadge(): HTMLSpanElement {
   return badge(
     "ssd-overlay-ignored",

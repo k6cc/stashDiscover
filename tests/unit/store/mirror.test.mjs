@@ -138,7 +138,26 @@ describe("镜像首建与拼装", () => {
     expect(data.scenes[2].tags).toEqual([0]);
     expect(data.scenes[0].tags).toEqual([1]);
     expect(data.perfIndex.p1.n).toBe("Perf");
-    expect(await localInfo({ db, runOp }, HOST)).toMatchObject({ generatedAt: 1_700_000_000_000 });
+    expect(await localInfo({ db, runOp }, HOST)).toMatchObject({
+      generatedAt: 1_700_000_000_000,
+      favSig: "",
+      windowDays: 30,
+      chunks: 2,
+    });
+  });
+
+  it("localInfo 带回 catalog 的收藏指纹、窗口与本地块数", async () => {
+    const db = memoryDb();
+    const { state, runOp } = fakeBackend();
+    state.catalog.favSig = "61a4703b";
+    state.catalog.windowDays = 30;
+    seed(state, [{ key: "2026-W50", chunk: chunkOf("2026-W50", [scene("a1", "2026-12-10")]) }]);
+    await pull({ db, runOp }, HOST);
+    expect(await localInfo({ db, runOp }, HOST)).toMatchObject({
+      favSig: "61a4703b",
+      windowDays: 30,
+      chunks: 1,
+    });
   });
 
   it("没有变化：reused，且不再请求块", async () => {

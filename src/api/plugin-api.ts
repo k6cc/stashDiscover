@@ -24,9 +24,15 @@ export interface PluginApi {
   register?: { route?: (path: string, component: unknown) => void };
   patch?: {
     before?: (name: string, fn: (props: Record<string, unknown> | null) => unknown[]) => void;
+    after?: (
+      name: string,
+      fn: (props: Record<string, unknown> | null, ctx: unknown, original: unknown) => unknown,
+    ) => void;
   };
   libraries?: {
-    Bootstrap?: { Nav?: Record<string, unknown> };
+    Bootstrap?: { Nav?: Record<string, unknown>; Button?: unknown; Modal?: unknown };
+    ReactFontAwesome?: { FontAwesomeIcon?: unknown };
+    FontAwesomeSolid?: { faFlask?: unknown };
     ReactRouterDOM?: { NavLink?: unknown };
     Intl?: { useIntl?: () => { locale?: string } };
   };

@@ -200,10 +200,11 @@ import { notifyMuted, setNotifyMuted } from "../../store/notify-prefs";
 import { queueSharedPrefs, SHARED_PREFS_EVENT, syncSharedPrefs } from "../../store/shared-prefs";
 import { getViewCache, readBootHint, writeBootHint } from "../../store/view-cache";
 import { BF_ICONS } from "../backfill-icons";
+import { subscribedBadge } from "../cards/overlays";
 import { showPerformerCard } from "../cards/performer-card";
 import { createSelection, performerKey, type SelectionStore, sceneKey } from "../cards/selection";
 import { clearAllCoverFailures } from "../components/cover";
-import { createImportBtn } from "../components/import-btn";
+import { createImportBtn, subscribeBtnTitle } from "../components/import-btn";
 import { confirmLinkSourceId } from "../components/link-source";
 import { buildPager } from "../components/pager";
 import { bindBackClose } from "../dialogs/back-stack";
@@ -230,6 +231,14 @@ import {
   renderSettingsView,
 } from "../settings/sections";
 import { syncStickyEnv } from "../sticky-env";
+import {
+  clearSubscribedKeys,
+  isSubscribedItem,
+  markSubscribedId,
+  markSubscribedItem,
+  onSubscribedChange,
+  refreshSubscribedKeys,
+} from "../subscribed";
 import { showToast } from "../toast";
 import { mountToolbar, sceneSortOptions, type ToolbarSortOption } from "../toolbar/toolbar";
 import {
@@ -285,6 +294,7 @@ import {
   popularSinceDateAfter,
   type SceneDataset,
   type StudioDataset,
+  type StudioEmptyReason,
   shapeSceneDataset,
   type ViewData,
 } from "./view-data";
@@ -1263,9 +1273,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       bfTabBadge.hidden = true;
       bfTabBadge.textContent = "";
       capsule.hidden = true;
+      clearSubscribedKeys();
       if (state.view === "backfill") setView("overview");
       return;
     }
+    if (active) void refreshSubscribedKeys(true);
     if (refresh) startBackfillCapsulePoll();
   }
 
@@ -1355,6 +1367,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   };
   const onBackfillChanged = (event: Event): void => {
     if (!active || !backfillEnabled) return;
+    void refreshSubscribedKeys(true);
     const capsule = (event as CustomEvent<{ capsule?: BackfillCapsuleResult }>).detail?.capsule;
     if (capsule !== undefined) {
       bfCapLastAt = Date.now();
@@ -1699,6 +1712,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (ids.length === 0) return;
       try {
         await subscribeBackfill(ids.map((sceneId) => ({ sceneId })));
+        for (const id of ids) markSubscribedId(id);
       } catch (error) {
         showToast({
           text: tc("订阅失败：", "Subscribe failed: ") + describeError(error),
@@ -1731,8 +1745,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
             links: item.urls.map((u) => u.url),
           },
         ]);
-        if ((out.added ?? []).length > 0) added += 1;
-        else skipped += 1;
+        if ((out.added ?? []).length > 0) {
+          added += 1;
+          markSubscribedItem(item);
+        } else {
+          skipped += 1;
+          if ((out.skipped ?? []).some((s) => s.reason === "already")) {
+            markSubscribedItem(item);
+          }
+        }
         const endpoint = endpointFor(item.host);
         markRead(endpoint, item.id);
         selectedScenes.delete(sceneKey(item));
@@ -2656,6 +2677,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       popular: state.popular?.items ?? null,
       performers: state.performers?.items ?? null,
       studios: state.studios?.groups ?? null,
+      studioEmptyReason: state.studios?.emptyReason ?? null,
       perfSrc: state.perfSrc,
       perfSort: state.perfSortByTab[state.perfSrc],
       performerGroups,
@@ -2713,6 +2735,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       isFollowed: (performer) => state.follow?.store.performers[performer.id] !== undefined,
       isOwnedScene: (item) => isOwnedItem(item),
       ownedInLib: (item) => ownedInLibFor(item),
+      isSubscribedScene: (item) => isSubscribedItem(item),
       onOpenLocal: (item) => openLocalCopy(item),
       onAddSourceId: (item) => addSourceIdFor(item),
       canAddSourceId: (item) => canAddSourceIdFor(item),
@@ -2800,9 +2823,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           }
           let dialog: ReturnType<typeof openSceneDialog> | null = null;
           const titleMatched = current.inLib?.how === "title";
-          // 发现页开启 → 「订阅」（默认只入补档队列；开关「同时保存无文件场景元数据」时先建无文件场景再订阅）
-          // 发现页关闭 → 「入库」保存无文件场景元数据（原流程不变）
-          const subscribeMode = discoverPageEnabled();
+          // 发现页与补档总开关都开启 → 「订阅」（默认只入补档队列；开启「同时保存无文件场景元数据」时先建无文件场景再订阅）
+          // 任一关闭 → 「加入库」保存无文件场景元数据（原流程不变）
+          const subscribeMode = discoverPageEnabled() && backfillEnabled;
           let importNode: HTMLButtonElement | null = null;
           if (!titleMatched) {
             importNode = createImportBtn({
@@ -2824,7 +2847,18 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
                 });
               },
             });
-            if (subscribeMode) void markIfSubscribed(current, importNode);
+            if (subscribeMode) {
+              const node = importNode;
+              void readSettings()
+                .then((settings) => {
+                  if (!node.isConnected || isOwnedItem(current)) return;
+                  node.title = subscribeBtnTitle(settings.saveBackfillMeta);
+                })
+                .catch(() => {
+                  // 读不到设置时保持默认提示，点击时仍会按实际设置分支
+                });
+              void markIfSubscribed(current, importNode);
+            }
           }
           const whisperNode = createWhisparrAction(current, endpoint);
           dialog = openSceneDialog(current, {
@@ -4190,6 +4224,46 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     return readRaw("SSD:discoverOn") !== "0";
   }
 
+  function syncSubscribedBadges(): void {
+    content.querySelectorAll<HTMLElement>(".ssd-scene-card, .ssd-dp-row").forEach((node) => {
+      const item = (node as ItemNode).__ssdItem;
+      const subscribed = item !== undefined && isSubscribedItem(item);
+      const existing = node.querySelector<HTMLElement>(".ssd-overlay-subscribed");
+      if (!subscribed) {
+        if (existing === null) return;
+        const badges = existing.closest<HTMLElement>(".ssd-badges");
+        existing.remove();
+        if (
+          badges !== null &&
+          badges.classList.contains("ssd-list-badges") &&
+          badges.childElementCount === 0
+        ) {
+          badges.remove();
+        }
+        return;
+      }
+      if (existing !== null) return;
+      let badges = node.querySelector<HTMLElement>(".ssd-badges");
+      if (badges === null) {
+        if (!node.classList.contains("ssd-dp-row")) return;
+        const titleCell = node.querySelector<HTMLElement>("td.title-data");
+        if (titleCell === null) return;
+        badges = el("div", "ssd-badges ssd-list-badges");
+        titleCell.appendChild(badges);
+      }
+      const badgeNode = subscribedBadge();
+      const before = badges.querySelector(
+        ".ssd-overlay-preview, .ssd-overlay-days, .ssd-overlay-box",
+      );
+      if (before !== null) badges.insertBefore(badgeNode, before);
+      else badges.appendChild(badgeNode);
+    });
+  }
+
+  const offSubscribedChange = onSubscribedChange(() => {
+    if (active) syncSubscribedBadges();
+  });
+
   function markSubscribed(node: HTMLButtonElement): void {
     if (!node.isConnected) return;
     node.textContent = tc("已订阅", "Subscribed");
@@ -4203,10 +4277,13 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (localId === undefined) return;
       try {
         const list = await fetchBackfillList();
-        const hit = (list.scenes ?? []).some(
+        const hit = (list.scenes ?? []).find(
           (scene) => scene.id === localId || scene.id === backfillKeyOf(item),
         );
-        if (hit) markSubscribed(node);
+        if (hit !== undefined) {
+          markSubscribedId(hit.id);
+          markSubscribed(node);
+        }
       } catch {
         // 列表取不到就不抢先改按钮
       }
@@ -4215,7 +4292,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     try {
       const list = await fetchBackfillList();
       const key = backfillKeyOf(item);
-      if ((list.scenes ?? []).some((scene) => scene.id === key)) markSubscribed(node);
+      if ((list.scenes ?? []).some((scene) => scene.id === key)) {
+        markSubscribedId(key);
+        markSubscribed(node);
+      }
     } catch {
       // 忽略：点击订阅时后端仍会判重
     }
@@ -4253,9 +4333,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         },
       ]);
       if ((out.added ?? []).length > 0) {
+        markSubscribedItem(item);
         markSubscribed(node);
         showToast({ text: tc("已订阅", "Subscribed") });
       } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
+        markSubscribedItem(item);
         markSubscribed(node);
         showToast({ text: tc("已在订阅中", "Already subscribed") });
       } else {
@@ -4271,9 +4353,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     try {
       const out = await subscribeBackfill([{ sceneId }]);
       if ((out.added ?? []).length > 0) {
+        markSubscribedId(sceneId);
         markSubscribed(node);
         showToast({ text: tc("已订阅", "Subscribed") });
       } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
+        markSubscribedId(sceneId);
         markSubscribed(node);
       }
     } catch (error) {
@@ -4516,9 +4600,18 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return true;
     }
     if (key === "studios") {
-      const result = value as StudioDataset;
+      const result = value as Partial<StudioDataset>;
       if (!Array.isArray(result.groups)) return false;
-      state.studios = result;
+      const reason = result.emptyReason;
+      const validReason: StudioEmptyReason | null =
+        reason === "no-favorites" || reason === "no-linked-favorites" || reason === "no-scenes"
+          ? reason
+          : null;
+      state.studios = {
+        groups: result.groups,
+        generatedAt: typeof result.generatedAt === "number" ? result.generatedAt : 0,
+        emptyReason: result.groups.length > 0 ? null : validReason,
+      };
       return true;
     }
     if (key === "trending") {
@@ -4662,11 +4755,47 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     void getViewCache().then((cache) => cache?.write(cacheKey, host, key, value));
   }
 
+  let studiosRevalidateRun = 0;
+  let studiosRevalidating = false;
+
+  function revalidateStudiosView(): void {
+    const host = state.host;
+    if (host === null || !isLoaded("studios") || inFlight.has("studios") || studiosRevalidating) {
+      return;
+    }
+    const epoch = dataEpoch;
+    const run = ++studiosRevalidateRun;
+    studiosRevalidating = true;
+    void data
+      .studios(host, {
+        windowDays: state.lookbackDays,
+        genders: state.genders,
+      })
+      .then((result) => {
+        if (epoch !== dataEpoch || run !== studiosRevalidateRun) return;
+        state.studios = result;
+        delete state.errors.studios;
+        afterDataset("studios");
+        writeDatasetCache("studios", datasetCacheKey("studios"), result);
+      })
+      .catch(() => {
+        // 切回工作室页的静默校验失败时保留现有列表；手动刷新会明确报错
+      })
+      .finally(() => {
+        if (run === studiosRevalidateRun) studiosRevalidating = false;
+      });
+  }
+
   async function loadDataset(
     key: DatasetKey,
     force = false,
     round?: NetworkRoundToken,
   ): Promise<void> {
+    if (key === "studios") {
+      // 手动 / 定时加载会接管本次校验，作废进行中的静默校验结果
+      studiosRevalidateRun += 1;
+      studiosRevalidating = false;
+    }
     if (loadEpoch.get(key) === dataEpoch && inFlight.has(key)) return;
     const requestCacheKey = datasetCacheKey(key);
     const prehit = !force ? bootHydrated.get(key) : undefined;
@@ -4832,6 +4961,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         const result = await data.studios(state.host, {
           windowDays: state.lookbackDays,
           genders: state.genders,
+          ...(force ? { force: true } : {}),
         });
         if (myEpoch !== dataEpoch || timedOut) return;
         state.studios = result;
@@ -5489,13 +5619,27 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       showAvatar(0);
     };
 
+    // 共演缓存已带全部头像 URL：打开弹窗直接可用，不等源站详情
+    if (performer.detailCached === true) {
+      const seenImages = new Set<string>();
+      const cachedImages: { url: string }[] = [];
+      for (const url of [performer.image, ...(performer.images ?? [])]) {
+        if (url === "" || seenImages.has(url)) continue;
+        seenImages.add(url);
+        cachedImages.push({ url });
+      }
+      if (cachedImages.length > 0) attachAvatarPager(cachedImages);
+    }
+
     const info = el("div", "ssd-dp-pfinfo");
     const name = el("div", "ssd-dp-pfname");
     name.textContent = performer.name;
     const aliasLine = el("div", "ssd-dp-pfmeta ssd-dp-pfalias");
     const genderLine = el("div", "ssd-dp-pfmeta ssd-dp-pfgender");
     const statLine = el("div", "ssd-dp-pfmeta ssd-dp-pfstat");
-    fillGenderLine(genderLine, performer.gender, "");
+    fillAliasLine(aliasLine, performer.aliases ?? []);
+    fillGenderLine(genderLine, performer.gender, performer.birthdate ?? "");
+    if ((performer.country ?? "") !== "") fillFlag(flag, performer.country ?? "");
     const fromSource = items === null;
     const statText = (list: readonly SceneItem[] | null): string => {
       // 共演：与 A/B 等 N 位演员 · 共演 M 部（M 优先用分组总数，场景列表只是当前展示的全部）
@@ -5544,16 +5688,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
       return detailPromise;
     };
-    void loadDetail().then((detail) => {
-      if (detail === null || !modal.isConnected) return;
+    const applyDetail = (detail: SourcePerformerDetail): void => {
       if (detail.aliases.length > 0) fillAliasLine(aliasLine, detail.aliases);
       fillGenderLine(genderLine, detail.gender || performer.gender, detail.birth_date);
       if (detail.country !== "") fillFlag(flag, detail.country);
       attachAvatarPager(detail.images);
-    });
+    };
+    // 共演弹窗字段已由共演缓存给全：零等待，不向源站查详情；入库预览仍按需调 loadDetail
+    if (performer.detailCached !== true) {
+      void loadDetail().then((detail) => {
+        if (detail === null || !modal.isConnected) return;
+        applyDetail(detail);
+      });
+    }
 
-    // 头像没随卡片带过来（热门榜 / 总览）时按 id 补一张；旧缓存先显示，后台复核有变化再替换
-    if (performer.image === "") {
+    // 非共演卡头像没带过来时按 id 补一张；共演资料以缓存为准，即使没有头像也不回源
+    if (performer.detailCached !== true && performer.image === "") {
       const applyAvatar = (map: Record<string, PerformerSideInfo>): void => {
         const url = map[performer.id]?.image ?? "";
         if (url === "" || !pic.isConnected) return;
@@ -6692,6 +6842,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       // 库内拥有与忽略名单：异步对齐，不阻塞首屏
       void loadOwned();
       void bootstrapIgnore();
+      if (backfillEnabled) void refreshSubscribedKeys(true);
       await loadDataset("latest");
       // 页头「M 位演员」= 本地关联演员数：首屏就把这份锚点备好，别等切 tab
       ensurePerformerLibrary();
@@ -6891,9 +7042,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     } else {
       ensureDatasets();
     }
+    if (view === "studios") revalidateStudiosView();
     render();
     scrollTop();
   }
+
+  // 在 Stash 里收藏 / 取消收藏后切回工作室页：静默重读收藏列表，指纹没变不发源站请求
+  document.addEventListener("visibilitychange", () => {
+    if (active && document.visibilityState === "visible" && state.view === "studios") {
+      revalidateStudiosView();
+    }
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (active && event.persisted && state.view === "studios") revalidateStudiosView();
+  });
 
   const syncLabels = (): void => {
     header.relabel();
@@ -7028,6 +7190,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       window.clearTimeout(ignoredSearchTimer);
       window.clearTimeout(overviewResizeTimer);
       stopBackfillCapsulePoll();
+      offSubscribedChange();
       window.removeEventListener("resize", onOverviewResize);
       window.removeEventListener("resize", syncStickyEnv);
       window.removeEventListener("resize", onCapsuleResize);

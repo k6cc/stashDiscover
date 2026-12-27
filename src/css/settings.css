@@ -3019,3 +3019,134 @@
     margin-left: 0;
   }
 }
+
+/* ─── Stash 原生插件设置页「测试」按钮与连接测试弹窗（复刻 V2）─────────────── */
+.ssd-test-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  white-space: nowrap;
+}
+
+.ssd-test-ico {
+  font-size: 0.92em;
+}
+
+.modal-dialog.ssd-test-dialog {
+  max-width: 520px;
+}
+
+.modal-content.ssd-test-content {
+  color: var(--ssd-tx, var(--sx-tx, currentColor));
+  background: var(--ssd-sheet, var(--sx-sheet, #202b33));
+  border: 1px solid var(--ssd-edge, var(--sx-edge, transparent));
+  border-radius: 12px;
+}
+
+.ssd-test-content .modal-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ssd-edge, var(--sx-edge, transparent));
+}
+
+.ssd-test-content .modal-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ssd-test-content .modal-footer {
+  padding: 12px 16px;
+  gap: 8px;
+  border-top: 1px solid var(--ssd-edge, var(--sx-edge, transparent));
+}
+
+.ssd-test-content .close,
+.ssd-test-content .btn-close {
+  color: var(--ssd-tx, var(--sx-tx, currentColor));
+  text-shadow: none;
+  opacity: 0.65;
+  font-weight: 400;
+}
+
+.ssd-test-content .btn-close {
+  filter: invert(1) grayscale(1) brightness(1.6);
+}
+
+.ssd-test-content .close:hover,
+.ssd-test-content .btn-close:hover {
+  color: var(--ssd-tx, var(--sx-tx, currentColor));
+  opacity: 1;
+}
+
+.ssd-test-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ssd-test-row {
+  display: flex;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--ssd-edge, var(--sx-edge, transparent));
+  border-radius: 8px;
+}
+
+.ssd-test-mark {
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.ssd-test-row.is-ok .ssd-test-mark {
+  color: var(--ssd-success, #37b24d);
+}
+
+.ssd-test-row.is-bad .ssd-test-mark {
+  color: var(--ssd-danger, #f03e3e);
+}
+
+.ssd-test-row.is-skip .ssd-test-mark {
+  color: var(--ssd-tx2, currentColor);
+}
+
+.ssd-test-row.is-unknown .ssd-test-mark {
+  color: var(--ssd-warning, #f59f00);
+}
+
+.ssd-test-body {
+  min-width: 0;
+}
+
+.ssd-test-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ssd-test-detail {
+  font-size: 12px;
+  color: var(--ssd-tx2, currentColor);
+  word-break: break-word;
+}
+
+.ssd-test-hint {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ssd-tx2, currentColor);
+  opacity: 0.85;
+}
+
+.ssd-test-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  font-size: 13px;
+  color: var(--ssd-tx2, currentColor);
+}
+
+.ssd-test-err {
+  font-size: 12px;
+  color: var(--ssd-danger, #f03e3e);
+  word-break: break-word;
+}

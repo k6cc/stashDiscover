@@ -143,12 +143,43 @@ describe("connectionTest", () => {
                   hint: "",
                 },
                 {
+                  key: "savePath",
+                  label: "Downloader Save Path",
+                  ok: true,
+                  detail: "/downloads",
+                  hint: "",
+                },
+                {
+                  key: "stashPath",
+                  label: "Stash-side Download Path",
+                  ok: true,
+                  state: "unknown",
+                  detail: "/mnt/downloads",
+                  hint: "qBittorrent 不在本机，无法验证下载器侧目录",
+                },
+                {
+                  key: "pathMap",
+                  label: "路径一致性",
+                  ok: true,
+                  state: "unknown",
+                  detail: "下载器侧 /downloads → Stash 侧 /mnt/downloads",
+                  hint: "两侧路径不同，确认挂载后指向同一份文件",
+                },
+                {
                   key: "whisparr",
                   label: "Whisparr",
                   ok: true,
                   state: "skip",
                   detail: "未配置（可选）",
                   hint: "填 URL 与 API Key",
+                },
+                {
+                  key: "trailerProxy",
+                  label: "Trailer Proxy",
+                  ok: true,
+                  state: "skip",
+                  detail: "未配置（可选）",
+                  hint: "填 HTTP/HTTPS 代理地址",
                 },
               ],
             },
@@ -181,8 +212,11 @@ describe("connectionTest", () => {
       downloaderUrl: "http://qb:8080",
       downloaderUsername: "u",
       downloaderPassword: "p",
+      savePath: "/downloads",
+      stashPath: "/mnt/downloads",
       whisparrUrl: "",
       whisparrApiKey: "",
+      trailerProxy: "http://127.0.0.1:7890",
       preferredBox: "",
       codeDedupe: false,
       enableDiscoverPage: true,
@@ -191,17 +225,26 @@ describe("connectionTest", () => {
     expect(items.map((item) => item.key)).toEqual([
       "jackett",
       "qbittorrent",
+      "savePath",
+      "stashPath",
+      "pathMap",
       "whisparr",
+      "trailerProxy",
       "stashbox:https://stashdb.org/graphql",
     ]);
-    expect(items[2].state).toBe("skip");
+    expect(items[3].state).toBe("unknown");
+    expect(items[4].state).toBe("unknown");
+    expect(items[5].state).toBe("skip");
     // 没有演员链接到这个 box：不算通过，并说明发现页看不到它的数据
-    expect(items[3].ok).toBe(false);
-    expect(items[3].hint).toContain("发现页");
+    expect(items[7].ok).toBe(false);
+    expect(items[7].hint).toContain("发现页");
 
     const op = calls[0].variables.a;
     expect(op.mode).toBe("test");
     expect(op.downloaderUrl).toBe("http://qb:8080");
+    expect(op.savePath).toBe("/downloads");
+    expect(op.stashPath).toBe("/mnt/downloads");
+    expect(op.trailerProxy).toBe("http://127.0.0.1:7890");
     expect(op.lang).toBe("zh");
   });
 });

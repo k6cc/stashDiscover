@@ -45,7 +45,7 @@ const SIDE_ICON: Record<NetworkSideKey, string> = {
   server:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/></svg>',
   followPoll: ICONS.follow,
-  costars: ICONS.performers,
+  costars: ICONS.costars,
 };
 
 /** 累计热门仅按需加载，不计占比；延时跟着侧项排在图例下方，用火焰图标区分 */

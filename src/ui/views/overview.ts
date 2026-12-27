@@ -422,6 +422,8 @@ function performersBlock(ctx: ViewContext): HTMLElement {
           gender: group.gender,
           sceneCount: group.count,
           image: group.image ?? "",
+          images: group.images ?? [],
+          detailCached: true,
           birthdate: group.birthdate ?? "",
           country: group.country ?? "",
           // 总览「发现演员」里的共演演员也是外部演员（不在本地库），按 0 占位让
@@ -494,9 +496,21 @@ function studiosBlock(ctx: ViewContext): HTMLElement {
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (ctx.studios === null) body.appendChild(loadingBox());
-  else if (groups.length === 0)
-    body.appendChild(stateBox(tc("还没有收藏工作室", "No favorite studios yet")));
-  else if (items.length === 0)
+  else if (groups.length === 0) {
+    const reason = ctx.studioEmptyReason ?? "no-scenes";
+    body.appendChild(
+      stateBox(
+        reason === "no-favorites"
+          ? tc(
+              "还没有收藏工作室，先在本地库里收藏工作室",
+              "No favorite studios yet — favorite some in your library",
+            )
+          : reason === "no-linked-favorites"
+            ? tc("当前源没有关联的收藏工作室", "No favorite studios linked to this source")
+            : tc("收藏的工作室暂无新作品", "No new releases from favorite studios"),
+      ),
+    );
+  } else if (items.length === 0)
     body.appendChild(
       stateBox(tc("收藏的工作室暂无新作品", "No new releases from favorite studios")),
     );

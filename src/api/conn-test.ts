@@ -1,9 +1,10 @@
 /**
  * 设置页「连接测试」：一次全测，逐项回报（原版 `do_test` 同口径）。
  *
- * 四项里 Jackett / 下载器 / Whisparr 由插件后端测（后端能直连这些内网服务），
- * stash-box 由前端直连 Stash 读配置 —— 浏览器本来就直连 Stash，不必为它多开
- * 一条后端 GQL 通道。三态：`ok` ✓ / `bad` ✗ / `skip` –（可选集成没配）。
+ * 配置项里 Jackett / 下载器 / 入库路径 / Whisparr / Trailer Proxy 由插件后端测
+ * （后端能直连这些内网服务），stash-box 由前端直连 Stash 读配置 ——
+ * 浏览器本来就直连 Stash，不必为它多开一条后端 GQL 通道。
+ * 三态：`ok` ✓ / `bad` ✗ / `skip` –（可选集成没配）/ `unknown` ?（无法从本机判断）。
  */
 import type { Settings } from "../core/settings";
 import { tc } from "../core/i18n";
@@ -120,7 +121,7 @@ export async function stashBoxChecks(): Promise<CheckItem[]> {
   });
 }
 
-/** 下载器 / Whisparr / Jackett 三项（后端）+ 每个 stash-box（前端）拼成一张表。 */
+/** 下载器 / Whisparr / Jackett / Trailer Proxy（后端）+ 每个 stash-box（前端）拼成一张表。 */
 export async function connectionTest(settings: Settings): Promise<CheckItem[]> {
   const backend = await runPluginOp<{ items?: CheckItem[] | null }>({
     mode: "test",
@@ -130,8 +131,11 @@ export async function connectionTest(settings: Settings): Promise<CheckItem[]> {
     downloaderUrl: settings.downloaderUrl,
     downloaderUsername: settings.downloaderUsername,
     downloaderPassword: settings.downloaderPassword,
+    savePath: settings.savePath,
+    stashPath: settings.stashPath,
     whisparrUrl: settings.whisparrUrl,
     whisparrApiKey: settings.whisparrApiKey,
+    trailerProxy: settings.trailerProxy,
   });
   const items = [...(backend.items ?? []), ...(await stashBoxChecks())];
   return items;

@@ -2414,7 +2414,7 @@ def _build_co_star_rows(items, anchor_ids, followed_ids, ignored_pid, genders, p
 
 
 def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEAVY, tries=3, http=None):
-    """批量查演员资料（头像第一张 / 别名 / 生日 / 国籍）；只按 96 位一批。"""
+    """批量查演员资料（全部头像 URL / 别名 / 生日 / 国籍）；只按 96 位一批。"""
     ids = [str(x or "").strip() for x in ids if str(x or "").strip()]
     if not ids:
         return {}
@@ -2445,15 +2445,17 @@ def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEA
                     continue
                 if not isinstance(row, dict):
                     continue
-                images = row.get("images") or []
-                image = ""
-                for img in images:
+                images = []
+                for img in row.get("images") or []:
                     if isinstance(img, dict) and img.get("url"):
-                        image = str(img["url"])
-                        break
+                        url = str(img["url"]).strip()
+                        if url and url not in images:
+                            images.append(url)
+                image = images[0] if images else ""
                 aliases = [str(a) for a in (row.get("aliases") or []) if str(a).strip()]
                 out[pid.lower()] = {
                     "image": image,
+                    "images": images,
                     "aliases": aliases,
                     "birthdate": str(row.get("birth_date") or ""),
                     "country": str(row.get("country") or ""),
@@ -2470,11 +2472,26 @@ def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEA
     raise last if last else RuntimeError("stash-box performer request failed")
 
 
+def _actor_profile_images(rec):
+    """演员缓存里的头像 URL 列表（兼容只有单图 image 的旧记录）。"""
+    out = []
+    raw = rec.get("images") if isinstance(rec, dict) else None
+    if isinstance(raw, list):
+        for url in raw:
+            value = str(url or "").strip()
+            if value and value not in out:
+                out.append(value)
+    image = str(rec.get("image") or "").strip() if isinstance(rec, dict) else ""
+    if image and image not in out:
+        out.insert(0, image)
+    return out
+
+
 def _costar_entry_ver(entry):
     body = {k: entry.get(k) for k in (
         "id", "name", "gender", "count", "newest", "coWith", "followScenes",
         "strongScenes", "weakScenes", "weakSmallScenes", "multiScenes",
-        "fallback", "image", "aliases", "birthdate", "country",
+        "fallback", "image", "images", "aliases", "birthdate", "country",
     )}
     return hashlib.sha256(_canonical(body).encode("utf-8")).hexdigest()[:16]
 
@@ -2614,7 +2631,8 @@ def do_costars_sync(args, gql=None, http=None, root=None):
     for pid in ranks:
         rec = actors.get(pid)
         if force or not isinstance(rec, dict) or int(rec.get("at") or 0) <= 0 \
-                or now - int(rec.get("at") or 0) > ACTOR_FRESH_MS:
+                or now - int(rec.get("at") or 0) > ACTOR_FRESH_MS \
+                or not isinstance(rec.get("images"), list):
             if pid not in need_fetch:
                 need_fetch.append(pid)
 
@@ -2623,8 +2641,10 @@ def do_costars_sync(args, gql=None, http=None, root=None):
         if "theporndb" in host:
             for pid in need_fetch:
                 prev = actors.get(pid) if isinstance(actors.get(pid), dict) else {}
+                prev_images = _actor_profile_images(prev)
                 actors[pid] = {
-                    "image": str(prev.get("image") or ""),
+                    "image": prev_images[0] if prev_images else "",
+                    "images": prev_images,
                     "aliases": list(prev.get("aliases") or []),
                     "birthdate": str(prev.get("birthdate") or ""),
                     "country": str(prev.get("country") or ""),
@@ -2660,8 +2680,12 @@ def do_costars_sync(args, gql=None, http=None, root=None):
                         continue
                     got = fetched.get(pid)
                     if isinstance(got, dict):
+                        images = _actor_profile_images(got)
+                        if not images:
+                            images = _actor_profile_images(prev)
                         actors[pid] = {
-                            "image": got.get("image") or str(prev.get("image") or ""),
+                            "image": images[0] if images else "",
+                            "images": images,
                             "aliases": got.get("aliases") if got.get("aliases") else list(prev.get("aliases") or []),
                             "birthdate": got.get("birthdate") or str(prev.get("birthdate") or ""),
                             "country": got.get("country") or str(prev.get("country") or ""),
@@ -2670,8 +2694,10 @@ def do_costars_sync(args, gql=None, http=None, root=None):
                         }
                     else:
                         # 源站返回 null（演员已删/查无此人）：保留旧字段，但记一次已查
+                        prev_images = _actor_profile_images(prev)
                         actors[pid] = {
-                            "image": str(prev.get("image") or ""),
+                            "image": prev_images[0] if prev_images else "",
+                            "images": prev_images,
                             "aliases": list(prev.get("aliases") or []),
                             "birthdate": str(prev.get("birthdate") or ""),
                             "country": str(prev.get("country") or ""),
@@ -2699,8 +2725,10 @@ def do_costars_sync(args, gql=None, http=None, root=None):
     for row in rows:
         pid = str(row.get("id") or "").lower()
         prof = actors.get(pid) if isinstance(actors.get(pid), dict) else {}
+        prof_images = _actor_profile_images(prof)
         entry = dict(row)
-        entry["image"] = str(prof.get("image") or "")
+        entry["image"] = prof_images[0] if prof_images else ""
+        entry["images"] = prof_images
         entry["aliases"] = list(prof.get("aliases") or [])
         entry["birthdate"] = str(prof.get("birthdate") or "")
         entry["country"] = str(prof.get("country") or "")
@@ -3599,6 +3627,10 @@ def run_plugin_operation(payload):
         if handler is None:
             return dict(base, ok=False, error="Unknown mode: %s" % mode)
         result = dict(base)
+        if mode == "test":
+            conn = payload.get("server_connection") if isinstance(payload, dict) else None
+            result.update(handler(args, gql=_server_gql(payload) if conn else None) or {})
+            return result
         # 只传 args：第二个位置参数是测试用的 root，绝不能把整个 fragment 塞进去
         # （那样 plugin_data_dir 会拿 dict 的 repr 当路径，报 WinError 123）。
         result.update(handler(args) or {})
@@ -4137,8 +4169,8 @@ def do_push_download(args, root=None):
 
 
 # ─── 设置页「连接测试」（原版 do_test 同口径）─────────────────────────────
-# 三项在后端测（Jackett / 下载器 / Whisparr），stash-box 由前端直连 Stash 配置后
-# 追加 —— 浏览器本来就直连 Stash，不必为此在后端再开一条 GQL 通道。
+# 五项在后端测（Jackett / 下载器 / Whisparr / Trailer Proxy），stash-box 由前端
+# 直连 Stash 配置后追加 —— 浏览器本来就直连 Stash，不必为此在后端再开一条 GQL 通道。
 # 这些都是只读探测：分类不存在、保存目录不在白名单之类的问题，等真推的时候才
 # 发现就太晚了。
 
@@ -4437,9 +4469,204 @@ def _test_whisparr(args):
     return _test_item("whisparr", "Whisparr", detail, hint, True)
 
 
-def do_test(args, root=None):
+TRAILER_PROXY_PROBE_URL = "https://r18.dev/"
+
+
+def _normalize_proxy_url(value):
+    """与 backend/media/rules.py 的 normalize_proxy 同口径：空 / 非法 / 非 HTTP(S) 返回空串。"""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    entry_dir = os.path.dirname(os.path.abspath(__file__))
+    for pkg_dir in (
+        entry_dir,
+        os.path.dirname(entry_dir),
+    ):
+        if pkg_dir not in sys.path:
+            sys.path.insert(0, pkg_dir)
+    try:
+        from backend.media.rules import normalize_proxy
+
+        return normalize_proxy(text)
+    except Exception:  # noqa: BLE001 - 极端打包缺文件时仍给出同样的校验结果
+        pass
+    if "://" not in text:
+        text = "http://" + text
+    try:
+        parsed = urllib.parse.urlsplit(text)
+        _ = parsed.port
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return ""
+    return text.rstrip("/")
+
+
+def _proxy_reach(proxy_url, url=TRAILER_PROXY_PROBE_URL, timeout_ms=8000):
+    """只走代理探测一次（不回退直连）：任何 HTTP 响应都说明代理隧道可用。"""
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+    )
+    request = urllib.request.Request(url, headers={"User-Agent": "stashDiscover"})
+    try:
+        with opener.open(request, timeout=max(1, timeout_ms) / 1000.0) as response:
+            return int(getattr(response, "status", 0) or 200), ""
+    except urllib.error.HTTPError as error:
+        return int(error.code or 1), ""
+    except Exception as error:  # noqa: BLE001 - 测试项只回报失败原因，不抛
+        return 0, str(error)
+
+
+def _test_trailer_proxy(args):
+    raw = _arg_text(args, "trailerProxy")
+    if not raw:
+        return _test_item(
+            "trailerProxy",
+            "Trailer Proxy",
+            _t(args, "未配置（可选）", "Not configured (optional)"),
+            _t(
+                args,
+                "填 HTTP/HTTPS 代理地址后，预告片查询优先走代理",
+                "Fill in an HTTP/HTTPS proxy to route trailer lookups through it",
+            ),
+            True,
+            "skip",
+        )
+    proxy = _normalize_proxy_url(raw)
+    if not proxy:
+        return _test_item(
+            "trailerProxy",
+            "Trailer Proxy",
+            _t(args, "代理地址无效", "Invalid proxy URL"),
+            _t(
+                args,
+                "仅支持 HTTP/HTTPS 代理（不支持 socks5）",
+                "Only HTTP/HTTPS proxies are supported (socks5 is not)",
+            ),
+        )
+    host = _host_label(proxy)
+    status, error = _proxy_reach(proxy)
+    if status == 0:
+        return _test_item(
+            "trailerProxy",
+            "Trailer Proxy",
+            _t(args, "连不上代理 %s" % host, "Can't reach proxy %s" % host),
+            (error or "")[:150],
+        )
+    if status == 407:
+        return _test_item(
+            "trailerProxy",
+            "Trailer Proxy",
+            _t(args, "代理需要认证（HTTP 407）", "Proxy authentication required (HTTP 407)"),
+            _t(
+                args,
+                "在代理地址里填写用户名和密码",
+                "Put the username and password in the proxy URL",
+            ),
+        )
+    return _test_item(
+        "trailerProxy",
+        "Trailer Proxy",
+        _t(args, "代理 %s 可达" % host, "Proxy %s reachable" % host),
+        "",
+        True,
+    )
+
+
+def _test_path_items(args, gql=None):
+    """入库路径核查：下载器侧路径、Stash 侧路径（含库路径）与两侧路径一致性。
+
+    复用补档引擎的同一套口径，避免设置页测试与发现页自检各说各话。
+    """
+    entry_dir = os.path.dirname(os.path.abspath(__file__))
+    pkg_parent = os.path.dirname(entry_dir)
+    if pkg_parent not in sys.path:
+        sys.path.insert(0, pkg_parent)
+    from backend.backfill import engine
+
+    class _PathCtx:
+        def __init__(self, zh, query):
+            self.zh = zh
+            self._query = query
+
+        def gql(self, query):
+            if self._query is None:
+                raise RuntimeError("Stash GraphQL unavailable")
+            return self._query(query)
+
+    lang = _arg_text(args, "lang", "zh").lower()
+    ctx = _PathCtx(not lang.startswith("en"), gql)
+    cfg = engine._normalize_config(
+        {
+            "downloaderType": _arg_text(args, "downloaderType"),
+            "downloaderUrl": _arg_text(args, "downloaderUrl"),
+            "downloaderUsername": _arg_text(args, "downloaderUsername"),
+            "downloaderPassword": _arg_text(args, "downloaderPassword"),
+            "savePath": _arg_text(args, "savePath"),
+            "stashPath": _arg_text(args, "stashPath"),
+        }
+    )
+    dlc = None
+    dlc_error = ""
+    if engine.downloader_kind(cfg) == "motrix" and engine.downloader_url(cfg):
+        try:
+            dlc = engine.make_downloader(cfg)
+            dlc.login()
+        except Exception as err:  # noqa: BLE001 - 测试项只回报原因
+            dlc_error = str(err)
+    save_ok, save_state, save_detail, save_hint = engine.downloader_side_path_check(
+        ctx, cfg, dlc=dlc, dlc_error=dlc_error
+    )
+    stash_ok, stash_state, stash_detail, stash_hint = engine.stash_side_path_check(ctx, cfg)
+    map_ok, map_state, map_detail, map_hint = engine.path_mapping_check(ctx, cfg)
+
+    def item(key, label, ok, state, detail, hint):
+        return _test_item(
+            key,
+            label,
+            detail,
+            hint,
+            ok,
+            state if state == "unknown" else "",
+        )
+
+    return [
+        item(
+            "savePath",
+            "Downloader Save Path",
+            save_ok,
+            save_state,
+            save_detail,
+            save_hint,
+        ),
+        item(
+            "stashPath",
+            "Stash-side Download Path",
+            stash_ok,
+            stash_state,
+            stash_detail,
+            stash_hint,
+        ),
+        item(
+            "pathMap",
+            _t(args, "路径一致性", "Path consistency"),
+            map_ok,
+            map_state,
+            map_detail,
+            map_hint,
+        ),
+    ]
+
+
+def do_test(args, root=None, gql=None):
     """设置页「测试」：一次全测，逐项回报（原版 do_test 同口径）。"""
-    items = [_test_jackett(args), _test_downloader(args), _test_whisparr(args)]
+    items = [
+        _test_jackett(args),
+        _test_downloader(args),
+        *_test_path_items(args, gql),
+        _test_whisparr(args),
+        _test_trailer_proxy(args),
+    ]
     return {"mode": "test", "ok": all(item["ok"] for item in items), "items": items}
 
 

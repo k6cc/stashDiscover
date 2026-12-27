@@ -272,7 +272,17 @@ export function buildGalleryCover(
       counter.classList.add("is-cached");
     }
     counter.dataset.ssdCounter = "";
-    counter.textContent = `${index + 1} / ${Math.max(1, slides.length)}`;
+    if (settings.sceneShotsEnabled && shotsProbeState === "loading") {
+      counter.classList.add("is-loading");
+      const spin = document.createElement("span");
+      spin.className = "ssd-carousel-trailer-spin";
+      counter.appendChild(spin);
+      const label = tc("正在查询剧照", "Finding screenshots");
+      counter.title = label;
+      counter.setAttribute("aria-label", label);
+    } else {
+      counter.textContent = `${index + 1} / ${Math.max(1, slides.length)}`;
+    }
     badgeBox.appendChild(counter);
   }
 
@@ -515,6 +525,7 @@ export function buildGalleryCover(
   async function probeShots(force: boolean): Promise<void> {
     if (!alive() || !settings.sceneShotsEnabled) return;
     shotsProbeState = "loading";
+    applySlide();
     const links = item.urls.map((entry) => entry.url).filter((url) => url !== "");
     try {
       const result = await mediaProbe(
@@ -547,6 +558,7 @@ export function buildGalleryCover(
     } catch {
       if (!alive()) return;
       shotsProbeState = "error";
+      applySlide();
     }
   }
 

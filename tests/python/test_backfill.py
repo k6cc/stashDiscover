@@ -1,6 +1,7 @@
 """补档引擎已随 3.0 内嵌：入口分发、记录裁剪、重新订阅、任务声明的契约测试。"""
 
 import io
+import os
 import re
 import sys
 import tempfile
@@ -665,6 +666,183 @@ class BackfillMergedSettingsTests(unittest.TestCase):
                 )
                 out = engine.do_settings(ctx)
                 self.assertEqual(out["pushCategory"], "movies")
+
+
+class BackfillPathDefaultsTests(unittest.TestCase):
+    def test_download_paths_defaults(self):
+        from backend.backfill import engine
+
+        self.assertEqual(engine.download_paths({}), ("/downloads", "/downloads"))
+        self.assertEqual(
+            engine.download_paths({"savePath": "/dl", "stashPath": ""}),
+            ("/dl", "/dl"),
+        )
+        self.assertEqual(
+            engine.download_paths({"savePath": "/dl", "stashPath": "/mnt/dl"}),
+            ("/dl", "/mnt/dl"),
+        )
+
+    def test_selftest_accepts_empty_save_path_with_stash_path_set(self):
+        from backend.backfill import engine
+
+        class Ctx:
+            zh = True
+
+            def config(self):
+                return engine._normalize_config({"savePath": "", "stashPath": tmp})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(engine, "load_settings", return_value={}),
+                mock.patch.object(engine, "load_state", return_value={}),
+                mock.patch.object(engine, "make_downloader", side_effect=RuntimeError("off")),
+            ):
+                out = engine.do_selftest(Ctx())
+        checks = {row["key"]: row for row in out["checks"]}
+        self.assertTrue(checks["savePath"]["ok"])
+        self.assertEqual(checks["savePath"]["detail"], "/downloads")
+        self.assertTrue(checks["downloadPath"]["ok"])
+        self.assertEqual(checks["downloadPath"]["detail"], tmp)
+
+    def test_selftest_falls_back_empty_stash_path_to_save_path(self):
+        from backend.backfill import engine
+
+        class Ctx:
+            zh = True
+
+            def config(self):
+                return engine._normalize_config({"savePath": "/dl", "stashPath": ""})
+
+        with tempfile.TemporaryDirectory():
+            with (
+                mock.patch.object(engine, "load_settings", return_value={}),
+                mock.patch.object(engine, "load_state", return_value={}),
+                mock.patch.object(engine, "make_downloader", side_effect=RuntimeError("off")),
+                mock.patch.object(engine.os.path, "isdir", return_value=True),
+                mock.patch.object(engine.os, "access", return_value=True),
+                mock.patch.object(engine.os.path, "exists", return_value=True),
+                mock.patch.object(engine.shutil, "disk_usage", side_effect=OSError("n/a")),
+            ):
+                out = engine.do_selftest(Ctx())
+        checks = {row["key"]: row for row in out["checks"]}
+        self.assertTrue(checks["savePath"]["ok"])
+        self.assertEqual(checks["savePath"]["detail"], "/dl")
+        self.assertTrue(checks["downloadPath"]["ok"])
+        self.assertEqual(checks["downloadPath"]["detail"], "/dl")
+
+    def test_selftest_download_path_must_be_inside_library(self):
+        from backend.backfill import engine
+
+        class Ctx:
+            zh = True
+
+            def config(self):
+                return engine._normalize_config({"savePath": "/dl", "stashPath": "/dl"})
+
+            def gql(self, query):
+                return {"configuration": {"general": {"stashes": [{"path": "/library"}]}}}
+
+        with tempfile.TemporaryDirectory():
+            with (
+                mock.patch.object(engine, "load_settings", return_value={}),
+                mock.patch.object(engine, "load_state", return_value={}),
+                mock.patch.object(engine, "make_downloader", side_effect=RuntimeError("off")),
+                mock.patch.object(engine.os.path, "isdir", return_value=True),
+                mock.patch.object(engine.os, "access", return_value=True),
+                mock.patch.object(engine.shutil, "disk_usage", side_effect=OSError("n/a")),
+            ):
+                out = engine.do_selftest(Ctx())
+        checks = {row["key"]: row for row in out["checks"]}
+        self.assertFalse(checks["downloadPath"]["ok"])
+        self.assertEqual(checks["downloadPath"]["state"], "bad")
+        self.assertIn("不在库路径内", checks["downloadPath"]["detail"])
+
+    def test_path_checks_same_mapped_and_remote_qb(self):
+        from backend.backfill import engine
+
+        class Ctx:
+            zh = True
+
+            def __init__(self, root):
+                self.root = root
+
+            def gql(self, query):
+                return {"configuration": {"general": {"stashes": [{"path": self.root}]}}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            inside = os.path.join(tmp, "dl")
+            os.makedirs(inside)
+            cfg = engine._normalize_config({"savePath": inside, "stashPath": inside})
+            ok, state, detail, _ = engine.stash_side_path_check(Ctx(tmp), cfg)
+            self.assertTrue(ok)
+            self.assertEqual(state, "ok")
+            self.assertEqual(detail, inside)
+            outside = os.path.join(tmp, "other")
+            os.makedirs(outside)
+            cfg_out = engine._normalize_config({"savePath": outside, "stashPath": outside})
+            ok_out, state_out, detail_out, hint_out = engine.stash_side_path_check(Ctx(inside), cfg_out)
+            self.assertFalse(ok_out)
+            self.assertEqual(state_out, "bad")
+            self.assertIn("不在库路径内", detail_out)
+            self.assertIn(inside, hint_out)
+            ok_map, state_map, detail_map, _ = engine.path_mapping_check(Ctx(tmp), cfg)
+            self.assertTrue(ok_map)
+            self.assertEqual(state_map, "ok")
+            self.assertIn("两侧路径相同", detail_map)
+            mapped = engine._normalize_config({"savePath": "/dl", "stashPath": "/mnt/dl"})
+            ok_map2, state_map2, detail_map2, hint_map2 = engine.path_mapping_check(Ctx(tmp), mapped)
+            self.assertTrue(ok_map2)
+            self.assertEqual(state_map2, "unknown")
+            self.assertIn("/dl", detail_map2)
+            self.assertIn("/mnt/dl", detail_map2)
+            self.assertIn("两侧路径不同", hint_map2)
+            diff_cfg = engine._normalize_config({
+                "downloaderType": "qbittorrent",
+                "downloaderUrl": "http://qb:8080",
+                "savePath": "/dl",
+                "stashPath": "/mnt/dl",
+            })
+            du = mock.Mock(free=100 * 1024**3, total=200 * 1024**3)
+            with (
+                mock.patch.object(engine.shutil, "disk_usage", return_value=du),
+                mock.patch.object(engine, "_qb_free_space", return_value=98 * 1024**3),
+            ):
+                ok_same_space, state_same_space, _, hint_same_space = (
+                    engine.path_mapping_check(Ctx(tmp), diff_cfg, dlc=object())
+                )
+            self.assertTrue(ok_same_space)
+            self.assertEqual(state_same_space, "unknown")
+            self.assertIn("可用空间一致", hint_same_space)
+            with (
+                mock.patch.object(engine.shutil, "disk_usage", return_value=du),
+                mock.patch.object(engine, "_qb_free_space", return_value=90 * 1024**3),
+            ):
+                ok_diff_space, state_diff_space, _, hint_diff_space = (
+                    engine.path_mapping_check(Ctx(tmp), diff_cfg, dlc=object())
+                )
+            self.assertFalse(ok_diff_space)
+            self.assertEqual(state_diff_space, "bad")
+            self.assertIn("可用空间不一致", hint_diff_space)
+            with (
+                mock.patch.object(engine.shutil, "disk_usage", return_value=du),
+                mock.patch.object(engine, "_qb_free_space", return_value=0),
+            ):
+                ok_no_space, state_no_space, _, hint_no_space = (
+                    engine.path_mapping_check(Ctx(tmp), diff_cfg, dlc=object())
+                )
+            self.assertTrue(ok_no_space)
+            self.assertEqual(state_no_space, "unknown")
+            self.assertIn("确认挂载", hint_no_space)
+            remote = engine._normalize_config({
+                "downloaderUrl": "http://qb:8080",
+                "savePath": "/downloads",
+            })
+            ok_remote, state_remote, detail_remote, _ = engine.downloader_side_path_check(
+                Ctx(tmp), remote, dlc_error="off"
+            )
+            self.assertTrue(ok_remote)
+            self.assertEqual(state_remote, "unknown")
+            self.assertEqual(detail_remote, "/downloads")
 
 
 class BackfillManifestTests(unittest.TestCase):

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { orderedStudioGroups, studioChipView } from "../../../src/ui/views/studios";
+import { setLocale } from "../../../src/core/i18n";
+import {
+  orderedStudioGroups,
+  studioChipView,
+  studioEmptyState,
+} from "../../../src/ui/views/studios";
 
 const TODAY = "2026-12-27";
 
@@ -78,5 +83,31 @@ describe("工作室筛选 chip", () => {
     expect(orderedStudioGroups(groups, context(false, new Set())).map((group) => group.id)).toEqual(
       ["c", "b", "a"],
     );
+  });
+});
+
+describe("工作室空态", () => {
+  it("没有收藏时沿用 V2 文案并提供去 Stash 查看按钮", () => {
+    setLocale("zh");
+    expect(studioEmptyState("no-favorites")).toEqual({
+      text: "还没有收藏工作室：在 Stash 里点 ♥ 收藏后，新作品会出现在这里。",
+      goStudios: true,
+    });
+  });
+
+  it("有收藏但当前源无关联、以及当前源无场景分别提示", () => {
+    setLocale("zh");
+    expect(studioEmptyState("no-linked-favorites")).toEqual({
+      text: "当前源没有关联的收藏工作室",
+      goStudios: false,
+    });
+    expect(studioEmptyState("no-scenes")).toEqual({
+      text: "没有符合条件的工作室场景",
+      goStudios: false,
+    });
+    expect(studioEmptyState(null)).toEqual({
+      text: "没有符合条件的工作室场景",
+      goStudios: false,
+    });
   });
 });
