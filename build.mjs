@@ -19,6 +19,13 @@ export const DIST = path.join(ROOT, "dist");
 export const SRC_MANIFEST = path.join(ROOT, "src", "plugin", "stashDiscover.yml");
 export const BACKEND_ENTRY = path.join(ROOT, "backend", "stashDiscover.py");
 export const VERSION_TOKEN = "__PLUGIN_VERSION__";
+export const README_IMAGE_BASE =
+  "https://raw.githubusercontent.com/k6cc/stashDiscover/main/docs/screenshots/en/";
+
+/** 包内 README 不携带截图文件：把英文截图相对路径改成 GitHub 绝对地址，仓库内文档保持不变 */
+export function packageReadme(markdown) {
+  return markdown.replaceAll("docs/screenshots/en/", README_IMAGE_BASE);
+}
 
 const PLUGIN_ID = "stashDiscover";
 const CSS_DIR = path.join(ROOT, "src", "css");
