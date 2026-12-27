@@ -62,6 +62,12 @@ describe("网络状态归一化", () => {
     expect(stats.rounds[6].totalMs).toBe(900);
   });
 
+  it("保留共同出演已记录标记，缺失时视为未记录", () => {
+    expect(normalizeNetworkStats({ costarsSeen: true }).costarsSeen).toBe(true);
+    expect(normalizeNetworkStats({ costarsSeen: "yes" }).costarsSeen).toBeUndefined();
+    expect(normalizeNetworkStats({}).costarsSeen).toBeUndefined();
+  });
+
   it("缺失 requests/failures 时按模块统计补齐，失败轮标记 not ok", () => {
     const stats = normalizeNetworkStats({
       rounds: [
@@ -213,14 +219,20 @@ describe("刷新轮次采样", () => {
   it("共同出演未补查时清掉旧耗时，重置后在途结果不回填", () => {
     withMemoryStorage(() => {
       recordCoStarLookup(900, true);
+      expect(readNetworkStats().costarsSeen).toBe(true);
       const epoch = networkStatsEpoch();
       recordCoStarLookup(null, true, epoch);
       expect(readNetworkStats().side.costars).toBeUndefined();
+      expect(readNetworkStats().costarsSeen).toBe(true);
       recordCoStarLookup(500, true, epoch);
       expect(readNetworkStats().side.costars).toMatchObject({ ms: 500, ok: true });
       resetNetworkStats();
+      expect(readNetworkStats().costarsSeen).toBeUndefined();
       recordCoStarLookup(300, true, epoch);
       expect(readNetworkStats().side.costars).toBeUndefined();
+      expect(readNetworkStats().costarsSeen).toBeUndefined();
+      recordCoStarLookup(null, true);
+      expect(readNetworkStats().costarsSeen).toBe(true);
     });
   });
 

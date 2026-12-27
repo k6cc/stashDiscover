@@ -174,9 +174,12 @@ function renderBar(
   shares: readonly NetworkModuleShare[],
   side: Partial<Record<NetworkSideKey, NetworkSideTiming>> = {},
   popular?: NetworkModuleTiming,
+  costarsSeen = false,
 ): HTMLElement {
   const wrap = el("div", "ssd-net-bars");
-  const sideItems = SIDE_KEYS.filter((key) => key === "costars" || side[key] !== undefined);
+  const sideItems = SIDE_KEYS.filter((key) =>
+    key === "costars" ? costarsSeen || side.costars !== undefined : side[key] !== undefined,
+  );
   if (shares.length === 0) {
     wrap.appendChild(
       renderEmpty(
@@ -268,7 +271,7 @@ function renderBar(
               `服务端向源站补查演员资料的耗时 · 上次同步：${fmtAgo(timing.at)} · ${timing.ok ? "成功" : "失败"}`,
               `Server source lookup time for performer profiles · last sync: ${fmtAgo(timing.at)} · ${timing.ok ? "OK" : "failed"}`,
             )
-          : tc("最近一次同步无需补查或尚未补查", "No lookup needed or not synced yet");
+          : tc("最近一次同步无需补查演员资料", "The latest sync did not need a profile lookup");
       }
       row.append(icon, name, value);
       if (failed) {
@@ -509,7 +512,10 @@ export function networkStatusBox(options: { probe?: boolean } = {}): HTMLElement
       ? tc("尚无记录", "No data")
       : tc(`最近 ${latestModule.length} 个模块`, `Last ${latestModule.length} modules`);
   barHead.append(barTitle, barBadge);
-  barPanel.append(barHead, renderBar(shares, stats.side, stats.modules.popular));
+  barPanel.append(
+    barHead,
+    renderBar(shares, stats.side, stats.modules.popular, stats.costarsSeen === true),
+  );
 
   const trendPanel = el("section", "ssd-net-panel");
   const trendHead = el("div", "ssd-net-panel-head");

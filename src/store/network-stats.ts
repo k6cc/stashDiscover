@@ -77,6 +77,8 @@ export interface NetworkStats {
   followPollAfter?: number;
   /** 重置时还不知道当前 lastPollAt：首个快照只作为基线，不记录 */
   followPollBaselinePending?: boolean;
+  /** 重置后是否已经产生过一次共演同步记录（决定网络状态里「共同出演」行是否显示） */
+  costarsSeen?: boolean;
 }
 
 export interface NetworkModuleShare {
@@ -229,6 +231,7 @@ export function normalizeNetworkStats(raw: unknown): NetworkStats {
     out.followPollAfter = Math.round(followPollAfter);
   }
   if (raw.followPollBaselinePending === true) out.followPollBaselinePending = true;
+  if (raw.costarsSeen === true) out.costarsSeen = true;
 
   return out;
 }
@@ -358,6 +361,7 @@ export function recordNetworkSide(
 /**
  * 记录服务端共演同步最近一次实际补查演员资料的耗时。
  * `ms === null` 表示本次同步没发生补查，清掉旧值让界面显示「—」；重置后忽略旧结果。
+ * 写入即标记 `costarsSeen`：重置后第一次同步记录落地，网络状态才显示「共同出演」行。
  */
 export function recordCoStarLookup(
   ms: number | null,
@@ -368,13 +372,11 @@ export function recordCoStarLookup(
   const stats = readNetworkStats();
   const side = { ...(stats.side ?? {}) };
   if (ms === null || !Number.isFinite(ms) || ms < 0) {
-    if (side.costars === undefined) return;
     delete side.costars;
-    persistStats({ ...stats, side });
-    return;
+  } else {
+    side.costars = { ms: cleanMs(ms), ok, at: Date.now() };
   }
-  side.costars = { ms: cleanMs(ms), ok, at: Date.now() };
-  persistStats({ ...stats, side });
+  persistStats({ ...stats, side, costarsSeen: true });
 }
 
 /**

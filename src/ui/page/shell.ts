@@ -677,6 +677,9 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   let coStarFailAt = 0;
   let coStarFailSig = "";
   let coStarFailed = false;
+  /** 共演签名依赖已拥有场景 / 库内关联演员；首屏异步就绪前不判断签名，避免把空集合当成状态变化 */
+  let coStarOwnedReady = false;
+  let coStarPerfLibReady = false;
 
   const backfillInitial = readBackfillEnabled();
   const requestedView =
@@ -1938,6 +1941,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     perfLibTask = null;
     perfLibQueued = false;
     perfLibRetryAt = 0;
+    coStarPerfLibReady = false;
     state.perfLibIds = null;
     state.perfLibLocal = new Map();
     state.perfLibAliases = new Map();
@@ -2035,8 +2039,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ensurePerformerLibrary(true);
           return;
         }
+        coStarPerfLibReady = true;
         renderAfterPerformerLibrary();
         maybeFillNewPerformers();
+        maybeSyncCostars();
       });
   }
 
@@ -2476,6 +2482,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
   function maybeSyncCostars(force = false): void {
     const host = state.host;
     if (host === null || host === "" || data === null) return;
+    if (!coStarOwnedReady || !coStarPerfLibReady) return;
     if (ignoreHasPending()) {
       void flushIgnore().then(() => {
         if (!ignoreHasPending()) {
@@ -2537,9 +2544,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           // 本地存储不可用：保留本次内存结果，照常展示
         }
         if (epoch !== dataEpoch || state.host !== host) return;
-        if (state.view === "overview" || state.view === "performers") {
-          renderAfterDataChange();
-        }
         if (merged.cache.degraded) {
           scheduleCoStarsRetry(host, epoch);
         } else {
@@ -2553,7 +2557,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           coStarFailSig = sig;
           coStarFailed = true;
           scheduleCoStarsRetry(host, epoch);
-          rerenderCoStars();
         }
       })
       .finally(() => {
@@ -2566,15 +2569,16 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           if (pending.force || current === null || current.sig !== coStarSignature()) {
             maybeSyncCostars(pending.force);
           }
-          return;
-        }
-        if (
+        } else if (
           coStarCacheHost === host &&
           coStarCache !== null &&
           coStarCache.sig !== coStarSignature()
         ) {
           maybeSyncCostars();
         }
+        // 必须在清掉在途标记并决定是否续跑之后重绘：
+        // 否则重绘时仍会被判成「同步中」，提示不会自动消失。
+        rerenderCoStars();
       });
   }
 
@@ -3938,10 +3942,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       state.owned = await ownedSceneIndex();
     } catch {
       // 读不到就按「都不在库」跑，不影响其它功能
-      return;
+    } finally {
+      coStarOwnedReady = true;
     }
     rebuildFollow();
     if (renderAfter) render();
+    maybeSyncCostars();
   }
 
   function ignoreItem(item: SceneItem): void {
@@ -7034,6 +7040,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         if (state.follow === null) {
           state.follow = await loadFollow().catch(() => ({ store: emptyFollow(), rev: 0 }));
         }
+        void loadOwned();
         await loadDataset("latest");
         if (state.latest === null) await doRefresh({ silent: true, track: false });
         ensureDatasets();
