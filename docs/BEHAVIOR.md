@@ -854,7 +854,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 「补档」主 tab 角标只显示一枚，按优先级 `待推送(found) > 待关联(ready) > 下载中(active) > 新增已关联(doneInc，带 +) > 待判断+待搜索(pending)` 命中即停，全 0 隐藏；颜色档为绿 `#1f9d63` / 蓝 `#3b82f6` / 青 `#0ea5c6` / 黄 `#e0a516`，`>99` 截断为 `99+`（增量为 `+99`）。
 - 补档子 tab 计数（非零才显示，`>99` → `99+`）：订阅 = `push + judge + seek`；下载 = `progress` 中除「待关联」外全部结果（`downloading + paused + failed/missing`），存在失败 / 任务丢失时数字徽章改为红色 alert「三角 + 感叹号」图标 `#e8705f`（数字保留在 `aria-label`），存在待关联时「下载」标签右上角加蓝点 `#3b82f6`；记录 = 新增已关联增量，打开记录子 tab 即清零（记录页内筛选分段仍按全部历史计数）。
 - 布局：宽屏下补档 tab 与胶囊同时显示；宽度不足以并排时只隐藏胶囊，不再把数值压进 tab 文案；窄屏（≤760px）tab 栏 4 列网格，胶囊隐藏，「补档」tab 正常占格。胶囊三组均可单独点击，分别直接进入补档的「订阅 / 下载 / 记录」子 tab（不在补档页时同时切到补档页）；不再统一落到上次子 tab。
-- 尺寸：桌面端（≥761px）一级 tab 栏（含分段胶囊容器）高度 44px，tab 按钮高 34px；宽屏主 tab（>840px）字号 13.5px、图标 16px、内边距 0 14px，761–840px 收为字号 13px、图标 15px、内边距 0 11px；宽屏补档胶囊高 34px；子 tab 与窄屏四列 tab 保持紧凑高度。一级 tab 栏所有 SVG 图标统一渲染盒尺寸（由 `.ssd-dp-tab svg` 控制，禁止内联尺寸覆盖；磁铁 `viewBox="64 32 512 608"` 按实际字形包围盒（x 96..544 / y 96..576）双向居中，卫星 `viewBox="-32 -32 576 576"` 加光学留白，与 24 网格描边图标视觉大小一致）。主 tab `.ssd-dp-tab-n` 与子 tab `.ssd-dp-subtab-n` 数字角标收紧为 `margin-left:3px`、`min-width/height:15px`、`padding:0 4px`、`font-size:9.5px`，不撑宽按钮。
+- 尺寸：桌面端（≥761px）一级 tab 栏（含分段胶囊容器）高度 44px，tab 按钮高 34px；宽屏主 tab（>840px）字号 13.5px、图标 16px、内边距 0 14px，761–840px 收为字号 13px、图标 15px、内边距 0 11px；宽屏补档胶囊高 34px；子 tab 与窄屏四列 tab 保持紧凑高度。一级 tab 栏所有 SVG 图标统一渲染盒尺寸（由 `.ssd-dp-tab svg` 控制，禁止内联尺寸覆盖；磁铁 `viewBox="64 32 512 608"` 按实际字形包围盒（x 96..544 / y 96..576）双向居中；卫星使用 Stash 内置 FontAwesome solid/satellite-dish 路径与 `viewBox="0 0 512 512"`，导航栏和发现页页头一致，不额外留白）。主 tab `.ssd-dp-tab-n` 与子 tab `.ssd-dp-subtab-n` 数字角标收紧为 `margin-left:3px`、`min-width/height:15px`、`padding:0 4px`、`font-size:9.5px`，不撑宽按钮。
 
 ### 22.5 前端轮询与记录页展示
 
