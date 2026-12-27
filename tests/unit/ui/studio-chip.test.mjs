@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { studioChipView } from "../../../src/ui/views/studios";
+import { orderedStudioGroups, studioChipView } from "../../../src/ui/views/studios";
 
 const TODAY = "2026-12-27";
 
@@ -55,5 +55,28 @@ describe("工作室筛选 chip", () => {
     expect(on.count).toBe(2);
     expect(on.hasUnread).toBe(true);
     expect(on.label).toBe("Prestige · 2");
+  });
+
+  it("工作室组顺序按可见条数降序、同条数按最新日期降序", () => {
+    const groups = [
+      { id: "a", name: "A", image: "", localId: "", items: [scene("a1", "2026-12-20")] },
+      {
+        id: "b",
+        name: "B",
+        image: "",
+        localId: "",
+        items: [scene("b1", "2026-12-10"), scene("b2", "2026-12-09")],
+      },
+      {
+        id: "c",
+        name: "C",
+        image: "",
+        localId: "",
+        items: [scene("c1", "2026-12-15"), scene("c2", "2026-12-14")],
+      },
+    ];
+    expect(orderedStudioGroups(groups, context(false, new Set())).map((group) => group.id)).toEqual(
+      ["c", "b", "a"],
+    );
   });
 });

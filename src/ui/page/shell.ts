@@ -2682,6 +2682,34 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         renderContent();
       },
       onNavigate: (next) => setView(next),
+      onOverviewMore: (target) => {
+        if (target === "latest-published" || target === "latest-preview") {
+          const tab = target === "latest-published" ? "published" : "preview";
+          state.latestTab = tab;
+          state.pageByView.latest = 1;
+          if (tab === "preview") {
+            state.sortByView.latest = state.previewSort;
+          } else {
+            const shared = sharedSortNow();
+            syncSharedSort(shared);
+            state.sortByView.latest = shared;
+          }
+          setView("latest");
+          return;
+        }
+        if (target === "performers-local" || target === "performers-co") {
+          const tab = target === "performers-local" ? "local" : "co";
+          state.perfSrc = tab;
+          state.pageByView.performers = 1;
+          writePagePrefs({ perfSrc: tab });
+          setView("performers");
+          return;
+        }
+        state.trendingTab = "recent";
+        state.pageByView.trending = 1;
+        writePagePrefs({ trendSub: "recent" });
+        setView("trending");
+      },
       onOpenStudio: (group) => {
         // 钻取列表照常给全量（含预告）：原版关掉「预告计入统计」时列表也不剔除预告，
         // 只在头部把「N 部新作品 · M 部预告」分开写。

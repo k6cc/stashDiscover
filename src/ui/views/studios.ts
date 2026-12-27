@@ -18,16 +18,12 @@ function statItems(group: StudioGroup, ctx: ViewContext): readonly SceneItem[] {
  * 原版 chip 上的数字也是过滤后的：实测 PRESTIGE 镜像 8 部已发布、chip 显示 6，
  * 差的正是库里已经有的 ABF-397 / ABF-398。
  */
-function statList(group: StudioGroup, ctx: ViewContext): readonly SceneItem[] {
+export function studioVisibleItems(group: StudioGroup, ctx: ViewContext): readonly SceneItem[] {
   return filterScenes(statItems(group, ctx), ctx);
 }
 
-function statCount(group: StudioGroup, ctx: ViewContext): number {
-  return statList(group, ctx).length;
-}
-
 function newestOf(group: StudioGroup, ctx: ViewContext): string {
-  const sorted = [...statList(group, ctx)].sort((a, b) =>
+  const sorted = [...studioVisibleItems(group, ctx)].sort((a, b) =>
     a.releaseDate === b.releaseDate ? 0 : a.releaseDate < b.releaseDate ? 1 : -1,
   );
   return sorted[0]?.releaseDate ?? "";
@@ -36,7 +32,7 @@ export function studioChipView(
   group: StudioGroup,
   ctx: ViewContext,
 ): { name: string; count: number; hasUnread: boolean; label: string } {
-  const items = statList(group, ctx);
+  const items = studioVisibleItems(group, ctx);
   const name = group.name || "?";
   return {
     name,
@@ -63,6 +59,19 @@ function chipNode(group: StudioGroup, ctx: ViewContext): HTMLElement {
   return chip;
 }
 
+/** 工作室 tab 列表顺序（chips 同款）：条数降序 → 最新日期降序 */
+export function orderedStudioGroups(
+  groups: readonly StudioGroup[],
+  ctx: ViewContext,
+): StudioGroup[] {
+  return [...groups].sort((a, b) => {
+    const na = studioVisibleItems(a, ctx).length;
+    const nb = studioVisibleItems(b, ctx).length;
+    if (nb !== na) return nb - na;
+    return newestOf(b, ctx).localeCompare(newestOf(a, ctx));
+  });
+}
+
 export function renderStudiosView(ctx: ViewContext): HTMLElement {
   const wrap = el("div", "ssd-view ssd-view-studios");
   const blocked = blockedBy(ctx, "studios");
@@ -87,15 +96,10 @@ export function renderStudiosView(ctx: ViewContext): HTMLElement {
   const merged: SceneItem[] = [];
   // 原版 chips 排序（discover.js:6321）：条数降序 → 最新日期降序；
   // 条数口径跟「预告计入统计」走（关闭时只数已发布，开启时数全量）。
-  const ordered = [...groups].sort((a, b) => {
-    const na = statCount(a, ctx);
-    const nb = statCount(b, ctx);
-    if (nb !== na) return nb - na;
-    return newestOf(b, ctx).localeCompare(newestOf(a, ctx));
-  });
+  const ordered = orderedStudioGroups(groups, ctx);
   for (const group of ordered) {
     strip.appendChild(chipNode(group, ctx));
-    merged.push(...statList(group, ctx).slice(0, ctx.caps.studioListCapPerStudio));
+    merged.push(...studioVisibleItems(group, ctx).slice(0, ctx.caps.studioListCapPerStudio));
   }
   wrap.appendChild(pagedScenes(merged, ctx, { head: strip, unread: true }));
   return wrap;

@@ -260,6 +260,15 @@ export interface ViewContext {
   onToggleSelect(item: SceneItem): void;
   onPage(page: number): void;
   onNavigate(view: ViewId): void;
+  /** 总览「查看更多」：跳目标视图并选中对应子 tab */
+  onOverviewMore(
+    target:
+      | "latest-published"
+      | "latest-preview"
+      | "performers-local"
+      | "performers-co"
+      | "trending-recent",
+  ): void;
   onOpenStudio(group: StudioGroup): void;
   onOpenPerformer(performer: PerformerItem): void;
   /** 用已在内存的场景直接开演员钻取（本地有更新 / 共同出演） */

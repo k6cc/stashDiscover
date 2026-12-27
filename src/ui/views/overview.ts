@@ -36,6 +36,7 @@ import {
   sectionHead,
   stateBox,
 } from "./shared";
+import { orderedStudioGroups, studioVisibleItems } from "./studios";
 
 /** 单行最多铺多少张（宽屏最多 12 列；行数由设置决定，乘出来就是上限） */
 const ROW_CAP = 12;
@@ -156,10 +157,7 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
     tc("有新发布的演员", "Performers with releases"),
     note,
     ICONS.star,
-    () => {
-      ctx.onPerfSrc("local");
-      ctx.onNavigate("performers");
-    },
+    () => ctx.onOverviewMore("performers-local"),
   );
   if (blocked !== null) {
     body.appendChild(blocked);
@@ -249,7 +247,7 @@ function latestBlock(ctx: ViewContext): HTMLElement {
       ? tc(capped.length + " 部未拥有", capped.length + " unowned")
       : null;
   const { section, body } = moduleShell(tc("最新发布", "New releases"), note, ICONS.latest, () =>
-    ctx.onNavigate("latest"),
+    ctx.onOverviewMore("latest-published"),
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (ctx.noLinkedPerformers) body.appendChild(noLinkedBox());
@@ -299,7 +297,7 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
     title,
     note.childNodes.length > 0 ? note : null,
     ICONS.trending,
-    () => ctx.onNavigate("trending"),
+    () => ctx.onOverviewMore("trending-recent"),
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (skip)
@@ -343,7 +341,7 @@ function previewBlock(ctx: ViewContext): HTMLElement {
         )
       : null,
     ICONS.calendar,
-    () => ctx.onNavigate("latest"),
+    () => ctx.onOverviewMore("latest-preview"),
   );
   if (blocked !== null) body.appendChild(blocked);
   else if (ctx.latest === null) body.appendChild(loadingBox());
@@ -389,7 +387,7 @@ function performersBlock(ctx: ViewContext): HTMLElement {
     tc("发现演员", "Performers"),
     note,
     ICONS.performers,
-    () => ctx.onNavigate("performers"),
+    () => ctx.onOverviewMore("performers-co"),
     true,
   );
   if (blocked !== null) body.appendChild(blocked);
@@ -475,10 +473,9 @@ function studiosBlock(ctx: ViewContext): HTMLElement {
   const unread = unreadSortOf(ctx);
   const isUnread = (item: SceneItem): boolean => !ctx.isReadScene(item);
   const flat: SceneItem[] = [];
-  for (const group of groups) {
-    let list = filterScenes(group.items, ctx);
-    // 原版 stItems：关闭「预告也计入统计」时只算已发布
-    if (!ctx.previewCounted) list = list.filter((item) => !isPreview(item, ctx.today));
+  // 工作室顺序与工作室 tab 列表的 chips 一致（条数降序 → 最新日期降序）
+  for (const group of orderedStudioGroups(groups, ctx)) {
+    let list = studioVisibleItems(group, ctx);
     // 「未读场景」：从未截断的全量里先筛未读再排序、再按工作室上限截断
     if (ctx.sort === "unread") list = list.filter(isUnread);
     flat.push(
