@@ -221,7 +221,7 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
     }
 
     if (canAddId) {
-      const addId = el("button", "ssd-inlib-add");
+      const addId = el("button", "minimal btn ssd-inlib-add");
       addId.type = "button";
       addId.innerHTML = ICONS.link;
       const label = tc("关联 " + sourceLabel + " 编号", "Link the " + sourceLabel + " ID");
@@ -249,7 +249,9 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
           }
         })();
       });
-      popovers.appendChild(addId);
+      const linkWrap = el("div", "ssd-inlib-link");
+      linkWrap.appendChild(addId);
+      popovers.appendChild(linkWrap);
     }
     card.appendChild(popovers);
   }

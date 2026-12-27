@@ -188,29 +188,28 @@
   filter: brightness(1.12);
 }
 
-/* 按标题认领的场景：标签 / 演员图标后并排的关联图标（无文字无背景） */
-.ssd-inlib-add {
-  display: inline-grid;
-  place-items: center;
+/* 按标题认领的场景：标签 / 演员图标后并排的关联图标（无文字无背景）。
+   外层单独包一层，避免被 .btn-group > .btn 的拼接规则拉宽；
+   复用原生 .btn 的尺寸 / 内边距 / 字号缩放，图标用 1em 跟随卡片大小档位。 */
+.ssd-inlib-link {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ssd-card-grid .scene-card .card-popovers .ssd-inlib-add {
+  display: inline-block;
   box-sizing: border-box;
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  padding: 0;
   color: var(--ssd-accent);
   background: transparent;
   border: 0;
   box-shadow: none;
-  line-height: 0;
-  appearance: none;
   cursor: pointer;
 }
 
-.ssd-inlib-add svg {
-  display: block;
-  width: 13px;
-  height: 13px;
+.ssd-card-grid .scene-card .card-popovers .ssd-inlib-add > svg {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
   margin: 0;
 }
 
