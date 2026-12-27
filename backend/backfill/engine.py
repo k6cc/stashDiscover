@@ -6589,6 +6589,8 @@ def do_tick(ctx):
 
 
 def run_tick(ctx, st, ctrl, src):
+    if src == "worker" and get_stop(ctx):
+        raise TickStopped()
     if pipeline_kind(ctx.config()) == "whisparr":
         return run_tick_whisparr(ctx, st, ctrl, src)
     deadline = time.time() + TICK_BUDGET
