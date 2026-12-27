@@ -2210,6 +2210,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             isFollowUnread: () => false,
             onOpen: (item, options) => openPanelScene(item, options?.anchor),
             onOpenLocal: openPanelLocal,
+            onAddSourceId: addPanelSourceId,
+            canAddSourceId: canAddPanelSourceId,
           },
           false,
           { unread: false },

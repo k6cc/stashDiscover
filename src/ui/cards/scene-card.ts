@@ -66,6 +66,50 @@ export interface SceneBadgeOptions {
   previewDays?: boolean;
   boxName?: string;
   onOpenLocal?: (item: SceneItem) => void;
+  /** 列表模式：把按标题认领的关联按钮放进徽章行 */
+  addSourceIdInBadges?: boolean;
+  onAddSourceId?: (item: SceneItem) => Promise<void>;
+  canAddSourceId?: (item: SceneItem) => boolean;
+  onSourceIdLinked?: () => void;
+}
+
+function buildAddSourceIdControl(
+  item: SceneItem,
+  sourceLabel: string,
+  onAddSourceId: (item: SceneItem) => Promise<void>,
+  onLinked: () => void,
+): HTMLElement {
+  const addId = el("button", "minimal btn ssd-inlib-add");
+  addId.type = "button";
+  addId.innerHTML = ICONS.link;
+  const label = tc("关联 " + sourceLabel + " 编号", "Link the " + sourceLabel + " ID");
+  addId.title = label;
+  addId.setAttribute("aria-label", label);
+  addId.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (addId.disabled) return;
+    if (!confirmLinkSourceId(item, sourceLabel)) return;
+    addId.disabled = true;
+    void (async () => {
+      try {
+        await onAddSourceId(item);
+        addId.innerHTML = ICONS.check;
+        const doneLabel = tc("已关联", "Linked");
+        addId.title = doneLabel;
+        addId.setAttribute("aria-label", doneLabel);
+        onLinked();
+      } catch {
+        addId.disabled = false;
+        const failLabel = tc("关联失败，再试", "Link failed, retry");
+        addId.title = failLabel;
+        addId.setAttribute("aria-label", failLabel);
+      }
+    })();
+  });
+  const linkWrap = el("div", "ssd-inlib-link");
+  linkWrap.appendChild(addId);
+  return linkWrap;
 }
 
 /** 默认角标：网格卡片放封面左上/左下，列表模式复用挂到标题下方 */
@@ -96,6 +140,23 @@ export function buildBadges(options: SceneBadgeOptions): HTMLElement {
       });
     }
     stack.appendChild(lib);
+  }
+  if (
+    options.addSourceIdInBadges === true &&
+    item.inLib?.how === "title" &&
+    options.onAddSourceId !== undefined &&
+    options.canAddSourceId?.(item) !== false
+  ) {
+    const sourceLabel = options.boxName || item.sourceName || "stash-box";
+    stack.appendChild(
+      buildAddSourceIdControl(item, sourceLabel, options.onAddSourceId, () => {
+        if (options.onSourceIdLinked !== undefined) {
+          options.onSourceIdLinked();
+          return;
+        }
+        stack.classList.add("ssd-inlib-done");
+      }),
+    );
   }
   const today = options.today ?? localDate();
   if (item.releaseDate !== "" && item.releaseDate > today) {
@@ -220,38 +281,12 @@ export function buildSceneCard(options: SceneCardOptions): HTMLElement {
       popovers.appendChild(perfCount);
     }
 
-    if (canAddId) {
-      const addId = el("button", "minimal btn ssd-inlib-add");
-      addId.type = "button";
-      addId.innerHTML = ICONS.link;
-      const label = tc("关联 " + sourceLabel + " 编号", "Link the " + sourceLabel + " ID");
-      addId.title = label;
-      addId.setAttribute("aria-label", label);
-      addId.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (addId.disabled) return;
-        if (!confirmLinkSourceId(item, sourceLabel)) return;
-        addId.disabled = true;
-        void (async () => {
-          try {
-            await options.onAddSourceId?.(item);
-            addId.innerHTML = ICONS.check;
-            const doneLabel = tc("已关联", "Linked");
-            addId.title = doneLabel;
-            addId.setAttribute("aria-label", doneLabel);
-            card.classList.add("ssd-inlib-done");
-          } catch {
-            addId.disabled = false;
-            const failLabel = tc("关联失败，再试", "Link failed, retry");
-            addId.title = failLabel;
-            addId.setAttribute("aria-label", failLabel);
-          }
-        })();
-      });
-      const linkWrap = el("div", "ssd-inlib-link");
-      linkWrap.appendChild(addId);
-      popovers.appendChild(linkWrap);
+    if (canAddId && options.onAddSourceId !== undefined) {
+      popovers.appendChild(
+        buildAddSourceIdControl(item, sourceLabel, options.onAddSourceId, () => {
+          card.classList.add("ssd-inlib-done");
+        }),
+      );
     }
     card.appendChild(popovers);
   }

@@ -351,6 +351,8 @@ export type SceneRowsContext = Pick<
   | "isFollowUnread"
   | "onOpen"
   | "onOpenLocal"
+  | "onAddSourceId"
+  | "canAddSourceId"
 >;
 
 export function sceneRows(
@@ -462,6 +464,9 @@ export function sceneRows(
       item,
       today: ctx.today,
       onOpenLocal: (sceneItem) => ctx.onOpenLocal(sceneItem),
+      addSourceIdInBadges: true,
+      onAddSourceId: (sceneItem) => ctx.onAddSourceId(sceneItem),
+      canAddSourceId: (sceneItem) => ctx.canAddSourceId(sceneItem),
       ...(showRank ? { showRank: true } : {}),
       ...(options.previewDays === true ? { previewDays: true } : {}),
     });
