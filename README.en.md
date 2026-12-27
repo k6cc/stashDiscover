@@ -4,18 +4,66 @@
 
 A Stash plugin that finds scenes on your configured stash-box sources that your library does not own yet, for browsing, following, importing, backfill, and finding download sources.
 
-## Features
+## Main views
 
-| Feature | What it does |
+### Overview
+
+Overview collects new releases from followed performers, latest releases, popular content, and upcoming titles, organized by the lookback window and gender preference. Subscribed and already-owned scenes are easy to tell apart, so you can focus on what is still missing.
+
+![Overview](docs/screenshots/en/overview.jpg)
+
+### Following
+
+The follow list is grouped by performer and shows new releases and unread counts. Unread state follows the lookback window, release status, and preview policy. Follows, read marks, and ignored items are stored on the server, so another browser or device can restore them. Performers from library favorites can be imported into the follow list, and followed items support batch marking as read, ignored, subscribed, or imported.
+
+![Following](docs/screenshots/en/follow.jpg)
+
+### Latest and Trending
+
+Latest lists source scenes by release date, separates published scenes from previews, and supports ordering by date, title, performer count, or unread state, with filtering by title, performer, studio, tag, source, and gender preference. Trending provides both recent trending and all-time popularity lists, keeps already-owned scenes, and supports viewing by original rank or date.
+
+![Latest](docs/screenshots/en/latest.jpg)
+
+![Trending](docs/screenshots/en/trending.jpg)
+
+### Performers
+
+Performers provides local updates, co-starred performers, and the trending performer list. Local updates come from new releases of followed performers within the lookback window. Co-starred performers collect people who appeared alongside performers in your library, with performer lists plus details such as age and nationality maintained by the server and reused locally. The trending performer list comes from the source's popular performers. Performers can be ordered by name, co-appearance count, latest release, or co-star count, and support batch marking as read, ignored, subscribed, or imported.
+
+![Performers](docs/screenshots/en/performers.jpg)
+
+### Studios
+
+Studios collects favorited studios and their new releases, and updates the display when favorites change. Studios can be organized by unread state, release date, and performer count, and their scene lists support batch marking as read, ignored, subscribed, or imported.
+
+![Studios](docs/screenshots/en/studios.jpg)
+
+### Backfill
+
+Backfill manages subscriptions, downloads, and history for scenes you want to fill: it searches candidates automatically, evaluates them with filter rules, pushes them to qBittorrent, Motrix, or Whisparr v3, and links them after download completes. It supports manually imported subscriptions, count and size quotas, and queries for failed, completed, and deleted records. Subscribed scenes that are not in the library yet are directly identifiable in Discover and Discover lists.
+
+![Backfill](docs/screenshots/en/backfill.jpg)
+
+### Narrow screens
+
+Narrow screens keep the main browsing, filtering, and batch-processing capabilities, with all core views usable.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/en/narrow-overview.jpg" width="240" alt="Narrow overview"></td>
+    <td><img src="docs/screenshots/en/narrow-follow.jpg" width="240" alt="Narrow following"></td>
+    <td><img src="docs/screenshots/en/narrow-performers.jpg" width="240" alt="Narrow performers"></td>
+  </tr>
+</table>
+
+## More capabilities
+
+| Capability | What it does |
 |---|---|
-| Discover page | Overview, Follow, Latest, Trending, Discover performers, Studios, and Settings; supports search, tag filtering, sorting, paging, grid / list views, and multi-select |
-| Discover tabs | Adds a Discover tab to performer and studio pages, scanning all configured stash-box sources for unowned scenes and merging sources by scene code; performers or studios without a source ID can be looked up by name and linked |
-| Follow and unread | Follow lists are grouped by performer with unread first; follows and read marks are stored as shared server data, so another browser can restore them; unread counts follow the lookback and preview settings |
-| Import and ignore | Preview fields before importing and choose create / link / skip for performers; ignored items can be searched, restored, exported, and imported |
-| Backfill | Subscribe to scenes you want to fill, search candidates automatically, push them to a downloader, and link them after download; supports filter rules, quotas, and history |
-| Find sources and push | Infers query terms from scene code, performers, and title, ranks results by match quality, and copies magnets or pushes to qBittorrent, Motrix, or Whisparr v3 |
-| Trailers and screenshots | Scene details can show trailers and screenshots, with optional server-side persistent cache, prefetch, and cache cleanup |
-| Storage | Follows, ignored items, read marks, gender preference, and shared settings live on the server; when offline, the most recent local data is shown first |
+| Discover tabs on detail pages | Collects unowned scenes from all configured sources on performer and studio pages, merging multiple sources by scene code; performers or studios without a source ID can be looked up by name and linked |
+| Import and ignore | Preview writable fields before importing and choose create, link, or skip for performers; ignored scenes and performers can be searched, restored, exported, and imported |
+| Trailers and screenshots | Scene details provide trailers and screenshots, with optional server-side persistent cache, prefetch, and cache cleanup; cache stays in the plugin data directory across plugin upgrades or reinstalls |
+| Find sources and push | Infers query terms from scene code, performers, and title, ranks candidates by match quality, and copies magnets or pushes to qBittorrent, Motrix, or Whisparr v3 |
 
 ## Requirements
 
