@@ -190,17 +190,20 @@
 
 /* 按标题认领的场景：标签 / 演员图标后并排的关联图标（无文字无背景） */
 .ssd-inlib-add {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto;
-  height: auto;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
   margin: 0;
-  padding: 0 4px;
+  padding: 0;
   color: var(--ssd-accent);
   background: transparent;
   border: 0;
   box-shadow: none;
+  line-height: 0;
+  appearance: none;
   cursor: pointer;
 }
 
@@ -208,6 +211,7 @@
   display: block;
   width: 13px;
   height: 13px;
+  margin: 0;
 }
 
 .ssd-inlib-add:hover:not(:disabled) {
