@@ -166,8 +166,9 @@ export function sortItems(
 /**
  * 全局排序对总览模块的生效规则（原版 orderModuleItems 同口径）：
  *   最新发布 / 工作室新发布 —— 跟随所选排序；
- *   即将发布 —— 全为预告：「已发布」/「发布日期升序」按档期近的在前，发布日期倒序纯倒序；
- *              标题 / 演员数照选；选「未读」时未读优先，档内仍按档期升序；
+ *   即将发布 —— 全为预告：「已发布」/「发布日期升序」按档期近的在前，
+ *              「发布日期降序」也沿用档期升序；标题 / 演员数照选；
+ *              选「未读」时未读优先，档内仍按档期升序；
  *   热门 / 有新发布的演员 / 发现演员 —— 不跟随（榜单序与演员维度没有场景字段可排）。
  *
  * 未读档位按模块取（原版 `orderModuleItems`）：最新发布 `follow3`、
@@ -193,8 +194,10 @@ export function sortOverviewItems(
         return a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0;
       });
     }
-    // 即将发布模块全是预告：按「已发布」排序时落入预告块，仍按档期近的在前
-    return sortItems(items, sort, scoped, options);
+    // 即将发布模块全是预告：按「已发布」排序时落入预告块，仍按档期近的在前；
+    // 「发布日期 ↓」也沿用之前的档期升序，只有升序 / 标题 / 演员数正常生效
+    const effective = sort === "date-desc" ? "date-asc" : sort;
+    return sortItems(items, effective, scoped, options);
   }
   return items.slice();
 }

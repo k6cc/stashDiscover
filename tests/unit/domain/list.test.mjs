@@ -137,12 +137,12 @@ describe("总览模块排序", () => {
     ]);
   });
 
-  it("即将发布：全为预告，已发布按档期近的在前（预告块升序）；发布日期倒序纯日期倒序", () => {
+  it("即将发布：全为预告，已发布 / 发布日期倒序均按档期近的在前（升序）", () => {
     expect(sortOverviewItems("preview", items, "date-desc").map((s) => s.id)).toEqual([
-      "b",
-      "d",
-      "a",
       "c",
+      "a",
+      "d",
+      "b",
     ]);
     expect(
       sortOverviewItems("preview", items, "published", undefined, { today: "2026-11-01" }).map(
