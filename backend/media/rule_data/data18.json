@@ -39,7 +39,7 @@
   "shots": {
     "from": "photos",
     "extract": {
-      "html_regex": "https://(?:cvs\\.dt18\\.com/img/[^\"'\\s<>]+/th8/|imb\\.dt18\\.com/[^\"'\\s<>]+/th8_2/)[^\"'\\s<>]+\\.jpg"
+      "html_regex": "https://(?:cvs\\.dt18\\.com/img/[^\"'\\s<>]+/th8/|imb\\.dt18\\.com/[^\"'\\s<>]+/th8(?:_2)?/)[^\"'\\s<>]+\\.jpg"
     },
     "post": {
       "replace": [

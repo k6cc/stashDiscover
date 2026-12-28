@@ -196,6 +196,61 @@ class MediaRulesTest(unittest.TestCase):
         self.assertEqual(found["trailer"], "https://sample.example/t.mp4")
         self.assertEqual(run.call_count, 1)
 
+    def test_find_resolves_dmm_litevideo_trailer_url(self):
+        litevideo = "https://www.dmm.co.jp/litevideo/-/part/=/cid=h_1711fch00134/size=720_480/"
+        player = (
+            "https://www.dmm.co.jp/service/digitalapi/-/html5_player/="
+            "/cid=h_1711fch00134/mtype=test/service=litevideo/mode=part/"
+        )
+        mp4 = "https://tencc3001.dmm.co.jp/pv/token/h_1711fch00134mhb.mp4"
+        bodies = {
+            "combined=h_1711fch00134/json": {
+                "sample_url": litevideo,
+            },
+            litevideo: {},
+            player: {},
+        }
+        html = {
+            litevideo: f'<html><iframe src="{player}"></iframe></html>',
+            player: (
+                '<script>const args = {"videoType":"mp4",'
+                '"src":"\\/\\/tencc3001.dmm.co.jp\\/pv\\/token\\/h_1711fch00134mhb.mp4"};</script>'
+            ),
+        }
+
+        def fake_request(url, headers=None, method="GET", timeout=None, proxy=""):
+            for needle, value in bodies.items():
+                if needle in url:
+                    raw = html.get(needle)
+                    if raw is None:
+                        raw = json.dumps(value)
+                    return 200, raw.encode("utf-8"), {}
+            return 404, b"", {}
+
+        urls = ["https://r18.dev/videos/vod/movies/detail/-/id=h_1711fch00134/"]
+        with mock.patch.object(rules, "_request", side_effect=fake_request):
+            found = rules.find(urls, want_shots=False, want_trailer=True)
+        self.assertEqual(found["trailer"], mp4)
+        self.assertEqual(found["source"], "r18")
+        self.assertEqual(found["errors"], [])
+
+    def test_data18_shots_accepts_lazy_imb_th8_and_rewrites_full_size(self):
+        rule = next(rule for rule in rules.load_rules() if rule["id"] == "data18")
+        html = (
+            '<img data-src="https://imb.dt18.com/338/2984/166021/th8/01.jpg">'
+            '<img data-src="https://imb.dt18.com/338/2984/208470/th8_2/02.jpg">'
+            '<img data-src="https://cvs.dt18.com/img/338/2984/208470/th8/03.jpg">'
+        )
+        values = rules._post(rules._extract(rule["shots"], html), rule["shots"])
+        self.assertEqual(
+            values,
+            [
+                "https://imb.dt18.com/338/2984/166021/01.jpg",
+                "https://imb.dt18.com/338/2984/208470/t02.jpg",
+                "https://cvs.dt18.com/img/338/2984/208470/03.jpg",
+            ],
+        )
+
     def test_normalize_proxy_accepts_http_https_only(self):
         self.assertEqual(rules.normalize_proxy(""), "")
         self.assertEqual(rules.normalize_proxy(" 127.0.0.1:7890 "), "http://127.0.0.1:7890")

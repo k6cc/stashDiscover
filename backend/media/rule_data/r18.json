@@ -78,6 +78,43 @@
     "extract": {
       "json": "sample_url"
     },
+    "resolve": {
+      "match": "dmm\\.co\\.jp/litevideo/",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+        "Accept-Language": "ja-JP,ja;q=0.9",
+        "Referer": "https://www.dmm.co.jp/"
+      },
+      "steps": [
+        {
+          "extract": {
+            "html_regex": "<iframe[^>]+src=\"([^\"]+)\""
+          },
+          "as": "player"
+        },
+        {
+          "url": "{player}",
+          "headers": {
+            "Referer": "{url}"
+          },
+          "extract": {
+            "html_regex": "\"videoType\":\"mp4\",\"src\":\"([^\"]+)\""
+          },
+          "post": {
+            "replace": [
+              {
+                "regex": "\\\\/",
+                "with": "/"
+              },
+              {
+                "regex": "^//",
+                "with": "https://"
+              }
+            ]
+          }
+        }
+      ]
+    },
     "hosts": ["dmm.co.jp"],
     "headers": {
       "Referer": "https://www.dmm.co.jp/"

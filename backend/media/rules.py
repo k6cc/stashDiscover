@@ -348,6 +348,44 @@ def _run_media(rule, spec, ctx):
     return _post(_extract(spec, body), spec)
 
 
+def _resolve_url(url, spec, proxy=""):
+    """按规则配置的多步页面解析把页面型 URL 换成直链；失败保留原 URL。"""
+    resolve = spec.get("resolve") or {}
+    if not isinstance(resolve, dict) or not resolve or not url:
+        return url
+    match = str(resolve.get("match") or "")
+    if match:
+        try:
+            if not re.search(match, url):
+                return url
+        except re.error:
+            return url
+    base_headers = {str(name): str(value) for name, value in (resolve.get("headers") or {}).items()}
+    ctx = {"url": url}
+    current = url
+    for step in resolve.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        ctx["value"] = current
+        target = _fill(step.get("url") or "{value}", ctx)
+        headers = {name: _fill(value, ctx) for name, value in base_headers.items()}
+        headers.update(
+            {str(name): _fill(value, ctx) for name, value in (step.get("headers") or {}).items()}
+        )
+        try:
+            body = _http(target, headers=headers, proxy=proxy)
+        except Exception:  # noqa: BLE001
+            return url
+        values = _post(_extract(step, body), step)
+        if not values:
+            return url
+        current = values[0]
+        alias = str(step.get("as") or "").strip()
+        if alias:
+            ctx[alias] = current
+    return current
+
+
 def _probe(rule, ctx):
     probe = (rule.get("probe") or {}).get("backend") or {}
     name = probe.get("request") if isinstance(probe, dict) else ""
@@ -550,7 +588,7 @@ def find(urls, proxy="", want_shots=True, want_trailer=True):
             if not values and rule["trailer"].get("fallback"):
                 values = [url for url in [_fallback(rule, rule["trailer"], ctx)] if url]
             if values:
-                trailer = values[0]
+                trailer = _resolve_url(values[0], rule["trailer"], proxy=proxy_url)
                 source = source or rule_id
         if (not want_shots or shots) and (not want_trailer or trailer):
             break
