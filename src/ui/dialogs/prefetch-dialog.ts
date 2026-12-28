@@ -368,10 +368,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     });
     studioScopeRow.control.appendChild(studioScopeSelect);
     form.appendChild(studioScopeRow.row);
-    const intervalRow = settingRow(
-      tc("探测间隔（秒）", "Probe interval (s)"),
-      "ssd-set-inline",
-    );
+    const intervalRow = settingRow(tc("探测间隔（秒）", "Probe interval (s)"), "ssd-set-inline");
     intervalRow.control.appendChild(
       numberInput(config.prefetchIntervalSec, 1, 60, (value) => {
         config = { ...config, prefetchIntervalSec: value };
