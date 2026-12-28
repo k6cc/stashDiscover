@@ -157,5 +157,56 @@ class TpdbApiTest(Base):
         self.assertEqual(SD.TPDB_REST_GAP, 0.4)
 
 
+class PaceClock(object):
+    def __init__(self):
+        self.now = 1000.0
+        self.sleeps = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(round(seconds, 3))
+        self.now += seconds
+
+
+class BoxPaceTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = PaceClock()
+        self._real_time = SD.time
+        SD.time = self.clock
+        self._real_http = SD._http_json
+        SD._BOX_LAST_DISPATCH.clear()
+
+    def tearDown(self):
+        SD._http_json = self._real_http
+        SD.time = self._real_time
+        SD._BOX_LAST_DISPATCH.clear()
+
+    def test_same_endpoint_paces_remaining_gap(self):
+        SD._pace_box_request("https://stashdb.test/graphql")
+        self.clock.now += 0.1
+        SD._pace_box_request("https://stashdb.test/graphql")
+        self.assertEqual(self.clock.sleeps, [0.2])
+
+    def test_different_endpoint_does_not_share_gap(self):
+        SD._pace_box_request("https://stashdb.test/graphql")
+        SD._pace_box_request("https://other.test/graphql")
+        self.assertEqual(self.clock.sleeps, [])
+
+    def test_sync_and_costars_share_gate(self):
+        calls = []
+
+        def http(url, method, headers, body, timeout_ms):
+            calls.append(url)
+            return {"data": {"queryScenes": {"count": 0, "scenes": []}}}
+
+        SD._http_json = http
+        SD._box_api("https://stashdb.test/graphql", "key", {"input": {}}, 20)
+        SD._box_performer_profiles("https://stashdb.test/graphql", "key", ["p1"])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.clock.sleeps, [SD.BOX_REQUEST_GAP_MS / 1000.0])
+
+
 if __name__ == "__main__":
     unittest.main()

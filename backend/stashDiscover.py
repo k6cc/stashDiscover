@@ -3,6 +3,7 @@
 
 后端取数（`do_sync_fetch` → `_box_api` / `_tpdb_api`）按原版 v2.10.1 的口径实现：
 3 次重试、1.5s×n 退避、4xx（含 429）直接抛、TPDB 每次尝试前 0.4s 串行节流。
+stash-box 请求按 endpoint 做进程内 300ms 最小派发间隔（约 200 次/分钟）兜底。
 按源排队与 429 惩罚只在浏览器侧（`src/core/ratelimit.ts`），后端不复制这套。
 仍是单文件：dist 只拷这一个 py，不做构建期拼接。
 """
@@ -1552,6 +1553,7 @@ SYNC_BOX_MAX_PAGES = 20
 SYNC_PERF_BATCH = 200
 SYNC_BOX_TIMEOUT_HEAVY = 35
 SYNC_BOX_OVERLAP_DAYS = 1
+BOX_REQUEST_GAP_MS = 300
 SYNC_BOX_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 TPDB_REST_BASE = "https://api.theporndb.net"
@@ -1619,8 +1621,29 @@ def _source_key_matches(index, endpoint, sid):
     return any(_same_box_endpoint(ep, endpoint) for ep in endpoints)
 
 
+_BOX_PACE_LOCK = threading.Lock()
+_BOX_LAST_DISPATCH = {}
+
+
+def _pace_box_request(endpoint):
+    """同一 endpoint 后端两次派发至少间隔 300ms，兜底超快串行回源。"""
+    key = host_of_endpoint(endpoint)
+    gap = max(0, int(BOX_REQUEST_GAP_MS)) / 1000.0
+    if not key or gap <= 0:
+        return
+    with _BOX_PACE_LOCK:
+        now = time.monotonic()
+        last = _BOX_LAST_DISPATCH.get(key)
+        slot = now if last is None else max(now, last + gap)
+        _BOX_LAST_DISPATCH[key] = slot
+    wait = slot - now
+    if wait > 0:
+        time.sleep(wait)
+
+
 def _box_api(endpoint, api_key, variables, timeout, tries=3, http=None):
     """直连 stash-box。纯读，重试安全（页面内取数才不许重试）。"""
+    injected = http is not None
     http = http or _http_json
     url = str(endpoint or "").strip().rstrip("/")
     if not url.endswith("/graphql"):
@@ -1631,6 +1654,8 @@ def _box_api(endpoint, api_key, variables, timeout, tries=3, http=None):
     last = None
     for attempt in range(max(1, tries)):
         try:
+            if not injected:
+                _pace_box_request(url)
             body = http(url, "POST", headers, payload, int(timeout * 1000))
             if isinstance(body, dict) and body.get("errors"):
                 raise SourceError("source", "stash-box error: %s" % (body["errors"],))
@@ -2427,6 +2452,7 @@ def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEA
     ids = [str(x or "").strip() for x in ids if str(x or "").strip()]
     if not ids:
         return {}
+    injected = http is not None
     http = http or _http_json
     url = str(endpoint or "").strip().rstrip("/")
     if not url.endswith("/graphql"):
@@ -2441,6 +2467,8 @@ def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEA
     last = None
     for attempt in range(max(1, tries)):
         try:
+            if not injected:
+                _pace_box_request(url)
             body = http(url, "POST", headers, payload, int(timeout * 1000))
             data = _unwrap(body)
             out = {}
