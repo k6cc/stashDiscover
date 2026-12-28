@@ -370,6 +370,25 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   }
 
   /**
+   * 工具栏可用的横向宽度（不含自身边框）：按父容器内容宽计算，不能直接用 bar.clientWidth——
+   * 宽屏布局下工具栏是 width: fit-content，收起态会把自己越量越窄，拉宽后无法解除收起。
+   */
+  function availableClientWidth(computed: CSSStyleDeclaration): number {
+    const parent = bar.parentElement;
+    if (parent === null) return bar.clientWidth;
+    const parentStyle = getComputedStyle(parent);
+    const parentPadX =
+      (Number.parseFloat(parentStyle.paddingLeft) || 0) +
+      (Number.parseFloat(parentStyle.paddingRight) || 0);
+    const container = parent.clientWidth - parentPadX;
+    if (container <= 0) return bar.clientWidth;
+    const borderX =
+      (Number.parseFloat(computed.borderLeftWidth) || 0) +
+      (Number.parseFloat(computed.borderRightWidth) || 0);
+    return Math.max(0, container - borderX);
+  }
+
+  /**
    * 多选态横向空间不足时的两级退让：先隐藏动作组右侧的视图切换（.is-select-tight），
    * 仍不够再把多选条整体挪到第二行（.is-select-wrap）。
    * ≤560 的移动布局由 CSS 的「更多」布局接管，不在这里重复判。
@@ -384,9 +403,9 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       bar.isConnected &&
       bar.clientWidth > 0
     ) {
-      const client = bar.clientWidth;
-      const wide = bar.closest(".ssd-dp-page")?.classList.contains("is-wide") === true;
       const computed = getComputedStyle(bar);
+      const client = availableClientWidth(computed);
+      const wide = bar.closest(".ssd-dp-page")?.classList.contains("is-wide") === true;
       let gap = Number.parseFloat(computed.columnGap);
       if (Number.isNaN(gap)) gap = 0;
       const padX =
@@ -446,7 +465,7 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       (Number.parseFloat(computed.paddingRight) || 0);
     let gap = Number.parseFloat(computed.columnGap);
     if (Number.isNaN(gap)) gap = 0;
-    const avail = bar.clientWidth - padX;
+    const avail = availableClientWidth(computed) - padX;
     const tagWidth = tagFilter.el.hidden ? 0 : tagFilter.el.offsetWidth + gap;
     const need = SEARCH_MIN_WIDTH + gap + tagWidth + toolsNaturalWidth();
     const collapse = forced || need > avail + 0.5;
