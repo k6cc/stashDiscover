@@ -113,15 +113,66 @@
   background: var(--ssd-bg2);
   border: 1px solid var(--ssd-line);
   border-radius: 6px;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.ssd-set-num:hover {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-num:focus {
+  outline: none;
+  background: color-mix(in srgb, var(--ssd-accent) 6%, var(--ssd-bg2));
+  border-color: var(--ssd-accent);
 }
 
 .ssd-prefetch-source-row {
   justify-content: flex-start;
 }
 
-.ssd-prefetch-source-row .ssd-set-name {
-  flex: 1;
+.ssd-prefetch-source-toggle {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 12px;
+  align-items: center;
   min-width: 0;
+  margin-right: auto;
+}
+
+.ssd-prefetch-source-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ssd-tx);
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  transition: color 0.15s ease;
+}
+
+.ssd-prefetch-source-toggle:hover .ssd-prefetch-source-name {
+  color: var(--ssd-accent-text);
+}
+
+.ssd-prefetch-source-name:active {
+  opacity: 0.75;
+}
+
+.ssd-prefetch-source-name:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.ssd-prefetch-source-toggle:hover .ssd-set-switch:not(:disabled) {
+  border-color: var(--ssd-accent);
+  filter: brightness(1.08);
 }
 
 .ssd-set-inline .ssd-set-switch,
@@ -452,11 +503,26 @@
   background: var(--ssd-bg2);
   border: 1px solid var(--ssd-line);
   border-radius: 7px;
+  transition:
+    color 0.15s,
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-prefetch-icon-btn:hover:not(:disabled) {
   color: var(--ssd-tx);
+  background: color-mix(in srgb, var(--ssd-accent) 8%, var(--ssd-bg2));
   border-color: var(--ssd-accent);
+}
+
+.ssd-prefetch-icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.ssd-prefetch-icon-btn:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
 }
 
 .ssd-prefetch-icon-btn:disabled {
@@ -645,6 +711,16 @@
   min-width: 74px;
 }
 
+.ssd-ttl-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ssd-accent) 14%, var(--ssd-ui3));
+  border-color: var(--ssd-accent);
+}
+
+.ssd-ttl-btn:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
+}
+
 .ssd-ttl-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -678,13 +754,27 @@
 }
 
 .ssd-ttl-opt:hover {
-  background: var(--ssd-bar);
+  color: var(--ssd-accent-text);
+  background: color-mix(in srgb, var(--ssd-accent) 16%, transparent);
+}
+
+.ssd-ttl-opt:active {
+  background: color-mix(in srgb, var(--ssd-accent) 24%, transparent);
+}
+
+.ssd-ttl-opt:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: -2px;
 }
 
 .ssd-ttl-opt.is-on {
   font-weight: 600;
   color: var(--ssd-accent-text);
   background: color-mix(in srgb, var(--ssd-accent) 14%, transparent);
+}
+
+.ssd-ttl-opt.is-on:hover {
+  background: color-mix(in srgb, var(--ssd-accent) 22%, transparent);
 }
 
 .ssd-prefetch-actions {
@@ -753,11 +843,20 @@
   background: transparent;
   border: 1px solid var(--ssd-ui3);
   border-radius: 6px;
+  transition:
+    color 0.15s,
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-set-gbtn:hover:not(:disabled) {
   color: var(--ssd-tx);
   border-color: var(--ssd-tx2);
+}
+
+.ssd-set-gbtn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .ssd-set-gbtn:focus-visible {
@@ -846,6 +945,15 @@
   color: var(--ssd-tx);
   cursor: pointer;
   user-select: none;
+  transition: color 0.15s;
+}
+
+.ssd-set-toggle:hover {
+  color: var(--ssd-accent-text);
+}
+
+.ssd-set-toggle:hover .ssd-set-modico {
+  color: var(--ssd-accent-text);
 }
 
 .ssd-set-toggle input[type="checkbox"] {
@@ -854,6 +962,11 @@
   height: 16px;
   cursor: pointer;
   accent-color: var(--ssd-accent);
+}
+
+.ssd-set-toggle input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 2px;
 }
 
 .ssd-set-modico {
@@ -888,7 +1001,30 @@
   border: 1px solid var(--ssd-ui3);
   border-radius: 999px;
   cursor: pointer;
-  transition: background 0.16s ease;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    filter 0.15s ease,
+    transform 0.12s ease;
+}
+
+.ssd-set-switch:hover:not(:disabled) {
+  border-color: var(--ssd-accent);
+  filter: brightness(1.08);
+}
+
+.ssd-set-switch:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.ssd-set-switch:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 2px;
+}
+
+.ssd-set-switch:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .ssd-set-switch.on {
@@ -920,9 +1056,33 @@
   padding: 5px 8px;
   font-size: 12.5px;
   color: var(--ssd-tx);
+  cursor: pointer;
   background: var(--ssd-ui);
   border: 0.667px solid var(--ssd-ui3);
   border-radius: 8px;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s ease;
+}
+
+.ssd-set-select:hover {
+  background: color-mix(in srgb, var(--ssd-accent) 8%, var(--ssd-ui));
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-select:focus {
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-select:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-select:active {
+  transform: scale(0.97);
 }
 
 /* 设置页自绘下拉（原版 enhanceSettingSelects）：原生 select 隐藏留作值来源，
@@ -949,6 +1109,26 @@
   cursor: pointer;
 }
 
+.ssd-set-nwrap .ssd-set-nsel-btn:hover {
+  background: color-mix(in srgb, var(--ssd-accent) 8%, var(--ssd-ui));
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-nwrap .ssd-set-nsel-btn:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
+  border-color: var(--ssd-accent);
+}
+
+.ssd-set-nwrap .ssd-set-nsel-btn:active {
+  transform: scale(0.97);
+}
+
+.ssd-set-nwrap .ssd-set-nsel-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ssd-accent) 14%, var(--ssd-ui));
+  border-color: var(--ssd-accent);
+}
+
 .ssd-set-nsel-btn::after {
   content: "";
   flex: none;
@@ -958,6 +1138,11 @@
   border-right: 3.5px solid transparent;
   border-left: 3.5px solid transparent;
   opacity: 0.55;
+  transition: transform 0.15s ease;
+}
+
+.ssd-set-nwrap .ssd-set-nsel-btn[aria-expanded="true"]::after {
+  transform: rotate(180deg);
 }
 
 .ssd-set-nsel-panel {
@@ -998,6 +1183,16 @@
   background: var(--ssd-ui3);
 }
 
+.ssd-set-nsel-opt:active {
+  background: var(--ssd-accent);
+  color: var(--ssd-accent-ink);
+}
+
+.ssd-set-nsel-opt:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: -2px;
+}
+
 /* 原版只读值按钮（回看窗口）：外观沿用 .ssd-set-select，但整块可点、文字居中、
    日历图标紧跟在右侧；宽度同原版 .ssd-dp-setsel.num 的 88px */
 .ssd-set-valbtn {
@@ -1016,10 +1211,24 @@
   background: var(--ssd-ui);
   border: 0.667px solid var(--ssd-ui3);
   border-radius: 8px;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-set-valbtn:hover {
+  background: color-mix(in srgb, var(--ssd-accent) 8%, var(--ssd-ui));
   border-color: var(--ssd-accent);
+}
+
+.ssd-set-valbtn:active {
+  transform: scale(0.97);
+}
+
+.ssd-set-valbtn:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
 }
 
 .ssd-set-valico {
@@ -1069,6 +1278,11 @@
   filter: brightness(1.07);
 }
 
+.ssd-set-btn:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
+}
+
 .ssd-set-btn:disabled {
   cursor: default;
   opacity: 0.55;
@@ -1080,11 +1294,31 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ssd-set-btn {
+  .ssd-set-switch,
+  .ssd-set-valbtn,
+  .ssd-set-move,
+  .ssd-set-gbtn,
+  .ssd-set-btn,
+  .ssd-prefetch-icon-btn,
+  .ssd-net-reset,
+  .ssd-sb-chip,
+  .ssd-sb-btn,
+  .ssd-set-select,
+  .ssd-set-nsel-btn::after {
     transition: none;
   }
 
-  .ssd-set-btn:active:not(:disabled) {
+  .ssd-set-switch:active:not(:disabled),
+  .ssd-set-valbtn:active,
+  .ssd-set-move:active:not(:disabled),
+  .ssd-set-gbtn:active:not(:disabled),
+  .ssd-set-btn:active:not(:disabled),
+  .ssd-prefetch-icon-btn:active:not(:disabled),
+  .ssd-net-reset:active,
+  .ssd-sb-chip:active:not(:disabled),
+  .ssd-sb-btn:active:not(:disabled),
+  .ssd-set-select:active,
+  .ssd-set-nwrap .ssd-set-nsel-btn:active {
     transform: none;
   }
 
@@ -1181,11 +1415,26 @@
   background: transparent;
   border: 1px solid var(--ssd-border);
   border-radius: 5px;
+  transition:
+    color 0.15s,
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-set-move:hover:not(:disabled) {
   color: var(--ssd-fg);
+  background: var(--ssd-ui3);
   border-color: var(--ssd-accent);
+}
+
+.ssd-set-move:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+.ssd-set-move:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
 }
 
 .ssd-set-move:disabled {
@@ -1319,11 +1568,21 @@
   padding: 4px 2px;
   font-size: 13px;
   cursor: pointer;
+  transition: color 0.15s;
+}
+
+.ssd-set-field:not(.is-req):hover {
+  color: var(--ssd-accent-text);
 }
 
 .ssd-set-field input {
   margin: 0;
   cursor: pointer;
+}
+
+.ssd-set-field input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 2px;
 }
 
 .ssd-set-field > input[type="checkbox"] {
@@ -1584,11 +1843,26 @@
   background: transparent;
   border: 1px solid var(--ssd-ui3);
   border-radius: 7px;
+  transition:
+    color 0.15s,
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-net-reset:hover {
   color: var(--ssd-tx);
+  background: color-mix(in srgb, var(--ssd-accent) 8%, transparent);
   border-color: var(--ssd-accent);
+}
+
+.ssd-net-reset:active {
+  transform: scale(0.96);
+}
+
+.ssd-net-reset:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
 }
 
 .ssd-net-badge {
@@ -2179,6 +2453,10 @@
     gap: 10px;
   }
 
+  .ssd-prefetch-source-toggle {
+    gap: 10px;
+  }
+
   .ssd-set-row.ssd-prefetch-source-row .ssd-set-switch,
   .ssd-prefetch-source-row .ssd-set-ctl {
     align-self: center;
@@ -2394,6 +2672,14 @@
   background: var(--sb-sink);
   border: 1px solid var(--sb-line);
   border-radius: 7px;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.ssd-sb-input:hover:not(:disabled),
+.ssd-sb-textarea:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--sb-or) 45%, transparent);
 }
 
 .ssd-sb-input {
@@ -2508,16 +2794,37 @@
   background: none;
   border: 1px solid var(--sb-line);
   border-radius: 999px;
+  transition:
+    color 0.15s,
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s ease;
 }
 
-.ssd-sb-chip:hover {
+.ssd-sb-chip:hover:not(:disabled) {
   color: var(--sb-hi);
+  background: color-mix(in srgb, var(--sb-or) 8%, transparent);
+  border-color: color-mix(in srgb, var(--sb-or) 55%, transparent);
+}
+
+.ssd-sb-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ssd-sb-chip:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--sb-or) 60%, transparent);
+  outline-offset: 1px;
 }
 
 .ssd-sb-chip.is-on {
   color: var(--sb-or);
   background: color-mix(in srgb, var(--sb-or) 12%, transparent);
   border-color: color-mix(in srgb, var(--sb-or) 65%, transparent);
+}
+
+.ssd-sb-chip.is-on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-or) 20%, transparent);
+  border-color: var(--sb-or);
 }
 
 .ssd-sb-adv {
@@ -2530,6 +2837,16 @@
   font-size: 11.5px;
   color: var(--sb-tx2);
   cursor: pointer;
+  transition: color 0.15s;
+}
+
+.ssd-sb-adv summary:hover {
+  color: var(--sb-hi);
+}
+
+.ssd-sb-adv summary:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--sb-or) 60%, transparent);
+  outline-offset: 2px;
 }
 
 .ssd-sb-rank {
@@ -2721,13 +3038,23 @@
   border-radius: 7px;
   transition:
     filter 0.12s ease,
-    background 0.12s ease;
+    background 0.12s ease,
+    transform 0.12s ease;
 }
 
 .ssd-sb-btn:hover:not(:disabled) {
   background: var(--ssd-accent);
   border-color: var(--ssd-accent);
   filter: brightness(1.07);
+}
+
+.ssd-sb-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ssd-sb-btn:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
 }
 
 .ssd-sb-btn:disabled {
@@ -2972,11 +3299,21 @@
   background: none;
   border: 0;
   border-radius: 50%;
+  transition: transform 0.12s ease;
 }
 
 .ssd-sb-tagpick-clear:hover {
   color: var(--sb-hi);
   background: color-mix(in srgb, var(--sb-or) 12%, transparent);
+}
+
+.ssd-sb-tagpick-clear:active {
+  transform: scale(0.94);
+}
+
+.ssd-sb-tagpick-clear:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--sb-or) 60%, transparent);
+  outline-offset: 1px;
 }
 
 .ssd-sb-tagpop {

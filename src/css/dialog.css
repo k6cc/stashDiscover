@@ -59,13 +59,23 @@
   transition:
     background 0.15s,
     color 0.15s,
-    border-color 0.15s;
+    border-color 0.15s,
+    transform 0.12s ease;
 }
 
 .ssd-modal-close:hover {
   color: #fff;
   background: #c0392b;
   border-color: color-mix(in srgb, #fff 45%, transparent);
+}
+
+.ssd-modal-close:active {
+  transform: scale(0.94);
+}
+
+.ssd-modal-close:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
 }
 
 .ssd-modal-close svg {
@@ -135,11 +145,19 @@
   background: var(--ssd-ui);
   border: 0.667px solid var(--ssd-ui3);
   border-radius: 8px;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.ssd-dlg-num:hover {
+  border-color: var(--ssd-accent);
 }
 
 .ssd-dlg-num:focus {
-  border-color: var(--ssd-acc);
   outline: none;
+  background: color-mix(in srgb, var(--ssd-accent) 6%, var(--ssd-ui));
+  border-color: var(--ssd-acc);
 }
 
 .ssd-dlg-far {

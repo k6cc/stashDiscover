@@ -27,7 +27,7 @@ import {
   rewriteMediaPrefetch,
   subscribeMediaStatus,
 } from "../media-prefetch";
-import { settingBox, settingRow, switchToggle } from "../settings/common";
+import { selectControl, settingBox, settingRow, switchToggle } from "../settings/common";
 import { showToast } from "../toast";
 import { openDialog } from "./base";
 
@@ -248,7 +248,15 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       onLimit: (value: number) => void,
     ): void => {
       const row = settingRow(label, "ssd-prefetch-source-row");
-      row.row.insertBefore(switchToggle(on, onToggle, label), row.name);
+      const toggle = switchToggle(on, onToggle, label);
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "ssd-prefetch-source-name";
+      name.textContent = label;
+      name.addEventListener("click", () => toggle.click());
+      const head = el("span", "ssd-prefetch-source-toggle");
+      head.append(toggle, name);
+      row.name.replaceWith(head);
       row.control.appendChild(numberInput(limit, 1, 200, onLimit));
       form.appendChild(row.row);
     };
@@ -267,19 +275,6 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       },
     );
     addSourceRow(
-      tc("热门", "Trending"),
-      config.prefetchSourceTrending,
-      config.prefetchLimitTrending,
-      (on) => {
-        config = { ...config, prefetchSourceTrending: on };
-        void saveConfig({ prefetchSourceTrending: on });
-      },
-      (value) => {
-        config = { ...config, prefetchLimitTrending: value };
-        void saveConfig({ prefetchLimitTrending: value });
-      },
-    );
-    addSourceRow(
       tc("即将发布", "Upcoming"),
       config.prefetchSourcePreview,
       config.prefetchLimitPreview,
@@ -290,19 +285,6 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       (value) => {
         config = { ...config, prefetchLimitPreview: value };
         void saveConfig({ prefetchLimitPreview: value });
-      },
-    );
-    addSourceRow(
-      tc("工作室", "Studios"),
-      config.prefetchSourceStudios,
-      config.prefetchLimitStudios,
-      (on) => {
-        config = { ...config, prefetchSourceStudios: on };
-        void saveConfig({ prefetchSourceStudios: on });
-      },
-      (value) => {
-        config = { ...config, prefetchLimitStudios: value };
-        void saveConfig({ prefetchLimitStudios: value });
       },
     );
     addSourceRow(
@@ -318,28 +300,50 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
         void saveConfig({ prefetchLimitFollow: value });
       },
     );
+    addSourceRow(
+      tc("热门", "Trending"),
+      config.prefetchSourceTrending,
+      config.prefetchLimitTrending,
+      (on) => {
+        config = { ...config, prefetchSourceTrending: on };
+        void saveConfig({ prefetchSourceTrending: on });
+      },
+      (value) => {
+        config = { ...config, prefetchLimitTrending: value };
+        void saveConfig({ prefetchLimitTrending: value });
+      },
+    );
+    addSourceRow(
+      tc("工作室", "Studios"),
+      config.prefetchSourceStudios,
+      config.prefetchLimitStudios,
+      (on) => {
+        config = { ...config, prefetchSourceStudios: on };
+        void saveConfig({ prefetchSourceStudios: on });
+      },
+      (value) => {
+        config = { ...config, prefetchLimitStudios: value };
+        void saveConfig({ prefetchLimitStudios: value });
+      },
+    );
 
     const scopeRow = settingRow(
       tc("关注预取范围", "Follow scope"),
       "ssd-prefetch-scope-row ssd-set-inline",
     );
-    const scopeSelect = document.createElement("select");
-    scopeSelect.className = "ssd-set-select";
-    for (const [value, label] of [
-      ["unread", tc("仅未读", "Unread only")],
-      ["all", tc("全部", "All")],
-    ] as const) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      scopeSelect.appendChild(option);
-    }
-    scopeSelect.value = config.followScope;
-    scopeSelect.addEventListener("change", () => {
-      const scope = scopeSelect.value === "unread" ? "unread" : "all";
-      config = { ...config, followScope: scope };
-      void saveConfig({ followScope: scope });
-    });
+    const scopeSelect = selectControl(
+      [
+        { value: "unread", label: tc("仅未读", "Unread only") },
+        { value: "all", label: tc("全部", "All") },
+      ],
+      config.followScope,
+      (value) => {
+        const scope = value === "unread" ? "unread" : "all";
+        config = { ...config, followScope: scope };
+        void saveConfig({ followScope: scope });
+      },
+      tc("关注预取范围", "Follow scope"),
+    );
     scopeRow.control.appendChild(scopeSelect);
     form.appendChild(scopeRow.row);
 
@@ -347,25 +351,20 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       tc("工作室预取范围", "Studio scope"),
       "ssd-prefetch-scope-row ssd-set-inline",
     );
-    const studioScopeSelect = document.createElement("select");
-    studioScopeSelect.className = "ssd-set-select";
-    for (const [value, label] of [
-      ["unread", tc("仅未读", "Unread only")],
-      ["all", tc("全部", "All")],
-      ["list", tc("工作室列表", "Studio list")],
-    ] as const) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      studioScopeSelect.appendChild(option);
-    }
-    studioScopeSelect.value = config.studioScope;
-    studioScopeSelect.addEventListener("change", () => {
-      const value = studioScopeSelect.value;
-      const scope = value === "all" || value === "list" ? value : "unread";
-      config = { ...config, studioScope: scope };
-      void saveConfig({ studioScope: scope });
-    });
+    const studioScopeSelect = selectControl(
+      [
+        { value: "unread", label: tc("仅未读", "Unread only") },
+        { value: "all", label: tc("全部", "All") },
+        { value: "list", label: tc("工作室列表", "Studio list") },
+      ],
+      config.studioScope,
+      (value) => {
+        const scope = value === "all" || value === "list" ? value : "unread";
+        config = { ...config, studioScope: scope };
+        void saveConfig({ studioScope: scope });
+      },
+      tc("工作室预取范围", "Studio scope"),
+    );
     studioScopeRow.control.appendChild(studioScopeSelect);
     form.appendChild(studioScopeRow.row);
     const intervalRow = settingRow(tc("探测间隔（秒）", "Probe interval (s)"), "ssd-set-inline");
