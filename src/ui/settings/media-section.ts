@@ -13,8 +13,8 @@ import { actionButton, hint, settingBox, settingRow, switchToggle } from "./comm
 
 export function mediaSection(): HTMLElement {
   const box = settingBox("ssd-set-media");
-  const ymlTrailer = settingRow(tc("查询预告片", "Query trailers"));
-  const ymlShots = settingRow(tc("查询剧照", "Query screenshots"));
+  const ymlTrailer = settingRow(tc("查询预告片", "Query trailers"), "ssd-set-inline");
+  const ymlShots = settingRow(tc("查询剧照", "Query screenshots"), "ssd-set-inline");
   const ymlTrailerNote = hint(tc("读取中…", "Loading…"));
   const ymlShotsNote = hint(tc("读取中…", "Loading…"));
   ymlTrailer.control.textContent = "—";
@@ -27,7 +27,7 @@ export function mediaSection(): HTMLElement {
     "ssd-set-yml-note",
   );
 
-  const persistRow = settingRow(tc("持久缓存", "Persistent cache"));
+  const persistRow = settingRow(tc("持久缓存", "Persistent cache"), "ssd-set-inline");
   const persistSwitch = switchToggle(
     false,
     (on) => {

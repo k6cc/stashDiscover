@@ -4,6 +4,8 @@
  */
 import type { SceneItem } from "./scene";
 
+export type StudioScope = "all" | "unread" | "list";
+
 export interface MediaConfig {
   persistent: boolean;
   shortLimitMb: number;
@@ -11,10 +13,18 @@ export interface MediaConfig {
   cacheTtlDays: number;
   prefetchEnabled: boolean;
   prefetchDownload: boolean;
-  prefetchSourceOverview: boolean;
+  prefetchSourceLatest: boolean;
+  prefetchSourceTrending: boolean;
+  prefetchSourcePreview: boolean;
+  prefetchSourceStudios: boolean;
   prefetchSourceFollow: boolean;
+  prefetchLimitLatest: number;
+  prefetchLimitTrending: number;
+  prefetchLimitPreview: number;
+  prefetchLimitStudios: number;
+  prefetchLimitFollow: number;
   followScope: "all" | "unread";
-  prefetchLimit: number;
+  studioScope: StudioScope;
   prefetchIntervalSec: number;
 }
 
@@ -25,10 +35,18 @@ export const DEFAULT_MEDIA_CONFIG: MediaConfig = {
   cacheTtlDays: 30,
   prefetchEnabled: false,
   prefetchDownload: false,
-  prefetchSourceOverview: true,
+  prefetchSourceLatest: true,
+  prefetchSourceTrending: true,
+  prefetchSourcePreview: true,
+  prefetchSourceStudios: true,
   prefetchSourceFollow: true,
+  prefetchLimitLatest: 24,
+  prefetchLimitTrending: 24,
+  prefetchLimitPreview: 24,
+  prefetchLimitStudios: 24,
+  prefetchLimitFollow: 24,
   followScope: "unread",
-  prefetchLimit: 24,
+  studioScope: "unread",
   prefetchIntervalSec: 5,
 };
 
@@ -42,6 +60,11 @@ function clampInt(value: unknown, fallback: number, low: number, high: number): 
 
 export function normalizeMediaConfig(raw: unknown): MediaConfig {
   const map = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const legacyOverview = map.prefetchSourceOverview !== false;
+  const legacyLimit = clampInt(map.prefetchLimit, 24, 1, 200);
+  const sourceFlag = (key: string): boolean =>
+    map[key] === undefined ? legacyOverview : map[key] !== false;
+  const sourceLimit = (key: string): number => clampInt(map[key], legacyLimit, 1, 200);
   return {
     persistent: map.persistent === true,
     shortLimitMb: clampInt(map.shortLimitMb, DEFAULT_MEDIA_CONFIG.shortLimitMb, 64, 8192),
@@ -54,10 +77,19 @@ export function normalizeMediaConfig(raw: unknown): MediaConfig {
     cacheTtlDays: clampInt(map.cacheTtlDays, DEFAULT_MEDIA_CONFIG.cacheTtlDays, 1, 365),
     prefetchEnabled: map.prefetchEnabled === true,
     prefetchDownload: map.prefetchDownload === true,
-    prefetchSourceOverview: map.prefetchSourceOverview !== false,
+    prefetchSourceLatest: sourceFlag("prefetchSourceLatest"),
+    prefetchSourceTrending: sourceFlag("prefetchSourceTrending"),
+    prefetchSourcePreview: sourceFlag("prefetchSourcePreview"),
+    prefetchSourceStudios: sourceFlag("prefetchSourceStudios"),
     prefetchSourceFollow: map.prefetchSourceFollow !== false,
+    prefetchLimitLatest: sourceLimit("prefetchLimitLatest"),
+    prefetchLimitTrending: sourceLimit("prefetchLimitTrending"),
+    prefetchLimitPreview: sourceLimit("prefetchLimitPreview"),
+    prefetchLimitStudios: sourceLimit("prefetchLimitStudios"),
+    prefetchLimitFollow: sourceLimit("prefetchLimitFollow"),
     followScope: map.followScope === "all" ? "all" : "unread",
-    prefetchLimit: clampInt(map.prefetchLimit, DEFAULT_MEDIA_CONFIG.prefetchLimit, 1, 200),
+    studioScope:
+      map.studioScope === "all" || map.studioScope === "list" ? map.studioScope : "unread",
     prefetchIntervalSec: clampInt(
       map.prefetchIntervalSec,
       DEFAULT_MEDIA_CONFIG.prefetchIntervalSec,
@@ -99,17 +131,20 @@ export function sceneToPrefetchItem(scene: PrefetchScene): PrefetchItem {
 }
 
 export function buildPrefetchList(input: {
-  overview: readonly SceneItem[];
+  latest: readonly SceneItem[];
+  trending: readonly SceneItem[];
+  preview: readonly SceneItem[];
+  studios: readonly SceneItem[];
   follow: readonly SceneItem[];
   config: MediaConfig;
 }): PrefetchItem[] {
   const config = input.config;
   const seen = new Set<string>();
   const out: PrefetchItem[] = [];
-  const pushSource = (scenes: readonly SceneItem[]): void => {
+  const pushSource = (scenes: readonly SceneItem[], limit: number): void => {
     let added = 0;
     for (const scene of scenes) {
-      if (added >= config.prefetchLimit) break;
+      if (added >= limit) break;
       const key = `${scene.host}|${scene.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -117,8 +152,11 @@ export function buildPrefetchList(input: {
       added += 1;
     }
   };
-  if (config.prefetchSourceOverview) pushSource(input.overview);
-  if (config.prefetchSourceFollow) pushSource(input.follow);
+  if (config.prefetchSourceLatest) pushSource(input.latest, config.prefetchLimitLatest);
+  if (config.prefetchSourceTrending) pushSource(input.trending, config.prefetchLimitTrending);
+  if (config.prefetchSourcePreview) pushSource(input.preview, config.prefetchLimitPreview);
+  if (config.prefetchSourceStudios) pushSource(input.studios, config.prefetchLimitStudios);
+  if (config.prefetchSourceFollow) pushSource(input.follow, config.prefetchLimitFollow);
   return out;
 }
 
@@ -126,11 +164,19 @@ export function buildPrefetchList(input: {
 export function prefetchSignature(config: MediaConfig, items: readonly PrefetchItem[]): string {
   const keys = items.map((item) => `${item.source}|${item.scene_id}`).join(",");
   const cfg = [
-    config.prefetchSourceOverview ? 1 : 0,
+    config.prefetchSourceLatest ? 1 : 0,
+    config.prefetchSourceTrending ? 1 : 0,
+    config.prefetchSourcePreview ? 1 : 0,
+    config.prefetchSourceStudios ? 1 : 0,
     config.prefetchSourceFollow ? 1 : 0,
+    config.prefetchLimitLatest,
+    config.prefetchLimitTrending,
+    config.prefetchLimitPreview,
+    config.prefetchLimitStudios,
+    config.prefetchLimitFollow,
     config.followScope,
+    config.studioScope,
     config.prefetchDownload ? 1 : 0,
-    config.prefetchLimit,
   ].join(":");
   let hash = 2166136261;
   const text = `${cfg};${keys}`;

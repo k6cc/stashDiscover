@@ -187,7 +187,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
 
   function buildForm(): void {
     form.replaceChildren();
-    const enabledRow = settingRow(tc("开启预取", "Enable prefetch"));
+    const enabledRow = settingRow(tc("开启预取", "Enable prefetch"), "ssd-set-inline");
     enabledRow.control.appendChild(
       switchToggle(
         config.prefetchEnabled,
@@ -210,7 +210,10 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       ),
     );
 
-    const downloadRow = settingRow(tc("预取时下载文件", "Download files during prefetch"));
+    const downloadRow = settingRow(
+      tc("预取时下载文件", "Download files during prefetch"),
+      "ssd-set-inline",
+    );
     downloadRow.control.appendChild(
       switchToggle(
         config.prefetchDownload,
@@ -233,40 +236,98 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
       ),
     );
 
-    const sourceOverview = settingRow(
-      tc("预取来源：总览当前一屏", "Source: visible overview modules"),
-    );
-    sourceOverview.control.appendChild(
-      switchToggle(
-        config.prefetchSourceOverview,
-        (on) => {
-          config = { ...config, prefetchSourceOverview: on };
-          void saveConfig({ prefetchSourceOverview: on });
-        },
-        tc("总览当前一屏", "Visible overview"),
-      ),
-    );
-    form.appendChild(sourceOverview.row);
+    const sourceTitle = el("div", "ssd-set-sub");
+    sourceTitle.textContent = tc("预取来源", "Sources");
+    form.appendChild(sourceTitle);
 
-    const sourceFollow = settingRow(tc("预取来源：关注名单", "Source: follow list"));
-    sourceFollow.control.appendChild(
-      switchToggle(
-        config.prefetchSourceFollow,
-        (on) => {
-          config = { ...config, prefetchSourceFollow: on };
-          void saveConfig({ prefetchSourceFollow: on });
-        },
-        tc("关注名单", "Follow list"),
-      ),
-    );
-    form.appendChild(sourceFollow.row);
+    const addSourceRow = (
+      label: string,
+      on: boolean,
+      limit: number,
+      onToggle: (value: boolean) => void,
+      onLimit: (value: number) => void,
+    ): void => {
+      const row = settingRow(label, "ssd-prefetch-source-row");
+      row.row.insertBefore(switchToggle(on, onToggle, label), row.name);
+      row.control.appendChild(numberInput(limit, 1, 200, onLimit));
+      form.appendChild(row.row);
+    };
 
-    const scopeRow = settingRow(tc("关注页预取范围", "Follow scope"));
+    addSourceRow(
+      tc("最新发布", "Latest"),
+      config.prefetchSourceLatest,
+      config.prefetchLimitLatest,
+      (on) => {
+        config = { ...config, prefetchSourceLatest: on };
+        void saveConfig({ prefetchSourceLatest: on });
+      },
+      (value) => {
+        config = { ...config, prefetchLimitLatest: value };
+        void saveConfig({ prefetchLimitLatest: value });
+      },
+    );
+    addSourceRow(
+      tc("热门", "Trending"),
+      config.prefetchSourceTrending,
+      config.prefetchLimitTrending,
+      (on) => {
+        config = { ...config, prefetchSourceTrending: on };
+        void saveConfig({ prefetchSourceTrending: on });
+      },
+      (value) => {
+        config = { ...config, prefetchLimitTrending: value };
+        void saveConfig({ prefetchLimitTrending: value });
+      },
+    );
+    addSourceRow(
+      tc("即将发布", "Upcoming"),
+      config.prefetchSourcePreview,
+      config.prefetchLimitPreview,
+      (on) => {
+        config = { ...config, prefetchSourcePreview: on };
+        void saveConfig({ prefetchSourcePreview: on });
+      },
+      (value) => {
+        config = { ...config, prefetchLimitPreview: value };
+        void saveConfig({ prefetchLimitPreview: value });
+      },
+    );
+    addSourceRow(
+      tc("工作室", "Studios"),
+      config.prefetchSourceStudios,
+      config.prefetchLimitStudios,
+      (on) => {
+        config = { ...config, prefetchSourceStudios: on };
+        void saveConfig({ prefetchSourceStudios: on });
+      },
+      (value) => {
+        config = { ...config, prefetchLimitStudios: value };
+        void saveConfig({ prefetchLimitStudios: value });
+      },
+    );
+    addSourceRow(
+      tc("关注名单", "Follow list"),
+      config.prefetchSourceFollow,
+      config.prefetchLimitFollow,
+      (on) => {
+        config = { ...config, prefetchSourceFollow: on };
+        void saveConfig({ prefetchSourceFollow: on });
+      },
+      (value) => {
+        config = { ...config, prefetchLimitFollow: value };
+        void saveConfig({ prefetchLimitFollow: value });
+      },
+    );
+
+    const scopeRow = settingRow(
+      tc("关注预取范围", "Follow scope"),
+      "ssd-prefetch-scope-row ssd-set-inline",
+    );
     const scopeSelect = document.createElement("select");
     scopeSelect.className = "ssd-set-select";
     for (const [value, label] of [
-      ["unread", tc("仅未读场景", "Unread only")],
-      ["all", tc("全部场景", "All scenes")],
+      ["unread", tc("仅未读", "Unread only")],
+      ["all", tc("全部", "All")],
     ] as const) {
       const option = document.createElement("option");
       option.value = value;
@@ -282,16 +343,35 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     scopeRow.control.appendChild(scopeSelect);
     form.appendChild(scopeRow.row);
 
-    const limitRow = settingRow(tc("每个来源数量上限", "Items per source"));
-    limitRow.control.appendChild(
-      numberInput(config.prefetchLimit, 1, 200, (value) => {
-        config = { ...config, prefetchLimit: value };
-        void saveConfig({ prefetchLimit: value });
-      }),
+    const studioScopeRow = settingRow(
+      tc("工作室预取范围", "Studio scope"),
+      "ssd-prefetch-scope-row ssd-set-inline",
     );
-    form.appendChild(limitRow.row);
-
-    const intervalRow = settingRow(tc("探测间隔（秒）", "Probe interval (s)"));
+    const studioScopeSelect = document.createElement("select");
+    studioScopeSelect.className = "ssd-set-select";
+    for (const [value, label] of [
+      ["unread", tc("仅未读", "Unread only")],
+      ["all", tc("全部", "All")],
+      ["list", tc("工作室列表", "Studio list")],
+    ] as const) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      studioScopeSelect.appendChild(option);
+    }
+    studioScopeSelect.value = config.studioScope;
+    studioScopeSelect.addEventListener("change", () => {
+      const value = studioScopeSelect.value;
+      const scope = value === "all" || value === "list" ? value : "unread";
+      config = { ...config, studioScope: scope };
+      void saveConfig({ studioScope: scope });
+    });
+    studioScopeRow.control.appendChild(studioScopeSelect);
+    form.appendChild(studioScopeRow.row);
+    const intervalRow = settingRow(
+      tc("探测间隔（秒）", "Probe interval (s)"),
+      "ssd-set-inline",
+    );
     intervalRow.control.appendChild(
       numberInput(config.prefetchIntervalSec, 1, 60, (value) => {
         config = { ...config, prefetchIntervalSec: value };
@@ -300,7 +380,7 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     );
     form.appendChild(intervalRow.row);
 
-    const ttlRow = settingRow(tc("缓存时效", "Cache retention"));
+    const ttlRow = settingRow(tc("缓存时效", "Cache retention"), "ssd-set-inline");
     ttlWrap = el("span", "ssd-ttl-wrap");
     ttlButton = document.createElement("button");
     ttlButton.type = "button";
@@ -348,7 +428,10 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     capTitle.textContent = tc("容量与清理", "Capacity & cleanup");
     form.appendChild(capTitle);
 
-    const shortRow = settingRow(tc("短时缓存上限（MB）", "Short cache limit (MB)"));
+    const shortRow = settingRow(
+      tc("短时缓存上限（MB）", "Short cache limit (MB)"),
+      "ssd-set-inline",
+    );
     shortRow.control.appendChild(
       numberInput(config.shortLimitMb, 64, 8192, (value) => {
         config = { ...config, shortLimitMb: value };
@@ -357,7 +440,10 @@ export function openPrefetchDialog(options: { onChanged?: () => void } = {}): vo
     );
     form.appendChild(shortRow.row);
 
-    const persistRow = settingRow(tc("持久缓存上限（MB）", "Persistent limit (MB)"));
+    const persistRow = settingRow(
+      tc("持久缓存上限（MB）", "Persistent limit (MB)"),
+      "ssd-set-inline",
+    );
     persistRow.control.appendChild(
       numberInput(config.persistentLimitMb, 64, 65536, (value) => {
         config = { ...config, persistentLimitMb: value };

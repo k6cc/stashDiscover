@@ -249,7 +249,7 @@ function appendGeneralRows(box: HTMLElement, ctx: ViewContext): void {
 
 /** 通用第一行：查询源 */
 function appendSourceRow(box: HTMLElement, ctx: ViewContext): void {
-  const row = settingRow(tc("查询源", "Data source"));
+  const row = settingRow(tc("查询源", "Data source"), "ssd-set-inline");
   if (ctx.settings.sources.length === 0) {
     const empty = el("span", "ssd-set-hint");
     empty.textContent = tc("还没有配置 stash-box 源", "No stash-box source configured yet");
@@ -351,7 +351,7 @@ function appendMirrorRows(box: HTMLElement, ctx: ViewContext): void {
 
 /** 通用第三行：回看窗口 */
 function appendLookbackRows(box: HTMLElement, ctx: ViewContext): void {
-  const row = settingRow(tc("回看窗口（天）", "Lookback window (days)"));
+  const row = settingRow(tc("回看窗口（天）", "Lookback window (days)"), "ssd-set-inline");
   const button = el("button", "ssd-set-valbtn ssd-set-lookback-btn");
   button.type = "button";
   button.setAttribute("aria-haspopup", "dialog");
@@ -842,7 +842,7 @@ function filterBox(ctx: ViewContext): HTMLElement {
 /** 场景卡角标：默认位置 / 工作室角标 / 时长角标（原版三行） */
 function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
   const box = target ?? settingBox();
-  const badge = settingRow(tc("默认角标位置", "Default badge position"));
+  const badge = settingRow(tc("默认角标位置", "Default badge position"), "ssd-set-inline");
   badge.control.appendChild(
     selectControl(
       [
@@ -856,7 +856,7 @@ function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
   );
   box.appendChild(badge.row);
 
-  const studio = settingRow(tc("显示工作室角标", "Show studio badge"));
+  const studio = settingRow(tc("显示工作室角标", "Show studio badge"), "ssd-set-inline");
   studio.control.appendChild(
     selectControl(
       [
@@ -872,7 +872,7 @@ function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
   );
   box.appendChild(studio.row);
 
-  const duration = settingRow(tc("显示时长角标", "Show duration badge"));
+  const duration = settingRow(tc("显示时长角标", "Show duration badge"), "ssd-set-inline");
   duration.control.appendChild(
     selectControl(
       [
@@ -916,7 +916,7 @@ function badgeBox(ctx: ViewContext, target?: HTMLElement): HTMLElement {
 /** 宽屏布局：发现页横向铺满、贴边、工具栏隐藏底框（默认关） */
 function wideLayoutRow(ctx: ViewContext, target?: HTMLElement): HTMLElement {
   const box = target ?? settingBox();
-  const row = settingRow(tc("宽屏布局", "Wide layout"));
+  const row = settingRow(tc("宽屏布局", "Wide layout"), "ssd-set-inline");
   row.control.appendChild(
     switchToggle(
       ctx.settings.wideLayout,
@@ -1088,7 +1088,7 @@ function backfillModule(): HTMLElement {
   const box = settingBox();
   let saving = false;
   let touched = false;
-  const master = settingRow(tc("启用补档功能", "Enable backfill"));
+  const master = settingRow(tc("启用补档功能", "Enable backfill"), "ssd-set-inline");
   const masterToggle = switchToggle(
     readBackfillEnabled(),
     (on) => {

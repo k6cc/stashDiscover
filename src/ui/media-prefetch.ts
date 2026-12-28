@@ -26,7 +26,12 @@ const listeners = new Set<(stats: MediaStats | null) => void>();
 let lastStats: MediaStats | null = null;
 
 export interface MediaPrefetchSources {
-  overview: SceneItem[];
+  latest: SceneItem[];
+  trending: SceneItem[];
+  preview: SceneItem[];
+  studiosAll: SceneItem[];
+  studiosUnread: SceneItem[];
+  studiosList: SceneItem[];
   followAll: SceneItem[];
   followUnread: SceneItem[];
 }
@@ -120,11 +125,9 @@ export async function ensureMediaPrefetchWorker(): Promise<void> {
   }
 }
 
-export async function runMediaCacheRefreshAction(input: {
-  overview: readonly SceneItem[];
-  followAll: readonly SceneItem[];
-  followUnread: readonly SceneItem[];
-}): Promise<MediaRefreshOutcome> {
+export async function runMediaCacheRefreshAction(
+  input: MediaPrefetchSources,
+): Promise<MediaRefreshOutcome> {
   let config: Awaited<ReturnType<typeof mediaConfigGet>>["config"];
   try {
     config = (await mediaConfigGet()).config;
@@ -134,9 +137,22 @@ export async function runMediaCacheRefreshAction(input: {
   const settings = await readSettings().catch(() => null);
   if (settings === null) return { kind: "failed" };
   const follow = config.followScope === "unread" ? input.followUnread : input.followAll;
+  const studios =
+    config.studioScope === "list"
+      ? input.studiosList
+      : config.studioScope === "all"
+        ? input.studiosAll
+        : input.studiosUnread;
   const items =
     config.persistent && config.prefetchEnabled
-      ? buildPrefetchList({ overview: input.overview, follow, config })
+      ? buildPrefetchList({
+          latest: input.latest,
+          trending: input.trending,
+          preview: input.preview,
+          studios,
+          follow,
+          config,
+        })
       : [];
   let prepared: {
     status: string;

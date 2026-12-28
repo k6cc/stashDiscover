@@ -817,7 +817,7 @@ def media_prefetch_prepare(args, plugin_dir, data_dir):
                 else:
                     items = []
                     seen = set()
-                    # 每个来源的上限由前端按 prefetchLimit 截断；这里只兜一个总量上限。
+                    # 5 个来源各由前端按自己的上限截断；这里只兜总量上限（5 × 200）。
                     for raw in raw_items:
                         if not isinstance(raw, dict):
                             continue
@@ -836,7 +836,7 @@ def media_prefetch_prepare(args, plugin_dir, data_dir):
                                 "title": str(raw.get("title") or ""),
                             }
                         )
-                        if len(items) >= 400:
+                        if len(items) >= 1000:
                             break
                     statuses = {}
                     for item in items:

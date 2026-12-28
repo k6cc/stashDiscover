@@ -336,6 +336,46 @@ class MediaStoreTest(unittest.TestCase):
         self.assertEqual(store.normalize_config({"followScope": "all"})["followScope"], "all")
         self.assertEqual(store.normalize_config({"followScope": "unread"})["followScope"], "unread")
 
+    def test_studio_scope_defaults_unread_and_keeps_explicit_options(self):
+        self.assertEqual(store.DEFAULT_CONFIG["studioScope"], "unread")
+        self.assertEqual(store.normalize_config(None)["studioScope"], "unread")
+        self.assertEqual(store.normalize_config({"studioScope": "weird"})["studioScope"], "unread")
+        self.assertEqual(store.normalize_config({"studioScope": "all"})["studioScope"], "all")
+        self.assertEqual(store.normalize_config({"studioScope": "list"})["studioScope"], "list")
+
+    def test_prefetch_source_split_migrates_legacy_overview_and_limit(self):
+        config = store.normalize_config(
+            {"prefetchSourceOverview": False, "prefetchSourceFollow": False, "prefetchLimit": 33}
+        )
+        for key in (
+            "prefetchSourceLatest",
+            "prefetchSourceTrending",
+            "prefetchSourcePreview",
+            "prefetchSourceStudios",
+            "prefetchSourceFollow",
+        ):
+            self.assertFalse(config[key])
+        for key in (
+            "prefetchLimitLatest",
+            "prefetchLimitTrending",
+            "prefetchLimitPreview",
+            "prefetchLimitStudios",
+            "prefetchLimitFollow",
+        ):
+            self.assertEqual(config[key], 33)
+        explicit = store.normalize_config(
+            {
+                "prefetchSourceLatest": True,
+                "prefetchSourceTrending": False,
+                "prefetchLimitLatest": 5,
+                "prefetchLimitTrending": 999,
+            }
+        )
+        self.assertTrue(explicit["prefetchSourceLatest"])
+        self.assertFalse(explicit["prefetchSourceTrending"])
+        self.assertEqual(explicit["prefetchLimitLatest"], 5)
+        self.assertEqual(explicit["prefetchLimitTrending"], 200)
+
     def test_prefetch_download_default_false(self):
         self.assertFalse(store.DEFAULT_CONFIG["prefetchDownload"])
         self.assertFalse(store.normalize_config(None)["prefetchDownload"])

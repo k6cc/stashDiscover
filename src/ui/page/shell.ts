@@ -14,6 +14,7 @@ import {
 } from "../../api/backfill";
 import type { SourcePerformerDetail } from "../../api/box";
 import { costarsSync } from "../../api/costars";
+import { mediaConfigGet } from "../../api/media";
 import { initPlugin } from "../../api/maintenance";
 import { metaQuery } from "../../api/meta";
 import { runPluginOp } from "../../api/plugin-op";
@@ -221,6 +222,7 @@ import {
   ensureMediaPrefetchWorker,
   runMediaCacheRefreshAction,
   setMediaPrefetchSourcesProvider,
+  type MediaPrefetchSources,
 } from "../media-prefetch";
 import { publishUnread } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
@@ -3552,28 +3554,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     publishUnread(state.followTotal);
   }
 
-  /** 预取名单来源：总览当前实际展示模块 + 关注名单（全部 / 仅未读） */
-  function collectMediaPrefetchSources(): {
-    overview: SceneItem[];
-    followAll: SceneItem[];
-    followUnread: SceneItem[];
-  } {
+  /** 预取名单来源：最新发布 / 热门 / 即将发布 / 工作室 / 关注（工作室与关注各自过滤） */
+  function collectMediaPrefetchSources(): MediaPrefetchSources {
     const ROW_CAP = OVERVIEW_ROW_MAX_COLS;
     const rows = state.overview.rows;
-    const enabled = state.overview.enabled;
-    const overview: SceneItem[] = [];
-    const seen = new Set<string>();
-    const append = (items: readonly SceneItem[], cap: number): void => {
-      let added = 0;
-      for (const item of items) {
-        if (added >= cap) break;
-        const key = `${item.host}|${item.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        overview.push(item);
-        added += 1;
-      }
-    };
+    const today = todayIso();
     const overviewSort = effectiveSortFor(
       "overview",
       sharedSortNow(),
@@ -3586,31 +3571,52 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       isUnread: (item: SceneItem) => !isRead(endpointFor(item.host), item.id),
       isFollowUnread: (item: SceneItem) => state.followUnread.has(`${item.host}:${item.id}`),
     };
-    const latest = latestItems();
-    if (enabled.latest !== false) {
-      const sorted =
-        overviewSort === "hot"
-          ? latest
-          : sortItems(latest, overviewSort, unread, { today: todayIso() });
-      append(sorted, Math.max(0, rows.latest) * ROW_CAP);
+    const latestPool = latestItems();
+    const latest =
+      overviewSort === "hot" ? latestPool : sortItems(latestPool, overviewSort, unread, { today });
+    const latestCandidates = latest.slice(0, Math.max(0, rows.latest) * ROW_CAP);
+    const trendingCandidates = (state.trending?.items ?? state.popular?.items ?? []).slice(
+      0,
+      Math.max(0, rows.trending) * ROW_CAP,
+    );
+    const previewCandidates = latestPool
+      .filter((item) => isPreview(item, today))
+      .slice()
+      .sort((a, b) => (a.releaseDate || "9999").localeCompare(b.releaseDate || "9999"))
+      .slice(0, Math.max(0, rows.preview) * ROW_CAP);
+    const studioCap = Math.max(0, rows.studios) * ROW_CAP;
+    const studioRaw: SceneItem[] = [];
+    for (const group of state.studios?.groups ?? []) {
+      for (const item of group.items ?? []) studioRaw.push(item);
     }
-    if (enabled.trending !== false) {
-      const pool = state.trending?.items ?? state.popular?.items ?? [];
-      append(pool, Math.max(0, rows.trending) * ROW_CAP);
-    }
-    if (enabled.preview !== false) {
-      const previews = latest
-        .filter((item) => isPreview(item, todayIso()))
-        .slice()
-        .sort((a, b) => (a.releaseDate || "9999").localeCompare(b.releaseDate || "9999"));
-      append(previews, Math.max(0, rows.preview) * ROW_CAP);
-    }
-    if (enabled.studios !== false) {
-      const grouped: SceneItem[] = [];
-      for (const group of state.studios?.groups ?? []) {
-        for (const item of group.items ?? []) grouped.push(item);
-      }
-      append(grouped, Math.max(0, rows.studios) * ROW_CAP);
+    const studiosAll = studioRaw.slice(0, studioCap);
+    const studiosUnread = studioRaw
+      .filter(
+        (item) =>
+          !(
+            (isPreview(item, today) && !state.previewCounted) ||
+            isRead(endpointFor(item.host), item.id)
+          ),
+      )
+      .slice(0, studioCap);
+    const studioListItems = (group: { items?: readonly SceneItem[] }): SceneItem[] => {
+      const visible = (group.items ?? []).filter((item) => {
+        if (!state.previewCounted && isPreview(item, today)) return false;
+        return !isOwnedItem(item) && !isIgnoredItem(item);
+      });
+      return dedupeByCode(visible, (item) => item.code, state.codeDedupe);
+    };
+    const newestDate = (items: readonly SceneItem[]): string =>
+      items.reduce((max, item) => (item.releaseDate > max ? item.releaseDate : max), "");
+    const studioGroups = (state.studios?.groups ?? [])
+      .map((group) => ({ group, items: studioListItems(group) }))
+      .sort((a, b) => {
+        if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+        return newestDate(b.items).localeCompare(newestDate(a.items));
+      });
+    const studiosList: SceneItem[] = [];
+    for (const entry of studioGroups) {
+      studiosList.push(...entry.items.slice(0, state.caps.studioListCapPerStudio));
     }
     const followAll: SceneItem[] = [];
     const followSeen = new Set<string>();
@@ -3625,9 +3631,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const followUnread = followAll.filter((item) =>
       state.followUnread.has(`${item.host}:${item.id}`),
     );
-    return { overview, followAll, followUnread };
+    return {
+      latest: latestCandidates,
+      trending: trendingCandidates,
+      preview: previewCandidates,
+      studiosAll,
+      studiosUnread,
+      studiosList,
+      followAll,
+      followUnread,
+    };
   }
-
   function triggerMediaRefreshAction(): void {
     const sources = collectMediaPrefetchSources();
     void runMediaCacheRefreshAction(sources);
@@ -3635,15 +3649,22 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   /** 设置页直接打开时点击「重写名单」：补拉名单来源所需数据集与关注名单 */
   async function ensureMediaPrefetchSourcesReady(): Promise<void> {
-    const enabled = state.overview.enabled;
+    const config = await mediaConfigGet()
+      .then((result) => result.config)
+      .catch(() => null);
     const jobs: Promise<void>[] = [];
-    if ((enabled.latest !== false || enabled.preview !== false) && state.latest === null) {
+    const wantLatest =
+      config === null ||
+      config.prefetchSourceLatest ||
+      config.prefetchSourcePreview ||
+      config.prefetchSourceFollow;
+    if (wantLatest && state.latest === null) {
       jobs.push(loadDataset("latest"));
     }
-    if (enabled.trending !== false && state.trending === null) {
+    if ((config === null || config.prefetchSourceTrending) && state.trending === null) {
       jobs.push(loadDataset("trending"));
     }
-    if (enabled.studios !== false && state.studios === null) {
+    if ((config === null || config.prefetchSourceStudios) && state.studios === null) {
       jobs.push(loadDataset("studios"));
     }
     jobs.push(

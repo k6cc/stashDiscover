@@ -29,10 +29,18 @@ DEFAULT_CONFIG = {
     "cacheTtlDays": 30,
     "prefetchEnabled": False,
     "prefetchDownload": False,
-    "prefetchSourceOverview": True,
+    "prefetchSourceLatest": True,
+    "prefetchSourceTrending": True,
+    "prefetchSourcePreview": True,
+    "prefetchSourceStudios": True,
     "prefetchSourceFollow": True,
+    "prefetchLimitLatest": 24,
+    "prefetchLimitTrending": 24,
+    "prefetchLimitPreview": 24,
+    "prefetchLimitStudios": 24,
+    "prefetchLimitFollow": 24,
     "followScope": "unread",
-    "prefetchLimit": 24,
+    "studioScope": "unread",
     "prefetchIntervalSec": 5,
 }
 
@@ -152,11 +160,15 @@ def normalize_config(raw):
     source = raw if isinstance(raw, dict) else {}
     out = dict(DEFAULT_CONFIG)
     out["persistent"] = source.get("persistent") is True
+    try:
+        legacy_limit = int(source.get("prefetchLimit", out["prefetchLimitLatest"]))
+    except (TypeError, ValueError):
+        legacy_limit = out["prefetchLimitLatest"]
+    legacy_limit = max(1, min(200, legacy_limit))
     for key, low, high in (
         ("shortLimitMb", 64, MAX_SHORT_MB),
         ("persistentLimitMb", 64, MAX_PERSIST_MB),
         ("cacheTtlDays", CACHE_TTL_DAYS_MIN, CACHE_TTL_DAYS_MAX),
-        ("prefetchLimit", 1, 200),
         ("prefetchIntervalSec", 1, 60),
     ):
         try:
@@ -164,11 +176,33 @@ def normalize_config(raw):
         except (TypeError, ValueError):
             value = out[key]
         out[key] = max(low, min(high, value))
+    for key in (
+        "prefetchLimitLatest",
+        "prefetchLimitTrending",
+        "prefetchLimitPreview",
+        "prefetchLimitStudios",
+        "prefetchLimitFollow",
+    ):
+        try:
+            value = int(source.get(key, legacy_limit))
+        except (TypeError, ValueError):
+            value = legacy_limit
+        out[key] = max(1, min(200, value))
     out["prefetchEnabled"] = source.get("prefetchEnabled") is True
     out["prefetchDownload"] = source.get("prefetchDownload") is True
-    out["prefetchSourceOverview"] = source.get("prefetchSourceOverview") is not False
+    legacy_overview = source.get("prefetchSourceOverview") is not False
+    for key in (
+        "prefetchSourceLatest",
+        "prefetchSourceTrending",
+        "prefetchSourcePreview",
+        "prefetchSourceStudios",
+    ):
+        out[key] = source.get(key, legacy_overview) is not False
     out["prefetchSourceFollow"] = source.get("prefetchSourceFollow") is not False
     out["followScope"] = "all" if source.get("followScope") == "all" else "unread"
+    out["studioScope"] = (
+        source.get("studioScope") if source.get("studioScope") in ("unread", "all", "list") else "unread"
+    )
     return out
 
 
