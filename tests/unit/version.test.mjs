@@ -71,7 +71,7 @@ describe("构建产物", () => {
     expect(bundle).toContain(`var PLUGIN_VERSION = "${version}";`);
   });
 
-  it("dist 顶层只有必需件 + backend/（+ assets/），且不含禁止项", async () => {
+  it("dist 顶层只有必需件 + 许可文件 + backend/（+ assets/），且不含禁止项", async () => {
     await runBuild();
     const top = (await readdir(DIST)).sort();
     const required = [
@@ -81,8 +81,9 @@ describe("构建产物", () => {
       "stashDiscover.yml",
     ];
     for (const name of required) expect(top).toContain(name);
+    for (const name of ["LICENSE", "NOTICE"]) expect(top).toContain(name);
     for (const name of top) {
-      expect([...required, "backend", "assets"]).toContain(name);
+      expect([...required, "LICENSE", "NOTICE", "backend", "assets"]).toContain(name);
     }
     expect(top).not.toContain("__pycache__");
   });

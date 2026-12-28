@@ -51,7 +51,8 @@ const CSS_ORDER = [
   "mobile.css",
 ];
 const DIST_FILES = [`${PLUGIN_ID}.yml`, `${PLUGIN_ID}.js`, `${PLUGIN_ID}.css`, `${PLUGIN_ID}.py`];
-/** dist 顶层除必需件外，只允许这两个目录（architecture.md §6.1） */
+const LICENSE_FILES = ["LICENSE", "NOTICE"];
+/** dist 顶层除必需件、许可文件外，只允许这两个目录（architecture.md §6.1） */
 const ALLOWED_TOP_DIRS = ["backend", "assets"];
 const FORBIDDEN_SEGMENT = /^(__pycache__|tests|node_modules|\.git.*)$/;
 const BACKEND_SRC_DIR = path.join(ROOT, "backend");
@@ -170,9 +171,16 @@ async function selfCheck(version) {
   for (const name of DIST_FILES) {
     if (!files.includes(name)) throw new Error(`dist/ 缺少必需件：${name}`);
   }
+  for (const name of LICENSE_FILES) {
+    if (!files.includes(name)) throw new Error(`dist/ 缺少许可文件：${name}`);
+  }
   const top = new Set(files.map((f) => (f.includes("/") ? f.split("/")[0] : f)));
   for (const name of top) {
-    if (!DIST_FILES.includes(name) && !ALLOWED_TOP_DIRS.includes(name)) {
+    if (
+      !DIST_FILES.includes(name) &&
+      !LICENSE_FILES.includes(name) &&
+      !ALLOWED_TOP_DIRS.includes(name)
+    ) {
       throw new Error(`dist/ 顶层出现未允许的条目：${name}`);
     }
   }
@@ -254,6 +262,9 @@ export async function runBuild({ minify = false } = {}) {
   await buildBundle(version, minify);
   await writeFile(path.join(DIST, `${PLUGIN_ID}.css`), await buildCss(), "utf8");
   await buildBackend(version);
+  for (const name of LICENSE_FILES) {
+    await cp(path.join(ROOT, name), path.join(DIST, name));
+  }
   await cp(SRC_MANIFEST, path.join(DIST, `${PLUGIN_ID}.yml`));
   await selfCheck(version);
 

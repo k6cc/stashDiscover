@@ -8,7 +8,7 @@ MIT licence. The author has relicensed that work, together with the new
 code in this repository, as a whole under the GNU Affero General Public
 License, version 3 only (see LICENSE).
 
-Except for the ported media rules noted below, no third-party source code is
+Except for the items noted below, no third-party source code or assets are
 included in this repository. The plugin talks to Stash, stash-box (StashDB,
 JavStash, ThePornDB) and the user's own Jackett / qBittorrent / Motrix /
 Whisparr instances over their public HTTP APIs; nothing from those projects is
@@ -16,14 +16,34 @@ copied here.
 
 ## Ported third-party code
 
-Scene trailer / screenshot source rules under `backend/media/rule_data/` are
-ported from `stashDiscoverLite`:
+Scene trailer / screenshot source rules and the rule engine are ported from
+`stashDiscoverLite`:
 
 - Copyright (C) 2026 ravenddddd (stashDiscoverLite)
 - License: AGPL-3.0-only
-- Files: `backend/media/rule_data/{1pondo,data18,kink,mgstage,r18}.json`
-- Modifications: reformatted JSON; the `User-Agent` header in `r18.json` now
-  identifies `stashDiscover` instead of `stashDiscoverLite`.
+- Files:
+  - `backend/media/rule_data/{1pondo,data18,kink,mgstage,r18}.json`
+  - `backend/media/rules.py`
+- Modifications: rule JSON reformatted, and the `User-Agent` header in
+  `r18.json` identifies `stashDiscover` instead of `stashDiscoverLite`;
+  `rules.py` is adapted to this plugin's standard-library HTTP layer, proxy
+  fallback, rule signature and cover / series lookup.
+
+## Third-party icons
+
+Selected SVG paths from Font Awesome Free are embedded in the plugin UI:
+
+- Copyright (c) Fonticons, Inc. (https://fontawesome.com)
+- License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+- Files:
+  - `src/ui/icons.ts`: magnet, satellite-dish, ban, table-cells-large, list,
+    table-columns, tags, tag, user, heart, heart-off
+  - `src/ui/panel/view.ts`: triangle-exclamation, circle-info,
+    circle-exclamation, xmark
+  - `src/ui/components/date-range.ts`: calendar-days
+  - `src/entry/index.ts`: reuses the satellite-dish path
+- Modifications: paths extracted from Font Awesome Free solid SVGs and
+  inlined as SVG markup; heart-off adds a slash to the heart path.
 
 If code from another AGPL-licensed fork of stashDiscover is ever brought into
 this repository, record it here with its origin and licence — mixing it in
