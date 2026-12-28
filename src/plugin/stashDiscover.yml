@@ -1,6 +1,6 @@
 name: stashDiscover
 description: Finds unowned scenes on your stash-box instances through Discover tabs and a Discover page, with backfill and download-source search.
-version: 3.0.0-rc9
+version: 3.0.0-rc10
 url: https://discourse.stashapp.cc/t/stash-discover/17710
 errLog: info
 

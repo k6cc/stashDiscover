@@ -7,7 +7,7 @@
 ## 0. 日常发版节奏
 
 1. **改动先只存本地 / 提交进 `main`，默认不发版**：不改版本号、不推 tag、不建 release。只有用户明确同意发版才进入流程。
-2. **需要线上验证才发 RC**：3.0 版本线从 `3.0.0-rc1` 起步，同一轮里 RC 号递增（`3.0.0-rc2` → `3.0.0-rc3` → `3.0.0-rc4` → `3.0.0-rc5` → `3.0.0-rc6` → `3.0.0-rc7` → `3.0.0-rc8` → `3.0.0-rc9` → …），每次都是 Pre-release，正文首行「安装前请先卸载正式版」。
+2. **需要线上验证才发 RC**：3.0 版本线从 `3.0.0-rc1` 起步，同一轮里 RC 号递增（`3.0.0-rc2` → `3.0.0-rc3` → `3.0.0-rc4` → `3.0.0-rc5` → `3.0.0-rc6` → `3.0.0-rc7` → `3.0.0-rc8` → `3.0.0-rc9` → `3.0.0-rc10` → …），每次都是 Pre-release，正文首行「安装前请先卸载正式版」。
 3. **RC 通过后再发正式版**：版本号去掉 `-rcN` 变成 `3.0.0`；正式版 release 只升正式版条目，`stashDiscover-RC` 条目保留不动，后续 RC 继续覆盖它。
 4. **安装索引长期保留 `-RC` 条目**：后续多轮线上测试只发新 RC 覆盖这一条，不占正式版条目、不改正式版版本号。
 5. 没有用户明确指令就不发版。
@@ -16,8 +16,8 @@
 
 | 项 | 值 | 说明 |
 |---|---|---|
-| 插件 yml `version:` | `3.0.0-rc9` | 带 `-rcN`；Stash 插件列表显示 `stashDiscover (3.0.0-rc9)` |
-| tag | `stashDiscover-v3.0.0-rc9` | `.github/workflows/release.yml` 监听 `stashDiscover-v*.*.*` |
+| 插件 yml `version:` | `3.0.0-rc10` | 带 `-rcN`；Stash 插件列表显示 `stashDiscover (3.0.0-rc10)` |
+| tag | `stashDiscover-v3.0.0-rc10` | `.github/workflows/release.yml` 监听 `stashDiscover-v*.*.*` |
 | 索引条目 id / name | `stashDiscover-RC` | 只存在于索引侧，与正式版 `stashDiscover` 条目并存 |
 | 包内 yml 文件名 | `stashDiscover.yml` | **不改** |
 | 包内 yml `name:` | `stashDiscover` | **不改** |
@@ -51,9 +51,9 @@
   metadata:
     # 固定一句英文：测试分支 + 先卸正式版 + 想回正式版就卸载重装。不复述正式版介绍，也不从插件 yml 同步。
     description: "Test build of stashDiscover; uninstall the stable stashDiscover before installing (same plugin id), and reinstall the stable release to go back."
-  version: 3.0.0-rc9
+  version: 3.0.0-rc10
   date: 2026-12-28 12:00:00
-  path: https://github.com/k6cc/stashDiscover/releases/download/stashDiscover-v3.0.0-rc9/stashDiscover-v3.0.0-rc9.zip
+  path: https://github.com/k6cc/stashDiscover/releases/download/stashDiscover-v3.0.0-rc10/stashDiscover-v3.0.0-rc10.zip
   sha256: ...
 ```
 
@@ -66,7 +66,7 @@
 
 - `.github/workflows/ci.yml`：`main` push / PR 跑 `pnpm test`。
 - `.github/workflows/release.yml`：push tag `stashDiscover-v*.*.*` 触发，权限 `contents: write`，步骤：
-  1. 从 tag 解析版本（`stashDiscover-v3.0.0-rc9` → `3.0.0-rc9`）；
+  1. 从 tag 解析版本（`stashDiscover-v3.0.0-rc10` → `3.0.0-rc10`）；
   2. 安装 Node 20 / pnpm、Python 3.11 + ruff，跑完整门禁 `pnpm test`；
   3. `pnpm zip` 构建并生成 `stashDiscover-v<version>.zip`（扁平结构：根四件套 + `LICENSE` / `NOTICE` + 英文 `README.md` + `backend/` + `assets/`）；
   4. 计算 sha256、北京时间戳、Release 下载 URL；
