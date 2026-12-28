@@ -16,6 +16,8 @@ SD = load_backend(manifest_version())
 SD.set_today("2026-12-20")
 
 HOST = "javstash.org"
+A1 = "11111111-1111-4111-8111-111111111111"
+B1 = "22222222-2222-4222-8222-222222222222"
 
 
 class CostarsSyncTest(unittest.TestCase):
@@ -31,11 +33,11 @@ class CostarsSyncTest(unittest.TestCase):
                     "release_date": "2026-12-18",
                     "code": "ABC-1",
                     "studio": {"id": "st1", "name": "Studio"},
-                    "performers": ["a1", "b1"],
+                    "performers": [A1, B1],
                 }
             ],
-            {"a1": {"n": "Anchor", "g": "FEMALE"}, "b1": {"n": "Co Star", "g": "FEMALE"}},
-            linked=["a1"],
+            {A1: {"n": "Anchor", "g": "FEMALE"}, B1: {"n": "Co Star", "g": "FEMALE"}},
+            linked=[A1],
         )
 
     def tearDown(self):
@@ -43,17 +45,16 @@ class CostarsSyncTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def write_mirror(self, scenes, perf_index, linked):
+        cat = {
+            "fm": 1,
+            "rev": 1,
+            "windowDays": 30,
+            "chunks": [{"key": "a"}],
+        }
+        if linked is not None:
+            cat["linkedIds"] = linked
         with open(os.path.join(self.dir, "catalog.json"), "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "fm": 1,
-                    "rev": 1,
-                    "windowDays": 30,
-                    "linkedIds": linked,
-                    "chunks": [{"key": "a"}],
-                },
-                f,
-            )
+            json.dump(cat, f)
         with open(os.path.join(self.dir, "chunk-a.json"), "w", encoding="utf-8") as f:
             json.dump({"fm": 1, "key": "a", "perfIndex": perf_index, "scenes": scenes}, f)
 
@@ -64,6 +65,19 @@ class CostarsSyncTest(unittest.TestCase):
 
     @staticmethod
     def fake_gql(query):
+        if "findPerformers" in query:
+            return {
+                "findPerformers": {
+                    "performers": [
+                        {
+                            "name": "Anchor",
+                            "stash_ids": [
+                                {"endpoint": "https://" + HOST + "/graphql", "stash_id": A1}
+                            ],
+                        }
+                    ]
+                }
+            }
         if "findScenes" in query:
             return {"findScenes": {"scenes": []}}
         if "stashBoxes" in query:
@@ -84,21 +98,34 @@ class CostarsSyncTest(unittest.TestCase):
             }
         }
 
+    def test_live_linked_anchor_excludes_local_actor_when_catalog_baseline_missing(self):
+        path = os.path.join(self.dir, "catalog.json")
+        with open(path, encoding="utf-8") as f:
+            cat = json.load(f)
+        cat.pop("linkedIds", None)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(cat, f)
+        with mock.patch.object(
+            SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)):
+            out = self.sync()
+        self.assertEqual(out["ranks"], [B1])
+        self.assertNotIn("A1", out["ranks"])
     def test_first_sync_returns_only_top96_and_single_cache_file(self):
         with mock.patch.object(
             SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
-        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")):
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)):
             out = self.sync()
-        self.assertEqual(out["ranks"], ["b1"])
+        self.assertEqual(out["ranks"], [B1])
         self.assertEqual(out["removed"], [])
         self.assertEqual(len(out["changed"]), 1)
         entry = out["changed"][0]
-        self.assertEqual(entry["image"], "https://img.test/b1.jpg")
+        self.assertEqual(entry["image"], f"https://img.test/{B1}.jpg")
         self.assertEqual(
             entry["images"],
-            ["https://img.test/b1.jpg", "https://img.test/b1-2.jpg"],
+            [f"https://img.test/{B1}.jpg", f"https://img.test/{B1}-2.jpg"],
         )
-        self.assertEqual(entry["aliases"], ["Alias b1"])
+        self.assertEqual(entry["aliases"], [f"Alias {B1}"])
         self.assertEqual(entry["birthdate"], "1995-02-03")
         self.assertEqual(entry["country"], "JP")
         self.assertIsInstance(out["profileMs"], int)
@@ -108,17 +135,17 @@ class CostarsSyncTest(unittest.TestCase):
         self.assertEqual(files, ["actor-cache-javstash.org.json"])
         with open(os.path.join(data_dir, files[0]), encoding="utf-8") as f:
             doc = json.load(f)
-        self.assertIn("b1", doc["actors"])
-        self.assertEqual(doc["actors"]["b1"]["image"], "https://img.test/b1.jpg")
+        self.assertIn(B1, doc["actors"])
+        self.assertEqual(doc["actors"][B1]["image"], f"https://img.test/{B1}.jpg")
         self.assertEqual(
-            doc["actors"]["b1"]["images"],
-            ["https://img.test/b1.jpg", "https://img.test/b1-2.jpg"],
+            doc["actors"][B1]["images"],
+            [f"https://img.test/{B1}.jpg", f"https://img.test/{B1}-2.jpg"],
         )
 
     def test_legacy_cache_without_images_refetches_fresh_actor(self):
         now_ms = int(time.time() * 1000)
         actors = {
-            "b1": {
+            B1: {
                 "image": "https://img.test/old.jpg",
                 "aliases": ["Old Alias"],
                 "birthdate": "1995-02-03",
@@ -130,18 +157,18 @@ class CostarsSyncTest(unittest.TestCase):
         SD._actor_cache_save(HOST, {"actors": actors}, self.tmp.name)
         with mock.patch.object(
             SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
-        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")) as fetch:
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)) as fetch:
             out = self.sync()
         fetch.assert_called_once()
         self.assertEqual(
             out["changed"][0]["images"],
-            ["https://img.test/b1.jpg", "https://img.test/b1-2.jpg"],
+            [f"https://img.test/{B1}.jpg", f"https://img.test/{B1}-2.jpg"],
         )
 
     def test_incremental_only_returns_changed_entry_and_no_ranks_when_same(self):
         with mock.patch.object(
             SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
-        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")):
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)):
             first = self.sync()
         known = {first["changed"][0]["id"]: first["changed"][0]["ver"]}
         with mock.patch.object(
@@ -155,12 +182,12 @@ class CostarsSyncTest(unittest.TestCase):
         self.assertNotIn("profileMs", second)
         self.assertEqual(second["ranksHash"], first["ranksHash"])
 
-        stale = dict(known, b1="old-ver")
+        stale = {**known, B1: "old-ver"}
         with mock.patch.object(
             SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
-        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")):
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)):
             third = self.sync(known=stale, ranksHash=first["ranksHash"], force=True)
-        self.assertEqual([e["id"] for e in third["changed"]], ["b1"])
+        self.assertEqual([e["id"] for e in third["changed"]], [B1])
         self.assertEqual(third["changed"][0]["ver"], first["changed"][0]["ver"])
         self.assertNotIn("ranks", third)
 
@@ -179,13 +206,13 @@ class CostarsSyncTest(unittest.TestCase):
         SD._actor_cache_save(HOST, {"actors": actors}, self.tmp.name)
         with mock.patch.object(
             SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
-        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")):
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)):
             self.sync()
         with open(os.path.join(SD.plugin_data_dir(None), "actor-cache-javstash.org.json"), encoding="utf-8") as f:
             doc = json.load(f)
         self.assertLessEqual(len(doc["actors"]), 1024)
         self.assertNotIn("p0000", doc["actors"])
-        self.assertIn("b1", doc["actors"])
+        self.assertIn(B1, doc["actors"])
 
     def test_mirror_missing_is_retryable_and_does_not_cache(self):
         os.remove(os.path.join(self.dir, "catalog.json"))
@@ -205,15 +232,15 @@ class CostarsSyncTest(unittest.TestCase):
 
         with mock.patch.object(
             SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
-        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")):
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)):
             out = self.sync(gql=failing_gql)
         self.assertIn("owned", out.get("degraded", []))
-        self.assertEqual(out["ranks"], ["b1"])
+        self.assertEqual(out["ranks"], [B1])
 
     def test_profile_failure_keeps_old_actor_check_time_and_marks_degraded(self):
         with mock.patch.object(SD.time, "time", return_value=1000.0), mock.patch.object(
             SD, "_costar_box_for_host", return_value={"endpoint": "https://x/graphql", "api_key": "k"}
-        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile("b1")):
+        ), mock.patch.object(SD, "_box_performer_profiles", side_effect=lambda ep, key, ids, **kw: self.profile(B1)):
             first = self.sync()
         known = {first["changed"][0]["id"]: first["changed"][0]["ver"]}
         with mock.patch.object(SD.time, "time", return_value=5000.0), mock.patch.object(
@@ -223,17 +250,17 @@ class CostarsSyncTest(unittest.TestCase):
         self.assertIn("profiles", second.get("degraded", []))
         with open(os.path.join(SD.plugin_data_dir(None), "actor-cache-javstash.org.json"), encoding="utf-8") as f:
             doc = json.load(f)
-        self.assertEqual(doc["actors"]["b1"]["at"], 1_000_000)
-        self.assertEqual(doc["actors"]["b1"]["image"], "https://img.test/b1.jpg")
+        self.assertEqual(doc["actors"][B1]["at"], 1_000_000)
+        self.assertEqual(doc["actors"][B1]["image"], f"https://img.test/{B1}.jpg")
 
     def test_box_missing_marks_degraded_without_writing_profile_check_time(self):
         with mock.patch.object(SD, "_costar_box_for_host", return_value=None):
             out = self.sync()
         self.assertIn("box", out.get("degraded", []))
-        self.assertEqual(out["ranks"], ["b1"])
+        self.assertEqual(out["ranks"], [B1])
         with open(os.path.join(SD.plugin_data_dir(None), "actor-cache-javstash.org.json"), encoding="utf-8") as f:
             doc = json.load(f)
-        self.assertNotIn("b1", doc["actors"])
+        self.assertNotIn(B1, doc["actors"])
 
 
 if __name__ == "__main__":

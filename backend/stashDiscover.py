@@ -2121,8 +2121,17 @@ def do_perf_fill_new(args, gql=None, http=None, root=None):
     d = _scope_dir(host, "perf", root)
     cat = _load_catalog(d)
     prev = cat.get("linkedIds")
-    if not isinstance(prev, list) or not cat.get("chunks"):
+    if not cat.get("chunks"):
         return {"updated": False, "added": 0, "skipped": "no-baseline"}
+    if not isinstance(prev, list):
+        linked = _merge_linked_ids(host, "perf", current, root)
+        return {
+            "updated": False,
+            "added": 0,
+            "skipped": "baseline-rebuilt",
+            "rev": int(cat.get("rev") or 0),
+            "linkedCount": len(linked),
+        }
     prev_norm = {str(x).strip().lower() for x in prev if str(x).strip()}
     diff = [sid for sid in current if sid.lower() not in prev_norm]
     if not diff:
@@ -2534,6 +2543,17 @@ def do_costars_sync(args, gql=None, http=None, root=None):
     profile_ok = True
     linked_raw = cat.get("linkedIds") if isinstance(cat.get("linkedIds"), list) else []
     linked_ids = {str(x).strip().lower() for x in linked_raw if str(x or "").strip()}
+    if gql is not None:
+        try:
+            live_linked = _linked_ids(gql, "perf")
+            live_ids = set()
+            for ep, ids in live_linked.items():
+                if ep and (_same_box_endpoint(ep, endpoint) or _same_box_endpoint(ep, host)):
+                    live_ids.update(str(x).strip().lower() for x in ids if str(x or "").strip())
+            linked_ids = live_ids
+        except Exception:  # noqa: BLE001 - 实时读库失败时退回镜像基线
+            if "linked" not in degraded:
+                degraded.append("linked")
     follow_doc = meta_load("follow", root).get("data") or {}
     follow_rows = follow_doc.get("performers") if isinstance(follow_doc, dict) else {}
     followed_ids = set()

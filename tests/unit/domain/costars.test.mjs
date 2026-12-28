@@ -1,11 +1,13 @@
 /** 共演服务端缓存：96 位上限、变化块合并、名单 hash 对齐后端 */
 import { describe, expect, it } from "vitest";
 import {
+  COSTAR_CACHE_FM,
   COSTAR_SHOW_CAP,
   coStarKnown,
   coStarRanksHash,
   coStarSetFingerprint,
   coStarStatusOf,
+  filterCoStarGroups,
   mergeCoStarResult,
   normalizeCoStarCache,
 } from "../../../src/domain/costars";
@@ -37,7 +39,7 @@ function cacheWith(ids) {
   const entries = {};
   for (const id of ids) entries[id] = entry(id);
   return {
-    fm: 2,
+    fm: COSTAR_CACHE_FM,
     host: "javstash.org",
     at: 1,
     degraded: false,
@@ -144,10 +146,17 @@ describe("规范化与 hash", () => {
   it("坏数据归空缓存，名单里缺资料的 id 被忽略", () => {
     expect(normalizeCoStarCache(null, "h").ranks).toEqual([]);
     const out = normalizeCoStarCache(
-      { fm: 2, host: "h", at: 5, sig: "s", ranks: ["a", "missing"], entries: { a: entry("a") } },
+      {
+        fm: COSTAR_CACHE_FM,
+        host: "h",
+        at: 5,
+        sig: "s",
+        ranks: ["a", "missing"],
+        entries: { a: entry("a") },
+      },
       "h",
     );
-    expect(out.fm).toBe(2);
+    expect(out.fm).toBe(COSTAR_CACHE_FM);
     expect(out.ranks).toEqual(["a"]);
     expect(out.at).toBe(5);
     expect(out.entries.a.images).toEqual([]);
@@ -165,7 +174,7 @@ describe("规范化与 hash", () => {
       },
       "h",
     );
-    expect(out.fm).toBe(2);
+    expect(out.fm).toBe(COSTAR_CACHE_FM);
     expect(out.ranks).toEqual(["a"]);
     expect(out.at).toBe(0);
     expect(out.entries.a.images).toEqual([]);
@@ -198,6 +207,17 @@ describe("规范化与 hash", () => {
     expect(coStarSetFingerprint(["a", "b"])).toBe(coStarSetFingerprint(["b", "a"]));
   });
 
+  it("旧版 fm2 缓存直接作废，需重新同步", () => {
+    const out = normalizeCoStarCache({ ...cacheWith(["a"]), fm: 2 }, "javstash.org");
+    expect(out.ranks).toEqual([]);
+    expect(out.at).toBe(0);
+  });
+
+  it("兜底过滤库内 / 关注锚点，不区分大小写", () => {
+    const groups = [{ id: "A1" }, { id: "b1" }, { id: "C1" }];
+    const out = filterCoStarGroups(groups, new Set(["a1", "c1"]));
+    expect(out).toEqual([{ id: "b1" }]);
+  });
   it("同步状态区分未缓存、同步中、就绪、失败", () => {
     const base = { hasCache: false, inFlight: false, failed: false, degraded: false };
     expect(coStarStatusOf(base)).toBe("uncached");

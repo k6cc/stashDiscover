@@ -61,6 +61,7 @@ import {
   coStarSetFingerprint,
   coStarStatusOf,
   emptyCoStarCache,
+  filterCoStarGroups,
   mergeCoStarResult,
   type CoStarCache,
   type CoStarSyncResult,
@@ -2639,9 +2640,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       // 共同出演由服务端按同一套权威口径选固定 96 位；浏览器只读缓存并本地排序
       if (coStarCache !== null && coStarCacheHost === state.host) {
         const lowerAnchors = new Set([...anchors].map((id) => id.toLowerCase()));
-        const groups = coStarGroupsFromCache(coStarCache, (id) =>
+        const cachedGroups = coStarGroupsFromCache(coStarCache, (id) =>
           coStarScenesFor(id, anchorItems, lowerAnchors, today),
         );
+        const groups =
+          cachedGroups === null ? null : filterCoStarGroups(cachedGroups, lowerAnchors);
         if (view === "overview" && groups !== null && state.caps.overviewCoStarPerSource > 0) {
           const used = new Map<string, number>();
           const cap = state.caps.overviewCoStarPerSource;

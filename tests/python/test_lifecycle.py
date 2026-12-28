@@ -468,6 +468,34 @@ class MirrorActorLifecycleTests(unittest.TestCase):
         self.assertEqual(after["rev"], before["rev"])
         self.assertEqual(self._scene_ids(root), {"s_base"})
 
+    def test_perf_fill_new_rebuilds_missing_baseline_without_fetch(self):
+        root = self.tmp.name
+        self.sd.ingest(
+            self.HOST,
+            [make_scene("s_base", self._day(3), (self.P1,))],
+            mode="full",
+            window=30,
+            spill=7,
+            extra={},
+            root=root,
+        )
+        self.assertNotIn("linkedIds", self._catalog(root))
+        with mock.patch.object(self.sd, "_box_scenes") as box:
+            out = self.sd.do_perf_fill_new(
+                {
+                    "host": self.HOST,
+                    "endpoint": self.EP,
+                    "performerIds": [self.P1],
+                    "windowDays": 30,
+                },
+                gql=self._gql,
+                root=root,
+            )
+        box.assert_not_called()
+        self.assertFalse(out["updated"])
+        self.assertEqual(out.get("skipped"), "baseline-rebuilt")
+        self.assertEqual(self._catalog(root)["linkedIds"], [self.P1])
+
     def test_perf_fill_new_fetches_only_new_actor_and_updates_baseline(self):
         root = self.tmp.name
         self.sd.ingest(

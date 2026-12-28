@@ -7,7 +7,7 @@
 import type { CoStarAnchor, CoStarGroup } from "./performers";
 import type { SceneItem } from "./scene";
 
-export const COSTAR_CACHE_FM = 2;
+export const COSTAR_CACHE_FM = 3;
 export const COSTAR_SHOW_CAP = 96;
 export const COSTAR_SYNC_MS = 12 * 3600 * 1000;
 
@@ -260,4 +260,13 @@ export function coStarGroupsFromCache(
     });
   }
   return out;
+}
+
+export function filterCoStarGroups<T extends { id: string }>(
+  groups: readonly T[],
+  anchorIds: ReadonlySet<string>,
+): T[] {
+  if (anchorIds.size === 0) return [...groups];
+  const anchors = new Set([...anchorIds].map((id) => id.toLowerCase()));
+  return groups.filter((group) => !anchors.has(group.id.toLowerCase()));
 }
