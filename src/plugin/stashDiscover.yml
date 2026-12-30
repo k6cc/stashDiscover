@@ -1,6 +1,6 @@
 name: stashDiscover
 description: Finds unowned scenes on your stash-box instances through Discover tabs and a Discover page, with backfill and download-source search.
-version: 3.0.0-rc10
+version: 3.0.0-rc11
 url: https://discourse.stashapp.cc/t/stash-discover/17710
 errLog: info
 
@@ -56,10 +56,6 @@ settings:
     description: "The same save path as seen by Stash, when Stash and the downloader mount it differently; empty = same as the save path."
     type: STRING
   # Whisparr（下载器流水线的另一种模式）
-  pipeline:
-    displayName: "Fill Mode"
-    description: "Backfill target: self = search with the indexer and push to the downloader; whisparr = hand the scene to Whisparr v3. Empty = self."
-    type: STRING
   whisparrUrl:
     displayName: "Whisparr URL"
     description: "Whisparr v3 base URL, e.g. http://127.0.0.1:6969 (in Docker use the host IP or host.docker.internal); empty disables Whisparr."
