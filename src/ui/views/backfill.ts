@@ -13,6 +13,7 @@ import {
   fetchBackfillList,
   fetchBackfillPrefetchStatus,
   ignoreBackfill,
+  importBackfillEmpty,
   importBackfillScene,
   pickBackfillImport,
   pushBackfill,
@@ -843,7 +844,14 @@ const SMETA: Record<string, StatusMeta> = {
 };
 
 function metaOf(status: string | undefined, fallback = "captured"): StatusMeta {
-  return SMETA[status ?? ""] ?? SMETA[fallback] ?? (SMETA.captured as StatusMeta);
+  const key = status ?? "";
+  if (
+    state.pipeline === "whisparr" &&
+    (key === "captured" || (key === "" && fallback === "captured"))
+  ) {
+    return { hue: "tx3", icon: BF_ICONS.send, zh: "待加片", en: "To add" };
+  }
+  return SMETA[key] ?? SMETA[fallback] ?? (SMETA.captured as StatusMeta);
 }
 
 function statusPill(status: string | undefined, fallback = "captured"): HTMLElement {
@@ -1316,10 +1324,9 @@ function pendingBadges(scene: BackfillScene): HTMLElement[] {
     );
   }
   const autoOn = state.control.autoSearch === true;
-  const isWsp = state.pipeline === "whisparr";
   const attempts = Number(scene.attempts) || 0;
   // 已经搜过（有「第 N 次」徽章）就不再重复挂「待手动/待自动搜索」
-  if (scene.status === "captured" && !isWsp && attempts === 0) {
+  if (scene.status === "captured" && state.pipeline !== "whisparr" && attempts === 0) {
     out.push(
       badgeIco(
         "",
@@ -1328,15 +1335,6 @@ function pendingBadges(scene: BackfillScene): HTMLElement[] {
         autoOn
           ? tc("等待自动搜索", "Waiting for automatic search")
           : tc("自动搜索已关闭，需要手动搜索", "Auto search is off; search by hand"),
-      ),
-    );
-  } else if (scene.status === "captured" && isWsp) {
-    out.push(
-      badgeIco(
-        "",
-        BF_ICONS.download,
-        tc("待加片", "To add"),
-        tc("等待 Whisparr 自动加片", "Waiting for Whisparr to add it"),
       ),
     );
   }
@@ -1436,7 +1434,16 @@ function subCard(scene: BackfillScene, group: SubGroupId): HTMLElement {
     );
   }
   if (group === "seek") {
-    if (neverSearched(scene)) {
+    if (state.pipeline === "whisparr") {
+      foot.push(
+        iconTextBtn(BF_ICONS.send, tc("Whisparr", "Whisparr"), "primary", () => {
+          void runAction(
+            () => pushBackfill(scene.id, 0),
+            tc("已发送到 Whisparr", "Sent to Whisparr"),
+          );
+        }),
+      );
+    } else if (neverSearched(scene)) {
       const pending = searchPending[scene.id] === true;
       foot.push(
         iconTextBtn(
@@ -1518,7 +1525,21 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
     );
   }
   if (group === "seek") {
-    if (neverSearched(scene)) {
+    if (state.pipeline === "whisparr") {
+      actions.push(
+        iconBtn(
+          BF_ICONS.send,
+          tc("Whisparr", "Whisparr"),
+          () => {
+            void runAction(
+              () => pushBackfill(scene.id, 0),
+              tc("已发送到 Whisparr", "Sent to Whisparr"),
+            );
+          },
+          "is-acc",
+        ),
+      );
+    } else if (neverSearched(scene)) {
       const pending = searchPending[scene.id] === true;
       actions.push(
         iconBtn(
@@ -1567,6 +1588,28 @@ function subRow(scene: BackfillScene, group: SubGroupId): HTMLElement {
   });
 }
 
+async function refreshEmptyScenes(button: HTMLButtonElement): Promise<void> {
+  if (button.classList.contains("is-busy")) return;
+  button.classList.add("is-busy");
+  button.disabled = true;
+  try {
+    const out = await importBackfillEmpty();
+    const added = Number(out.added || 0);
+    showToast({
+      text:
+        added > 0
+          ? tc(`已新增 ${added} 条空场景`, `${added} empty scene(s) added`)
+          : tc("没有新的空场景", "No new empty scenes"),
+      duration: 3500,
+    });
+    await refreshData(true);
+  } catch (error) {
+    button.classList.remove("is-busy");
+    button.disabled = false;
+    toastError(error);
+  }
+}
+
 function renderSubs(barHost: HTMLElement): HTMLElement {
   const wrap = el("div", "ssd-bf-panel");
   const opts = subsCandidateFilterOptions(state.scenes);
@@ -1594,11 +1637,23 @@ function renderSubs(barHost: HTMLElement): HTMLElement {
   auto.appendChild(
     autoFlag(tc("自动入库", "Auto import"), state.control.autoImport === true, BF_ICONS.link),
   );
-  barHost.appendChild(
-    listBar(auto, [
+  const importActions: HTMLElement[] = [];
+  if (state.control.autoImportEmpty === true) {
+    const refresh = iconBtn(BF_ICONS.refresh, tc("刷新空场景", "Refresh empty scenes"), () => {
+      void refreshEmptyScenes(refresh);
+    });
+    refresh.classList.add("ssd-bf-refresh");
+    importActions.push(refresh);
+  } else {
+    importActions.push(
       btn("+ " + tc("导入", "Import"), "primary", () => {
         void openImportDialog();
       }),
+    );
+  }
+  barHost.appendChild(
+    listBar(auto, [
+      ...importActions,
       iconBtn(BF_ICONS.gear, tc("自动化开关与筛选", "Automation & filters"), () =>
         openBackfillConfigDialog(() => void refreshData()),
       ),
@@ -1617,12 +1672,13 @@ function renderSubs(barHost: HTMLElement): HTMLElement {
     const items = groups[group.id];
     if (items.length === 0) continue;
     const section = el("section", "sb-group");
+    const seekWsp = isWsp && group.id === "seek";
     section.appendChild(
       groupHead(
         `subs:${group.id}`,
-        SUB_HUE[group.id],
-        SUB_ICON[group.id],
-        tc(group.zh, group.en),
+        seekWsp ? "tx3" : SUB_HUE[group.id],
+        seekWsp ? BF_ICONS.send : SUB_ICON[group.id],
+        seekWsp ? tc("待加片", "To add") : tc(group.zh, group.en),
         items.length,
       ),
     );
@@ -1723,7 +1779,9 @@ async function openImportDialog(): Promise<void> {
   function markImported(ids: readonly string[]): void {
     const picked = new Set(ids);
     const mark = (source: ImportScanScene[]): ImportScanScene[] =>
-      source.map((row) => (picked.has(row.id) ? { ...row, subscribed: true } : row));
+      source.map((row) =>
+        picked.has(row.id) ? { ...row, subscribed: true, deleted: false } : row,
+      );
     rows = mark(rows);
     if (importScanCache !== null) importScanCache = mark(importScanCache);
   }
@@ -1768,7 +1826,9 @@ async function openImportDialog(): Promise<void> {
       `${rows.length} rows, ${selectable.length} selectable`,
     );
     const ordered = [...rows].sort(
-      (a, b) => Number(a.subscribed === true) - Number(b.subscribed === true),
+      (a, b) =>
+        Number(a.subscribed === true || a.deleted === true) -
+        Number(b.subscribed === true || b.deleted === true),
     );
     for (const row of ordered) {
       const disabled = row.subscribed === true;
@@ -1808,6 +1868,10 @@ async function openImportDialog(): Promise<void> {
       if (disabled) {
         const chip = el("span", "ssd-bf-imp-chip");
         chip.textContent = tc("已订阅", "Subscribed");
+        cover.appendChild(chip);
+      } else if (row.deleted === true) {
+        const chip = el("span", "ssd-bf-imp-chip");
+        chip.textContent = tc("已删除", "Deleted");
         cover.appendChild(chip);
       }
       if (row.code) {
@@ -2239,13 +2303,13 @@ function fillSceneDetail(
   if (isWsp) {
     actions.push(
       iconTextBtn(
-        BF_ICONS.upload,
-        tc("交给 Whisparr", "Send to Whisparr"),
+        BF_ICONS.send,
+        tc("Whisparr", "Whisparr"),
         "primary",
         () => {
           void runAction(
             () => pushBackfill(scene.id, 0),
-            tc("已交给 Whisparr", "Sent to Whisparr"),
+            tc("已发送到 Whisparr", "Sent to Whisparr"),
           );
         },
         state.busy,
@@ -2265,13 +2329,15 @@ function fillSceneDetail(
       ),
     );
   }
-  actions.push(
-    modalLinkBtn(
-      BF_ICONS.external,
-      tc("打开场景", "Open scene"),
-      "/scenes/" + encodeURIComponent(scene.id),
-    ),
-  );
+  if (!scene.id.startsWith("src:")) {
+    actions.push(
+      modalLinkBtn(
+        BF_ICONS.external,
+        tc("打开场景", "Open scene"),
+        "/scenes/" + encodeURIComponent(scene.id),
+      ),
+    );
+  }
   if (scene.status === "ignored") {
     actions.push(
       iconTextBtn(
@@ -2369,10 +2435,13 @@ function fillSceneDetail(
   const bodyWrap = el("div", "sb-modal-body");
   if (cands.length === 0 && progress === null) {
     const empty = el("div", "sb-empty");
-    empty.textContent = tc(
-      "这个场景还没有搜到资源。点「重新搜索」或等后台自动跑。",
-      "No releases yet. Search now, or wait for the background pass.",
-    );
+    const toWhisparr = state.pipeline === "whisparr" && (scene.status ?? "captured") === "captured";
+    empty.textContent = toWhisparr
+      ? tc("尚未发送到 Whisparr。", "Not sent to Whisparr yet.")
+      : tc(
+          "这个场景还没有搜到资源。点「重新搜索」或等后台自动跑。",
+          "No releases yet. Search now, or wait for the background pass.",
+        );
     bodyWrap.appendChild(empty);
   } else {
     if (scene.reject) {
@@ -2628,13 +2697,15 @@ function fillDownloadDetail(box: HTMLElement, row: BackfillProgressRow): void {
       state.busy,
     ),
   );
-  foot.appendChild(
-    modalLinkBtn(
-      BF_ICONS.external,
-      tc("打开场景", "Open scene"),
-      "/scenes/" + encodeURIComponent(row.sceneId),
-    ),
-  );
+  if (!row.sceneId.startsWith("src:")) {
+    foot.appendChild(
+      modalLinkBtn(
+        BF_ICONS.external,
+        tc("打开场景", "Open scene"),
+        "/scenes/" + encodeURIComponent(row.sceneId),
+      ),
+    );
+  }
 
   box.replaceChildren(head, dlBody, foot);
 }
@@ -2694,7 +2765,7 @@ function fillHistoryDetail(box: HTMLElement, entry: BackfillHistoryEntry): void 
   }
 
   const foot = el("div", "sb-dl-foot");
-  if (entry.sceneId) {
+  if (entry.sceneId && !entry.sceneId.startsWith("src:")) {
     foot.appendChild(
       modalLinkBtn(
         BF_ICONS.external,
@@ -2966,6 +3037,23 @@ function downloadCard(
     body.push(fail);
   }
   const foot: Node[] = [];
+  const isWsp = state.pipeline === "whisparr";
+  if (!isWsp && (bucket === "downloading" || bucket === "paused")) {
+    const paused = bucket === "paused";
+    foot.push(
+      iconBtn(
+        paused ? BF_ICONS.play : BF_ICONS.pause,
+        paused ? tc("继续", "Resume") : tc("暂停", "Pause"),
+        () => {
+          void runAction(
+            () => torrentBackfill(paused ? "resume" : "pause", [row.sceneId]),
+            paused ? tc("已继续", "Resumed") : tc("已暂停", "Paused"),
+          );
+        },
+        paused ? "hv-acc" : "hv-risk",
+      ),
+    );
+  }
   if (bucket === "awaiting") {
     const retryLink = Boolean(row.importError);
     foot.push(
@@ -3000,6 +3088,23 @@ function downloadRow(
   const pct = pctOf(row);
   const titleText = scene?.title || row.code || row.name || row.sceneId;
   const actions: Node[] = [];
+  const isWsp = state.pipeline === "whisparr";
+  if (!isWsp && (bucket === "downloading" || bucket === "paused")) {
+    const paused = bucket === "paused";
+    actions.push(
+      iconBtn(
+        paused ? BF_ICONS.play : BF_ICONS.pause,
+        paused ? tc("继续", "Resume") : tc("暂停", "Pause"),
+        () => {
+          void runAction(
+            () => torrentBackfill(paused ? "resume" : "pause", [row.sceneId]),
+            paused ? tc("已继续", "Resumed") : tc("已暂停", "Paused"),
+          );
+        },
+        paused ? "hv-acc" : "hv-risk",
+      ),
+    );
+  }
   if (bucket === "awaiting") {
     const retryLink = Boolean(row.importError);
     actions.push(
@@ -3329,7 +3434,7 @@ function historyDelete(entry: BackfillHistoryEntry, onDone?: () => void): () => 
 
 function historyActions(entry: BackfillHistoryEntry): Node[] {
   const actions: Node[] = [];
-  if (entry.kind === "linked" && entry.sceneId) {
+  if (entry.kind === "linked" && entry.sceneId && !entry.sceneId.startsWith("src:")) {
     actions.push(
       iconLinkBtn(
         BF_ICONS.external,

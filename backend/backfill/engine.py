@@ -175,7 +175,26 @@ class Ctx:
         data = self.gql("query{configuration{plugins}}")
         plugins = ((data.get("configuration") or {}).get("plugins")) or {}
         raw = plugins.get(PLUGIN_ID) or {}
-        return _normalize_config(raw)
+        cfg = _normalize_config(raw)
+        # Fill Mode now lives in settings.json (Discover → Settings → Backfill).
+        # One-time migration: old yml pipeline is copied over when settings has none.
+        try:
+            disk = _read_json_file(settings_path(self))
+            if isinstance(disk, dict) and "pipeline" in disk:
+                cfg["pipeline"] = norm_pipeline(disk.get("pipeline"))
+            else:
+                legacy = str(cfg.get("pipeline") or "").strip()
+                if not legacy:
+                    old = _read_json_file(os.path.join(data_dir(self), "state.json"))
+                    if isinstance(old, dict):
+                        legacy = str(old.get("pipeline") or "").strip()
+                val = norm_pipeline(legacy)
+                if legacy:
+                    save_settings(self, {"pipeline": val})
+                cfg["pipeline"] = val
+        except Exception:
+            cfg["pipeline"] = norm_pipeline(cfg.get("pipeline"))
+        return cfg
 
     def config_dir(self):
         """Stash config dir: prefer server_connection.Dir, else the ancestor holding config.yml."""
@@ -228,18 +247,128 @@ def data_dir(ctx):
     return d
 
 
-def state_file(ctx):
-    return os.path.join(data_dir(ctx), "state.json")
+SHARED_CONTROL_KEYS = (
+    "enabled",
+    "linkCover",
+    "linkShots",
+    "linkGallery",
+    "linkGroup",
+    "linkShotDir",
+    "linkShotLimit",
+)
+MODE_CONTROL_KEYS = (
+    "autoSearch",
+    "autoPush",
+    "autoImport",
+    "maxTotalGB",
+    "maxPerDay",
+    "searchGap",
+    "searchPerHour",
+)
+STATE_WHISPARR = "state-whisparr.json"
+SHARED_STATE = "shared.json"
+
+
+def norm_pipeline(value):
+    p = str(value or "").strip().lower()
+    return "whisparr" if p in ("whisparr", "w", "arr", "v3") else "self"
+
+
+def _read_json_file(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def state_mode(ctx):
+    disk = _read_json_file(settings_path(ctx))
+    if isinstance(disk, dict) and "pipeline" in disk:
+        return norm_pipeline(disk.get("pipeline"))
+    legacy = _read_json_file(os.path.join(data_dir(ctx), "state.json"))
+    if isinstance(legacy, dict) and legacy.get("pipeline"):
+        return norm_pipeline(legacy.get("pipeline"))
+    return "self"
+
+
+def state_file(ctx, mode=None):
+    mode = norm_pipeline(mode) if mode else state_mode(ctx)
+    name = STATE_WHISPARR if mode == "whisparr" else "state.json"
+    return os.path.join(data_dir(ctx), name)
 
 
 def settings_path(ctx):
     return os.path.join(data_dir(ctx), "settings.json")
 
 
+def shared_path(ctx):
+    return os.path.join(data_dir(ctx), SHARED_STATE)
+
+
+def _shared_control_from(data):
+    ctrl = data.get("control") if isinstance(data, dict) else None
+    if not isinstance(ctrl, dict):
+        return {}
+    return {k: ctrl[k] for k in SHARED_CONTROL_KEYS if k in ctrl}
+
+
+def _load_shared_control(ctx, fallback=None):
+    p = shared_path(ctx)
+    if os.path.isfile(p):
+        data = _read_json_file(p)
+        if data is not None:
+            shared = _shared_control_from(data)
+            if shared:
+                return shared
+    if isinstance(fallback, dict):
+        shared = _shared_control_from(fallback)
+        if shared:
+            return shared
+    legacy = _read_json_file(os.path.join(data_dir(ctx), "state.json"))
+    return _shared_control_from(legacy) if legacy is not None else {}
+
+
+def _write_shared_control(ctx, ctrl):
+    cur = _load_shared_control(ctx)
+    for k in SHARED_CONTROL_KEYS:
+        if k in ctrl:
+            cur[k] = ctrl[k]
+    path = shared_path(ctx)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"control": cur}, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def _migrate_legacy_state(ctx):
+    """Old single state.json carrying pipeline=whisparr moves to the Whisparr file."""
+    wpath = os.path.join(data_dir(ctx), STATE_WHISPARR)
+    old = os.path.join(data_dir(ctx), "state.json")
+    if os.path.isfile(wpath) or not os.path.isfile(old):
+        return
+    data = _read_json_file(old)
+    if data is None or norm_pipeline(data.get("pipeline")) != "whisparr":
+        return
+    if not os.path.isfile(shared_path(ctx)):
+        shared = _shared_control_from(data)
+        if shared:
+            _write_shared_control(ctx, shared)
+    try:
+        os.replace(old, wpath)
+    except OSError:
+        tmp = wpath + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, wpath)
+
+
 def load_settings(ctx):
     """插件页自己的设置，落在 data 目录（与 state.json 同级、分文件）。
     读不到就是默认值：不翻 config.yml、不做迁移。"""
     out = {
+        "pipeline": "self",
         "whisparrProfile": "",
         "pushTags": [],
         "pushCategory": "",
@@ -252,6 +381,7 @@ def load_settings(ctx):
         return out
     if not isinstance(d, dict):
         return out
+    out["pipeline"] = norm_pipeline(d.get("pipeline"))
     out["whisparrProfile"] = str(d.get("whisparrProfile") or "").strip()
     out["pushTags"] = push_tags(d.get("pushTags"))
     out["pushCategory"] = str(d.get("pushCategory") or "").strip()
@@ -261,6 +391,8 @@ def load_settings(ctx):
 
 def save_settings(ctx, patch):
     cur = load_settings(ctx)
+    if "pipeline" in patch:
+        cur["pipeline"] = norm_pipeline(patch.get("pipeline"))
     if "whisparrProfile" in patch:
         cur["whisparrProfile"] = str(patch.get("whisparrProfile") or "").strip()
     if "pushTags" in patch:
@@ -288,18 +420,31 @@ def daemon_lock_path(ctx):
 
 
 def load_state(ctx):
-    p = state_file(ctx)
+    mode = state_mode(ctx)
+    _migrate_legacy_state(ctx)
+    p = state_file(ctx, mode)
     if not os.path.isfile(p):
-        return {"version": 1, "scenes": {}}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception as e:
-        log_warn(f"state unreadable, starting fresh: {e}")
-        return {"version": 1, "scenes": {}}
+        data = {"version": 1, "scenes": {}}
+    else:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            log_warn(f"state unreadable, starting fresh: {e}")
+            data = {"version": 1, "scenes": {}}
+        if not isinstance(data, dict):
+            data = {"version": 1, "scenes": {}}
     data.setdefault("version", 1)
     data.setdefault("scenes", {})
     purge_stashbox_fields(data)
+    ctrl = data.get("control") if isinstance(data.get("control"), dict) else {}
+    ctrl = dict(ctrl)
+    ctrl.update(_load_shared_control(ctx, fallback=data))
+    data["control"] = ctrl
+    data["pipeline"] = mode
+    # Remember which mode file this snapshot came from, so a tick that started
+    # before a mode switch still writes back to its own file.
+    data["_mode"] = mode
     return data
 
 
@@ -334,7 +479,8 @@ OWN_RULES = ("rules",)
 
 
 def save_state(ctx, st, own=OWN_SCENES):
-    p = state_file(ctx)
+    mode = norm_pipeline(st.get("_mode")) if st.get("_mode") else state_mode(ctx)
+    p = state_file(ctx, mode)
     if os.path.isfile(p):
         try:
             with open(p, "r", encoding="utf-8") as f:
@@ -345,20 +491,34 @@ def save_state(ctx, st, own=OWN_SCENES):
             for k, v in disk.items():
                 if k not in own:
                     st[k] = v
+    ctrl = st.get("control") if isinstance(st.get("control"), dict) else None
+    merged_ctrl = dict(ctrl) if ctrl is not None else None
+    if merged_ctrl is not None and "control" in own:
+        _write_shared_control(ctx, merged_ctrl)
+        st["control"] = {k: v for k, v in merged_ctrl.items() if k not in SHARED_CONTROL_KEYS}
+    elif "control" not in own:
+        base = dict(st.get("control") or {}) if isinstance(st.get("control"), dict) else {}
+        base.update(_load_shared_control(ctx))
+        st["control"] = base
     purge_stashbox_fields(st)
+    out = dict(st)
+    out.pop("_mode", None)
+    out["pipeline"] = mode
     tmp = p + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(st, f, ensure_ascii=False, indent=1)
+        json.dump(out, f, ensure_ascii=False, indent=1)
     # On Windows a concurrent reader blocks replace with WinError 5/32;
     # readers are short-lived page requests, so retry briefly.
     for attempt in range(6):
         try:
             os.replace(tmp, p)
-            return
+            break
         except OSError as e:
             if attempt == 5 or getattr(e, "winerror", 0) not in (5, 32):
                 raise
             time.sleep(0.05 * (attempt + 1))
+    if merged_ctrl is not None and "control" in own:
+        st["control"] = merged_ctrl
 
 
 def patch_daemon(ctx, upd=None, drop=()):
@@ -461,8 +621,10 @@ BACKOFF = (900, 3600, 6 * 3600, 24 * 3600)
 # per hour. Both are 0 = off.
 SEARCH_GAP = 15
 SEARCH_PER_HOUR = 60
-# 3.0 口径：不再全库自动抓无文件场景；存量只能在补档页「导入」里手动选。
+# 3.0 口径：不再自动抓无文件场景；由 control.autoImportEmpty 总控开关按需开启。
 AUTO_CAPTURE = False
+# 自动导入空场景回调（ops 启动时注册：分页扫描 + 按番号去重 + 落 A 型记录）。
+EXTRA_IMPORT_EMPTY = None
 # B 型源站订阅的「下载完成 → 扫出新场景并回填元数据」钩子，由 ops 在启动时注册。
 EXTRA_LINK = None
 
@@ -528,6 +690,7 @@ def get_control(st):
         "autoSearch": flag("autoSearch", False),
         "autoPush": flag("autoPush", False),
         "autoImport": flag("autoImport", False),
+        "autoImportEmpty": flag("autoImportEmpty", False),
         "linkCover": link_cover,
         "linkShots": link_shots,
         # 图库必须至少有海报或剧照作为素材；旧状态里孤立的图库开关按关闭处理。
@@ -543,31 +706,16 @@ def get_control(st):
 
 
 def sync_pipeline(ctx, st, cfg=None):
-    """Drop records made by the other pipeline after a mode switch.
+    """Keep the snapshot's pipeline tag in step with the mode that loaded it.
 
-    `pushed` / `downloaded` in one mode mean nothing in the other (the handle
-    is a torrent hash in self, a StashDB id in whisparr), so keeping them only
-    produces "lost task" rows. Finished imports are real history and stay.
+    Records now live in per-mode state files, so switching mode no longer drops
+    tasks or torrents; each mode keeps its own records and finished imports.
     """
-    cur = pipeline_kind(cfg if cfg is not None else ctx.config())
-    prev = str(st.get("pipeline") or "")
-    if not prev:
+    cur = state_mode(ctx)
+    if st.get("pipeline") != cur:
         st["pipeline"] = cur
         save_state(ctx, st)
-        return 0
-    if prev == cur:
-        return 0
-    dropped = 0
-    for sid in list(st.get("scenes") or {}):
-        if (st["scenes"][sid] or {}).get("status") != "imported":
-            st["scenes"].pop(sid, None)
-            dropped += 1
-    st["content"] = {}
-    clear_torrents(ctx)
-    st["pipeline"] = cur
-    save_state(ctx, st)
-    log_warn(f"pipeline {prev} -> {cur}; dropped {dropped} record(s)")
-    return dropped
+    return 0
 
 
 def set_control(st, args):
@@ -584,6 +732,7 @@ def set_control(st, args):
         "autoSearch",
         "autoPush",
         "autoImport",
+        "autoImportEmpty",
         "linkCover",
         "linkShots",
         "linkGallery",
@@ -715,7 +864,7 @@ def gate(st, add_bytes=0):
 def auto_daemon_wanted(ctrl):
     """总开关开着且至少开了一个自动化开关，才需要后台守护。"""
     return bool(ctrl.get("enabled")) and any(
-        bool(ctrl.get(k)) for k in ("autoSearch", "autoPush", "autoImport")
+        bool(ctrl.get(k)) for k in ("autoSearch", "autoPush", "autoImport", "autoImportEmpty")
     )
 
 
@@ -728,6 +877,7 @@ def do_control(ctx):
             "autoSearch": ctx.arg("autoSearch", ""),
             "autoPush": ctx.arg("autoPush", ""),
             "autoImport": ctx.arg("autoImport", ""),
+            "autoImportEmpty": ctx.arg("autoImportEmpty", ""),
             "linkCover": ctx.arg("linkCover", ""),
             "linkShots": ctx.arg("linkShots", ""),
             "linkGallery": ctx.arg("linkGallery", ""),
@@ -741,9 +891,15 @@ def do_control(ctx):
             value = ctx.arg(key, None)
             if value is not None:
                 args[key] = value
+        prev_ctrl = get_control(st)
         set_control(st, args)
-        save_state(ctx, st, own=OWN_CONTROL)
         ctrl = get_control(st)
+        reset_capture = bool(ctrl["autoImportEmpty"]) and not prev_ctrl["autoImportEmpty"]
+        save_state(ctx, st, own=OWN_CONTROL)
+        if reset_capture:
+            # 刚打开开关：清掉上一轮捕获时间戳，唤醒守护后立刻扫一次，不等 5 分钟。
+            st["lastCapture"] = 0
+            save_state(ctx, st, own=("lastCapture",))
         if not ctrl["enabled"]:
             # 总开关关闭：让在跑的 worker 尽快退出，避免继续处理后续 tick。
             set_stop(ctx, True)
@@ -1845,6 +2001,15 @@ def whisparr_stash_id(rec):
         xid = str(x.get("stash_id") or "").strip()
         if "stashdb.org" in ep and xid:
             return xid
+    # B 型订阅（发现页快照）没有本地场景的 stashIds，源站就是 stashdb.org 时
+    # host + remoteId 本身就是 StashDB ID。
+    host = str(rec.get("host") or "").lower()
+    remote_id = str(rec.get("remoteId") or "").strip()
+    if "stashdb.org" in host and remote_id:
+        return remote_id
+    sid = str(rec.get("id") or "")
+    if sid.startswith("src:stashdb.org:"):
+        return sid.split(":", 2)[2]
     return ""
 
 
@@ -1976,6 +2141,7 @@ def settings_view(cfg, local=None):
         "downloaderUsername": _settings_str(cfg, "downloaderUsername"),
         "downloaderKey": downloader_key(cfg),
         "whisparrUrl": whisparr_cfg(cfg)[0],
+        "whisparrConfigured": bool(whisparr_cfg(cfg)[0] and whisparr_cfg(cfg)[1]),
         "whisparrStashRoot": _settings_str(cfg, "whisparrStashRoot"),
         "whisparrProfile": local.get("whisparrProfile") or "",
         "pushTags": ", ".join(local.get("pushTags") or []),
@@ -5113,7 +5279,8 @@ def prefetch_magnet(ctx, st, cand, budget=8.0):
 
 
 def prefetch_jobs_path(ctx):
-    return os.path.join(data_dir(ctx), PREFETCH_JOB)
+    name = "prefetch_jobs-whisparr.json" if state_mode(ctx) == "whisparr" else PREFETCH_JOB
+    return os.path.join(data_dir(ctx), name)
 
 
 def load_jobs(ctx):
@@ -6823,11 +6990,15 @@ def run_tick(ctx, st, ctrl, src):
         raise TickStopped()
 
     # 1. keep the captured list current; a full scene scan is cheap
-    if AUTO_CAPTURE and left() > 5 and time.time() - int(st.get("lastCapture") or 0) > 300:
+    if (
+        ctrl.get("autoImportEmpty")
+        and left() > 5
+        and time.time() - int(st.get("lastCapture") or 0) > 300
+    ):
         try:
-            capture_scenes(ctx, st)
+            added = EXTRA_IMPORT_EMPTY(ctx, st, 300) if EXTRA_IMPORT_EMPTY else 0
             st["lastCapture"] = int(time.time())
-            actions.append("capture")
+            actions.append("capture" + (f"+{added}" if added else ""))
         except Exception as e:
             actions.append("capture!:" + _safe_text(str(e))[:80])
 
@@ -7846,11 +8017,15 @@ def run_tick_whisparr(ctx, st, ctrl, src):
         raise TickStopped()
 
     # 1. keep the captured list current
-    if AUTO_CAPTURE and left() > 5 and time.time() - int(st.get("lastCapture") or 0) > 300:
+    if (
+        ctrl.get("autoImportEmpty")
+        and left() > 5
+        and time.time() - int(st.get("lastCapture") or 0) > 300
+    ):
         try:
-            capture_scenes(ctx, st)
+            added = EXTRA_IMPORT_EMPTY(ctx, st, 300) if EXTRA_IMPORT_EMPTY else 0
             st["lastCapture"] = int(time.time())
-            actions.append("capture")
+            actions.append("capture" + (f"+{added}" if added else ""))
         except Exception as e:
             actions.append("capture!:" + _safe_text(str(e))[:80])
 
@@ -8000,9 +8175,9 @@ def do_settings(ctx):
     cfg = ctx.config()
     out = settings_view(cfg, load_settings(ctx))
     out["profiles"] = []
-    # self 模式下不拉档案：那一项本来就不显示，白连一次 Whisparr 只会在日志里
-    # 留一条连不上的报错。
-    if pipeline_kind(cfg) == "whisparr":
+    # 设置页的 Whisparr 模块只看 URL/API Key 是否配置，与当前 Fill Mode 无关。
+    url, key = whisparr_cfg(cfg)
+    if url and key:
         try:
             out["profiles"] = Whisparr(cfg).profiles()
         except Exception as e:
@@ -8017,7 +8192,8 @@ def do_settings_update(ctx):
     `{values: {pushCategory: "x", pushTags: "a, b", pushTagsOn: true}}`——
     插件页的「推送」面板现在是一个保存按钮一次写三项，批量走一次写盘。"""
     args = ctx.args or {}
-    keys = ("whisparrProfile", "pushTags", "pushCategory", "pushTagsOn")
+    keys = ("pipeline", "whisparrProfile", "pushTags", "pushCategory", "pushTagsOn")
+    before_pipeline = load_settings(ctx).get("pipeline")
     if isinstance(args.get("values"), dict):
         patch = {}
         for k, v in (args.get("values") or {}).items():
@@ -8030,9 +8206,27 @@ def do_settings_update(ctx):
             raise RuntimeError("unknown setting: %s" % key)
         patch = {key: args.get("value")}
     cur = save_settings(ctx, patch)
+    if "pipeline" in patch and cur["pipeline"] != before_pipeline:
+        # 切模式：旧守护下一 tick 会自动带新模式继续跑；如果新模式没有自
+        # 动化开关则让它停下，避免空转。
+        try:
+            st = load_state(ctx)
+            ctrl = get_control(st)
+            if auto_daemon_wanted(ctrl):
+                set_stop(ctx, False)
+                set_want(ctx, True)
+                stt = daemon_status(st, ctx)
+                if not stt["alive"] and daemon_lock_free(ctx):
+                    start_worker(ctx, st)
+            else:
+                set_stop(ctx, True)
+                set_want(ctx, False)
+        except Exception:
+            pass
     return {
         "ok": True,
         "settings": {
+            "pipeline": cur["pipeline"],
             "whisparrProfile": cur["whisparrProfile"],
             "pushTags": ", ".join(cur["pushTags"]),
             "pushCategory": cur["pushCategory"],

@@ -9,10 +9,20 @@ import { readRaw, writeRaw } from "./prefs-local";
 
 export const BACKFILL_ENABLED_KEY = "SSD:backfillEnabled";
 export const BACKFILL_ENABLED_EVENT = "ssd:backfill-enabled";
+export const BACKFILL_PIPELINE_KEY = "SSD:backfillPipeline";
 
 /** 默认开启：只有明确缓存过 "0" 才视为关闭 */
 export function readBackfillEnabled(): boolean {
   return readRaw(BACKFILL_ENABLED_KEY) !== "0";
+}
+
+/** 补档模式缓存：默认普通下载器，读到权威值或切换模式时更新 */
+export function readBackfillPipeline(): string {
+  return readRaw(BACKFILL_PIPELINE_KEY) === "whisparr" ? "whisparr" : "self";
+}
+
+export function cacheBackfillPipeline(pipeline: string): void {
+  writeRaw(BACKFILL_PIPELINE_KEY, pipeline === "whisparr" ? "whisparr" : "self");
 }
 
 export function cacheBackfillEnabled(on: boolean): void {

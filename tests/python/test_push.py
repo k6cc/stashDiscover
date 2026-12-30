@@ -253,6 +253,35 @@ class QbittorrentTest(unittest.TestCase):
         self.assertEqual(diff_items["pathMap"]["state"], "unknown")
 
 
+class WhisparrSettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.http = FakeHTTP()
+        self.orig = SD._http_raw
+        SD._http_raw = self.http
+
+    def tearDown(self):
+        SD._http_raw = self.orig
+
+    def test_configured_whisparr_reports_version_and_root(self):
+        self.http.add("/api/v3/system/status", 200, json.dumps({"version": "5.2.0"}))
+        self.http.add("/api/v3/rootfolder", 200, json.dumps([{"path": "/downloads/whisparr"}]))
+        out = SD.do_test({
+            "downloaderType": "qbittorrent",
+            "downloaderUrl": "",
+            "whisparrUrl": "http://whisparr:6969",
+            "whisparrApiKey": "secret",
+            "lang": "zh",
+        })
+        item = [i for i in out["items"] if i["key"] == "whisparr"][0]
+        self.assertTrue(item["ok"])
+        self.assertIn("Whisparr 5.2.0", item["detail"])
+        self.assertIn("/downloads/whisparr", item["hint"])
+        self.assertEqual([c["url"] for c in self.http.calls], [
+            "http://whisparr:6969/api/v3/system/status",
+            "http://whisparr:6969/api/v3/rootfolder",
+        ])
+
+
 class TrailerProxyTest(unittest.TestCase):
     def setUp(self):
         self.calls = []

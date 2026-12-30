@@ -1568,33 +1568,7 @@ function pushState(settingsPromise: Promise<BackfillPushSettings | null>) {
     };
 
     const grid = el("div", "ssd-sb-push-grid");
-    if (pipeline === "whisparr") {
-      const profiles = cfg.profiles ?? [];
-      const cur = String(d.whisparrProfile || "");
-      const known = profiles.some((p) => String(p.id) === cur);
-      const choices: { value: string; label: string }[] = [
-        { value: "", label: tc("自动（Any）", "Automatic (Any)") },
-        ...profiles.map((p) => ({ value: String(p.id), label: p.name || "#" + String(p.id) })),
-      ];
-      if (cur !== "" && !known) {
-        choices.push({ value: cur, label: tc("已保存的档案 #" + cur, "Saved profile #" + cur) });
-      }
-      const select = selectEl(choices, cur);
-      select.addEventListener("change", () => {
-        d.whisparrProfile = select.value;
-        sync();
-      });
-      const hintText = cfg.profilesError
-        ? tc(
-            "档案列表读不到：" + cfg.profilesError,
-            "Could not read Whisparr profiles: " + cfg.profilesError,
-          )
-        : tc(
-            "仅对 stashdb.org 源的场景生效，清晰度由 Whisparr 的档案决定。列表里没有想要的，先去 Whisparr 建。",
-            "Only for stashdb.org scenes; quality comes from the Whisparr profile. Create a missing one in Whisparr first.",
-          );
-      grid.append(fieldBox(tc("推送质量档案", "Quality profile for pushes"), select, hintText));
-    } else if (motrix) {
+    if (motrix) {
       const unsupported = el("div", "ssd-sb-unsupported");
       unsupported.textContent = tc("下载器不支持", "Not supported by this downloader");
       grid.append(
@@ -2231,7 +2205,7 @@ export function openBackfillConfigDialog(onClose?: () => void): void {
     "Configure automation, selection rules and pushes.",
   );
   const content = el("div", "ssd-set-panel-body");
-  mountBackfillPanels(content);
+  mountBackfillPanels(content, sub);
   body.append(heading, sub, content);
   openDialog({
     label: tc("补档", "Backfill"),
@@ -2241,18 +2215,31 @@ export function openBackfillConfigDialog(onClose?: () => void): void {
   });
 }
 
-/** 挂载 SceneBackfill 四模块面板到设置弹窗内容区。 */
-export function mountBackfillPanels(content: HTMLElement): void {
+/** 挂载 SceneBackfill 面板：Whisparr 模式只保留自动化与关联后保存。 */
+export function mountBackfillPanels(content: HTMLElement, sub?: HTMLElement): void {
   const wrap = el("div", "ssd-sb-settings");
   const settingsPromise = fetchBackfillSettings().catch(() => null);
   const auto = automationState(settingsPromise);
-  const rules = rulesState();
-  const push = pushState(settingsPromise);
   const linkMedia = linkMediaState();
-  wrap.append(auto.root, rules.root, push.root, linkMedia.root);
+  const middle = el("div", "ssd-sb-middle");
+  wrap.append(auto.root, middle, linkMedia.root);
   content.append(wrap);
   void auto.reload();
-  void rules.reload();
-  void push.reload();
   void linkMedia.reload();
+  void settingsPromise.then((st) => {
+    if (String(st?.pipeline || "") === "whisparr") {
+      if (sub) {
+        sub.textContent = tc(
+          "配置自动化与关联后保存。",
+          "Configure automation and saving after linking.",
+        );
+      }
+      return;
+    }
+    const rules = rulesState();
+    const push = pushState(settingsPromise);
+    middle.append(rules.root, push.root);
+    void rules.reload();
+    void push.reload();
+  });
 }

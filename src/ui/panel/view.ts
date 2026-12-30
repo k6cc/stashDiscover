@@ -23,8 +23,9 @@ import {
 } from "../../domain/tags";
 import { addSceneSourceId, findExistingScene, localPerformerRows } from "../../api/stash";
 import { readSettings } from "../../api/settings";
-import { readBackfillEnabled } from "../../store/backfill-switch";
+import { readBackfillEnabled, readBackfillPipeline } from "../../store/backfill-switch";
 import { readPagePrefs } from "../../store/page-prefs";
+import { readRaw } from "../../store/prefs-local";
 import {
   bootstrapIgnore,
   ignoreKey,
@@ -35,6 +36,7 @@ import {
 } from "../../store/ignore";
 import { panelCardGrid } from "../components/tab-cards";
 import { confirmLinkSourceId } from "../components/link-source";
+import { createImportBtn, subscribeBtnTitle } from "../components/import-btn";
 import { showPerformerCard } from "../cards/performer-card";
 import { mountDateRangePicker, type RangeOption } from "../components/date-range";
 import { openDialog } from "../dialogs/base";
@@ -42,7 +44,9 @@ import { mountFindSection } from "../dialogs/find-dialog";
 import { openSceneDialog, type SceneDialogActions } from "../dialogs/scene-dialog";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { ICONS } from "../icons";
+import { markIfSubscribed, subscribeItemNow, subscribeSceneIdNow } from "../scene-subscribe";
 import { syncStickyEnv } from "../sticky-env";
+import { createWhisparrAction } from "../whisparr-action";
 import { isSubscribedItem, onSubscribedChange, refreshSubscribedKeys } from "../subscribed";
 import { showToast } from "../toast";
 import { clear, el } from "../dom";
@@ -891,8 +895,137 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     const sourceName =
       result?.sources.find((state) => state.host === item.host)?.name || boxBrandName(endpoint);
     const titleMatched = item.inLib?.how === "title";
+    const subscribeMode = readRaw("SSD:discoverOn") !== "0" && readBackfillEnabled();
+    const whisparrMode = subscribeMode && readBackfillPipeline() === "whisparr";
+    const regularSubscribe = subscribeMode && !whisparrMode;
     let dialog: ReturnType<typeof openSceneDialog> | null = null;
     let addBusy = false;
+
+    const showSubscribeResult = (out: Awaited<ReturnType<typeof subscribeItemNow>>): void => {
+      if ((out.added ?? []).length > 0) {
+        showToast({ text: tc("已订阅", "Subscribed") });
+      } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
+        showToast({ text: tc("已在订阅中", "Already subscribed") });
+      } else {
+        showToast({ text: tc("订阅失败", "Subscribe failed"), duration: 6000 });
+      }
+      renderBody();
+    };
+
+    const importPanelScene = async (subscribeAfter: boolean): Promise<void> => {
+      if (endpoint === "" || addBusy) return;
+      addBusy = true;
+      const node = addNode;
+      if (node !== null) node.disabled = true;
+      const codeDedupe = await readSettings()
+        .then((settings) => settings.codeDedupe)
+        .catch(() => false);
+      try {
+        // 与发现页单条入库同路径：先判重 + 生成入库预览，
+        // 用户确认后 sceneCreate（不连文件，建的是空文件场景）。
+        const plan = await planSceneImport(item, endpoint, {
+          codeDedupe,
+          ownedKeys: new Set<string>(),
+        });
+        if (plan.existingId !== null) {
+          item.inLib = plan.existingId === "" ? {} : { id: plan.existingId };
+          if (subscribeAfter && node !== null && plan.existingId !== "") {
+            showSubscribeResult(await subscribeSceneIdNow(plan.existingId, node));
+            dialog?.close();
+            return;
+          }
+          showToast({
+            text: tc("该场景已在库中，未重复创建", "Already in library — nothing created"),
+          });
+          renderBody();
+          if (node !== null) node.disabled = false;
+          return;
+        }
+        openSceneImportConfirm({
+          plan,
+          codeLocked: codeDedupe,
+          onSubmit: async (pick) => {
+            const result = await submitSceneImport(plan, pick);
+            item.inLib = { id: result.id };
+            if (subscribeAfter && node !== null) {
+              showSubscribeResult(await subscribeSceneIdNow(result.id, node));
+            } else {
+              renderBody();
+              showToast({ text: tc("已加入库", "Added to library") });
+            }
+            dialog?.close();
+          },
+        });
+      } catch (cause) {
+        if (node !== null) node.disabled = false;
+        showToast({
+          text:
+            tc("入库失败：", "Import failed: ") +
+            (cause instanceof AppError ? cause.message : describeError(cause)),
+          duration: 7000,
+        });
+      } finally {
+        addBusy = false;
+      }
+    };
+
+    const whisperMain =
+      !titleMatched && whisparrMode
+        ? createWhisparrAction(item, endpoint, undefined, {
+            primary: true,
+            recordTask: true,
+            onImported: (localId) => {
+              item.inLib = { id: localId, how: "id" };
+              renderBody();
+            },
+          })
+        : null;
+    let addNode: HTMLButtonElement | null = null;
+    if (!titleMatched) {
+      if (whisperMain !== null) {
+        addNode = whisperMain;
+      } else {
+        addNode = createImportBtn({
+          owned: regularSubscribe && isSubscribedItem(item),
+          variant: regularSubscribe ? "subscribe" : "import",
+          onImport: () => {
+            if (regularSubscribe) {
+              void (async () => {
+                try {
+                  const settings = await readSettings();
+                  if (settings.saveBackfillMeta) {
+                    await importPanelScene(true);
+                    return;
+                  }
+                  const out = await subscribeItemNow(item, addNode as HTMLButtonElement);
+                  showSubscribeResult(out);
+                } catch (cause) {
+                  showToast({
+                    text:
+                      tc("订阅失败：", "Subscribe failed: ") +
+                      (cause instanceof AppError ? cause.message : describeError(cause)),
+                    duration: 7000,
+                  });
+                }
+              })();
+              return;
+            }
+            void importPanelScene(false);
+          },
+        });
+        if (regularSubscribe) {
+          const node = addNode;
+          void readSettings()
+            .then((settings) => {
+              if (!node.isConnected) return;
+              node.title = subscribeBtnTitle(settings.saveBackfillMeta);
+            })
+            .catch(() => {});
+          void markIfSubscribed(item, node);
+        }
+      }
+    }
+
     const actions: SceneDialogActions = {
       ignore: () => {
         if (endpoint === "" || item.id === "") return;
@@ -936,59 +1069,14 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
             find: (host, onBusy) =>
               mountFindSection(host, {
                 scene: item,
-                endpoint,
                 ...(onBusy === undefined ? {} : { onBusy }),
               }),
-            add: () => {
-              if (endpoint === "" || addBusy) return;
-              addBusy = true;
-              void (async () => {
-                const codeDedupe = await readSettings()
-                  .then((settings) => settings.codeDedupe)
-                  .catch(() => false);
-                try {
-                  // 与发现页单条入库同路径：先判重 + 生成入库预览，
-                  // 用户确认后 sceneCreate（不连文件，建的是空文件场景）。
-                  const plan = await planSceneImport(item, endpoint, {
-                    codeDedupe,
-                    ownedKeys: new Set<string>(),
-                  });
-                  if (plan.existingId !== null) {
-                    item.inLib = plan.existingId === "" ? {} : { id: plan.existingId };
-                    showToast({
-                      text: tc(
-                        "该场景已在库中，未重复创建",
-                        "Already in library — nothing created",
-                      ),
-                    });
-                    renderBody();
-                    return;
-                  }
-                  openSceneImportConfirm({
-                    plan,
-                    codeLocked: codeDedupe,
-                    onSubmit: async (pick) => {
-                      const result = await submitSceneImport(plan, pick);
-                      item.inLib = { id: result.id };
-                      renderBody();
-                      dialog?.close();
-                      showToast({ text: tc("已加入库", "Added to library") });
-                    },
-                  });
-                } catch (cause) {
-                  showToast({
-                    text:
-                      tc("入库失败：", "Import failed: ") +
-                      (cause instanceof AppError ? cause.message : describeError(cause)),
-                    duration: 7000,
-                  });
-                } finally {
-                  addBusy = false;
-                }
-              })();
-            },
           }),
     };
+    const whisperNode =
+      whisperMain === null
+        ? createWhisparrAction(item, endpoint, undefined, { recordTask: whisparrMode })
+        : null;
     const source =
       endpoint !== "" && item.id !== ""
         ? { url: boxSceneUrl(endpoint, item.id), label: sourceName }
@@ -1000,6 +1088,8 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
         openPanelScene(nextItem, nextAnchor);
       },
       actions,
+      ...(addNode === null ? {} : { addNode }),
+      ...(whisperNode === null ? {} : { whisperNode }),
       surface: "tab",
       ...(source === undefined ? {} : { source }),
       isLocalPerformer: (performer) =>

@@ -17,6 +17,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from backend.backfill import engine as core  # noqa: E402
+from backend.backfill import ops as _ops  # noqa: E402,F401  注册源站关联 / 空场景导入钩子
 
 MAX_FAILURES = 5
 
@@ -77,7 +78,14 @@ def main(argv):
                 idle = (
                     not ctrl["enabled"]
                     or (
-                        not any((ctrl["autoSearch"], ctrl["autoPush"], ctrl["autoImport"]))
+                        not any(
+                            (
+                                ctrl["autoSearch"],
+                                ctrl["autoPush"],
+                                ctrl["autoImport"],
+                                ctrl["autoImportEmpty"],
+                            )
+                        )
                         and not busy
                         and not core.prefetch_pending(ctx)
                         and not core.link_media_pending(ctx)

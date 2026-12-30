@@ -14,6 +14,7 @@ import type {
 import type { CheckItem } from "./conn-test";
 import type { PluginOpArgs } from "./plugin-op";
 import { runPluginOp } from "./plugin-op";
+import { cacheBackfillPipeline } from "../store/backfill-switch";
 
 export interface ImportScanScene {
   id: string;
@@ -24,6 +25,7 @@ export interface ImportScanScene {
   performers: string[];
   shot: string;
   subscribed?: boolean;
+  deleted?: boolean;
 }
 
 export interface ImportScanResult {
@@ -58,7 +60,11 @@ export interface SubscribeResult {
 }
 
 export function fetchBackfillStatus(): Promise<BackfillStatusResult> {
-  return runPluginOp<BackfillStatusResult>({ mode: "backfill_status" });
+  return runPluginOp<BackfillStatusResult>({ mode: "backfill_status" }).then((out) => {
+    if (typeof out.pipeline === "string" && out.pipeline !== "")
+      cacheBackfillPipeline(out.pipeline);
+    return out;
+  });
 }
 
 export function fetchBackfillList(): Promise<BackfillListResult> {
@@ -84,6 +90,41 @@ export function pickBackfillImport(
   ids: readonly string[],
 ): Promise<{ added?: string[]; skipped?: string[] }> {
   return runPluginOp({ mode: "backfill_import", ids: [...ids] });
+}
+
+export interface BackfillManualPushResult {
+  ok?: boolean;
+  duplicate?: boolean;
+  message?: string;
+  error?: string;
+  hash?: string;
+  key?: string;
+  subscribed?: boolean;
+}
+
+/** 找资源手动推送：同时加入补档订阅任务并推送所选的搜索结果 */
+export function pushBackfillManual(
+  item: SubscribeItem,
+  result: Record<string, unknown>,
+): Promise<BackfillManualPushResult> {
+  return runPluginOp<BackfillManualPushResult>({ mode: "backfill_push_manual", item, result });
+}
+
+export interface BackfillWhisparrSendResult {
+  ok?: boolean;
+  duplicate?: boolean;
+  message?: string;
+  error?: string;
+  sceneId?: string;
+  key?: string;
+}
+
+/** Whisparr 模式：发现页直接创建补档任务并发送 */
+export function sendBackfillWhisparr(payload: {
+  item?: SubscribeItem;
+  sceneId?: string;
+}): Promise<BackfillWhisparrSendResult> {
+  return runPluginOp<BackfillWhisparrSendResult>({ mode: "backfill_whisparr_send", ...payload });
 }
 
 export function subscribeBackfill(items: readonly SubscribeItem[]): Promise<SubscribeResult> {
@@ -196,6 +237,18 @@ export function runBackfillWorker(
   return runPluginOp({ mode: "backfill_worker", action });
 }
 
+export interface BackfillImportEmptyResult {
+  ok?: boolean;
+  added?: number;
+  scanned?: number;
+  total?: number;
+}
+
+/** 空场景自动导入订阅开启后：刷新按钮全库分页补齐空场景。 */
+export function importBackfillEmpty(): Promise<BackfillImportEmptyResult> {
+  return runPluginOp<BackfillImportEmptyResult>({ mode: "backfill_import_empty" });
+}
+
 export interface BackfillRuleError {
   line: number;
   text: string;
@@ -238,6 +291,8 @@ export function saveBackfillRules(patch: BackfillRules): Promise<BackfillRulesRe
 export interface BackfillPushSettings {
   pipeline?: string;
   downloader?: string;
+  whisparrUrl?: string;
+  whisparrConfigured?: boolean;
   whisparrProfile?: string;
   pushTags?: string;
   pushCategory?: string;
@@ -248,7 +303,11 @@ export interface BackfillPushSettings {
 }
 
 export function fetchBackfillSettings(): Promise<BackfillPushSettings> {
-  return runPluginOp<BackfillPushSettings>({ mode: "backfill_settings" });
+  return runPluginOp<BackfillPushSettings>({ mode: "backfill_settings" }).then((out) => {
+    if (typeof out.pipeline === "string" && out.pipeline !== "")
+      cacheBackfillPipeline(out.pipeline);
+    return out;
+  });
 }
 
 export interface BackfillPushValues {
@@ -259,9 +318,16 @@ export interface BackfillPushValues {
 }
 
 export function saveBackfillSettings(
-  values: BackfillPushValues,
+  values: Partial<BackfillPushValues> & { pipeline?: string },
 ): Promise<{ ok?: boolean; settings?: BackfillPushSettings }> {
-  return runPluginOp({ mode: "backfill_settings_update", values });
+  return runPluginOp<{ ok?: boolean; settings?: BackfillPushSettings }>({
+    mode: "backfill_settings_update",
+    values,
+  }).then((out) => {
+    const pipeline = out.settings?.pipeline ?? values.pipeline;
+    if (typeof pipeline === "string" && pipeline !== "") cacheBackfillPipeline(pipeline);
+    return out;
+  });
 }
 
 export function fetchBackfillQbTags(): Promise<{

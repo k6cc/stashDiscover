@@ -9,7 +9,6 @@
 import {
   type BackfillCapsuleResult,
   fetchBackfillCapsule,
-  fetchBackfillList,
   subscribeBackfill,
 } from "../../api/backfill";
 import type { SourcePerformerDetail } from "../../api/box";
@@ -18,7 +17,6 @@ import { mediaConfigGet } from "../../api/media";
 import { initPlugin } from "../../api/maintenance";
 import { metaQuery } from "../../api/meta";
 import { runPluginOp } from "../../api/plugin-op";
-import { whisparrPush, whisparrStatus } from "../../api/push";
 import { readSettings } from "../../api/settings";
 import { createRequestMeter } from "../../api/transport";
 import {
@@ -147,7 +145,9 @@ import { windowStart } from "../../domain/window";
 import {
   BACKFILL_ENABLED_EVENT,
   cacheBackfillEnabled,
+  cacheBackfillPipeline,
   readBackfillEnabled,
+  readBackfillPipeline,
 } from "../../store/backfill-switch";
 import { readCoStarCache, writeCoStarCache } from "../../store/costars";
 import {
@@ -218,6 +218,7 @@ import { openSceneDialog } from "../dialogs/scene-dialog";
 import { clear, el } from "../dom";
 import { applyBackendBadge } from "../follow-poll";
 import { ICONS, MODAL_X_ICON } from "../icons";
+import { createWhisparrAction } from "../whisparr-action";
 import {
   ensureMediaPrefetchWorker,
   runMediaCacheRefreshAction,
@@ -227,7 +228,7 @@ import {
 import { publishUnread } from "../nav-badge";
 import { OPEN_TAB_KEY } from "../panel/tab";
 import { networkStatusBox } from "../settings/network-status";
-import { readWhisparrProfile } from "../settings/push-profile";
+import { markIfSubscribed, subscribeItemNow, subscribeSceneIdNow } from "../scene-subscribe";
 import {
   renderSettingsGenderModule,
   renderSettingsUiModule,
@@ -318,11 +319,6 @@ const CLOCK_TICK_MS = 60_000;
 const BOOT_WATCH_MS = 60_000;
 const REFRESH_WATCH_MS = 75_000;
 const TPDB_WATCH_MS = 180_000;
-
-const SEND_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>';
 
 export function viewFromSearch(search: string): ViewId | null {
   const id = VIEW_PARAM.exec(search)?.[1]?.toLowerCase();
@@ -1238,7 +1234,15 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
     const pending = pendingCapsule({ push: bfCap.push, judge: bfCap.judge, seek: bfCap.seek });
     capSub.classList.remove("is-gr", "is-ye", "is-mut");
-    if (pending.zh === "待判断") {
+    if (bfCap.pipeline === "whisparr") {
+      capSub.classList.add("is-mut");
+      paintCapGroup(
+        capSub,
+        BF_ICONS.send,
+        tc("待加片", "To add"),
+        bfCap.push + bfCap.judge + bfCap.seek,
+      );
+    } else if (pending.zh === "待判断") {
       capSub.classList.add("is-ye");
       paintCapGroup(capSub, BF_ICONS.alert, tc("待判断", "To review"), pending.n);
     } else if (pending.zh === "待搜索") {
@@ -1306,6 +1310,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     bfCap.seek = counts.seek || 0;
     bfCap.awaitLink = counts.awaitLink || 0;
     bfCap.pipeline = status.pipeline ?? "";
+    if (bfCap.pipeline !== "") cacheBackfillPipeline(bfCap.pipeline);
     let activeCount = 0;
     let paused = 0;
     let failed = 0;
@@ -1314,7 +1319,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const bucket = downloadBucketOf(row);
       if (bucket === "downloading") {
         activeCount += 1;
-        // 原版 SB：qB 报 stalledDL 即「无进度」（长时间没动静），显示黄点；暂停/0% 不算
+        // 原版 SB：qB 报 stalledDL 即「无进度」（长时间没动静），显示原版橙点；暂停/0% 不算
         if (row.state === "stalledDL") noProgress = true;
       } else if (bucket === "paused") {
         paused += 1;
@@ -2832,44 +2837,65 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           }
           let dialog: ReturnType<typeof openSceneDialog> | null = null;
           const titleMatched = current.inLib?.how === "title";
-          // 发现页与补档总开关都开启 → 「订阅」（默认只入补档队列；开启「同时保存无文件场景元数据」时先建无文件场景再订阅）
-          // 任一关闭 → 「加入库」保存无文件场景元数据（原流程不变）
+          // 发现页与补档总开关都开启：普通下载器模式显示「订阅」；
+          // Whisparr 模式可直接发送的源改为主按钮「纸飞机 + Whisparr」（点击同时落补档任务）。
+          // 任一关闭或非 Whisparr 可发送源 → 「加入库」保存无文件场景元数据（原流程不变）
           const subscribeMode = discoverPageEnabled() && backfillEnabled;
+          const whisparrMode = subscribeMode && readBackfillPipeline() === "whisparr";
+          const regularSubscribe = subscribeMode && !whisparrMode;
+          const whisperMain =
+            !titleMatched && whisparrMode
+              ? createWhisparrAction(current, endpoint, undefined, {
+                  primary: true,
+                  recordTask: true,
+                  onImported: (localId) => {
+                    current.inLib = { id: localId, how: "id" };
+                    rememberOwned(endpoint, current);
+                  },
+                })
+              : null;
           let importNode: HTMLButtonElement | null = null;
           if (!titleMatched) {
-            importNode = createImportBtn({
-              owned: isOwnedItem(current),
-              variant: subscribeMode ? "subscribe" : "import",
-              onImport: () => {
-                if (importNode === null) return;
+            if (whisperMain !== null) {
+              importNode = whisperMain;
+            } else {
+              importNode = createImportBtn({
+                owned: isOwnedItem(current),
+                variant: regularSubscribe ? "subscribe" : "import",
+                onImport: () => {
+                  if (importNode === null) return;
+                  const node = importNode;
+                  if (regularSubscribe) {
+                    void startSceneSubscribe(current, node);
+                    return;
+                  }
+                  void startSceneImport(current, () => {
+                    // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
+                    if (!node.isConnected) return;
+                    node.textContent = tc("在库中", "In Library");
+                    node.disabled = true;
+                    node.classList.add("is-owned");
+                  });
+                },
+              });
+              if (regularSubscribe) {
                 const node = importNode;
-                if (subscribeMode) {
-                  void startSceneSubscribe(current, node);
-                  return;
-                }
-                void startSceneImport(current, () => {
-                  // 入库预览叠在场景弹窗上（原版同层级关系），成功后原地改按钮
-                  if (!node.isConnected) return;
-                  node.textContent = tc("在库中", "In Library");
-                  node.disabled = true;
-                  node.classList.add("is-owned");
-                });
-              },
-            });
-            if (subscribeMode) {
-              const node = importNode;
-              void readSettings()
-                .then((settings) => {
-                  if (!node.isConnected || isOwnedItem(current)) return;
-                  node.title = subscribeBtnTitle(settings.saveBackfillMeta);
-                })
-                .catch(() => {
-                  // 读不到设置时保持默认提示，点击时仍会按实际设置分支
-                });
-              void markIfSubscribed(current, importNode);
+                void readSettings()
+                  .then((settings) => {
+                    if (!node.isConnected || isOwnedItem(current)) return;
+                    node.title = subscribeBtnTitle(settings.saveBackfillMeta);
+                  })
+                  .catch(() => {
+                    // 读不到设置时保持默认提示，点击时仍会按实际设置分支
+                  });
+                void markIfSubscribed(current, importNode);
+              }
             }
           }
-          const whisperNode = createWhisparrAction(current, endpoint);
+          const whisperNode =
+            whisperMain === null
+              ? createWhisparrAction(current, endpoint, undefined, { recordTask: whisparrMode })
+              : null;
           dialog = openSceneDialog(current, {
             ...(anchor === undefined ? {} : { anchor }),
             onNavigate: (nextItem, nextAnchor) => {
@@ -2964,7 +2990,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
                     find: (host, onBusy) =>
                       mountFindSection(host, {
                         scene: current,
-                        endpoint,
                         ...(onBusy === undefined ? {} : { onBusy }),
                       }),
                   }),
@@ -4175,81 +4200,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  /**
-   * Whisparr 动作按钮（原版只在 stashdb 源出现）：配置齐全才显示，
-   * 未配置 / 已经存在时自己隐藏或禁用。查询失败不影响手动推送。
-   */
-  function createWhisparrAction(item: SceneItem, endpoint: string): HTMLButtonElement | null {
-    if (!/stashdb\.org/i.test(endpoint)) return null;
-    const button = el("button", "ssd-dp-btn");
-    button.type = "button";
-    button.title = tc(
-      "让 Whisparr 搜索并下载这条场景",
-      "Let Whisparr search for and download this scene",
-    );
-    button.innerHTML = `<span class="ssd-dp-bico">${SEND_ICON}</span><span class="ssd-dp-btxt">Whisparr</span>`;
-    const setLabel = (text: string): void => {
-      const label = button.querySelector(".ssd-dp-btxt");
-      if (label) label.textContent = text;
-    };
-    let ready = false;
-
-    void (async () => {
-      try {
-        const settings = await readSettings();
-        if (settings.whisparrUrl.trim() === "" || settings.whisparrApiKey.trim() === "") {
-          button.remove();
-          return;
-        }
-        const status = await whisparrStatus(settings.whisparrUrl, settings.whisparrApiKey, item.id);
-        if (status.configured !== true) {
-          button.remove();
-          return;
-        }
-        if (status.exists === true) {
-          button.disabled = true;
-          setLabel(tc("已发送", "Sent"));
-        }
-        ready = true;
-      } catch {
-        ready = true;
-      }
-    })();
-
-    button.addEventListener("click", () => {
-      if (!ready || button.disabled) return;
-      button.disabled = true;
-      void (async () => {
-        const settings = await readSettings();
-        if (settings.whisparrUrl.trim() === "" || settings.whisparrApiKey.trim() === "") {
-          button.disabled = false;
-          return;
-        }
-        setLabel(tc("发送中…", "Sending…"));
-        try {
-          const outcome = await whisparrPush({
-            whisparrUrl: settings.whisparrUrl,
-            whisparrApiKey: settings.whisparrApiKey,
-            stashId: item.id,
-            title: item.title || item.code || item.id,
-            year: item.releaseDate.slice(0, 4),
-            profile: readWhisparrProfile(),
-          });
-          setLabel(tc("已发送", "Sent"));
-          showToast({ text: outcome.message });
-        } catch (error) {
-          button.disabled = false;
-          setLabel("Whisparr");
-          showToast({
-            text: tc("Whisparr 发送失败：", "Whisparr failed: ") + describeError(error),
-            duration: 7000,
-          });
-        }
-      })();
-    });
-    return button;
-  }
-
   function discoverPageEnabled(): boolean {
     return readRaw("SSD:discoverOn") !== "0";
   }
@@ -4294,47 +4244,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     if (active) syncSubscribedBadges();
   });
 
-  function markSubscribed(node: HTMLButtonElement): void {
-    if (!node.isConnected) return;
-    node.textContent = tc("已订阅", "Subscribed");
-    node.disabled = true;
-    node.classList.add("is-owned");
-  }
-
-  async function markIfSubscribed(item: SceneItem, node: HTMLButtonElement): Promise<void> {
-    if (isOwnedItem(item)) {
-      const localId = item.inLib?.id;
-      if (localId === undefined) return;
-      try {
-        const list = await fetchBackfillList();
-        const hit = (list.scenes ?? []).find(
-          (scene) => scene.id === localId || scene.id === backfillKeyOf(item),
-        );
-        if (hit !== undefined) {
-          markSubscribedId(hit.id);
-          markSubscribed(node);
-        }
-      } catch {
-        // 列表取不到就不抢先改按钮
-      }
-      return;
-    }
-    try {
-      const list = await fetchBackfillList();
-      const key = backfillKeyOf(item);
-      if ((list.scenes ?? []).some((scene) => scene.id === key)) {
-        markSubscribedId(key);
-        markSubscribed(node);
-      }
-    } catch {
-      // 忽略：点击订阅时后端仍会判重
-    }
-  }
-
-  function backfillKeyOf(item: SceneItem): string {
-    return `src:${item.host}:${item.id}`;
-  }
-
   async function startSceneSubscribe(item: SceneItem, node: HTMLButtonElement): Promise<void> {
     try {
       const settings = await readSettings();
@@ -4345,30 +4254,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         });
         return;
       }
-      const out = await subscribeBackfill([
-        {
-          host: item.host,
-          remoteId: item.id,
-          code: item.code,
-          title: item.title,
-          studio: item.studio,
-          studioId: item.studioId ?? "",
-          performers: item.performers.map((p) => p.name),
-          performerIds: Object.fromEntries(
-            item.performers.filter((p) => p.id !== "").map((p) => [p.name, p.id]),
-          ),
-          date: item.releaseDate,
-          image: item.images[0] ?? "",
-          links: item.urls.map((u) => u.url),
-        },
-      ]);
+      const out = await subscribeItemNow(item, node);
       if ((out.added ?? []).length > 0) {
-        markSubscribedItem(item);
-        markSubscribed(node);
         showToast({ text: tc("已订阅", "Subscribed") });
       } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
-        markSubscribedItem(item);
-        markSubscribed(node);
         showToast({ text: tc("已在订阅中", "Already subscribed") });
       } else {
         showToast({ text: tc("订阅失败", "Subscribe failed"), duration: 6000 });
@@ -4381,14 +4270,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   async function subscribeSceneById(sceneId: string, node: HTMLButtonElement): Promise<void> {
     try {
-      const out = await subscribeBackfill([{ sceneId }]);
+      const out = await subscribeSceneIdNow(sceneId, node);
       if ((out.added ?? []).length > 0) {
-        markSubscribedId(sceneId);
-        markSubscribed(node);
         showToast({ text: tc("已订阅", "Subscribed") });
       } else if ((out.skipped ?? []).some((s) => s.reason === "already")) {
-        markSubscribedId(sceneId);
-        markSubscribed(node);
+        showToast({ text: tc("已在订阅中", "Already subscribed") });
       }
     } catch (error) {
       const message = error instanceof AppError ? error.message : describeError(error);

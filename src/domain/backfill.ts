@@ -183,6 +183,8 @@ export interface BackfillControl {
   autoSearch?: boolean;
   autoPush?: boolean;
   autoImport?: boolean;
+  /** 空场景自动导入订阅（总控；两模式共享） */
+  autoImportEmpty?: boolean;
   /** 关联后保存：海报 / 剧照 / 图库 / 合集（补档配置，默认关） */
   linkCover?: boolean;
   linkShots?: boolean;

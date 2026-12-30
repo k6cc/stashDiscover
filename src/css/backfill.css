@@ -23,6 +23,7 @@
   --bf-hi: light-dark(#100f0f, #eceae1);
   --bf-or: var(--ssd-acc);
   --bf-or-d: var(--ssd-acc-d, var(--ssd-acc));
+  --bf-org: light-dark(#bc5215, #ec8b49);
   --bf-on: var(--ssd-acc-tx, #fff);
   /* 语义色采用原版 SF 明亮档（暗色），cy 单独定义，不复用蓝 bl */
   /* 确定色：跟主题成功绿（与原版 SF 同口径）；采不到才回退原版橄榄绿 */
@@ -78,7 +79,7 @@
 
 .ssd-bf .is-h-or,
 .ssd-bf-dialog .is-h-or {
-  --c: var(--bf-or);
+  --c: var(--bf-org);
 }
 
 .ssd-bf .is-h-ye,
@@ -385,6 +386,10 @@
 
 .ssd-bf .sb-shot .sb-pill.is-h-re {
   --c: #e8705f;
+}
+
+.ssd-bf .sb-shot .sb-pill.is-h-or {
+  --c: #ec8b49;
 }
 
 .ssd-bf .sb-shot .sb-pill.is-h-ye {
@@ -962,12 +967,12 @@
   filter: none;
 }
 
-/* 仅悬停动作：悬停橙边橙字（恢复 / 继续） */
+/* 仅悬停动作：悬停橙边橙字（恢复 / 继续），用原版语义橙而非主题强调色 */
 .ssd-bf .sb-btn.hv-acc:hover:not(:disabled),
 .ssd-bf-dialog .sb-btn.hv-acc:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bf-or) 10%, transparent);
-  color: var(--bf-or);
-  border-color: color-mix(in srgb, var(--bf-or) 45%, transparent);
+  background: color-mix(in srgb, var(--bf-org) 10%, transparent);
+  color: var(--bf-org);
+  border-color: color-mix(in srgb, var(--bf-org) 45%, transparent);
   filter: none;
 }
 
@@ -1053,8 +1058,8 @@
 }
 
 .ssd-bf .sb-icb.hv-acc:hover:not(:disabled) {
-  color: var(--bf-or);
-  border-color: color-mix(in srgb, var(--bf-or) 50%, transparent);
+  color: var(--bf-org);
+  border-color: color-mix(in srgb, var(--bf-org) 50%, transparent);
 }
 
 /* ── 自动化状态（订阅页列表条左侧，仅展示不可点击）────────────── */
@@ -2711,6 +2716,23 @@
   animation: ssd-bf-pf-slide 1.1s ease-in-out infinite;
 }
 
+@keyframes ssd-bf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ssd-bf .sb-icb.ssd-bf-refresh.is-busy {
+  color: var(--ssd-acc);
+  border-color: color-mix(in srgb, var(--ssd-acc) 45%, transparent);
+  opacity: 1;
+  cursor: default;
+}
+
+.ssd-bf .sb-icb.ssd-bf-refresh.is-busy svg {
+  animation: ssd-bf-spin 0.8s linear infinite;
+}
+
 @keyframes ssd-bf-pf-slide {
   0% {
     transform: translateX(-100%);
@@ -3068,6 +3090,7 @@
 
 .ssd-dp-capgroup {
   position: relative;
+  color-scheme: var(--ssd-scheme, dark);
   margin-left: auto;
   display: inline-flex;
   align-items: center;
@@ -3155,16 +3178,16 @@
   color: var(--ssd-tx2, currentColor);
 }
 
-/* 第 2 组：有下载中任务时图标 + 数字用主题色（蓝）；只有暂停任务时图标 + 数字用黄色；
-   无任务时均继承胶囊文字色 */
+/* 第 2 组：图标 + 数字跟对应下载分组同色（下载中 cy / 仅暂停 or）；
+   无任务时继承胶囊文字色 */
 .ssd-dp-cap-grp.is-active .ssd-dp-cap-ico,
 .ssd-dp-cap-grp.is-active .ssd-dp-cap-n {
-  color: var(--ssd-acc);
+  color: var(--bf-cy, light-dark(#24837b, #5abdac));
 }
 
 .ssd-dp-cap-grp.is-pause .ssd-dp-cap-ico,
 .ssd-dp-cap-grp.is-pause .ssd-dp-cap-n {
-  color: #e0a516;
+  color: var(--bf-org, light-dark(#bc5215, #ec8b49));
 }
 
 /* 第 3 组：有已关联增量时图标 + 数字用确定色（主题成功绿） */
@@ -3174,7 +3197,7 @@
 }
 
 /* 第 2 组图标右上角状态点：失败/任务丢失=红点（胶囊边框同步变红，优先级最高）；
-   无进度（qB stalledDL，对应原版心跳语义）=黄点且边框不变 */
+   无进度（qB stalledDL，对应原版心跳语义）=原版语义橙点且边框不变 */
 .ssd-dp-cap-grp.has-fail .ssd-dp-cap-ico::after,
 .ssd-dp-cap-grp.has-noprogress .ssd-dp-cap-ico::after,
 .ssd-dp-cap-grp.has-awaitlink .ssd-dp-cap-ico::after {
@@ -3185,11 +3208,11 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #e0a516;
+  background: var(--bf-org, light-dark(#bc5215, #ec8b49));
   box-shadow: 0 0 0 1px var(--ssd-bar);
 }
 
-/* 优先级：失败/缺失（更鲜明的红点）→ 无进度（黄点）→ 有待关联（蓝点） */
+/* 优先级：失败/缺失（更鲜明的红点）→ 无进度（原版橙点）→ 有待关联（蓝点） */
 .ssd-dp-cap-grp.has-fail .ssd-dp-cap-ico::after {
   background: #e5484d;
 }

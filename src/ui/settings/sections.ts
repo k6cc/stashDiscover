@@ -6,10 +6,13 @@
  */
 
 import {
+  type BackfillPushSettings,
   type BackfillSelfTestResult,
+  fetchBackfillSettings,
   fetchBackfillStatus,
   runBackfillSelfTest,
   saveBackfillControl,
+  saveBackfillSettings,
 } from "../../api/backfill";
 import type { CheckItem } from "../../api/conn-test";
 import { boxBrandName } from "../../core/endpoints";
@@ -27,6 +30,7 @@ import {
   type StudioBadge,
 } from "../../domain/settings-prefs";
 import { readBackfillEnabled, applyBackfillEnabled } from "../../store/backfill-switch";
+import { readPagePrefs, writePagePrefs } from "../../store/page-prefs";
 import {
   DEFAULT_PERFORMER_IMPORT_PREFS,
   DEFAULT_SCENE_IMPORT_PREFS,
@@ -1083,14 +1087,37 @@ function paintSwitch(button: HTMLButtonElement, on: boolean): void {
   button.setAttribute("aria-checked", on ? "true" : "false");
 }
 
-/** 补档入口：总开关 + 自动化开关与筛选（弹窗内为 SceneBackfill 的自动化/筛选规则/推送三模块） */
+function modeName(pipeline: string): string {
+  return pipeline === "whisparr" ? "Whisparr" : tc("普通下载器", "Downloader");
+}
+
+/** 补档入口：总开关 + 补档模式 + 自动化开关与筛选 */
 function backfillModule(): HTMLElement {
   const box = settingBox();
   let saving = false;
   let touched = false;
+  let pipeline = "self";
+  let masterOn = readBackfillEnabled();
+  let configBtn: HTMLButtonElement | null = null;
+  let modeBtn: HTMLButtonElement | null = null;
+  let autoImportToggle: HTMLButtonElement | null = null;
+  let savingAuto = false;
+  let touchedAuto = false;
+
+  const paintModeLabel = (): void => {
+    if (modeBtn === null) return;
+    const label = modeBtn.querySelector("span");
+    if (label) label.textContent = modeName(pipeline);
+    else modeBtn.textContent = modeName(pipeline);
+  };
+  const syncButtons = (): void => {
+    if (configBtn !== null) configBtn.disabled = !masterOn;
+    if (modeBtn !== null) modeBtn.disabled = !masterOn;
+    if (autoImportToggle !== null) autoImportToggle.disabled = !masterOn || savingAuto;
+  };
   const master = settingRow(tc("启用补档功能", "Enable backfill"), "ssd-set-inline");
   const masterToggle = switchToggle(
-    readBackfillEnabled(),
+    masterOn,
     (on) => {
       touched = true;
       if (saving) {
@@ -1099,12 +1126,16 @@ function backfillModule(): HTMLElement {
       }
       saving = true;
       masterToggle.disabled = true;
+      masterOn = on;
+      syncButtons();
       void saveBackfillControl({ enabled: on })
         .then(() => {
           applyBackfillEnabled(on);
         })
         .catch((error: unknown) => {
+          masterOn = !on;
           paintSwitch(masterToggle, !on);
+          syncButtons();
           showToast({
             text: tc("保存失败：", "Save failed: ") + describeError(error),
             duration: 7000,
@@ -1113,6 +1144,7 @@ function backfillModule(): HTMLElement {
         .finally(() => {
           saving = false;
           masterToggle.disabled = false;
+          syncButtons();
         });
     },
     tc("启用补档功能", "Enable backfill"),
@@ -1128,20 +1160,164 @@ function backfillModule(): HTMLElement {
     ),
   );
 
-  const row = settingRow(tc("自动化开关与筛选", "Automation switches & filters"));
-  row.control.appendChild(
-    actionButton({
-      label: tc("配置", "Configure"),
-      icon: ICONS.backfill,
-      onClick: () => openBackfillConfigDialog(),
-    }),
+  const modeRow = settingRow(tc("补档模式", "Fill mode"));
+  modeBtn = actionButton({
+    label: modeName(pipeline),
+    icon: ICONS.backfill,
+    primary: true,
+    onClick: () => openBackfillModeDialog(),
+  });
+  modeBtn.dataset.backfillMode = "";
+  modeRow.control.appendChild(modeBtn);
+  box.appendChild(modeRow.row);
+
+  const autoImportRow = settingRow(
+    tc("空场景自动导入订阅", "Auto-import empty scenes"),
+    "ssd-set-inline",
   );
+  const autoImportSwitch = switchToggle(
+    false,
+    (on) => {
+      touchedAuto = true;
+      if (savingAuto) {
+        paintSwitch(autoImportSwitch, !on);
+        return;
+      }
+      savingAuto = true;
+      autoImportSwitch.disabled = true;
+      void saveBackfillControl({ autoImportEmpty: on })
+        .then(() => {
+          showToast({
+            text: on
+              ? tc("已开启空场景自动导入订阅", "Auto-import enabled")
+              : tc("已关闭空场景自动导入订阅", "Auto-import disabled"),
+          });
+        })
+        .catch((error: unknown) => {
+          paintSwitch(autoImportSwitch, !on);
+          showToast({
+            text: tc("保存失败：", "Save failed: ") + describeError(error),
+            duration: 7000,
+          });
+        })
+        .finally(() => {
+          savingAuto = false;
+          syncButtons();
+        });
+    },
+    tc("空场景自动导入订阅", "Auto-import empty scenes"),
+  );
+  autoImportToggle = autoImportSwitch;
+  autoImportRow.control.appendChild(autoImportSwitch);
+  box.appendChild(autoImportRow.row);
+  syncButtons();
+
+  const row = settingRow(tc("自动化开关与筛选", "Automation switches & filters"));
+  configBtn = actionButton({
+    label: tc("配置", "Configure"),
+    icon: ICONS.backfill,
+    onClick: () => openBackfillConfigDialog(),
+  });
+  row.control.appendChild(configBtn);
   box.appendChild(row.row);
+  syncButtons();
+
+  function openBackfillModeDialog(): void {
+    const body = el("div", "ssd-set-panel");
+    const heading = el("h3", "ssd-set-fields-h");
+    heading.textContent = tc("补档模式", "Fill mode");
+    const sub = el("div", "ssd-set-fields-sub");
+    sub.textContent = tc(
+      "两种模式的记录分开保存；总开关与关联后保存共用。",
+      "Records are stored separately per mode; the master switch and save-after-linking are shared.",
+    );
+    const content = el("div", "ssd-set-panel-body ssd-mode-dialog");
+
+    const options: {
+      value: string;
+      label: string;
+      desc: string;
+    }[] = [
+      {
+        value: "self",
+        label: tc("普通下载器", "Downloader"),
+        desc: tc("索引器搜索后推送下载。", "Search with the indexer, then push to the downloader."),
+      },
+      {
+        value: "whisparr",
+        label: "Whisparr",
+        desc: tc("交给 Whisparr 搜索下载。", "Let Whisparr search and download."),
+      },
+    ];
+    const list = el("div", "ssd-mode-options");
+    let busy = false;
+    let dialog: ReturnType<typeof openDialog>;
+    const buttons: HTMLButtonElement[] = [];
+    const pick = (value: string): void => {
+      if (busy || value === pipeline) {
+        dialog.close();
+        return;
+      }
+      busy = true;
+      for (const b of buttons) b.disabled = true;
+      void saveBackfillSettings({ pipeline: value })
+        .then(() => {
+          pipeline = value;
+          paintModeLabel();
+          clearSelfCheckCache();
+          refreshSelfCheck?.();
+          dialog.close();
+          showToast({ text: tc("已切换补档模式", "Fill mode switched") });
+        })
+        .catch((error: unknown) => {
+          busy = false;
+          for (const b of buttons) b.disabled = false;
+          showToast({
+            text: tc("保存失败：", "Save failed: ") + describeError(error),
+            duration: 7000,
+          });
+        });
+    };
+    for (const opt of options) {
+      const item = el("button", "ssd-mode-opt");
+      item.type = "button";
+      item.classList.toggle("is-active", opt.value === pipeline);
+      item.dataset.mode = opt.value;
+      const name = el("div", "ssd-mode-opt-name");
+      name.textContent = opt.label;
+      const desc = el("div", "ssd-mode-opt-desc");
+      desc.textContent = opt.desc;
+      item.append(name, desc);
+      item.addEventListener("click", () => pick(opt.value));
+      buttons.push(item);
+      list.append(item);
+    }
+    content.append(list);
+    body.append(heading, sub, content);
+    dialog = openDialog({
+      label: tc("补档模式", "Fill mode"),
+      body,
+      className: "ssd-set-panel-modal ssd-mode-modal",
+    });
+  }
+
+  void fetchBackfillSettings()
+    .then((settings) => {
+      pipeline = String(settings.pipeline || "self") === "whisparr" ? "whisparr" : "self";
+      paintModeLabel();
+    })
+    .catch(() => {
+      // 后端不可达时保持默认标签，不挡总开关
+    });
 
   void fetchBackfillStatus()
     .then((status) => {
       const on = status.control?.enabled !== false;
+      masterOn = on;
       if (!touched) paintSwitch(masterToggle, on);
+      const autoImportOn = status.control?.autoImportEmpty === true;
+      if (!touchedAuto && autoImportToggle !== null) paintSwitch(autoImportToggle, autoImportOn);
+      syncButtons();
       // 权威值可能与本地缓存不一致（换设备 / 另一标签页关闭）：同步缓存并通知外壳
       applyBackfillEnabled(on);
     })
@@ -1151,9 +1327,121 @@ function backfillModule(): HTMLElement {
   return box;
 }
 
+function whisparrSection(): HTMLElement {
+  const wrap = el("div", "ssd-set-whisparr-wrap");
+  wrap.hidden = true;
+  const title = sectionTitle("Whisparr");
+  const box = settingBox();
+  const row = settingRow(tc("推送质量档案", "Push quality profile"));
+  row.row.dataset.setting = "whisparrProfile";
+  const controlHost = el("div", "ssd-set-whisparr-ctl");
+  row.control.appendChild(controlHost);
+  const errorLine = el("div", "ssd-set-whisparr-err");
+  errorLine.hidden = true;
+  box.append(row.row, errorLine);
+  wrap.append(title, box);
+
+  const mount = async (): Promise<void> => {
+    let settings: BackfillPushSettings | null = null;
+    let error = "";
+    try {
+      settings = await fetchBackfillSettings();
+    } catch (cause) {
+      error = describeError(cause);
+    }
+    if (settings !== null && settings.whisparrConfigured !== true) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    controlHost.replaceChildren();
+    errorLine.hidden = true;
+    if (error !== "") {
+      errorLine.hidden = false;
+      errorLine.textContent = tc("读取失败：", "Load failed: ") + error;
+      const retry = actionButton({
+        label: tc("重试", "Retry"),
+        onClick: () => void mount(),
+      });
+      errorLine.appendChild(retry);
+      return;
+    }
+    if (settings === null) return;
+
+    // 旧版本把档案存在发现页本地偏好里：服务端为空时迁过去
+    const legacy = String(readPagePrefs().whisparrProfile ?? "").trim();
+    if (legacy !== "") {
+      if (String(settings.whisparrProfile ?? "").trim() === "") {
+        try {
+          await saveBackfillSettings({ whisparrProfile: legacy });
+          settings.whisparrProfile = legacy;
+        } catch {
+          // 迁移失败不丢本地值；下次打开再试
+        }
+      }
+      if (String(settings.whisparrProfile ?? "").trim() === legacy) {
+        writePagePrefs({ whisparrProfile: "" });
+      }
+    }
+
+    const profiles = Array.isArray(settings.profiles) ? settings.profiles : [];
+    const cur = String(settings.whisparrProfile ?? "");
+    const choices: { value: string; label: string }[] = [
+      { value: "", label: tc("自动（Any）", "Automatic (Any)") },
+      ...profiles.map((p) => ({
+        value: String(p.id ?? ""),
+        label: String(p.name || "#" + String(p.id ?? "")),
+      })),
+    ];
+    if (cur !== "" && !choices.some((c) => c.value === cur)) {
+      choices.push({ value: cur, label: tc("已保存的档案 #", "Saved profile #") + cur });
+    }
+    const select = selectControl(
+      choices,
+      cur,
+      (value) => {
+        void saveBackfillSettings({ whisparrProfile: value })
+          .then(() => {
+            showToast({ text: tc("已保存", "Saved") });
+          })
+          .catch((cause: unknown) => {
+            showToast({
+              text: tc("保存失败：", "Save failed: ") + describeError(cause),
+              duration: 7000,
+            });
+            void mount();
+          });
+      },
+      tc("推送质量档案", "Push quality profile"),
+    );
+    controlHost.appendChild(select);
+    if (String(settings.profilesError ?? "") !== "") {
+      errorLine.hidden = false;
+      errorLine.textContent =
+        tc("档案读取失败：", "Profiles failed: ") + String(settings.profilesError);
+      errorLine.appendChild(
+        actionButton({
+          label: tc("重试", "Retry"),
+          onClick: () => void mount(),
+        }),
+      );
+    }
+  };
+  void mount();
+  return wrap;
+}
+
 const SELF_CHECK_TTL_MS = 60_000;
 let selfCheckCache: { result: BackfillSelfTestResult; at: number } | null = null;
 let selfCheckInFlight: Promise<BackfillSelfTestResult> | null = null;
+let selfCheckEpoch = 0;
+let refreshSelfCheck: (() => void) | null = null;
+
+function clearSelfCheckCache(): void {
+  selfCheckEpoch += 1;
+  selfCheckCache = null;
+  selfCheckInFlight = null;
+}
 
 function selfCheckState(item: CheckItem): "ok" | "bad" | "unknown" | "skip" {
   return item.state ?? (item.ok ? "ok" : "bad");
@@ -1164,9 +1452,10 @@ function loadBackfillSelfCheck(force = false): Promise<BackfillSelfTestResult> {
     return Promise.resolve(selfCheckCache.result);
   }
   if (selfCheckInFlight !== null) return selfCheckInFlight;
+  const epoch = selfCheckEpoch;
   const request = runBackfillSelfTest()
     .then((result) => {
-      selfCheckCache = { result, at: Date.now() };
+      if (epoch === selfCheckEpoch) selfCheckCache = { result, at: Date.now() };
       return result;
     })
     .finally(() => {
@@ -1217,6 +1506,7 @@ function selfCheckBox(): HTMLElement {
   status.setAttribute("role", "status");
   status.textContent = tc("检测中…", "Checking…");
   let busy = false;
+  let runSeq = 0;
   let runSelfCheck: (force?: boolean) => Promise<void> = async () => {};
 
   const run = actionButton({
@@ -1272,7 +1562,8 @@ function selfCheckBox(): HTMLElement {
   };
 
   runSelfCheck = async (force = false): Promise<void> => {
-    if (busy) return;
+    if (busy && !force) return;
+    const seq = ++runSeq;
     busy = true;
     run.disabled = true;
     if (force || out.querySelector(".ssd-self-row") === null) {
@@ -1282,19 +1573,27 @@ function selfCheckBox(): HTMLElement {
     }
     try {
       const result = await loadBackfillSelfCheck(force);
+      if (seq !== runSeq) return;
       paint(result);
     } catch (error) {
+      if (seq !== runSeq) return;
       status.className = "ssd-set-self-status is-bad";
       status.textContent = tc("检测失败", "Check failed");
       const err = el("div", "ssd-set-self-empty is-bad");
       err.textContent = tc("自检失败：", "Self-check failed: ") + describeError(error);
       out.replaceChildren(err);
     } finally {
-      busy = false;
-      run.disabled = false;
+      if (seq === runSeq) {
+        busy = false;
+        run.disabled = false;
+      }
     }
   };
 
+  refreshSelfCheck = () => {
+    clearSelfCheckCache();
+    void runSelfCheck(true);
+  };
   void runSelfCheck(false);
   return box;
 }
@@ -1399,6 +1698,7 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
 
   wrap.appendChild(sectionTitle(tc("补档", "Backfill")));
   wrap.appendChild(backfillModule());
+  wrap.appendChild(whisparrSection());
 
   wrap.appendChild(sectionTitle(tc("网络状态", "Network status")));
   wrap.appendChild(networkStatusBox());

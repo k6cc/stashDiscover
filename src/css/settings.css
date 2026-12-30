@@ -1517,6 +1517,100 @@
   color: var(--ssd-tx2);
 }
 
+/* 补档模式选择弹窗 */
+.ssd-mode-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ssd-mode-opt {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  font-family: inherit;
+  color: var(--ssd-tx);
+  text-align: left;
+  cursor: pointer;
+  background: var(--ssd-ui);
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 10px;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.ssd-mode-opt:hover:not(:disabled) {
+  background: var(--ssd-ui2);
+  border-color: var(--ssd-acc);
+}
+
+.ssd-mode-opt:focus-visible {
+  outline: 2px solid var(--ssd-acc);
+  outline-offset: 1px;
+}
+
+.ssd-mode-opt:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.ssd-mode-opt:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.ssd-mode-opt.is-active {
+  background: color-mix(in srgb, var(--ssd-acc) 12%, transparent);
+  border-color: var(--ssd-acc);
+}
+
+.ssd-mode-opt-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ssd-mode-opt.is-active .ssd-mode-opt-name {
+  color: var(--ssd-acc);
+}
+
+.ssd-mode-opt-desc {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ssd-tx2);
+}
+
+/* 发现页设置：补档下方 Whisparr 质量档案 */
+.ssd-set-whisparr-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ssd-set-whisparr-wrap[hidden] {
+  display: none;
+}
+
+.ssd-set-whisparr-ctl {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ssd-set-whisparr-err {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 9px;
+  font-size: 12px;
+  color: var(--ssd-danger);
+}
+
+.ssd-set-whisparr-err[hidden] {
+  display: none;
+}
+
 .ssd-set-warn {
   margin-bottom: 10px;
   padding: 8px 10px;
@@ -3446,6 +3540,12 @@
   background: var(--ssd-sheet, var(--sx-sheet, #202b33));
   border: 1px solid var(--ssd-edge, var(--sx-edge, transparent));
   border-radius: 12px;
+  overflow: hidden;
+}
+
+.ssd-test-content .modal-header,
+.ssd-test-content .modal-footer {
+  border-radius: 0;
 }
 
 .ssd-test-content .modal-header {

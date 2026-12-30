@@ -301,6 +301,24 @@ export async function submitSceneImport(
   return { id, existed: false };
 }
 
+/** Whisparr 直发前静默创建（或复用）无文件库场景，按默认入库偏好落元数据。 */
+export async function ensureLocalSceneForWhisparr(
+  item: SceneItem,
+  endpoint: string,
+  codeDedupe: boolean,
+): Promise<string> {
+  const plan = await planSceneImport(item, endpoint, {
+    codeDedupe,
+    ownedKeys: new Set<string>(),
+  });
+  if (plan.existingId !== null) {
+    if (plan.existingId === "") throw new Error("scene exists without local id");
+    return plan.existingId;
+  }
+  const result = await submitSceneImport(plan, pickFromPrefs(plan, codeDedupe));
+  return result.id;
+}
+
 function unique(values: readonly string[]): string[] {
   return values.filter((value, index) => value !== "" && values.indexOf(value) === index);
 }

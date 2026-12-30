@@ -963,6 +963,12 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 图库与合集：图库开启时只扫描本次落盘与场景目录已有合格文件（剧照目录里的合格剧照 + 已有/本次 `-poster.jpg` / `-fanart.jpg`）建库；没有任何合格文件记「跳过」，`metadataScan` 扫描场景目录并轮询 `jobQueue`（单个任务受 tick 剩余时间约束），按 `findImages` 结果加进图库并把 poster 设为封面；场景已带 `galleries` 只跳过图库；场景无演员且 `ImageMetaSync` 启用时图库跳过（不重试）。图库标题按 JSA 同源的候选（剥标题后缀 → 原 base → 标准番号首段）先按 title EQUALS 复用，再按 code EQUALS 兜底；合集独立执行：仅场景无 `groups` 且站点提供了系列名称时创建/复用同名 Group（有站点 id 用 `custom_fields.ssd_series_id` 区分，无 id 仅按名称复用，不写伪造 id），再 `sceneUpdate` 绑定；Group 封面优先用本地 poster/fanart（若已落盘或目录已有合格文件），否则用取数得到的 cover URL，都没有则无封面。
 - 记录展示：只有 `kind=="linked"` 的记录带 `media`（`do_history` 按 `sceneId` 从 `link_media.json` 附加，并带本次 `options` 快照），徽章只挂在「记录」子 tab 的卡片 / 列表行与记录详情弹窗：`queued` 青 `clock`「媒体排队」、`running` 青 `refresh`「媒体保存中」、`done` 绿 `check`「媒体已保存」、`skipped` 灰无图标「无可保存媒体」、`failed` 红 `alert`「媒体保存失败」（tooltip 原因）；详情弹窗只展示本次开启的项（剧照张数、海报、图库、合集与失败原因），旧记录无 `options` 时按四项全开展示。下载详情 / 下载列表 / 场景详情弹窗不显示媒体徽章。
 
+### 22.10 Whisparr 直发、空场景自动导入与记录清理
+
+- 补档模式（`self` / `whisparr`）存于发现页设置 → 补档的 `backfill/settings.json`，按模式独立保存；总开关与关联后保存为共享设置。发现页主按钮按模式与源站映射：stashdb + Whisparr 为直接发送到 Whisparr；其他源 + Whisparr 为加入库；下载器模式均为订阅（stashdb 场景额外提供 Whisparr 发送）；补档关闭时以加入库兜底。Whisparr 直接发送会建立补档任务并发送，后续下载、入库与记录在补档页统一管理；Whisparr 设置仅保留适用的自动化与关联后保存项，自检与设置测试按当前模式检查 Whisparr 版本与根目录。
+- 「空场景自动导入订阅」为共享总控开关：开启时后台轮询抓取最近 300 个空文件场景（手动刷新全库分页补齐）；下载器与 Whisparr 模式均生效。自动导入/手动刷新同时轮转抽查最多 50 条本地未完成任务：Stash 已不存在的归档至「记录 · 已删除」并注明「场景不存在」，已有文件的非下载中任务归档为「已有文件」；查询异常不清理任何记录。
+- 「记录 · 已删除」兼作自动导入的阻断标记：被删除的本地空场景不会被自动导入重新加入；手动导入该场景会清除标记并恢复。删除已删除记录时若其原因为「场景不存在」则不再加锁；其它情况在自动导入重新加入时写入锁（跳过自动推送），手动重新导入/订阅会清除待加锁标记。
+
 ## 23. 场景详情预告片与剧照
 
 ### 23.1 弹窗轮播

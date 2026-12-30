@@ -154,10 +154,12 @@ def do_import_scan(ctx):
     data = ctx.gql(SCAN_QUERY, {"n": per_page, "p": page})
     node = data.get("findScenes") or {}
     active = subs.active_keys(st)
+    deleted_ids = history.deleted_scene_ids(ctx)
     rows = []
     for s in node.get("scenes") or []:
         row = _scene_row(s)
         row["subscribed"] = row["id"] in active
+        row["deleted"] = not row["subscribed"] and row["id"] in deleted_ids
         rows.append(row)
     return {"total": int(node.get("count") or 0), "page": page, "perPage": per_page, "scenes": rows}
 
@@ -169,9 +171,11 @@ def _code_dedupe(ctx):
         return False
 
 
-def _import_one_scene(ctx, st, s, code_dedupe=False):
+def _import_one_scene(ctx, st, s, code_dedupe=False, blocked=None):
     sid = str(s.get("id"))
     if sid in st.get("scenes", {}):
+        return False
+    if blocked and sid in blocked:
         return False
     now = int(time.time())
     rec = {"id": sid, "status": "captured", "subscribedAt": now, "src": "A"}
@@ -203,6 +207,95 @@ def _import_one_scene(ctx, st, s, code_dedupe=False):
     return True
 
 
+def _sweep_stale_records(ctx, st, seen):
+    """轮转核查本地未完成任务：场景已从 Stash 删除或已有文件时归档。"""
+    seen = {str(sid) for sid in seen if sid}
+    pool = [
+        (int(rec.get("chkAt") or 0), sid)
+        for sid, rec in (st.get("scenes") or {}).items()
+        if sid not in seen
+        and rec.get("status") != "imported"
+        and not str(sid).startswith("src:")
+    ]
+    pool.sort()
+    pool = pool[: engine.PRUNE_BATCH]
+    if not pool:
+        return
+    ids = [sid for _at, sid in pool]
+    try:
+        got = ctx.gql(engine.SCENE_FILES_QUERY, {"ids": ids})
+    except Exception:  # noqa: BLE001 - 查询异常不清理任何记录
+        return
+    node = got.get("findScenes") if isinstance(got, dict) else None
+    if not isinstance(node, dict):
+        return
+    have = {str(r.get("id")): bool(r.get("files")) for r in (node.get("scenes") or [])}
+    now = int(time.time())
+    for _at, sid in pool:
+        rec = st["scenes"].get(sid) or {}
+        if sid not in have:
+            engine._archive_deleted_task(ctx, st, sid, rec, "场景不存在")
+            continue
+        if not have[sid]:
+            rec["chkAt"] = now
+            continue
+        if rec.get("status") in engine.INFLIGHT_STATUSES:
+            rec["chkAt"] = now
+            continue
+        engine._archive_deleted_task(ctx, st, sid, rec, "已有文件")
+
+
+def import_empty_scenes(ctx, st, limit=300, full=False):
+    """扫描无文件场景并补入订阅（A 型 captured）；full=True 翻页扫全库。"""
+    st.setdefault("scenes", {})
+    code_dedupe = _code_dedupe(ctx)
+    blocked = history.deleted_scene_ids(ctx)
+    per_page = 200 if full else max(1, int(limit))
+    page = 1
+    added = 0
+    added_ids = []
+    seen = set()
+    scanned = 0
+    total = 0
+    while True:
+        data = ctx.gql(SCAN_QUERY, {"n": per_page, "p": page})
+        node = data.get("findScenes") or {}
+        total = int(node.get("count") or 0)
+        rows = node.get("scenes") or []
+        if not rows:
+            break
+        for s in rows:
+            scanned += 1
+            sid = str(s.get("id"))
+            seen.add(sid)
+            if _import_one_scene(ctx, st, s, code_dedupe=code_dedupe, blocked=blocked):
+                added += 1
+                added_ids.append(sid)
+        if not full or page * per_page >= total:
+            break
+        page += 1
+    if added_ids:
+        for sid in history.take_relock(ctx, added_ids):
+            rec = st["scenes"].get(sid)
+            if isinstance(rec, dict):
+                rec["holdAt"] = int(time.time())
+    _sweep_stale_records(ctx, st, seen)
+    return added, scanned, total
+
+
+def do_import_empty(ctx):
+    """总控开关开启后的手动刷新：全库分页补齐空场景订阅。"""
+    st = engine.load_state(ctx)
+    engine.sync_pipeline(ctx, st)
+    added, scanned, total = import_empty_scenes(ctx, st, full=True)
+    st["lastCapture"] = int(time.time())
+    engine.save_state(ctx, st)
+    return {"ok": True, "added": added, "scanned": scanned, "total": total}
+
+
+engine.EXTRA_IMPORT_EMPTY = import_empty_scenes
+
+
 def do_import_pick(ctx):
     ids = _id_list(ctx.arg("ids"))
     if not ids:
@@ -220,6 +313,10 @@ def do_import_pick(ctx):
                 added.append(str(s.get("id")))
     if added:
         engine.save_state(ctx, st)
+    done = added + skipped
+    if done:
+        history.remove_deleted_scenes(ctx, done)
+        history.clear_relock(ctx, done)
     return {"added": added, "skipped": skipped}
 
 
@@ -261,6 +358,10 @@ def do_subscribe(ctx):
         out["skipped"].extend(b_out["skipped"])
     if out["added"]:
         engine.save_state(ctx, st)
+        history.remove_deleted_scenes(
+            ctx, [sid for sid in out["added"] if not str(sid).startswith("src:")]
+        )
+        history.clear_relock(ctx, out["added"])
     return out
 
 
@@ -446,6 +547,8 @@ def do_resubscribe(ctx):
         added = _import_one_scene(ctx, st, rows[0], code_dedupe=code_dedupe)
         if added:
             engine.save_state(ctx, st)
+            history.remove_deleted_scenes(ctx, [scene_id])
+            history.clear_relock(ctx, [scene_id])
         return {"ok": added, "added": [scene_id] if added else [], "skipped": []}
     raise RuntimeError("resubscribe: snapshot lacks host/remoteId and sceneId")
 
@@ -483,6 +586,12 @@ def do_history_delete(ctx):
     removed = history.remove_history(ctx, raw)
     if removed is None:
         raise RuntimeError("history_delete: record not found")
+    if removed.get("kind") == "deleted" and removed.get("reason") != "场景不存在":
+        sid = str(removed.get("sceneId") or "").strip()
+        if sid and not sid.startswith("src:"):
+            st = engine.load_state(ctx)
+            if engine.get_control(st).get("autoImportEmpty"):
+                history.mark_relock(ctx, sid)
     return {"ok": True, "removed": 1}
 
 
@@ -515,13 +624,170 @@ def _wrap_progress(ctx):
     return out
 
 
+def _arg_object(ctx, key):
+    raw = (ctx.args or {}).get(key)
+    if isinstance(raw, str):
+        raw = json.loads(raw) if raw.strip() else {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _manual_candidate(raw):
+    def num(value, default=0):
+        try:
+            return int(float(value))
+        except (TypeError, ValueError):
+            return default
+
+    title = str(raw.get("title") or "").strip()
+    link = str(raw.get("link") or "").strip()
+    magnet = str(raw.get("magnet") or "").strip()
+    if engine.is_magnet(link):
+        if not magnet:
+            magnet = link
+        link = ""
+    if magnet and not engine.is_magnet(magnet):
+        magnet = ""
+    if not title:
+        raise RuntimeError("push_manual: result title is required")
+    if not link and not magnet:
+        raise RuntimeError("push_manual: result has no link or magnet")
+    size = num(raw.get("size"))
+    infohash = engine.magnet_hash(magnet) if magnet else ""
+    return {
+        "title": title,
+        "size": size,
+        "link": link,
+        "magnet": magnet,
+        "infohash": infohash,
+        "seeders": num(raw.get("seeders")),
+        "leechers": num(raw.get("leechers")),
+        "peers": num(raw.get("leechers")),
+        "indexer": str(raw.get("indexer") or ""),
+        "resolution": engine.candidate_resolution(title),
+        "publishDate": str(raw.get("pub_date") or ""),
+        "sizeText": str(raw.get("size_human") or ""),
+        "score": 0,
+    }
+
+
+def do_push_manual(ctx):
+    """Find-resources push: queue a backfill task and push the chosen result."""
+    item = _arg_object(ctx, "item")
+    result = _arg_object(ctx, "result")
+    snap = subs.normalize_snapshot(item)
+    cand = _manual_candidate(result)
+    st = engine.load_state(ctx)
+    if engine.state_mode(ctx) == "whisparr":
+        raise RuntimeError(
+            engine.t_(ctx, "Whisparr 模式下请用「发送」", "Use Send in Whisparr mode")
+        )
+    key = subs.key_for(snap["host"], snap["remoteId"])
+    scenes = st.setdefault("scenes", {})
+    if key in scenes:
+        return {
+            "ok": False,
+            "duplicate": True,
+            "message": engine.t_(ctx, "已在订阅中", "Already subscribed"),
+            "key": key,
+        }
+    out = subs.subscribe(ctx, st, [snap], code_dedupe=_code_dedupe(ctx))
+    added = out.get("added") or []
+    if not added:
+        return {
+            "ok": False,
+            "duplicate": True,
+            "message": engine.t_(ctx, "已在订阅中", "Already subscribed"),
+            "key": key,
+        }
+    sid = added[0]
+    rec = scenes[sid]
+    rec["status"] = "matched"
+    rec["candidates"] = [cand]
+    rec["manualPush"] = True
+    pushed = engine.push_scene(ctx, st, sid, 0, "")
+    engine.save_state(ctx, st)
+    if not pushed.get("ok", True):
+        rejected = rec.get("rejected") or {}
+        rules = [str(x) for x in (rejected.get("rules") or []) if str(x)]
+        pushed = dict(pushed)
+        if rules:
+            pushed["message"] = engine.t_(
+                ctx, "命中落选规则：" + ", ".join(rules), "Rejected by rule: " + ", ".join(rules)
+            )
+    pushed["subscribed"] = True
+    pushed["key"] = sid
+    return pushed
+
+
+def do_whisparr_send(ctx):
+    """Whisparr 模式：发现页直接发送并落一条补档任务记录。"""
+    if engine.state_mode(ctx) != "whisparr":
+        raise RuntimeError(
+            engine.t_(ctx, "仅 Whisparr 模式下支持直接发送", "Direct send is Whisparr mode only")
+        )
+    raw = _arg_object(ctx, "item")
+    sid_arg = str(ctx.arg("sceneId") or "").strip()
+    if not raw and not sid_arg:
+        raise RuntimeError("whisparr_send: item or sceneId is required")
+    st = engine.load_state(ctx)
+    scenes = st.setdefault("scenes", {})
+    key = ""
+    if raw:
+        snap = subs.normalize_snapshot(raw)
+        key = subs.key_for(snap["host"], snap["remoteId"])
+        if key not in scenes:
+            out = subs.subscribe(ctx, st, [snap], code_dedupe=_code_dedupe(ctx))
+            added = out.get("added") or []
+            if added:
+                key = added[0]
+    else:
+        key = sid_arg
+        if key not in scenes:
+            if key.startswith("src:"):
+                raise RuntimeError("whisparr_send: snapshot item is required for src ids")
+            data = ctx.gql(BY_IDS_QUERY, {"ids": [key]})
+            rows = ((data.get("findScenes") or {}).get("scenes")) or []
+            if not rows:
+                raise RuntimeError("whisparr_send: scene no longer exists")
+            _import_one_scene(ctx, st, rows[0], code_dedupe=_code_dedupe(ctx))
+    rec = scenes.get(key)
+    if not rec:
+        raise RuntimeError("whisparr_send: task could not be created")
+    if rec.get("status") in ("pushed", "downloaded", "importing", "imported"):
+        engine.save_state(ctx, st)
+        return {
+            "ok": True,
+            "duplicate": True,
+            "message": engine.t_(ctx, "已在 Whisparr", "Already in Whisparr"),
+            "sceneId": key,
+            "key": key,
+        }
+    try:
+        pushed = engine.push_scene(ctx, st, key, 0, "")
+    except Exception:
+        engine.save_state(ctx, st)
+        raise
+    engine.save_state(ctx, st)
+    out = dict(pushed)
+    out.setdefault("ok", True)
+    out["sceneId"] = key
+    out["key"] = key
+    out["subscribed"] = True
+    if out.get("ok"):
+        out.setdefault("message", engine.t_(ctx, "已发送到 Whisparr", "Sent to Whisparr"))
+    return out
+
+
 HANDLERS = {
     "status": do_status,
     "capsule": do_capsule,
     "list": do_list,
     "import_scan": do_import_scan,
     "import": do_import_pick,
+    "import_empty": do_import_empty,
     "subscribe": do_subscribe,
+    "push_manual": do_push_manual,
+    "whisparr_send": do_whisparr_send,
     "delete": do_delete,
     "retry": do_retry,
     "resubscribe": do_resubscribe,

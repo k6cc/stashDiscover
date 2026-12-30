@@ -253,8 +253,13 @@ function ignoreActionButton(handler: (() => void) | undefined): HTMLButtonElemen
   return button;
 }
 
-/** 把外部接线的按钮（导入 / 忽略）换成原版按钮外观，保留原有文案与事件 */
+/** 把外部接线的按钮（导入 / 忽略 / Whisparr）换成原版按钮外观，保留原有文案与事件 */
 function adoptButton(node: HTMLElement, className: string, icon: string): HTMLElement {
+  // 已经自带图标槽和文案的按钮（如 Whisparr 纸飞机）只升级外观，不覆盖内部图标
+  if (node.querySelector(".ssd-dp-bico") !== null && node.querySelector(".ssd-dp-btxt") !== null) {
+    node.className = "ssd-dp-btn " + className;
+    return node;
+  }
   const label = node.textContent ?? "";
   node.className = "ssd-dp-btn " + className;
   node.innerHTML =

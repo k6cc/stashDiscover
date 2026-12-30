@@ -6,24 +6,18 @@
  * 搜索栏 32 高、来源标签贴在输入框右侧、结果是一整块反色面板（行间只留分隔线）。
  */
 
-import { fetchBackfillSettings } from "../../api/backfill";
-import {
-  pushDownload,
-  type SearchArgs,
-  type SearchResult,
-  searchResources,
-  type WhisparrProfile,
-  whisparrProfiles,
-  whisparrPush,
-  whisparrStatus,
-} from "../../api/push";
+import { fetchBackfillSettings, pushBackfillManual } from "../../api/backfill";
+import { pushDownload, type SearchArgs, type SearchResult, searchResources } from "../../api/push";
 import { readSettings } from "../../api/settings";
 import { tc } from "../../core/i18n";
 import { rankSearchResults } from "../../domain/match";
 import { type QueryTerm, searchQueryAlts, searchQueryFor } from "../../domain/query-terms";
 import type { SceneItem } from "../../domain/scene";
+import { readBackfillEnabled, readBackfillPipeline } from "../../store/backfill-switch";
+import { readRaw, writeRaw } from "../../store/prefs-local";
 import { el } from "../dom";
-import { readWhisparrProfile, writeWhisparrProfile } from "../settings/push-profile";
+import { sceneSubscribePayload } from "../scene-subscribe";
+import { switchToggle } from "../settings/common";
 import { showToast } from "../toast";
 
 const SEARCH_ICON =
@@ -40,7 +34,6 @@ function kindLabel(kind: QueryTerm["kind"]): string {
 
 export interface FindSectionOptions {
   scene: SceneItem;
-  endpoint: string;
   /** 搜索进行中状态：原版会同时置灰「找资源」和「搜索」两个按钮 */
   onBusy?: (busy: boolean) => void;
 }
@@ -56,7 +49,7 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
     return;
   }
   host.dataset.ssdFindMounted = "1";
-  const { scene, endpoint } = options;
+  const { scene } = options;
 
   const bar = el("div", "ssd-search-bar");
   const wrap = el("div", "ssd-search-inputwrap");
@@ -73,13 +66,50 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
   if (searchText) searchText.textContent = tc("搜索", "Search");
   bar.append(wrap, searchBtn);
 
+  const PUSH_SUBSCRIBE_KEY = "SSD:findPushSubscribe";
+  const subscribeRow = el("div", "ssd-find-subscribe");
+  const subscribeLabel = el("span", "ssd-find-subscribe-label");
+  subscribeLabel.textContent = tc("推送同时订阅", "Subscribe when pushing");
+  let pushWithSubscribe = readRaw(PUSH_SUBSCRIBE_KEY) !== "0";
+  const subscribeSwitch = switchToggle(
+    pushWithSubscribe,
+    (on) => {
+      pushWithSubscribe = on;
+      writeRaw(PUSH_SUBSCRIBE_KEY, on ? "1" : "0");
+    },
+    tc("推送同时订阅", "Subscribe when pushing"),
+  );
+  subscribeRow.append(subscribeLabel, subscribeSwitch);
+  subscribeRow.hidden = true;
   const altsRow = el("div", "ssd-search-alts");
-  const whisperBox = el("div", "ssd-find-whisparr");
-  whisperBox.hidden = true;
+  const toolsRow = el("div", "ssd-find-tools");
+  const syncToolsRow = (): void => {
+    toolsRow.hidden = altsRow.hidden && subscribeRow.hidden;
+  };
+  let pipeline = readBackfillPipeline();
+  let pipelineKnown = false;
   const status = el("div", "ssd-search-status");
   status.hidden = true;
   const resultsBox = el("div", "ssd-search-results");
-  host.append(bar, altsRow, whisperBox, status, resultsBox);
+  const syncSubscribeRow = (): void => {
+    subscribeRow.hidden =
+      !pipelineKnown ||
+      readRaw("SSD:discoverOn") === "0" ||
+      !readBackfillEnabled() ||
+      pipeline === "whisparr";
+    syncToolsRow();
+  };
+  const settlePipeline = (): void => {
+    requestAnimationFrame(() => {
+      if (!status.hidden) revealNode(status);
+      else if (resultsBox.childElementCount > 0) scrollResultsToTop();
+    });
+  };
+  syncSubscribeRow();
+  window.addEventListener("ssd:backfill-enabled", syncSubscribeRow);
+
+  toolsRow.append(altsRow, subscribeRow);
+  host.append(bar, toolsRow, status, resultsBox);
 
   const primary = searchQueryFor(scene);
   const alts = searchQueryAlts(scene);
@@ -178,7 +208,37 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
     button.disabled = true;
     button.textContent = tc("推送中…", "Pushing…");
     rowStatus.textContent = "";
+    const subscribe = !subscribeRow.hidden && pushWithSubscribe;
+    let keepDisabled = false;
     try {
+      if (subscribe) {
+        const outcome = await pushBackfillManual(sceneSubscribePayload(scene), {
+          title: result.title,
+          magnet: result.magnet,
+          link: result.link,
+          size: result.size,
+          size_human: result.size_human,
+          seeders: result.seeders,
+          leechers: result.leechers,
+          pub_date: result.pub_date,
+          indexer: result.indexer,
+        });
+        if (outcome.duplicate === true) {
+          keepDisabled = true;
+          button.textContent = tc("已在订阅中", "Already subscribed");
+          button.disabled = true;
+          rowStatus.hidden = true;
+          return;
+        }
+        if (outcome.ok !== true) {
+          throw new Error(outcome.message || outcome.error || tc("推送失败", "Push failed"));
+        }
+        keepDisabled = true;
+        button.textContent = tc("已推送 ✓", "Pushed ✓");
+        rowStatus.textContent = "";
+        rowStatus.hidden = true;
+        return;
+      }
       const outcome = await pushDownload({
         downloaderType: settings.downloaderType,
         downloaderUrl: settings.downloaderUrl,
@@ -191,15 +251,18 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
       button.textContent = outcome.duplicate
         ? tc("已在下载器", "Already queued")
         : tc("已推送 ✓", "Pushed ✓");
+      keepDisabled = true;
       rowStatus.textContent = outcome.duplicate
         ? tc("同一种子已在下载器中", "The same torrent is already in the downloader")
         : "";
+      if (rowStatus.textContent === "") rowStatus.hidden = true;
     } catch (error) {
       button.textContent = tc("推送下载", "Push to DL");
+      rowStatus.hidden = false;
       rowStatus.textContent = errorText(error);
       showToast({ text: tc("推送失败：", "Push failed: ") + errorText(error), duration: 7000 });
     } finally {
-      button.disabled = false;
+      if (!keepDisabled) button.disabled = false;
     }
   }
 
@@ -328,9 +391,11 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
     const rest = alts.filter((alt) => alt.q !== currentQuery);
     if (rest.length === 0) {
       altsRow.hidden = true;
+      syncToolsRow();
       return;
     }
     altsRow.hidden = false;
+    syncToolsRow();
     altsRow.appendChild(document.createTextNode(tc("换个搜索词：", "Try another query: ")));
     for (const alt of rest) {
       const button = el("button", "ssd-dp-btn ghost sm");
@@ -345,92 +410,18 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
     }
   }
 
-  async function paintWhisparr(): Promise<void> {
-    const settings = await readSettings();
-    if (settings.whisparrUrl.trim() === "" || settings.whisparrApiKey.trim() === "") {
-      whisperBox.hidden = true;
-      return;
-    }
-    whisperBox.hidden = false;
-    whisperBox.replaceChildren();
-    const isStashdb = /stashdb/i.test(endpoint);
-    const label = el("div", "ssd-find-whisparr-title", "Whisparr");
-    const state = el("span", "ssd-search-status");
-    const send = el("button", "ssd-dp-btn ghost sm");
-    send.type = "button";
-    send.textContent = tc("发送", "Send");
-    if (!isStashdb) {
-      send.disabled = true;
-      state.textContent = tc(
-        "仅 stashdb.org 源可用（Whisparr 只认 TPDB 的 ID）",
-        "stashdb.org only — Whisparr only understands TPDB ids",
-      );
-      whisperBox.append(label, state);
-      return;
-    }
-    const profilesBox = await whisparrProfiles(settings.whisparrUrl, settings.whisparrApiKey);
-    const select = document.createElement("select");
-    select.className = "ssd-find-select";
-    const auto = document.createElement("option");
-    auto.value = "";
-    auto.textContent = tc("自动（Any / 最小 id）", "Auto (Any / lowest id)");
-    select.appendChild(auto);
-    const profiles: WhisparrProfile[] = profilesBox.profiles ?? [];
-    for (const profile of profiles) {
-      const option = document.createElement("option");
-      option.value = String(profile.id);
-      option.textContent = profile.name || String(profile.id);
-      select.appendChild(option);
-    }
-    select.value = readWhisparrProfile();
-    select.addEventListener("change", () => writeWhisparrProfile(select.value));
-    whisperBox.append(label, select, send, state);
-
-    try {
-      const info = await whisparrStatus(settings.whisparrUrl, settings.whisparrApiKey, scene.id);
-      if (info.configured !== true) {
-        whisperBox.hidden = true;
-        return;
-      }
-      if (info.ok === false) {
-        state.textContent = info.message ?? tc("状态未知", "Unknown status");
-      } else if (info.exists === true) {
-        state.textContent = info.has_file
-          ? tc("已在 Whisparr（已有文件）", "Already in Whisparr (file present)")
-          : tc("已在 Whisparr", "Already in Whisparr");
-        send.disabled = true;
-        send.textContent = tc("已在 Whisparr", "In Whisparr");
-      }
-    } catch (error) {
-      state.textContent = errorText(error);
-    }
-
-    send.addEventListener("click", () => {
-      if (send.disabled) return;
-      send.disabled = true;
-      state.textContent = tc("发送中…", "Sending…");
-      whisparrPush({
-        whisparrUrl: settings.whisparrUrl,
-        whisparrApiKey: settings.whisparrApiKey,
-        stashId: scene.id,
-        title: scene.title || scene.code || scene.id,
-        year: scene.releaseDate.slice(0, 4),
-        profile: select.value,
-      })
-        .then((outcome) => {
-          state.textContent = outcome.message;
-          send.textContent = tc("已发送", "Sent");
-          showToast({ text: outcome.message });
-        })
-        .catch((error) => {
-          send.disabled = false;
-          state.textContent = errorText(error);
-          showToast({
-            text: tc("Whisparr 发送失败：", "Whisparr failed: ") + errorText(error),
-            duration: 7000,
-          });
-        });
-    });
+  async function syncBackfillMode(): Promise<void> {
+    const backfill = await fetchBackfillSettings().catch(() => null);
+    const next = backfill?.pipeline
+      ? String(backfill.pipeline) === "whisparr"
+        ? "whisparr"
+        : "self"
+      : readBackfillPipeline();
+    const changed = !pipelineKnown || next !== pipeline;
+    pipeline = next;
+    pipelineKnown = true;
+    syncSubscribeRow();
+    if (changed) settlePipeline();
   }
 
   searchBtn.addEventListener("click", () => {
@@ -446,7 +437,7 @@ export function mountFindSection(host: HTMLElement, options: FindSectionOptions)
 
   setChip(currentQuery, kindFor(currentQuery));
   paintAlts();
-  void paintWhisparr();
+  void syncBackfillMode();
   if (primary !== null) {
     void runSearch(primary.q);
   } else {

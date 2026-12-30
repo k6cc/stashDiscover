@@ -62,18 +62,52 @@
   font-size: 13px;
 }
 
-.ssd-search-alts {
+.ssd-find-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 6px 12px;
   padding: 4px 0 8px;
+}
+
+.ssd-find-tools[hidden] {
+  display: none;
+}
+
+.ssd-search-alts {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   font-size: 13px;
   color: var(--ssd-tx2);
 }
 
 .ssd-search-alts[hidden] {
   display: none;
+}
+
+/* 搜索按钮下方：推送同时订阅（默认开，发现页/补档关闭或 Whisparr 模式隐藏），
+   与「换个搜索词」同排靠右，放不下时自动换行 */
+.ssd-find-subscribe {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ssd-tx2);
+}
+
+.ssd-find-subscribe[hidden] {
+  display: none;
+}
+
+.ssd-find-subscribe .ssd-set-switch {
+  margin: 0;
 }
 
 /* 状态：加载 / 截断 / 失败（原版同名类，失败单独一块淡红） */
@@ -200,43 +234,6 @@
   margin-top: 8px;
   font-size: 12px;
   color: var(--ssd-tx2);
-}
-
-/* Whisparr：新实现的附加区块（原版是动作行里的一颗按钮），保持低调排在搜索区 */
-.ssd-find-whisparr {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  background: var(--ssd-panel2);
-  border: 1px solid var(--ssd-ui3);
-  border-radius: 8px;
-}
-
-.ssd-find-whisparr[hidden] {
-  display: none;
-}
-
-.ssd-find-whisparr-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ssd-tx);
-}
-
-.ssd-find-select {
-  padding: 3px 8px;
-  font-size: 12px;
-  color: var(--ssd-tx);
-  background: var(--ssd-ui);
-  border: 1px solid var(--ssd-ui3);
-  border-radius: 6px;
-}
-
-.ssd-find-whisparr .ssd-search-status {
-  padding: 0;
-  font-size: 11px;
 }
 
 @media (max-width: 560px) {

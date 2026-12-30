@@ -17,7 +17,7 @@ const SETTINGS_KEYS = [
   "codeDedupe",
   "enableDiscoverPage",
   // 补档（SceneBackfill 并入）：与 3.0 共用 downloader*/whisparr* 同名项，下列为补档自有键
-  "pipeline",
+  // Fill Mode（原 pipeline）已移到发现页设置 → 补档 → backfill/settings.json
   "indexer",
   "indexerUrl",
   "indexerApiKey",

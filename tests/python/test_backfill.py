@@ -227,6 +227,446 @@ class BackfillStateTests(unittest.TestCase):
             with self.assertRaises(self.engine.TickStopped):
                 self.engine.run_tick(self.ctx, st, ctrl, "worker")
 
+    def test_state_files_split_by_mode_and_share_control_fields(self):
+        self.engine.save_settings(self.ctx, {"pipeline": "self"})
+        st = self.engine.load_state(self.ctx)
+        st["control"] = {"enabled": True, "linkCover": False, "autoSearch": True, "maxTotalGB": 5}
+        st["scenes"]["src:tpdb:one"] = {"id": "src:tpdb:one", "status": "captured"}
+        self.engine.save_state(self.ctx, st, own=("control",))
+        st = self.engine.load_state(self.ctx)
+        st["scenes"]["src:tpdb:one"] = {"id": "src:tpdb:one", "status": "captured"}
+        self.engine.save_state(self.ctx, st)
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp.name, "state.json")))
+        self.assertFalse(os.path.isfile(os.path.join(self.tmp.name, "state-whisparr.json")))
+
+        self.engine.save_settings(self.ctx, {"pipeline": "whisparr"})
+        stw = self.engine.load_state(self.ctx)
+        self.assertEqual(stw.get("scenes"), {})
+        ctrl = self.engine.get_control(stw)
+        self.assertTrue(ctrl["enabled"])
+        self.assertFalse(ctrl["linkCover"])
+        self.assertFalse(ctrl["autoSearch"])
+        stw["scenes"]["src:tpdb:two"] = {"id": "src:tpdb:two", "status": "captured"}
+        self.engine.save_state(self.ctx, stw)
+        stw["control"]["autoPush"] = True
+        self.engine.save_state(self.ctx, stw, own=("control",))
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp.name, "state-whisparr.json")))
+
+        self.engine.save_settings(self.ctx, {"pipeline": "self"})
+        back = self.engine.load_state(self.ctx)
+        self.assertIn("src:tpdb:one", back.get("scenes", {}))
+        self.assertNotIn("src:tpdb:two", back.get("scenes", {}))
+        bctrl = self.engine.get_control(back)
+        self.assertTrue(bctrl["autoSearch"])
+        self.assertFalse(bctrl["autoPush"])
+
+    def test_manual_push_subscribes_and_pushes_selected_result(self):
+        from backend.backfill import ops, subs
+
+        item = {
+            "host": "tpdb",
+            "remoteId": "abc",
+            "code": "ABC-1",
+            "title": "Title",
+            "performers": [],
+        }
+        result = {
+            "title": "Title.1080p.torrent",
+            "magnet": "magnet:?xt=urn:btih:" + "a" * 40,
+            "link": "",
+            "size": 1024,
+            "seeders": 3,
+            "leechers": 1,
+            "indexer": "idx",
+        }
+        payload = {
+            "server_connection": {},
+            "args": {"mode": "backfill_push_manual", "item": item, "result": result},
+        }
+        with (
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+            mock.patch.object(subs, "key_for", return_value="src:tpdb:abc"),
+            mock.patch.object(
+                self.engine, "push_scene", return_value={"ok": True, "hash": "h1"}
+            ) as pushed,
+        ):
+            out = ops.run(payload, "9.9.9")
+        self.assertTrue(out.get("ok"))
+        self.assertTrue(out.get("subscribed"))
+        self.assertEqual(pushed.call_count, 1)
+        st = self.engine.load_state(self.ctx)
+        self.assertIn("src:tpdb:abc", st["scenes"])
+        with mock.patch.object(ops, "_code_dedupe", return_value=False):
+            dup = ops.run(payload, "9.9.9")
+        self.assertTrue(dup.get("duplicate"))
+        self.assertEqual(dup.get("message"), "已在订阅中")
+
+    def test_whisparr_stash_id_reads_snapshot_source(self):
+        from backend.backfill import engine
+
+        self.assertEqual(
+            engine.whisparr_stash_id({"host": "stashdb.org", "remoteId": "abc-123"}), "abc-123"
+        )
+        self.assertEqual(
+            engine.whisparr_stash_id({"id": "src:stashdb.org:xyz-9"}), "xyz-9"
+        )
+        self.assertEqual(engine.whisparr_stash_id({"host": "javstash.org", "remoteId": "j1"}), "")
+
+    def test_whisparr_send_creates_task_record_and_pushes(self):
+        from backend.backfill import ops
+
+        item = {
+            "host": "stashdb.org",
+            "remoteId": "abc",
+            "code": "ABC-1",
+            "title": "Title",
+            "performers": [],
+        }
+        ctx = self.engine.Ctx(
+            {"server_connection": {}, "args": {"mode": "backfill_whisparr_send", "item": item}}
+        )
+        with (
+            mock.patch.object(self.engine, "state_mode", return_value="whisparr"),
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+            mock.patch.object(
+                self.engine, "push_scene", return_value={"ok": True, "hash": "abc"}
+            ) as pushed,
+        ):
+            out = ops.do_whisparr_send(ctx)
+        self.assertTrue(out.get("ok"))
+        self.assertTrue(out.get("subscribed"))
+        self.assertEqual(out.get("sceneId"), "src:stashdb.org:abc")
+        self.assertEqual(pushed.call_count, 1)
+        with (
+            mock.patch.object(self.engine, "state_mode", return_value="whisparr"),
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+            mock.patch.object(self.engine, "push_scene", return_value={"ok": True}),
+        ):
+            st = self.engine.load_state(ctx)
+            self.assertEqual(st["scenes"]["src:stashdb.org:abc"]["status"], "captured")
+            st["scenes"]["src:stashdb.org:abc"]["status"] = "pushed"
+            self.engine.save_state(ctx, st)
+            dup = ops.do_whisparr_send(ctx)
+        self.assertTrue(dup.get("duplicate"))
+        self.assertEqual(dup.get("message"), "已在 Whisparr")
+
+    def test_auto_import_empty_control_starts_worker_and_resets_capture(self):
+        st = self.engine.load_state(self.ctx)
+        st["lastCapture"] = 123456
+        st["control"] = {"enabled": True, "autoImportEmpty": False}
+        self.engine.save_state(self.ctx, st)
+        ctx = self.engine.Ctx(
+            {
+                "server_connection": {},
+                "args": {
+                    "mode": "backfill_control",
+                    "save": "1",
+                    "autoImportEmpty": True,
+                },
+            }
+        )
+        with mock.patch.object(self.engine, "start_worker", return_value=4321) as started:
+            out = self.engine.do_control(ctx)
+        self.assertEqual(started.call_count, 1)
+        self.assertTrue(out["control"]["autoImportEmpty"])
+        self.assertEqual(self.engine.load_state(self.ctx).get("lastCapture"), 0)
+
+    def test_auto_import_empty_defaults_off_and_is_shared_control(self):
+        self.assertFalse(self.engine.get_control({"control": {}})["autoImportEmpty"])
+        ctrl = {"enabled": True, "autoSearch": False, "autoPush": False, "autoImport": False}
+        self.assertFalse(self.engine.auto_daemon_wanted(ctrl))
+        self.assertTrue(self.engine.auto_daemon_wanted({**ctrl, "autoImportEmpty": True}))
+        self.assertFalse(
+            self.engine.auto_daemon_wanted(
+                {**ctrl, "enabled": False, "autoImportEmpty": True}
+            )
+        )
+
+    def test_import_empty_scenes_pages_full_library_and_skips_existing(self):
+        from backend.backfill import ops
+
+        total = 205
+        ctx = self.engine.Ctx({"server_connection": {}, "args": {"mode": "backfill_import_empty"}})
+
+        def fake_gql(_query, variables=None):
+            v = variables or {}
+            n = int(v.get("n") or 100)
+            p = int(v.get("p") or 1)
+            start = (p - 1) * n + 1
+            end = min(p * n, total)
+            return {
+                "findScenes": {
+                    "count": total,
+                    "scenes": [
+                        {"id": str(i), "title": f"Scene {i}", "code": f"ABC-{i}"}
+                        for i in range(start, end + 1)
+                    ],
+                }
+            }
+
+        ctx.gql = fake_gql
+        st = {"scenes": {"5": {"id": "5", "status": "matched"}}}
+        with (
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+            mock.patch.object(ops.subs, "cleanup_conflicts"),
+        ):
+            added, scanned, count = ops.import_empty_scenes(ctx, st, full=True)
+        self.assertEqual(count, total)
+        self.assertEqual(scanned, total)
+        self.assertEqual(added, total - 1)
+        self.assertEqual(st["scenes"]["5"]["status"], "matched")
+        self.assertEqual(st["scenes"]["201"]["src"], "A")
+        self.assertEqual(st["scenes"]["201"]["status"], "captured")
+
+    def test_auto_import_skips_scenes_with_deleted_history(self):
+        from backend.backfill import history, ops
+
+        history.append_history(self.ctx, {"kind": "deleted", "at": 1, "sceneId": "5"})
+        history.append_history(self.ctx, {"kind": "linked", "at": 2, "sceneId": "6"})
+        st = {"scenes": {}}
+
+        def fake_gql(_query, variables=None):
+            return {
+                "findScenes": {
+                    "count": 3,
+                    "scenes": [
+                        {"id": "5", "code": "DEL-005", "title": "Deleted"},
+                        {"id": "6", "code": "LNK-006", "title": "Linked empty"},
+                        {"id": "7", "code": "NEW-007", "title": "New"},
+                    ],
+                }
+            }
+
+        with (
+            mock.patch.object(self.ctx, "gql", fake_gql),
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+        ):
+            added, scanned, total = ops.import_empty_scenes(self.ctx, st, limit=300)
+        self.assertEqual((added, scanned, total), (2, 3, 3))
+        self.assertNotIn("5", st["scenes"])
+        self.assertIn("6", st["scenes"])
+        self.assertIn("7", st["scenes"])
+
+    def test_import_scan_marks_deleted_and_pick_clears_history(self):
+        from backend.backfill import engine, history, ops
+
+        history.append_history(
+            self.ctx,
+            {"kind": "deleted", "at": 1, "sceneId": "5", "code": "DEL-005"},
+        )
+        history.append_history(
+            self.ctx,
+            {"kind": "deleted", "at": 2, "sceneId": "9", "code": "DEL-009"},
+        )
+        scene = {"id": "5", "code": "DEL-005", "title": "Deleted", "studio": None, "performers": [], "tags": []}
+
+        def fake_gql(_query, variables=None):
+            if variables and variables.get("ids"):
+                return {"findScenes": {"scenes": [scene]}}
+            return {"findScenes": {"count": 1, "scenes": [scene]}}
+
+        with mock.patch.object(self.ctx, "gql", fake_gql):
+            scan = ops.do_import_scan(self.ctx)
+        self.assertEqual(scan["scenes"][0]["id"], "5")
+        self.assertTrue(scan["scenes"][0]["deleted"])
+        self.assertFalse(scan["scenes"][0]["subscribed"])
+
+        self.ctx.args.clear()
+        self.ctx.args["ids"] = ["5"]
+        with mock.patch.object(self.ctx, "gql", fake_gql):
+            picked = ops.do_import_pick(self.ctx)
+        self.assertEqual(picked["added"], ["5"])
+        left = [row for row in history.load_history(self.ctx) if row.get("kind") == "deleted"]
+        self.assertEqual([row.get("sceneId") for row in left], ["9"])
+        self.assertIn("5", engine.load_state(self.ctx)["scenes"])
+
+    def test_deleting_deleted_history_relocks_next_auto_import(self):
+        from backend.backfill import history, ops
+
+        self._set_auto_import_empty(True)
+        history.append_history(
+            self.ctx,
+            {"kind": "deleted", "at": 1, "sceneId": "5", "code": "DEL-005"},
+        )
+        self.ctx.args.clear()
+        self.ctx.args["item"] = {"kind": "deleted", "at": 1, "sceneId": "5", "code": "DEL-005"}
+        ops.do_history_delete(self.ctx)
+        self.assertIn("5", history.load_relock(self.ctx))
+
+        scene = {"id": "5", "code": "DEL-005", "title": "Deleted", "studio": None, "performers": [], "tags": []}
+        st = {"scenes": {}}
+        with (
+            mock.patch.object(
+                self.ctx,
+                "gql",
+                return_value={"findScenes": {"count": 1, "scenes": [scene]}},
+            ),
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+        ):
+            added, _, _ = ops.import_empty_scenes(self.ctx, st)
+        self.assertEqual(added, 1)
+        self.assertGreater(int(st["scenes"]["5"].get("holdAt") or 0), 0)
+        self.assertNotIn("5", history.load_relock(self.ctx))
+
+    def test_deleting_deleted_history_without_auto_import_keeps_no_relock(self):
+        from backend.backfill import history, ops
+
+        history.append_history(self.ctx, {"kind": "deleted", "at": 1, "sceneId": "5"})
+        self.ctx.args.clear()
+        self.ctx.args["item"] = {"kind": "deleted", "at": 1, "sceneId": "5"}
+        ops.do_history_delete(self.ctx)
+        self.assertEqual(history.load_relock(self.ctx), set())
+
+    def test_manual_import_clears_pending_relock(self):
+        from backend.backfill import engine, history, ops
+
+        self._set_auto_import_empty(True)
+        history.append_history(self.ctx, {"kind": "deleted", "at": 1, "sceneId": "5"})
+        self.ctx.args.clear()
+        self.ctx.args["item"] = {"kind": "deleted", "at": 1, "sceneId": "5"}
+        ops.do_history_delete(self.ctx)
+        self.assertIn("5", history.load_relock(self.ctx))
+
+        scene = {"id": "5", "code": "DEL-005", "title": "Deleted", "studio": None, "performers": [], "tags": []}
+        self.ctx.args.clear()
+        self.ctx.args["ids"] = ["5"]
+        with mock.patch.object(
+            self.ctx,
+            "gql",
+            return_value={"findScenes": {"scenes": [scene]}},
+        ):
+            picked = ops.do_import_pick(self.ctx)
+        self.assertEqual(picked["added"], ["5"])
+        self.assertFalse(history.load_relock(self.ctx))
+        self.assertNotIn("holdAt", engine.load_state(self.ctx)["scenes"]["5"])
+
+    def test_deleting_nonexistent_deleted_history_skips_relock(self):
+        from backend.backfill import history, ops
+
+        self._set_auto_import_empty(True)
+        entry = {
+            "kind": "deleted",
+            "at": 1,
+            "sceneId": "5",
+            "reason": "场景不存在",
+        }
+        history.append_history(self.ctx, entry)
+        self.ctx.args.clear()
+        self.ctx.args["item"] = dict(entry)
+        ops.do_history_delete(self.ctx)
+        self.assertFalse(history.load_relock(self.ctx))
+
+    def test_auto_import_sweeps_missing_and_filled_tasks(self):
+        from backend.backfill import history, ops
+
+        st = {
+            "scenes": {
+                "5": {"id": "5", "status": "captured", "code": "A-5"},
+                "6": {"id": "6", "status": "no_result", "code": "A-6"},
+                "7": {"id": "7", "status": "captured", "code": "A-7"},
+                "8": {"id": "8", "status": "pushed", "code": "A-8"},
+                "9": {"id": "9", "status": "imported", "code": "A-9"},
+                "src:stashdb.org:x": {
+                    "id": "src:stashdb.org:x",
+                    "status": "captured",
+                    "title": "Remote",
+                },
+            }
+        }
+        queried = []
+
+        def fake_gql(query, variables=None):
+            if "findScenes(ids:" in query:
+                queried.extend(variables["ids"])
+                return {
+                    "findScenes": {
+                        "scenes": [
+                            {"id": "6", "files": []},
+                            {"id": "7", "files": [{"id": "f1"}]},
+                            {"id": "8", "files": [{"id": "f2"}]},
+                        ]
+                    }
+                }
+            return {
+                "findScenes": {
+                    "count": 1,
+                    "scenes": [{"id": "10", "code": "A-10", "title": "Ten"}],
+                }
+            }
+
+        with (
+            mock.patch.object(self.ctx, "gql", fake_gql),
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+        ):
+            added, _, _ = ops.import_empty_scenes(self.ctx, st)
+        self.assertEqual(added, 1)
+        self.assertEqual(set(queried), {"5", "6", "7", "8"})
+        self.assertNotIn("5", st["scenes"])
+        self.assertIn("6", st["scenes"])
+        self.assertGreater(int(st["scenes"]["6"].get("chkAt") or 0), 0)
+        self.assertNotIn("7", st["scenes"])
+        self.assertIn("8", st["scenes"])
+        self.assertGreater(int(st["scenes"]["8"].get("chkAt") or 0), 0)
+        self.assertIn("9", st["scenes"])
+        self.assertIn("10", st["scenes"])
+        self.assertIn("src:stashdb.org:x", st["scenes"])
+        rows = {
+            row.get("sceneId"): row.get("reason")
+            for row in history.load_history(self.ctx)
+            if row.get("kind") == "deleted"
+        }
+        self.assertEqual(rows, {"5": "场景不存在", "7": "已有文件"})
+
+    def test_auto_import_sweep_skips_when_check_query_fails(self):
+        from backend.backfill import ops
+
+        st = {"scenes": {"5": {"id": "5", "status": "captured", "code": "A-5"}}}
+
+        def fake_gql(query, variables=None):
+            if "findScenes(ids:" in query:
+                raise RuntimeError("stash hiccup")
+            return {
+                "findScenes": {
+                    "count": 1,
+                    "scenes": [{"id": "10", "code": "A-10", "title": "Ten"}],
+                }
+            }
+
+        with (
+            mock.patch.object(self.ctx, "gql", fake_gql),
+            mock.patch.object(ops, "_code_dedupe", return_value=False),
+        ):
+            ops.import_empty_scenes(self.ctx, st)
+        self.assertIn("5", st["scenes"])
+        self.assertIn("10", st["scenes"])
+
+    def _set_auto_import_empty(self, on):
+        ctx = self.engine.Ctx(
+            {
+                "server_connection": {},
+                "args": {
+                    "mode": "backfill_control",
+                    "save": "1",
+                    "autoImportEmpty": bool(on),
+                },
+            }
+        )
+        with mock.patch.object(self.engine, "start_worker", return_value=4321):
+            self.engine.do_control(ctx)
+
+    def test_do_import_empty_saves_timestamp_and_counts(self):
+        from backend.backfill import ops
+
+        ctx = self.engine.Ctx({"server_connection": {}, "args": {"mode": "backfill_import_empty"}})
+        with (
+            mock.patch.object(self.engine, "sync_pipeline"),
+            mock.patch.object(ops, "import_empty_scenes", return_value=(4, 12, 12)),
+        ):
+            out = ops.do_import_empty(ctx)
+        self.assertEqual(out, {"ok": True, "added": 4, "scanned": 12, "total": 12})
+        st = self.engine.load_state(ctx)
+        self.assertGreater(int(st.get("lastCapture") or 0), 0)
+
     def test_save_reports_daemon_start_failure_without_failing_save(self):
         ctx = self.engine.Ctx(
             {

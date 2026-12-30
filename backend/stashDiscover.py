@@ -4495,7 +4495,7 @@ def _test_whisparr(args):
                           _t(args, "填 URL 与 API Key 后，stashdb 场景弹窗会出现发送按钮",
                              "Fill in the URL and API key to get the send button on stashdb scenes"),
                           True, "skip")
-    status, body, _ = _whisparr_req(base, key, "GET", "/api/v3/system/status")
+    status, body = _whisparr_req(base, key, "GET", "/api/v3/system/status")
     if status != 200:
         return _test_item("whisparr", "Whisparr", _whisparr_err(status, body))
     version = "?"
@@ -4505,7 +4505,7 @@ def _test_whisparr(args):
         version = "?"
     detail = "%s · Whisparr %s" % (_host_label(base), version)
     root = ""
-    status, body, _ = _whisparr_req(base, key, "GET", "/api/v3/rootfolder")
+    status, body = _whisparr_req(base, key, "GET", "/api/v3/rootfolder")
     if status == 200:
         try:
             rows = json.loads(body) or []
