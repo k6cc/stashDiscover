@@ -128,6 +128,10 @@ export async function whisparrPush(args: {
   title: string;
   year: string;
   profile: string;
+  rootFolder?: string;
+  monitored?: boolean;
+  searchOnAdd?: boolean;
+  tags?: number[];
 }): Promise<WhisparrPushResponse> {
   const result = await runPluginOp<WhisparrPushResponse & { error?: string | null }>({
     mode: "whisparr_push",

@@ -288,17 +288,30 @@ export function saveBackfillRules(patch: BackfillRules): Promise<BackfillRulesRe
   return runPluginOp<BackfillRulesResult>(payload);
 }
 
+export interface BackfillWhisparrTag {
+  id: number;
+  label: string;
+}
+
 export interface BackfillPushSettings {
   pipeline?: string;
   downloader?: string;
   whisparrUrl?: string;
   whisparrConfigured?: boolean;
   whisparrProfile?: string;
+  whisparrRoot?: string;
+  whisparrMonitored?: boolean;
+  whisparrSearchOnAdd?: boolean;
+  whisparrTags?: number[];
   pushTags?: string;
   pushCategory?: string;
   pushTagsOn?: boolean;
   profiles?: { id?: string | number; name?: string }[];
   profilesError?: string;
+  roots?: string[];
+  rootsError?: string;
+  tags?: BackfillWhisparrTag[];
+  tagsError?: string;
   error?: string;
 }
 
@@ -315,6 +328,10 @@ export interface BackfillPushValues {
   pushTags: string;
   pushTagsOn: boolean;
   whisparrProfile: string;
+  whisparrRoot?: string;
+  whisparrMonitored?: boolean;
+  whisparrSearchOnAdd?: boolean;
+  whisparrTags?: number[];
 }
 
 export function saveBackfillSettings(
@@ -328,6 +345,21 @@ export function saveBackfillSettings(
     if (typeof pipeline === "string" && pipeline !== "") cacheBackfillPipeline(pipeline);
     return out;
   });
+}
+
+export function createBackfillWhisparrRoot(
+  path: string,
+): Promise<{ ok?: boolean; path?: string; roots?: string[] }> {
+  return runPluginOp({ mode: "backfill_whisparr_root_create", path });
+}
+
+export function createBackfillWhisparrTag(label: string): Promise<{
+  ok?: boolean;
+  label?: string;
+  tag?: BackfillWhisparrTag | null;
+  tags?: BackfillWhisparrTag[];
+}> {
+  return runPluginOp({ mode: "backfill_whisparr_tag_create", label });
 }
 
 export function fetchBackfillQbTags(): Promise<{

@@ -127,6 +127,10 @@ export function createWhisparrAction(
           title: item.title || item.code || item.id,
           year: item.releaseDate.slice(0, 4),
           profile: String(backfill?.whisparrProfile ?? ""),
+          rootFolder: String(backfill?.whisparrRoot ?? ""),
+          monitored: backfill?.whisparrMonitored !== false,
+          searchOnAdd: backfill?.whisparrSearchOnAdd !== false,
+          tags: Array.isArray(backfill?.whisparrTags) ? backfill.whisparrTags : [],
         });
         setLabel(tc("已发送", "Sent"));
         showToast({ text: outcome.message });

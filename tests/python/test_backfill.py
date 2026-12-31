@@ -1107,6 +1107,223 @@ class BackfillMergedSettingsTests(unittest.TestCase):
                 out = engine.do_settings(ctx)
                 self.assertEqual(out["pushCategory"], "movies")
 
+    def test_whisparr_settings_defaults_and_roundtrip(self):
+        from backend.backfill import engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(engine, "data_dir", return_value=tmp):
+                ctx = engine.Ctx({"server_connection": {}, "args": {}})
+                defaults = engine.load_settings(ctx)
+                self.assertEqual(defaults["whisparrRoot"], "")
+                self.assertTrue(defaults["whisparrMonitored"])
+                self.assertTrue(defaults["whisparrSearchOnAdd"])
+                self.assertEqual(defaults["whisparrTags"], [])
+                engine.save_settings(
+                    ctx,
+                    {
+                        "whisparrRoot": "/downloads/whisparr",
+                        "whisparrMonitored": False,
+                        "whisparrSearchOnAdd": False,
+                        "whisparrTags": [4, "2", 4, 0],
+                    },
+                )
+                loaded = engine.load_settings(ctx)
+                self.assertEqual(loaded["whisparrRoot"], "/downloads/whisparr")
+                self.assertFalse(loaded["whisparrMonitored"])
+                self.assertFalse(loaded["whisparrSearchOnAdd"])
+                self.assertEqual(loaded["whisparrTags"], [4, 2])
+                view = engine.settings_view({}, loaded)
+                self.assertEqual(view["whisparrRoot"], "/downloads/whisparr")
+                self.assertFalse(view["whisparrMonitored"])
+                self.assertEqual(view["whisparrTags"], [4, 2])
+
+    def test_whisparr_add_scene_uses_saved_options(self):
+        from backend.backfill import engine
+
+        cfg = {"whisparrUrl": "http://w:6969", "whisparrApiKey": "k", "pipeline": "whisparr"}
+        W = engine.Whisparr(
+            cfg,
+            profile="2",
+            options={
+                "whisparrRoot": "/media/b",
+                "whisparrMonitored": False,
+                "whisparrSearchOnAdd": False,
+                "whisparrTags": [3, 5],
+            },
+        )
+        posted = []
+
+        def fake_call(method, path, params=None, body=None, timeout=25):
+            if method == "GET" and path == "movie":
+                return []
+            if method == "GET" and path == "rootfolder":
+                return [{"path": "/media/a"}, {"path": "/media/b"}]
+            if method == "GET" and path == "qualityprofile":
+                return [{"id": 2, "name": "HD"}]
+            if method == "POST" and path == "movie":
+                posted.append(body)
+                return {"id": 11}
+            raise AssertionError((method, path))
+
+        W._call = fake_call
+        out = W.add_scene("sid-1", "Title", "2026")
+        self.assertEqual(out["id"], 11)
+        self.assertEqual(posted[0]["rootFolderPath"], "/media/b")
+        self.assertFalse(posted[0]["monitored"])
+        self.assertEqual(posted[0]["tags"], [3, 5])
+        self.assertEqual(posted[0]["addOptions"], {"searchForMovie": False})
+        self.assertEqual(posted[0]["qualityProfileId"], 2)
+        self.assertEqual(posted[0]["year"], 2026)
+
+        W.root_pref = "/media/missing"
+        with self.assertRaises(engine.WhisparrError):
+            W.resolve_root()
+
+    def test_settings_lists_whisparr_roots_and_tags(self):
+        from backend.backfill import engine
+
+        class FakeW:
+            def __init__(self, cfg):
+                pass
+
+            def profiles(self):
+                return [{"id": 1, "name": "Any"}]
+
+            def roots(self):
+                return ["/downloads/whisparr"]
+
+            def tags(self):
+                return [{"id": 7, "label": "batch"}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(engine, "data_dir", return_value=tmp):
+                ctx = engine.Ctx({"server_connection": {}, "args": {}})
+                ctx.gql = mock.Mock(
+                    return_value={
+                        "configuration": {
+                            "plugins": {
+                                "stashDiscover": {
+                                    "whisparrUrl": "http://w:6969",
+                                    "whisparrApiKey": "k",
+                                    "enableDiscoverPage": True,
+                                }
+                            }
+                        }
+                    }
+                )
+                with mock.patch.object(engine, "Whisparr", FakeW):
+                    out = engine.do_settings(ctx)
+                self.assertEqual(out["roots"], ["/downloads/whisparr"])
+                self.assertEqual(out["tags"], [{"id": 7, "label": "batch"}])
+                self.assertEqual(out["profiles"], [{"id": 1, "name": "Any"}])
+
+    def test_whisparr_root_create_forwards_path_and_returns_roots(self):
+        from backend.backfill import engine
+
+        created = []
+
+        class FakeW:
+            def __init__(self, cfg):
+                pass
+
+            def login(self):
+                return "Whisparr v3"
+
+            def add_root(self, path):
+                created.append(path)
+                return ["/a", path]
+
+            @staticmethod
+            def _same_root(a, b):
+                def norm(value):
+                    return str(value or "").replace("\\", "/").rstrip("/").casefold()
+
+                return norm(a) == norm(b)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(engine, "data_dir", return_value=tmp):
+                ctx = engine.Ctx(
+                    {
+                        "server_connection": {},
+                        "args": {"mode": "backfill_whisparr_root_create", "path": "/a/new"},
+                    }
+                )
+                ctx.gql = mock.Mock(
+                    return_value={
+                        "configuration": {
+                            "plugins": {
+                                "stashDiscover": {
+                                    "whisparrUrl": "http://w:6969",
+                                    "whisparrApiKey": "k",
+                                }
+                            }
+                        }
+                    }
+                )
+                with mock.patch.object(engine, "Whisparr", FakeW):
+                    out = engine.do_whisparr_root_create(ctx)
+                self.assertTrue(out["ok"])
+                self.assertEqual(out["path"], "/a/new")
+                self.assertEqual(out["roots"], ["/a", "/a/new"])
+                self.assertEqual(created, ["/a/new"])
+
+    def test_whisparr_tag_create_forwards_label_and_returns_tags(self):
+        from backend.backfill import engine
+
+        created = []
+
+        class FakeW:
+            def __init__(self, cfg):
+                pass
+
+            def login(self):
+                return "Whisparr v3"
+
+            def add_tag(self, label):
+                created.append(label)
+                return [{"id": 7, "label": "batch"}, {"id": 9, "label": label}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(engine, "data_dir", return_value=tmp):
+                ctx = engine.Ctx(
+                    {
+                        "server_connection": {},
+                        "args": {"mode": "backfill_whisparr_tag_create", "label": "new-tag"},
+                    }
+                )
+                ctx.gql = mock.Mock(
+                    return_value={
+                        "configuration": {
+                            "plugins": {
+                                "stashDiscover": {
+                                    "whisparrUrl": "http://w:6969",
+                                    "whisparrApiKey": "k",
+                                }
+                            }
+                        }
+                    }
+                )
+                with mock.patch.object(engine, "Whisparr", FakeW):
+                    out = engine.do_whisparr_tag_create(ctx)
+                self.assertTrue(out["ok"])
+                self.assertEqual(out["label"], "new-tag")
+                self.assertEqual(out["tag"], {"id": 9, "label": "new-tag"})
+                self.assertEqual(
+                    out["tags"],
+                    [{"id": 7, "label": "batch"}, {"id": 9, "label": "new-tag"}],
+                )
+                self.assertEqual(created, ["new-tag"])
+
+                bad = engine.Ctx(
+                    {
+                        "server_connection": {},
+                        "args": {"mode": "backfill_whisparr_tag_create", "label": "Bad Tag"},
+                    }
+                )
+                bad.gql = ctx.gql
+                with self.assertRaises(RuntimeError):
+                    engine.do_whisparr_tag_create(bad)
+
 
 class BackfillPathDefaultsTests(unittest.TestCase):
     def test_download_paths_defaults(self):

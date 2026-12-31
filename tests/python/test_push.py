@@ -380,6 +380,36 @@ class WhisparrTest(unittest.TestCase):
         self.assertEqual(payload["qualityProfileId"], 1)
         self.assertEqual(payload["rootFolderPath"], "/media")
         self.assertEqual(payload["year"], 2026)
+        self.assertTrue(payload["monitored"])
+        self.assertEqual(payload["tags"], [])
+        self.assertEqual(payload["addOptions"], {"searchForMovie": True})
+
+    def test_whisparr_push_uses_selected_root_monitored_search_and_tags(self):
+        self.http.add("/api/v3/movie?stashId=", 200, "[]")
+        self.http.add("/api/v3/rootfolder", 200,
+                      json.dumps([{"path": "/media/a"}, {"path": "/media/b/"}]))
+        self.http.add("/api/v3/qualityprofile", 200, json.dumps([{"id": 1, "name": "Any"}]))
+        self.http.add("/api/v3/movie", 201, json.dumps({"id": 9}), method="POST")
+        out = SD.do_whisparr_push({
+            "whisparrUrl": "http://w:6969", "whisparrApiKey": "k",
+            "stashId": "sid-2", "title": "Title", "year": "2026", "profile": "1",
+            "rootFolder": "/media/b", "monitored": False, "searchOnAdd": False, "tags": [3, "5", 3],
+        })
+        self.assertTrue(out["ok"])
+        payload = json.loads([call for call in self.http.calls if call["method"] == "POST"][0]["body"])
+        self.assertEqual(payload["rootFolderPath"], "/media/b/")
+        self.assertFalse(payload["monitored"])
+        self.assertFalse(payload["addOptions"]["searchForMovie"])
+        self.assertEqual(payload["tags"], [3, 5])
+
+    def test_whisparr_push_rejects_missing_root(self):
+        self.http.add("/api/v3/movie?stashId=", 200, "[]")
+        self.http.add("/api/v3/rootfolder", 200, json.dumps([{"path": "/media"}]))
+        with self.assertRaises(ValueError):
+            SD.do_whisparr_push({
+                "whisparrUrl": "http://w:6969", "whisparrApiKey": "k",
+                "stashId": "sid-3", "rootFolder": "/missing",
+            })
 
     def test_existing_movie_is_not_posted_again(self):
         self.http.add("/api/v3/movie?stashId=", 200, json.dumps([{"id": 9, "hasFile": True}]))

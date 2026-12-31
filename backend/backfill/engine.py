@@ -364,12 +364,40 @@ def _migrate_legacy_state(ctx):
         os.replace(tmp, wpath)
 
 
+def _int_ids(value):
+    if isinstance(value, str):
+        raw = value.strip()
+        if raw.startswith("["):
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                value = []
+        else:
+            value = raw.split(",")
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    out, seen = [], set()
+    for item in value:
+        try:
+            num = int(str(item).strip())
+        except (TypeError, ValueError):
+            continue
+        if num > 0 and num not in seen:
+            seen.add(num)
+            out.append(num)
+    return out
+
+
 def load_settings(ctx):
     """插件页自己的设置，落在 data 目录（与 state.json 同级、分文件）。
     读不到就是默认值：不翻 config.yml、不做迁移。"""
     out = {
         "pipeline": "self",
         "whisparrProfile": "",
+        "whisparrRoot": "",
+        "whisparrMonitored": True,
+        "whisparrSearchOnAdd": True,
+        "whisparrTags": [],
         "pushTags": [],
         "pushCategory": "",
         "pushTagsOn": False,
@@ -383,6 +411,14 @@ def load_settings(ctx):
         return out
     out["pipeline"] = norm_pipeline(d.get("pipeline"))
     out["whisparrProfile"] = str(d.get("whisparrProfile") or "").strip()
+    out["whisparrRoot"] = str(d.get("whisparrRoot") or "").strip()
+    out["whisparrMonitored"] = (
+        _as_bool(d.get("whisparrMonitored")) if "whisparrMonitored" in d else True
+    )
+    out["whisparrSearchOnAdd"] = (
+        _as_bool(d.get("whisparrSearchOnAdd")) if "whisparrSearchOnAdd" in d else True
+    )
+    out["whisparrTags"] = _int_ids(d.get("whisparrTags"))
     out["pushTags"] = push_tags(d.get("pushTags"))
     out["pushCategory"] = str(d.get("pushCategory") or "").strip()
     out["pushTagsOn"] = _as_bool(d.get("pushTagsOn"))
@@ -395,6 +431,14 @@ def save_settings(ctx, patch):
         cur["pipeline"] = norm_pipeline(patch.get("pipeline"))
     if "whisparrProfile" in patch:
         cur["whisparrProfile"] = str(patch.get("whisparrProfile") or "").strip()
+    if "whisparrRoot" in patch:
+        cur["whisparrRoot"] = str(patch.get("whisparrRoot") or "").strip()
+    if "whisparrMonitored" in patch:
+        cur["whisparrMonitored"] = _as_bool(patch.get("whisparrMonitored"))
+    if "whisparrSearchOnAdd" in patch:
+        cur["whisparrSearchOnAdd"] = _as_bool(patch.get("whisparrSearchOnAdd"))
+    if "whisparrTags" in patch:
+        cur["whisparrTags"] = _int_ids(patch.get("whisparrTags"))
     if "pushTags" in patch:
         cur["pushTags"] = push_tags(patch.get("pushTags"))
     if "pushTagsOn" in patch:
@@ -1808,11 +1852,18 @@ class WhisparrError(RuntimeError):
 
 
 class Whisparr:
-    def __init__(self, cfg, profile=""):
+    def __init__(self, cfg, profile="", options=None):
         base, key = whisparr_cfg(cfg)
         self.base, self.key = base, key
         self.cfg = cfg
         self.profile = str(profile or "").strip()
+        opts = options if isinstance(options, dict) else {}
+        self.root_pref = str(opts.get("whisparrRoot") or "").strip()
+        self.monitored = _as_bool(opts.get("whisparrMonitored")) if "whisparrMonitored" in opts else True
+        self.search_on_add = (
+            _as_bool(opts.get("whisparrSearchOnAdd")) if "whisparrSearchOnAdd" in opts else True
+        )
+        self.tag_ids = _int_ids(opts.get("whisparrTags"))
         self.version = ""
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -1886,6 +1937,31 @@ class Whisparr:
             if isinstance(x, dict) and x.get("path")
         ]
 
+    @staticmethod
+    def _same_root(a, b):
+        def norm(value):
+            return str(value or "").replace("\\", "/").rstrip("/").casefold()
+
+        return norm(a) == norm(b)
+
+    def resolve_root(self):
+        roots = self.roots()
+        if self.root_pref:
+            for root in roots:
+                if self._same_root(root, self.root_pref):
+                    return root
+            raise WhisparrError("Whisparr root folder not found: " + self.root_pref)
+        if not roots:
+            raise WhisparrError("Whisparr has no root folder")
+        return roots[0]
+
+    def add_root(self, path):
+        path = str(path or "").strip()
+        if not path:
+            raise WhisparrError("root folder path is empty")
+        self._call("POST", "rootfolder", body={"path": path})
+        return self.roots()
+
     def profiles(self):
         out = [
             {"id": int(p["id"]), "name": str(p.get("name") or "")}
@@ -1893,6 +1969,22 @@ class Whisparr:
             if isinstance(p, dict) and p.get("id") is not None
         ]
         return sorted(out, key=lambda p: p["id"])
+
+    def tags(self):
+        out = []
+        for tag in self._call("GET", "tag") or []:
+            if isinstance(tag, dict) and tag.get("id") is not None:
+                out.append({"id": int(tag["id"]), "label": str(tag.get("label") or "")})
+        return sorted(out, key=lambda t: (t["label"].lower(), t["id"]))
+
+    def add_tag(self, label):
+        label = str(label or "").strip()
+        if not label:
+            raise WhisparrError("tag label is empty")
+        if not re.fullmatch(r"[a-z0-9-]+", label):
+            raise WhisparrError("tag label must contain only lowercase letters, numbers, and hyphens")
+        self._call("POST", "tag", body={"label": label})
+        return self.tags()
 
     def indexers(self):
         return [
@@ -1938,9 +2030,7 @@ class Whisparr:
         have = self.find(stash_id)
         if have:
             return have
-        roots = self.roots()
-        if not roots:
-            raise WhisparrError("Whisparr has no root folder")
+        root = self.resolve_root()
         profiles = self.profiles()
         if not profiles:
             raise WhisparrError("Whisparr has no quality profile")
@@ -1958,10 +2048,11 @@ class Whisparr:
             "title": title or stash_id,
             "stashId": stash_id,
             "foreignId": stash_id,
-            "monitored": True,
+            "monitored": self.monitored,
             "qualityProfileId": profile["id"],
-            "rootFolderPath": roots[0],
-            "addOptions": {"searchForMovie": True},
+            "rootFolderPath": root,
+            "tags": list(self.tag_ids),
+            "addOptions": {"searchForMovie": self.search_on_add},
         }
         if year:
             try:
@@ -2019,9 +2110,11 @@ def whisparr_stash_path(cfg, W, path):
     to = _settings_str(cfg, "whisparrStashRoot").replace("\\", "/").rstrip("/")
     if not to:
         return p
-    # Whisparr reports its own root; map that prefix onto Stash's name for it.
-    roots = W.roots()
-    q = (roots[0] if roots else "").replace("\\", "/").rstrip("/")
+    # 选中的根目录优先；没选时沿用 Whisparr 的第一个根目录
+    q = str(getattr(W, "root_pref", "") or "").replace("\\", "/").rstrip("/")
+    if not q:
+        roots = W.roots()
+        q = (roots[0] if roots else "").replace("\\", "/").rstrip("/")
     return map_path(p, q, to)
 
 
@@ -2144,6 +2237,10 @@ def settings_view(cfg, local=None):
         "whisparrConfigured": bool(whisparr_cfg(cfg)[0] and whisparr_cfg(cfg)[1]),
         "whisparrStashRoot": _settings_str(cfg, "whisparrStashRoot"),
         "whisparrProfile": local.get("whisparrProfile") or "",
+        "whisparrRoot": local.get("whisparrRoot") or "",
+        "whisparrMonitored": bool(local.get("whisparrMonitored", True)),
+        "whisparrSearchOnAdd": bool(local.get("whisparrSearchOnAdd", True)),
+        "whisparrTags": _int_ids(local.get("whisparrTags")),
         "pushTags": ", ".join(local.get("pushTags") or []),
         "pushCategory": local.get("pushCategory") or "",
         "pushTagsOn": bool(local.get("pushTagsOn")),
@@ -3608,7 +3705,7 @@ def do_selftest_whisparr(ctx, cfg, s):
             }
         )
 
-    W = Whisparr(cfg)
+    W = Whisparr(cfg, s.get("whisparrProfile") or "", s)
     try:
         ver = W.login()
         add("qb", "Whisparr", "Whisparr", True, ver)
@@ -3623,7 +3720,7 @@ def do_selftest_whisparr(ctx, cfg, s):
         )
 
     # Whisparr imports into its root folder; Stash has to see that same folder.
-    root = s["whisparrStashRoot"]
+    root = s["whisparrStashRoot"] or s.get("whisparrRoot") or ""
     if not root:
         try:
             roots = W.roots()
@@ -7611,7 +7708,8 @@ def whisparr_push_scene(ctx, st, sid):
                 "This scene has no StashDB ID, Whisparr cannot match it",
             )
         )
-    W = Whisparr(ctx.config(), load_settings(ctx)["whisparrProfile"])
+    settings = load_settings(ctx)
+    W = Whisparr(ctx.config(), settings.get("whisparrProfile") or "", settings)
     W.login()
     movie = W.add_scene(xid, rec.get("title") or rec.get("code") or "", rec.get("date") or "")
     mf = movie.get("movieFile") or {}
@@ -7660,7 +7758,8 @@ def collect_progress_whisparr(ctx, st):
     wanted = {h for _, h, rec in rows_all if rec.get("status") != "imported"}
     live, err, ver = {}, "", ""
     try:
-        W = Whisparr(ctx.config())
+        settings = load_settings(ctx)
+        W = Whisparr(ctx.config(), settings.get("whisparrProfile") or "", settings)
         ver = W.login()
         if wanted:
             movies = W.movies()
@@ -7758,7 +7857,8 @@ def import_scene_whisparr(ctx, st, sid):
     xid = (rec.get("chosen") or {}).get("hash") or ""
     if not xid:
         raise RuntimeError(t_(ctx, "该场景还没有推送记录", "Nothing pushed for this scene"))
-    W = Whisparr(cfg)
+    settings = load_settings(ctx)
+    W = Whisparr(cfg, settings.get("whisparrProfile") or "", settings)
     W.login()
     movie = W.find(xid)
     if not movie:
@@ -8170,19 +8270,70 @@ def _torrent_whisparr(ctx, st):
 
 
 def do_settings(ctx):
-    """Settings page: the yml values plus Whisparr's own profile list, so the
-    picker never hardcodes 720p/1080p names that Whisparr may have renamed."""
+    """Settings page: the yml values plus Whisparr's own lists, so the
+    pickers never hardcode names that Whisparr may have renamed."""
     cfg = ctx.config()
     out = settings_view(cfg, load_settings(ctx))
     out["profiles"] = []
+    out["roots"] = []
+    out["tags"] = []
     # 设置页的 Whisparr 模块只看 URL/API Key 是否配置，与当前 Fill Mode 无关。
     url, key = whisparr_cfg(cfg)
     if url and key:
+        W = Whisparr(cfg)
         try:
-            out["profiles"] = Whisparr(cfg).profiles()
+            out["profiles"] = W.profiles()
         except Exception as e:
             out["profilesError"] = _safe_text(str(e))[:160]
+        try:
+            out["roots"] = W.roots()
+        except Exception as e:
+            out["rootsError"] = _safe_text(str(e))[:160]
+        try:
+            out["tags"] = W.tags()
+        except Exception as e:
+            out["tagsError"] = _safe_text(str(e))[:160]
     return out
+
+
+def do_whisparr_root_create(ctx):
+    cfg = ctx.config()
+    url, key = whisparr_cfg(cfg)
+    if not url or not key:
+        raise RuntimeError("Whisparr URL / API key not set")
+    path = str((ctx.args or {}).get("path") or "").strip()
+    if not path:
+        raise RuntimeError("root folder path is empty")
+    W = Whisparr(cfg)
+    W.login()
+    roots = W.add_root(path)
+    actual = path
+    for root in roots:
+        if W._same_root(root, path):
+            actual = root
+            break
+    return {"ok": True, "path": actual, "roots": roots}
+
+
+def do_whisparr_tag_create(ctx):
+    cfg = ctx.config()
+    url, key = whisparr_cfg(cfg)
+    if not url or not key:
+        raise RuntimeError("Whisparr URL / API key not set")
+    label = str((ctx.args or {}).get("label") or "").strip()
+    if not label:
+        raise RuntimeError("tag label is empty")
+    if not re.fullmatch(r"[a-z0-9-]+", label):
+        raise RuntimeError("tag label must contain only lowercase letters, numbers, and hyphens")
+    W = Whisparr(cfg)
+    W.login()
+    tags = W.add_tag(label)
+    created = next((tag for tag in tags if tag.get("label") == label), None)
+    if created is None:
+        created = next(
+            (tag for tag in tags if str(tag.get("label") or "").lower() == label.lower()), None
+        )
+    return {"ok": True, "label": (created or {}).get("label") or label, "tag": created, "tags": tags}
 
 
 def do_settings_update(ctx):
@@ -8192,7 +8343,17 @@ def do_settings_update(ctx):
     `{values: {pushCategory: "x", pushTags: "a, b", pushTagsOn: true}}`——
     插件页的「推送」面板现在是一个保存按钮一次写三项，批量走一次写盘。"""
     args = ctx.args or {}
-    keys = ("pipeline", "whisparrProfile", "pushTags", "pushCategory", "pushTagsOn")
+    keys = (
+        "pipeline",
+        "whisparrProfile",
+        "whisparrRoot",
+        "whisparrMonitored",
+        "whisparrSearchOnAdd",
+        "whisparrTags",
+        "pushTags",
+        "pushCategory",
+        "pushTagsOn",
+    )
     before_pipeline = load_settings(ctx).get("pipeline")
     if isinstance(args.get("values"), dict):
         patch = {}
@@ -8228,6 +8389,10 @@ def do_settings_update(ctx):
         "settings": {
             "pipeline": cur["pipeline"],
             "whisparrProfile": cur["whisparrProfile"],
+            "whisparrRoot": cur["whisparrRoot"],
+            "whisparrMonitored": cur["whisparrMonitored"],
+            "whisparrSearchOnAdd": cur["whisparrSearchOnAdd"],
+            "whisparrTags": cur["whisparrTags"],
             "pushTags": ", ".join(cur["pushTags"]),
             "pushCategory": cur["pushCategory"],
             "pushTagsOn": cur["pushTagsOn"],
@@ -8280,6 +8445,8 @@ def do_bootstrap(ctx):
 OPS = {
     "bootstrap": do_bootstrap,
     "settings": do_settings,
+    "whisparr_root_create": do_whisparr_root_create,
+    "whisparr_tag_create": do_whisparr_tag_create,
     "qb_tags": do_qb_tags,
     "qb_tag_create": do_qb_tag_create,
     "settings_update": do_settings_update,

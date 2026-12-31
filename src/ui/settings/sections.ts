@@ -66,6 +66,7 @@ import {
 import { mediaSection } from "./media-section";
 import { openLookbackDialog } from "./lookback-dialog";
 import { networkStatusBox } from "./network-status";
+import { openWhisparrSettingsDialog } from "./whisparr-dialog";
 
 const MODULE_META: Record<OverviewModule, { zh: string; en: string; icon: string }> = {
   actors: { zh: "有新发布的演员", en: "Performers with releases", icon: ICONS.star },
@@ -1336,9 +1337,26 @@ function whisparrSection(): HTMLElement {
   row.row.dataset.setting = "whisparrProfile";
   const controlHost = el("div", "ssd-set-whisparr-ctl");
   row.control.appendChild(controlHost);
+  const settingsRow = settingRow(tc("Whisparr 设置", "Whisparr settings"));
+  settingsRow.row.dataset.setting = "whisparrSettings";
+  let currentSettings: BackfillPushSettings | null = null;
+  const settingsBtn = actionButton({
+    label: tc("设置", "Settings"),
+    icon: ICONS.settings,
+    disabled: true,
+    onClick: () => {
+      if (currentSettings === null) return;
+      openWhisparrSettingsDialog({
+        settings: currentSettings,
+        onSaved: () => void mount(),
+      });
+    },
+  });
+  settingsBtn.dataset.sbAction = "whisparr-settings";
+  settingsRow.control.appendChild(settingsBtn);
   const errorLine = el("div", "ssd-set-whisparr-err");
   errorLine.hidden = true;
-  box.append(row.row, errorLine);
+  box.append(row.row, settingsRow.row, errorLine);
   wrap.append(title, box);
 
   const mount = async (): Promise<void> => {
@@ -1350,10 +1368,14 @@ function whisparrSection(): HTMLElement {
       error = describeError(cause);
     }
     if (settings !== null && settings.whisparrConfigured !== true) {
+      currentSettings = null;
+      settingsBtn.disabled = true;
       wrap.hidden = true;
       return;
     }
     wrap.hidden = false;
+    currentSettings = settings;
+    settingsBtn.disabled = settings === null;
     controlHost.replaceChildren();
     errorLine.hidden = true;
     if (error !== "") {

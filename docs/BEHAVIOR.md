@@ -575,7 +575,7 @@ items
 - 推送：
   - qBittorrent：URL + 用户名 + 密码（或 5.2+ `qbt_` API Key）；分类可选，连接测试会校验分类存在。
   - Motrix：桌面 RPC 或 Server 2.4+；用户名可空，密码位放 RPC Secret / 登录 key。
-  - Whisparr v3：**仅 stashdb 源**；可指定质量档案，空则自动（Any / 最小 id）。
+  - Whisparr v3：**仅 stashdb 源**；可指定质量档案，空则自动（Any / 最小 id）；根目录、监控、添加后立即搜索与标签按设置页 Whisparr 设置弹窗保存值发送（根目录未选时用 Whisparr 第一个根目录，标签多选已有或新建标签）。
 - 所有源站与下载器请求都走后端，前端不直连。
 
 ### 14.1 连接测试（底层能力 / 原生设置页「测试」按钮）
@@ -836,7 +836,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` 共用；`downloaderCategory` 已从 Stash 插件设置页删除（`downloaderCategory` 键不再存在于 yml / 前端 Settings）。Stash 原生插件设置页按 Indexer / Downloader / Whisparr 同类字段相邻成组，删除重复的 `jackettUrl` / `jackettApiKey` / `jackettTimeout`；前端 `normalizeSettings` 与后端 `_normalize_config` 对旧配置回退：`indexerUrl←jackettUrl`、`indexerApiKey←jackettApiKey`、`netTimeout←jackettTimeout`，新 `indexer` 为空且旧 URL 存在时推断 `indexer="jackett"`。
 - 路径默认口径：`savePath` 空 = `/downloads`，`stashPath` 空 = 同 `savePath`；推送、入库路径映射、qB 临时目录检查与自检统一使用 `download_paths` 生效值，自检不再把空值报「未填写」。自检的「下载器写入路径」「Stash 读取路径」「路径一致性」与设置页测试共用同一套核查：下载器侧是否支持（qB 本机查目录、远程未知；Motrix Server 查可写根目录白名单），Stash 侧是否可读且在 Stash 库路径内，两侧路径相同为通过、不同则显示 `?`（qB 可用空间明显不一致则判失败并提示可能不是同一份文件）。
 - 下载器分类唯一来源：补档配置弹窗「推送」模块 `pushCategory`（存 `backfill/settings.json`，允许留空原样保存）。有值时补档推送与发现页 / 发现 tab 场景弹窗「找资源」推送共用；发现页「找资源」每次推送前经 `backfill_settings` 读取（不受 `enableDiscoverPage=false` 影响），有值传该值、为空或读取失败传空串（保留旧找资源无分类行为）；补档自身推送空值时回落默认 `SceneBackfill`。原版 `SceneBackfill` 的 `settings.json` 不参与读取。
-- 自动化开关与筛选存服务端 control（`backfill_control`）：总开关 `enabled`（默认开启）、`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；筛选规则存 `state.json` 的 `rules`（`backfill_rules`，含 DSL `text`、范围/门槛/未知策略、排序偏好与高级项）；推送设置存 `backfill/settings.json`（`backfill_settings` / `backfill_settings_update`：`whisparrProfile` / `pushCategory` / `pushTagsOn` / `pushTags`；`pushCategory` 默认空串且原样保存）。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
+- 自动化开关与筛选存服务端 control（`backfill_control`）：总开关 `enabled`（默认开启）、`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；筛选规则存 `state.json` 的 `rules`（`backfill_rules`，含 DSL `text`、范围/门槛/未知策略、排序偏好与高级项）；推送设置存 `backfill/settings.json`（`backfill_settings` / `backfill_settings_update`：`whisparrProfile` / `whisparrRoot` / `whisparrMonitored` / `whisparrSearchOnAdd` / `whisparrTags` / `pushCategory` / `pushTagsOn` / `pushTags`；`pushCategory` 默认空串且原样保存）。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
 - 补档总开关关闭（`enabled=false`）：`do_tick` 直接返回 `disabled` idle 不执行任何动作，`ticker` 视作 idle；保存关闭时会写 stop 标记并通知在跑 worker 退出（仅在本次确实带 `enabled` 参数时处理停标记）；前端隐藏补档 tab 与胶囊、停止胶囊轮询，当前在补档页则回总览，`?view=backfill` 深链落到总览；已有订阅、下载、记录数据保留，重新开启恢复。
 
 ### 22.2 两类订阅与状态机
@@ -966,6 +966,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 ### 22.10 Whisparr 直发、空场景自动导入与记录清理
 
 - 补档模式（`self` / `whisparr`）存于发现页设置 → 补档的 `backfill/settings.json`，按模式独立保存；总开关与关联后保存为共享设置。发现页主按钮按模式与源站映射：stashdb + Whisparr 为直接发送到 Whisparr；其他源 + Whisparr 为加入库；下载器模式均为订阅（stashdb 场景额外提供 Whisparr 发送）；补档关闭时以加入库兜底。Whisparr 直接发送会建立补档任务并发送，后续下载、入库与记录在补档页统一管理；Whisparr 设置仅保留适用的自动化与关联后保存项，自检与设置测试按当前模式检查 Whisparr 版本与根目录。
+- 设置页 Whisparr 模块提供独立「Whisparr 设置」行，弹窗配置根目录、监控、添加后立即搜索、标签四项（`whisparrRoot` / `whisparrMonitored` / `whisparrSearchOnAdd` / `whisparrTags`，默认自动根目录、监控开、添加后立即搜索开、标签空）：弹窗内标题下方、表单各行之间与底部操作区上方用主题边框色分割线分隔；根目录从 Whisparr `rootfolder` 下拉选择，也可输入路径经 `backfill_whisparr_root_create` 调用 `POST /api/v3/rootfolder` 新建并回填；标签可读时用多选下拉展示（读取失败回退复选框），也可经 `backfill_whisparr_tag_create` 调用 `POST /api/v3/tag` 新建并自动勾选（仅允许小写字母、数字和连字符；读取失败保留已保存选择）；发现页直接发送与补档/自动化发送都按这些设置构造影片请求，路径映射优先按所选根目录（Stash 侧仍由 `whisparrStashRoot` 映射）。
 - 「空场景自动导入订阅」为共享总控开关：开启时后台轮询抓取最近 300 个空文件场景（手动刷新全库分页补齐）；下载器与 Whisparr 模式均生效。自动导入/手动刷新同时轮转抽查最多 50 条本地未完成任务：Stash 已不存在的归档至「记录 · 已删除」并注明「场景不存在」，已有文件的非下载中任务归档为「已有文件」；查询异常不清理任何记录。
 - 「记录 · 已删除」兼作自动导入的阻断标记：被删除的本地空场景不会被自动导入重新加入；手动导入该场景会清除标记并恢复。删除已删除记录时若其原因为「场景不存在」则不再加锁；其它情况在自动导入重新加入时写入锁（跳过自动推送），手动重新导入/订阅会清除待加锁标记。
 

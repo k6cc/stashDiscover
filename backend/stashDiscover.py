@@ -4813,6 +4813,40 @@ def do_whisparr_status(args, root=None):
             "has_file": bool((movie or {}).get("hasFile"))}
 
 
+def _arg_flag(args, key, default=True):
+    value = _arg(args, key, None)
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _arg_int_ids(args, key):
+    value = args.get(key) if isinstance(args, dict) else None
+    if isinstance(value, str):
+        raw = value.strip()
+        if raw.startswith("["):
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                value = []
+        else:
+            value = raw.split(",")
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    out, seen = [], set()
+    for item in value:
+        try:
+            num = int(str(item).strip())
+        except (TypeError, ValueError):
+            continue
+        if num > 0 and num not in seen:
+            seen.add(num)
+            out.append(num)
+    return out
+
+
 def do_whisparr_push(args, root=None):
     base = _arg_text(args, "whisparrUrl").rstrip("/")
     key = _arg_text(args, "whisparrApiKey")
@@ -4835,7 +4869,18 @@ def do_whisparr_push(args, root=None):
             folders = []
     if not folders:
         raise ValueError("Whisparr 里没有根目录。先在 Whisparr 设置 → 媒体管理 里加一个。")
-    root_folder = str((folders[0] or {}).get("path") or "")
+    paths = [str((folder or {}).get("path") or "") for folder in folders if isinstance(folder, dict)]
+    root_folder = paths[0] if paths else ""
+    wanted_root = _arg_text(args, "rootFolder")
+
+    def norm_root(value):
+        return str(value or "").replace("\\", "/").rstrip("/").casefold()
+
+    if wanted_root:
+        match = next((path for path in paths if norm_root(path) == norm_root(wanted_root)), None)
+        if match is None:
+            raise ValueError("Whisparr 里找不到所选根目录：%s" % wanted_root)
+        root_folder = match
     profiles, error = _whisparr_profiles_fetch(base, key)
     if error:
         raise ValueError(_whisparr_err(error[0], error[1]))
@@ -4850,10 +4895,11 @@ def do_whisparr_push(args, root=None):
         "title": _arg_text(args, "title") or stash_id,
         "stashId": stash_id,
         "foreignId": stash_id,
-        "monitored": True,
+        "monitored": _arg_flag(args, "monitored", True),
         "qualityProfileId": chosen["id"],
         "rootFolderPath": root_folder,
-        "addOptions": {"searchForMovie": True},
+        "tags": _arg_int_ids(args, "tags"),
+        "addOptions": {"searchForMovie": _arg_flag(args, "searchOnAdd", True)},
     }
     year = _arg_text(args, "year")
     if year.isdigit():
