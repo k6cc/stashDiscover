@@ -1330,7 +1330,6 @@ function backfillModule(): HTMLElement {
 
 function whisparrSection(): HTMLElement {
   const wrap = el("div", "ssd-set-whisparr-wrap");
-  wrap.hidden = true;
   const title = sectionTitle("Whisparr");
   const box = settingBox();
   const row = settingRow(tc("推送质量档案", "Push quality profile"));
@@ -1367,13 +1366,6 @@ function whisparrSection(): HTMLElement {
     } catch (cause) {
       error = describeError(cause);
     }
-    if (settings !== null && settings.whisparrConfigured !== true) {
-      currentSettings = null;
-      settingsBtn.disabled = true;
-      wrap.hidden = true;
-      return;
-    }
-    wrap.hidden = false;
     currentSettings = settings;
     settingsBtn.disabled = settings === null;
     controlHost.replaceChildren();
@@ -1389,6 +1381,18 @@ function whisparrSection(): HTMLElement {
       return;
     }
     if (settings === null) return;
+    if (settings.whisparrConfigured !== true) {
+      currentSettings = null;
+      settingsBtn.disabled = true;
+      controlHost.appendChild(
+        el(
+          "span",
+          "ssd-set-whisparr-empty",
+          tc("未在插件页面配置", "Not configured on the plugin page"),
+        ),
+      );
+      return;
+    }
 
     // 旧版本把档案存在发现页本地偏好里：服务端为空时迁过去
     const legacy = String(readPagePrefs().whisparrProfile ?? "").trim();
@@ -1544,8 +1548,8 @@ function selfCheckBox(): HTMLElement {
 
   const note = el("div", "ssd-set-self-note");
   note.textContent = tc(
-    "后端依赖与配置 · 只读检查补档配置、目录、索引器与下载器；未知项表示本机无法判断，不等于失败。",
-    "Backend dependencies & config · read-only checks for backfill config, folders, indexer and downloader; unknown means this machine cannot tell, not a failure.",
+    "后端依赖与配置 · 检查补档配置、目录、索引器与下载器；未知项表示本机无法判断，不等于失败。",
+    "Backend dependencies & config · checks for backfill config, folders, indexer and downloader; unknown means this machine cannot tell, not a failure.",
   );
 
   const out = el("div", "ssd-set-self-checks");
@@ -1723,7 +1727,10 @@ export function renderSettingsView(ctx: ViewContext): HTMLElement {
   wrap.appendChild(whisparrSection());
 
   wrap.appendChild(sectionTitle(tc("网络状态", "Network status")));
-  wrap.appendChild(networkStatusBox());
+  const currentSource =
+    ctx.settings.sources.find((source) => source.host === ctx.settings.host) ??
+    ctx.settings.sources[0];
+  wrap.appendChild(networkStatusBox({ endpoint: currentSource?.endpoint ?? "" }));
 
   wrap.appendChild(selfCheckBox());
 

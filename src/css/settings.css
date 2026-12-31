@@ -1601,6 +1601,11 @@
   align-items: center;
 }
 
+.ssd-set-whisparr-empty {
+  font-size: 12px;
+  color: var(--ssd-tx3, var(--ssd-muted));
+}
+
 .ssd-modal.ssd-whisparr-dialog {
   --wr-sep: color-mix(in srgb, var(--ssd-ui3) 70%, transparent);
   max-width: 480px;
@@ -1757,6 +1762,88 @@
   height: 30px;
   padding: 0 10px;
   font-size: 12px;
+}
+
+.ssd-wr-maps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  container-type: inline-size;
+}
+
+.ssd-wr-maprow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.ssd-wr-probe {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ssd-tx2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ssd-wr-probe input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.ssd-wr-maproot {
+  flex: 1 1 120px;
+  box-sizing: border-box;
+  height: 26px;
+  min-width: 0;
+  padding: 0 7px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 26px;
+  color: var(--ssd-tx2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--ssd-ui);
+  border-radius: 0;
+}
+
+.ssd-wr-pathcombo {
+  display: flex;
+  flex: 0 1 190px;
+  align-items: center;
+  min-width: 0;
+}
+
+.ssd-wr-pathcombo .ssd-wr-input {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 2px 7px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 6px;
+}
+
+@container (max-width: 420px) {
+  .ssd-wr-maprow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ssd-wr-maproot {
+    grid-column: 1 / -1;
+  }
+
+  .ssd-wr-pathcombo {
+    width: 100%;
+  }
 }
 
 .ssd-wr-row .ssd-set-switch {
@@ -2559,6 +2646,33 @@
   color: var(--ssd-tx2);
 }
 
+.ssd-net-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ssd-net-stat-head .ssd-net-stat-label {
+  flex: none;
+}
+
+.ssd-net-stat-source {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  padding: 1px 6px;
+  overflow: hidden;
+  font-size: 8px;
+  line-height: 1.35;
+  color: var(--ssd-tx3, var(--ssd-muted));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--ssd-ui3);
+  border-radius: 999px;
+}
+
 .ssd-net-stat-value {
   margin-top: 2px;
   overflow: hidden;
@@ -2580,6 +2694,51 @@
   font-size: 10.5px;
   line-height: 1.3;
   color: var(--ssd-tx3, var(--ssd-muted));
+}
+
+.ssd-net-rate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.ssd-net-rate-empty {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ssd-tx3, var(--ssd-muted));
+}
+
+.ssd-net-rate-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.ssd-net-rate-val {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ssd-tx);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ssd-net-rate-flag {
+  flex: none;
+  font-size: 10px;
+  color: var(--ssd-danger);
+}
+
+.ssd-net-rate-row.is-bad .ssd-net-rate-val {
+  color: var(--ssd-danger);
 }
 
 /* ─── 自检面板（参考原版 checks panel：强调色顶边 + 渐变底 + 图标块 +
@@ -2860,9 +3019,8 @@
   border-top: 1px solid var(--ssd-border);
 }
 
-/* ─── 窄屏（≤720px，原版同阈值）：设置行改纵向，控件跟着标题靠左 ────────
-   桌面端仍是「标题左、控件右」；原版 `stashDiscover.css:4945` 同一套规则，
-   开关单独靠右，避免和标题形成两个轴。 */
+/* ─── 窄屏（≤720px，原版同阈值）：宽度够的标题和控件保持同一行，
+   装不下时控件自动换到下一行并靠左。 */
 
 @media (max-width: 720px) {
   .ssd-set {
@@ -2871,19 +3029,25 @@
   }
 
   .ssd-set-row {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
+    align-items: center;
+    gap: 8px 12px;
     padding: 9px 0;
   }
 
+  .ssd-set-name {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .ssd-set-ctl {
-    align-self: flex-start;
+    flex: 0 1 auto;
+    max-width: 100%;
     justify-content: flex-start;
   }
 
   .ssd-set-row .ssd-set-switch {
-    align-self: flex-end;
+    align-self: center;
+    margin-bottom: 0;
   }
 
   .ssd-set-row.ssd-prefetch-source-row {
@@ -2970,10 +3134,7 @@
 
 .ssd-sb-settings {
   --sb-or: var(--ssd-accent);
-  --sb-or-d: color-mix(in srgb, var(--sb-or) 82%, black);
-  --sb-gr: var(--ssd-success);
   --sb-re: var(--ssd-danger);
-  --sb-bl: var(--ssd-bl, var(--ssd-acc));
   --sb-tx: var(--ssd-tx);
   --sb-tx2: var(--ssd-tx2);
   --sb-tx3: var(--ssd-tx3);
@@ -2983,9 +3144,14 @@
   --sb-line: color-mix(in srgb, var(--ssd-ui3) 88%, transparent);
   --sb-line-soft: color-mix(in srgb, var(--ssd-ui3) 58%, transparent);
   --sb-hover: color-mix(in srgb, var(--ssd-hi) 8%, transparent);
-  --sb-on: var(--ssd-accent-ink);
   --sb-opt-bg: var(--ssd-panel);
   --sb-opt-fg: var(--ssd-tx);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ssd-sb-middle {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -3825,7 +3991,8 @@
 }
 
 @media (max-width: 720px) {
-  .ssd-sb-settings {
+  .ssd-sb-settings,
+  .ssd-sb-middle {
     gap: 10px;
   }
 

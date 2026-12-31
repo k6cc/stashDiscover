@@ -7,7 +7,6 @@
  */
 
 export const POLL_KEY = "SSD:dp:poll.v1";
-export const POLL_MIN_MS = 6 * 3600 * 1000;
 export const POLL_EVENT = "ssd:poll-updated";
 
 export interface PollState {

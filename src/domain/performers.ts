@@ -1,12 +1,9 @@
 /**
- * 发现演员的两个派生列表（本地有更新 / 共同出演）。
+ * 发现演员的本地有更新分组。
  *
- * 数据都来自发现页 latest（镜像里已按「库内关联演员」取回的源站新作）：
- *   · 本地有更新 = 库内演员（有 stash-box 关联）在这些新作里出现的分组；
- *   · 共同出演 = 同场但不在库里的演员，按「和库内 / 关注演员同场」的次数排序。
- *
- * 预览是否计入统计由调用方按设备偏好传入（与关注页 / 统计同一口径）；
- * 候选性别的判据与原版一致：已知不符才剔除，未知保留（stash-box 常不填性别）。
+ * 数据来自发现页 latest（镜像里已按「库内关联演员」取回的源站新作）：
+ * 本地有更新 = 库内演员（有 stash-box 关联）在这些新作里出现的分组。
+ * 预览是否计入统计由调用方按设备偏好传入（与关注页 / 统计同一口径）。
  */
 import { isPreview, type SceneItem } from "./scene";
 
@@ -96,28 +93,8 @@ export interface PerformerBuildOptions {
   today: string;
   /** 预告是否计入统计（设备偏好 notifyPreviewScenes） */
   previewCounted: boolean;
-  /** 性别偏好（空 = 不限） */
-  genders: readonly string[];
-  /** 当前源上已关注（且未忽略）的演员 id */
-  followedIds: ReadonlySet<string>;
   isIgnored?(id: string): boolean;
 }
-
-export interface CoStarBuildOptions extends PerformerBuildOptions {
-  /** 同一位第一共演源头最多贡献几位主候选（总览传 2，原版 overviewCoStarPerSource） */
-  perSource?: number;
-}
-
-/** 主候选不足这个数时补弱候选（原版 CO_STAR_MAIN_MIN） */
-const CO_STAR_MAIN_MIN = 12;
-/** 补位后的总上限（原版 CO_STAR_FALLBACK_MAX） */
-const CO_STAR_FALLBACK_MAX = 24;
-/** 同一个源头最多补几位（原版 CO_STAR_FALLBACK_PER_SOURCE） */
-const CO_STAR_FALLBACK_PER_SOURCE = 4;
-/** 视图层总量上限（原版 CO_STAR_CAP） */
-const CO_STAR_CAP = 96;
-/** 卡片点开后的场景数上限（原版 items ≤ 12） */
-const CO_STAR_SCENE_LIMIT = 12;
 
 function byDateDesc(a: SceneItem, b: SceneItem): number {
   if (a.releaseDate === b.releaseDate) return 0;
@@ -126,16 +103,6 @@ function byDateDesc(a: SceneItem, b: SceneItem): number {
 
 function newestFirst(a: { newest: string }, b: { newest: string }): number {
   return b.newest.localeCompare(a.newest);
-}
-
-/** 已知性别不符才剔除；没填性别保留（证明不了不符） */
-export function coStarGenderAllowed(gender: string, allowed: readonly string[]): boolean {
-  if (allowed.length === 0) return true;
-  const value = String(gender ?? "")
-    .trim()
-    .toUpperCase();
-  if (value === "") return true;
-  return allowed.some((entry) => entry.trim().toUpperCase() === value);
 }
 
 /**
@@ -197,151 +164,4 @@ export function buildLocalPerformers(
   // 别改成日期优先：开关打开后预告把日期抬高，首屏顺序就和原版对不上。
   list.sort((a, b) => b.count - a.count || newestFirst(a, b));
   return { groups: list, previewOnly: list.length === 0 && seen.size > 0 };
-}
-
-interface CoStarAcc {
-  group: CoStarGroup;
-  coWith: Map<string, CoStarAnchor>;
-}
-
-/** 共同出演：同场非库内演员，按同场次数 / 关注源头排序 */
-export function buildCoStars(
-  items: readonly SceneItem[],
-  libraryIds: ReadonlySet<string>,
-  options: CoStarBuildOptions,
-): CoStarGroup[] {
-  const acc = new Map<string, CoStarAcc>();
-
-  for (const item of items) {
-    if (!options.previewCounted && isPreview(item, options.today)) continue;
-    if (item.performers.length === 0) continue;
-    const anchors = item.performers.filter(
-      (performer) =>
-        performer.id !== "" &&
-        libraryIds.has(performer.id) &&
-        options.isIgnored?.(performer.id) !== true,
-    );
-    if (anchors.length === 0) continue;
-    const libN = anchors.length;
-    const followedHere = anchors.some((anchor) => options.followedIds.has(anchor.id));
-
-    for (const performer of item.performers) {
-      if (performer.id === "" || libraryIds.has(performer.id)) continue;
-      if (options.isIgnored?.(performer.id) === true) continue;
-      if (!coStarGenderAllowed(performer.gender, options.genders)) continue;
-
-      let entry = acc.get(performer.id);
-      if (entry === undefined) {
-        entry = {
-          group: {
-            id: performer.id,
-            name: performer.name,
-            gender: performer.gender,
-            scenes: [],
-            count: 0,
-            newest: "",
-            coWith: [],
-            followScenes: 0,
-            strongScenes: 0,
-            weakScenes: 0,
-            weakSmallScenes: 0,
-            multiScenes: 0,
-            fallback: false,
-          },
-          coWith: new Map(),
-        };
-        acc.set(performer.id, entry);
-      }
-      const group = entry.group;
-      group.count += 1;
-      if (group.scenes.length < CO_STAR_SCENE_LIMIT) group.scenes.push(item);
-      if (item.releaseDate > group.newest) group.newest = item.releaseDate;
-      if (libN >= 2) {
-        group.multiScenes += 1;
-        if (libN <= 3) group.strongScenes += 1;
-      } else {
-        group.weakScenes += 1;
-        if (item.performers.length <= 3) group.weakSmallScenes += 1;
-      }
-      if (followedHere) group.followScenes += 1;
-
-      for (const anchor of anchors) {
-        const existing = entry.coWith.get(anchor.id);
-        if (existing === undefined) {
-          entry.coWith.set(anchor.id, {
-            id: anchor.id,
-            name: anchor.name,
-            count: 1,
-            followed: options.followedIds.has(anchor.id),
-          });
-        } else {
-          existing.count += 1;
-        }
-      }
-    }
-  }
-
-  const all = [...acc.values()].map((entry) => {
-    const group = entry.group;
-    group.coWith = [...entry.coWith.values()].sort(
-      (a, b) =>
-        b.count - a.count ||
-        Number(b.followed) - Number(a.followed) ||
-        a.name.localeCompare(b.name),
-    );
-    group.scenes.sort(byDateDesc);
-    group.fallback = group.followScenes === 0 && group.multiScenes === 0;
-    return group;
-  });
-
-  let main = all
-    .filter((group) => !group.fallback)
-    .sort(
-      (a, b) =>
-        b.followScenes - a.followScenes ||
-        b.strongScenes - a.strongScenes ||
-        b.count - a.count ||
-        newestFirst(a, b) ||
-        a.name.localeCompare(b.name),
-    );
-
-  // 总览一行最多 14 格要覆盖更多人，限制同一第一共演源头的主候选数（原版 opts.perSource）；
-  // 兜底弱候选仍走自己的每源上限（CO_STAR_FALLBACK_PER_SOURCE）。
-  const perSource = Math.max(0, Math.trunc(options.perSource ?? 0));
-  if (perSource > 0) {
-    const usedMain = new Map<string, number>();
-    main = main.filter((group) => {
-      const source = group.coWith[0]?.id ?? "";
-      if (source === "") return true;
-      const used = usedMain.get(source) ?? 0;
-      if (used >= perSource) return false;
-      usedMain.set(source, used + 1);
-      return true;
-    });
-  }
-
-  const out = [...main];
-  if (out.length < CO_STAR_MAIN_MIN) {
-    const used = new Map<string, number>();
-    const fallback = all
-      .filter((group) => group.fallback)
-      .sort(
-        (a, b) =>
-          b.weakSmallScenes - a.weakSmallScenes ||
-          b.weakScenes - a.weakScenes ||
-          b.count - a.count ||
-          newestFirst(a, b) ||
-          a.name.localeCompare(b.name),
-      );
-    let room = CO_STAR_FALLBACK_MAX - out.length;
-    for (const group of fallback) {
-      if (room <= 0) break;
-      const source = group.coWith[0]?.id ?? "";
-      if (source !== "" && (used.get(source) ?? 0) >= CO_STAR_FALLBACK_PER_SOURCE) continue;
-      if (source !== "") used.set(source, (used.get(source) ?? 0) + 1);
-      out.push(group);
-      room -= 1;
-    }
-  }
-  return out.slice(0, CO_STAR_CAP);
 }

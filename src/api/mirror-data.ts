@@ -71,7 +71,7 @@ export interface DiscoverData {
   /** 让服务端补一轮，再按指纹拉变化块 */
   refresh(
     host: string | null,
-    options?: { force?: boolean; windowDays?: number },
+    options?: { force?: boolean; windowDays?: number; statsRound?: string },
   ): Promise<RefreshOutcome>;
   /** 重建本源镜像：服务端整份重取，成功后再整份重拉本机块 */
   rebuild(host: string | null, windowDays: number): Promise<RefreshOutcome>;
@@ -289,7 +289,7 @@ export function createMirrorData(): DiscoverData {
 
   async function refreshTarget(
     target: string,
-    options: { force?: boolean; windowDays?: number },
+    options: { force?: boolean; windowDays?: number; statsRound?: string },
   ): Promise<RefreshOutcome> {
     const statsEpoch = networkStatsEpoch();
     const local = await mirrorDeps();
@@ -309,6 +309,7 @@ export function createMirrorData(): DiscoverData {
       host: target,
       syncMode: mode,
       windowDays,
+      ...(options.statsRound ? { statsRound: options.statsRound } : {}),
     });
     const row = result.sources?.[0];
     // 「最新」模块只记服务端实际回源耗时；没有发起源站请求（无关联演员/插件调用失败）不记

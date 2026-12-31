@@ -1,10 +1,6 @@
 /** tab 窗口：与发现页分开的 recentDays / previewDays 口径 */
 import { describe, expect, it } from "vitest";
-import {
-  panelWindowFromSettings,
-  panelWindowLabel,
-  withinPanelWindow,
-} from "../../../src/domain/panel-window";
+import { panelWindowFromSettings, withinPanelWindow } from "../../../src/domain/panel-window";
 
 const TODAY = "2026-12-13";
 
@@ -43,24 +39,5 @@ describe("tab 窗口", () => {
     const window = panelWindowFromSettings({ recentDays: "30", previewDays: "0" }, TODAY);
     expect(window.previewUntilDate).toBeNull();
     expect(withinPanelWindow({ releaseDate: "2030-01-01" }, window)).toBe(true);
-  });
-
-  it("窗口说明覆盖不限 / 隐藏 / 天数", () => {
-    expect(panelWindowLabel(panelWindowFromSettings({}, TODAY))).toEqual({
-      zh: "近 180 天 · 预告 7 天",
-      en: "last 180d · previews 7d",
-    });
-    expect(
-      panelWindowLabel(panelWindowFromSettings({ recentDays: "0", previewDays: "-1" }, TODAY)),
-    ).toEqual({
-      zh: "全部时间 · 预告隐藏",
-      en: "all time · previews hidden",
-    });
-    expect(
-      panelWindowLabel(panelWindowFromSettings({ recentDays: "30", previewDays: "0" }, TODAY)),
-    ).toEqual({
-      zh: "近 30 天 · 全部预告",
-      en: "last 30d · all previews",
-    });
   });
 });

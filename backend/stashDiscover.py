@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """stashDiscover 后端入口。
 
-后端取数（`do_sync_fetch` → `_box_api` / `_tpdb_api`）按原版 v2.10.1 的口径实现：
-3 次重试、1.5s×n 退避、4xx（含 429）直接抛、TPDB 每次尝试前 0.4s 串行节流。
-stash-box 请求按 endpoint 做进程内 300ms 最小派发间隔（约 200 次/分钟）兜底。
-按源排队与 429 惩罚只在浏览器侧（`src/core/ratelimit.ts`），后端不复制这套。
+后端取数与浏览器出口统一走查询网关：真实 UA、按源跨进程限流（StashDB 60/分、
+TPDB 1.1 秒一条、其他源读 Stash 偏好并保留 300ms 地板）、429 与 5xx/网络重试，
+并对纯读查询做跨进程单飞与短 TTL 复用。
 仍是单文件：dist 只拷这一个 py，不做构建期拼接。
 """
 import base64
+import contextvars
 import datetime
 import functools
 import hashlib
@@ -85,7 +85,12 @@ def _http_json(url, method, headers, body, timeout_ms):
     try:
         with urllib.request.urlopen(request, timeout=max(1, timeout_ms) / 1000.0) as response:
             raw = response.read().decode("utf-8", "replace")
-            return json.loads(raw) if raw.strip() else None
+            if not raw.strip():
+                return None
+            try:
+                return json.loads(raw)
+            except ValueError as error:
+                raise SourceError("parse", "non-JSON response") from error
     except urllib.error.HTTPError as error:
         detail = ""
         try:
@@ -96,13 +101,18 @@ def _http_json(url, method, headers, body, timeout_ms):
         if error.code == 429:
             raise SourceError("rate-limit", "HTTP 429", status=429,
                               retry_after_ms=retry_after) from error
-        kind = "auth" if error.code in (401, 403) else "source"
+        if error.code in (401, 403):
+            kind = "auth"
+        elif 400 <= error.code < 500:
+            kind = "blocked"
+        else:
+            kind = "source"
         raise SourceError(kind, "HTTP %d" % error.code, status=error.code,
                           body=detail or None) from error
     except urllib.error.URLError as error:
         raise SourceError("unreachable", str(error.reason)) from error
     except ValueError as error:
-        raise SourceError("unreachable", "non-JSON response") from error
+        raise SourceError("unreachable", "invalid request URL") from error
 
 
 # ─── stash-box GraphQL ──────────────────────────────────────────────────────
@@ -1554,18 +1564,25 @@ SYNC_PERF_BATCH = 200
 SYNC_BOX_TIMEOUT_HEAVY = 35
 SYNC_BOX_OVERLAP_DAYS = 1
 BOX_REQUEST_GAP_MS = 300
-SYNC_BOX_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-               "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+DEFAULT_SOURCE_RPM = 240
+STASHDB_HARD_CAP_RPM = 60
 TPDB_REST_BASE = "https://api.theporndb.net"
+TPDB_SOURCE_ENDPOINT = "https://theporndb.net/graphql"
 TPDB_PER_PAGE = 25
 TPDB_MAX_PAGES = 80
 TPDB_MAX_ROWS = 400
 TPDB_REST_TIMEOUT = 25
-TPDB_REST_GAP = 0.4          # 串行节流：原版实测「论坛说限速已取消，留一点余量」
+TPDB_REST_GAP = 1.1          # 实测桶约 10 条 / 10 秒；留余量按 1.1 秒一条
 TPDB_REST_BATCH = 20
+TPDB_RPM_CAP = int(60.0 / TPDB_REST_GAP)
+SYNC_BOX_UA = "stashDiscover/" + read_version()
 
 SYNC_BOX_QUERY = ("query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{%s}}}"
                   % BOX_SCENE_FIELDS)
+
+_BOXES_QUERY = ("query{configuration{general{stashBoxes{name endpoint api_key "
+                "max_requests_per_minute}}}}")
+_BOXES_QUERY_LEGACY = "query{configuration{general{stashBoxes{name endpoint api_key}}}}"
 
 
 def host_of_endpoint(endpoint):
@@ -1621,58 +1638,766 @@ def _source_key_matches(index, endpoint, sid):
     return any(_same_box_endpoint(ep, endpoint) for ep in endpoints)
 
 
+def _positive_int(value, default=0):
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
+
+
+def _source_key_of(endpoint):
+    """限速/统计共用键：端点主机名，去掉前导 www，小写。"""
+    key = host_of_endpoint(endpoint)
+    if key.startswith("www."):
+        key = key[4:]
+    return key
+
+
+def _is_stashdb_host(host):
+    host = str(host or "").strip().lower()
+    return host == "stashdb.org" or host.endswith(".stashdb.org")
+
+
+def _source_limits(endpoint, stash_rpm=None, kind="box"):
+    """按 Stash 源偏好 + 源站硬上限计算有效频率与请求间隔。
+
+    - 其他源：Stash `max_requests_per_minute`（0/缺失按 240），保留 300ms 保守地板；
+    - 官方 StashDB：硬上限 60 次/分钟，不受 Stash 默认 240 影响；
+    - TPDB：固定 1.1 秒一条（约 54 次/分钟），用户设得更低则按更低值。
+    """
+    host = _source_key_of(endpoint)
+    stash_limit = _positive_int(stash_rpm, 0) or DEFAULT_SOURCE_RPM
+    if kind == "tpdb":
+        cap = TPDB_RPM_CAP
+        gap_floor = TPDB_REST_GAP
+        rpm = min(stash_limit, cap)
+    else:
+        cap = STASHDB_HARD_CAP_RPM if _is_stashdb_host(host) else None
+        gap_floor = max(0, int(BOX_REQUEST_GAP_MS)) / 1000.0
+        rpm = min(stash_limit, cap) if cap else stash_limit
+        # 300ms 地板实际约 200 次/分钟，不因为 Stash 默认 240 而提速
+        if gap_floor > 0:
+            rpm = min(rpm, int(round(60.0 / gap_floor)))
+    rpm = max(1, int(rpm))
+    gap = max(gap_floor, 60.0 / rpm)
+    return {"host": host, "rpm": rpm, "stashRpm": stash_limit,
+            "capRpm": cap, "gap": gap, "kind": kind}
+
+
+def _stash_boxes(gql):
+    """读 Stash 源配置（带 max_requests_per_minute）；旧版 Stash 缺字段时退回旧查询。"""
+    if gql is None:
+        return []
+    try:
+        data = gql(_BOXES_QUERY)
+    except Exception as error:  # noqa: BLE001 - 老版本没这个字段时退回旧查询
+        text = str(error)
+        if "max_requests_per_minute" not in text:
+            raise
+        if "Cannot query field" not in text:
+            raise
+        data = gql(_BOXES_QUERY_LEGACY)
+    return ((data or {}).get("configuration") or {}).get("general", {}).get("stashBoxes") or []
+
+
+def _find_source_box(boxes, endpoint):
+    if not endpoint:
+        return None
+    for row in boxes or []:
+        if not isinstance(row, dict):
+            continue
+        ep = str(row.get("endpoint") or "").strip()
+        if ep and (_same_box_endpoint(ep, endpoint) or
+                   _same_box_endpoint(ep, host_of_endpoint(endpoint))):
+            return row
+    return None
+
+
+# 跨进程请求节流与统计：Stash 每次 runPluginOperation 都可能起一个新进程，
+# 所以状态放在 plugin-data 的 JSON 里，用现成的文件锁串行读写。
+_PACER_LOCK_TIMEOUT_S = 5.0
 _BOX_PACE_LOCK = threading.Lock()
 _BOX_LAST_DISPATCH = {}
+# 当前插件操作所属的刷新轮次 id：由前端主刷新/自动更新轮次透传，只用于轮次请求统计
+_QUERY_ROUND = contextvars.ContextVar("stash_discover_query_round", default="")
 
 
-def _pace_box_request(endpoint):
-    """同一 endpoint 后端两次派发至少间隔 300ms，兜底超快串行回源。"""
-    key = host_of_endpoint(endpoint)
-    gap = max(0, int(BOX_REQUEST_GAP_MS)) / 1000.0
-    if not key or gap <= 0:
+def _stats_round_of(args):
+    return str((args or {}).get("statsRound") or "").strip()[:80]
+
+
+def _pacer_file(root=None):
+    return os.path.join(plugin_data_dir(root), "request-pacer.json")
+
+
+def _pacer_empty():
+    return {"version": 1, "sources": {}}
+
+
+def _pacer_load(root=None):
+    path = _pacer_file(root)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        if isinstance(doc, dict) and isinstance(doc.get("sources"), dict):
+            return doc
+    except (OSError, ValueError):
+        pass
+    return _pacer_empty()
+
+
+def _pacer_save(doc, root=None):
+    path = _pacer_file(root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    _write_atomic(path, json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
+
+
+def _pacer_lock(root=None):
+    path = _pacer_file(root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return _CrossProcessLock(path + ".lock", timeout=_PACER_LOCK_TIMEOUT_S)
+
+
+def _pacer_source(doc, key):
+    sources = doc.setdefault("sources", {})
+    src = sources.get(key)
+    if not isinstance(src, dict):
+        src = {}
+        sources[key] = src
+    src.setdefault("nextAt", 0)
+    src.setdefault("penaltyUntil", 0)
+    src.setdefault("penaltyGap", 0)
+    src.setdefault("last429At", 0)
+    src.setdefault("rateLimited", 0)
+    return src
+
+
+def _pacer_record_round_event(src, round_id, slot_ms, now_ms):
+    if not round_id:
         return
-    with _BOX_PACE_LOCK:
-        now = time.monotonic()
-        last = _BOX_LAST_DISPATCH.get(key)
-        slot = now if last is None else max(now, last + gap)
-        _BOX_LAST_DISPATCH[key] = slot
-    wait = slot - now
-    if wait > 0:
-        time.sleep(wait)
+    rounds = src.get("rounds")
+    if not isinstance(rounds, dict):
+        rounds = {}
+        src["rounds"] = rounds
+    rec = rounds.get(round_id)
+    if not isinstance(rec, dict):
+        rec = {"at": now_ms, "events": []}
+    events = rec.get("events")
+    if not isinstance(events, list):
+        events = []
+    events.append(int(slot_ms))
+    rec["events"] = events[-1000:]
+    rec["at"] = now_ms
+    rounds[round_id] = rec
+    if len(rounds) > 12:
+        ordered = sorted(
+            rounds.items(),
+            key=lambda item: int(item[1].get("at") or 0) if isinstance(item[1], dict) else 0,
+            reverse=True,
+        )[:12]
+        src["rounds"] = dict(ordered)
 
 
-def _box_api(endpoint, api_key, variables, timeout, tries=3, http=None):
-    """直连 stash-box。纯读，重试安全（页面内取数才不许重试）。"""
+def _apply_source_meta(src, meta):
+    if not isinstance(meta, dict):
+        return
+    for key in ("endpoint", "kind", "rpm", "stashRpm", "capRpm"):
+        if key in meta and meta[key] is not None:
+            src[key] = meta[key]
+
+
+def _reserve_source_slot(key, gap_s, meta=None, root=None):
+    """跨进程预约下一个派发槽位；返回需要等待的秒数（不在这里 sleep）。"""
+    if not key or gap_s <= 0:
+        return 0.0
+    now_ms = int(time.time() * 1000)
+    try:
+        with _pacer_lock(root):
+            doc = _pacer_load(root)
+            src = _pacer_source(doc, key)
+            penalty_until = int(src.get("penaltyUntil") or 0)
+            effective_gap = gap_s
+            if penalty_until > now_ms:
+                effective_gap = max(effective_gap, float(src.get("penaltyGap") or 0))
+            slot = max(now_ms, int(src.get("nextAt") or 0))
+            src["nextAt"] = slot + int(round(effective_gap * 1000))
+            _pacer_record_round_event(src, _QUERY_ROUND.get(), slot, now_ms)
+            _apply_source_meta(src, meta)
+            _pacer_save(doc, root)
+        return max(0.0, (slot - now_ms) / 1000.0)
+    except Exception as error:  # noqa: BLE001 - 状态文件异常时退化为进程内节流
+        _log("warn", "请求限速状态读写失败，退回进程内节流: %s" % error)
+        with _BOX_PACE_LOCK:
+            now = time.monotonic()
+            last = _BOX_LAST_DISPATCH.get(key)
+            slot = now if last is None else max(now, last + gap_s)
+            _BOX_LAST_DISPATCH[key] = slot
+        return max(0.0, slot - now)
+
+
+def _penalize_source(key, gap_s, ttl_s, root=None):
+    if not key:
+        return
+    now_ms = int(time.time() * 1000)
+    try:
+        with _pacer_lock(root):
+            doc = _pacer_load(root)
+            src = _pacer_source(doc, key)
+            src["penaltyUntil"] = max(int(src.get("penaltyUntil") or 0),
+                                      now_ms + int(ttl_s * 1000))
+            src["penaltyGap"] = max(float(src.get("penaltyGap") or 0), gap_s)
+            src["last429At"] = now_ms
+            src["rateLimited"] = int(src.get("rateLimited") or 0) + 1
+            _pacer_save(doc, root)
+    except Exception as error:  # noqa: BLE001 - 惩罚写失败不阻断当前请求
+        _log("warn", "记录限流惩罚失败: %s" % error)
+
+
+def _reset_source_stats(root=None, key=None):
+    want = str(key or "").strip().lower()
+    try:
+        with _pacer_lock(root):
+            doc = _pacer_load(root)
+            for src_key, src in (doc.get("sources") or {}).items():
+                if not isinstance(src, dict):
+                    continue
+                if want and str(src_key or "").strip().lower() != want:
+                    continue
+                src["rounds"] = {}
+                src.pop("events", None)
+                src["last429At"] = 0
+                src["rateLimited"] = 0
+            _pacer_save(doc, root)
+    except Exception as error:  # noqa: BLE001
+        _log("warn", "清空查询频率记录失败: %s" % error)
+
+
+def _source_stats_snapshot(root=None, key=None):
+    doc = _pacer_load(root)
+    now_ms = int(time.time() * 1000)
+    out = {}
+    want = str(key or "").strip().lower()
+    for key, src in (doc.get("sources") or {}).items():
+        if not isinstance(src, dict):
+            continue
+        if want and str(key or "").strip().lower() != want:
+            continue
+        out[key] = {
+            "waitMs": max(0, int(src.get("nextAt") or 0) - now_ms),
+            "penaltyUntil": int(src.get("penaltyUntil") or 0),
+            "last429At": int(src.get("last429At") or 0),
+            "rateLimited": int(src.get("rateLimited") or 0),
+            "endpoint": str(src.get("endpoint") or ""),
+            "kind": str(src.get("kind") or "box"),
+            "rpm": int(src.get("rpm") or 0),
+            "stashRpm": int(src.get("stashRpm") or 0),
+            "capRpm": src.get("capRpm"),
+        }
+    return out
+
+
+def _source_round_stats(root, key, round_id):
+    """取某个源某一轮刷新实际发出的请求数，以及轮内任意 60 秒窗口的峰值。"""
+    if not key or not round_id:
+        return {"tracked": False, "requests": 0, "peakRpm": 0}
+    doc = _pacer_load(root)
+    src = (doc.get("sources") or {}).get(key)
+    rec = None
+    if isinstance(src, dict):
+        rounds = src.get("rounds")
+        if isinstance(rounds, dict):
+            rec = rounds.get(round_id)
+    if not isinstance(rec, dict):
+        return {"tracked": False, "requests": 0, "peakRpm": 0}
+    events = sorted(int(t) for t in (rec.get("events") or [])
+                    if isinstance(t, (int, float)))
+    left = 0
+    peak = 0
+    for right, stamp in enumerate(events):
+        while stamp - events[left] > 60000:
+            left += 1
+        peak = max(peak, right - left + 1)
+    return {"tracked": True, "requests": len(events), "peakRpm": peak}
+
+
+def _now_monotonic():
+    fn = getattr(time, "monotonic", None)
+    if fn is not None:
+        return fn()
+    wall = getattr(time, "time", None)
+    return wall() if wall is not None else 0.0
+
+
+_SOURCE_TIMING = threading.local()
+
+
+def _source_timing_push():
+    stack = getattr(_SOURCE_TIMING, "stack", None)
+    if stack is None:
+        stack = []
+        _SOURCE_TIMING.stack = stack
+    frame = {"fetch": 0.0, "wait": 0.0, "requests": 0}
+    stack.append(frame)
+    return frame
+
+
+def _source_timing_pop():
+    stack = getattr(_SOURCE_TIMING, "stack", None)
+    if stack:
+        stack.pop()
+
+
+def _source_timing_record(fetch_s=0.0, wait_s=0.0, attempts=0):
+    stack = getattr(_SOURCE_TIMING, "stack", None)
+    if not stack:
+        return
+    frame = stack[-1]
+    frame["fetch"] += max(0.0, fetch_s)
+    frame["wait"] += max(0.0, wait_s)
+    frame["requests"] += int(attempts)
+
+
+def _execute_source_request(url, method, headers, body, timeout_ms, limit, *,
+                            http=None, tries=3, budget_s=None, soft_wait_s=0.0,
+                            retry_429_wait_s=5.0, retry_429_cap_s=30.0,
+                            penalty_gap_s=None, penalty_ttl_s=300.0,
+                            return_404_none=False, validator=None):
+    """统一的后端源站请求：跨进程限流、429 退避重试、5xx/网络重试。
+
+    返回 `(result, fetch_seconds, attempts, wait_seconds)`；失败抛带
+    `fetch_ms` / `requests` / `wait_ms` 的 SourceError。`fetch_seconds` 只含
+    实际 HTTP 调用，`wait_seconds` 是排队与重试退避等待。
+    """
     injected = http is not None
     http = http or _http_json
+    key = limit["host"]
+    meta = {"endpoint": url, "kind": limit.get("kind"), "rpm": limit["rpm"],
+            "stashRpm": limit["stashRpm"], "capRpm": limit["capRpm"]}
+    started = _now_monotonic() if budget_s is not None else 0.0
+    deadline = started + budget_s if budget_s is not None else None
+    fetch_seconds = 0.0
+    wait_seconds = 0.0
+    attempts = 0
+    last = None
+    max_tries = max(1, int(tries))
+
+    for attempt in range(max_tries):
+        attempts += 1
+        if not injected:
+            wait = _reserve_source_slot(key, limit["gap"], meta)
+            if wait > 0:
+                if deadline is not None and _now_monotonic() + wait > deadline:
+                    last = SourceError("timeout", "request budget exhausted")
+                    break
+                wait_seconds += wait
+                _source_timing_record(0.0, wait, 0)
+                time.sleep(wait)
+        t0 = _now_monotonic()
+        try:
+            raw = http(url, method, headers, body, int(timeout_ms))
+        except SourceError as error:
+            elapsed = max(0.0, _now_monotonic() - t0)
+            fetch_seconds += elapsed
+            _source_timing_record(elapsed, 0.0, 1)
+            last = error
+        except Exception as error:  # noqa: BLE001 - 网络/超时统一归 unreachable
+            elapsed = max(0.0, _now_monotonic() - t0)
+            fetch_seconds += elapsed
+            _source_timing_record(elapsed, 0.0, 1)
+            last = SourceError("unreachable", str(error))
+        else:
+            elapsed = max(0.0, _now_monotonic() - t0)
+            fetch_seconds += elapsed
+            _source_timing_record(elapsed, 0.0, 1)
+            try:
+                if validator is not None:
+                    return validator(raw), fetch_seconds, attempts, wait_seconds
+                return raw, fetch_seconds, attempts, wait_seconds
+            except SourceError as error:
+                last = error
+            except Exception as error:  # noqa: BLE001
+                last = SourceError("unreachable", str(error))
+
+        if return_404_none and last.status == 404:
+            return None, fetch_seconds, attempts, wait_seconds
+        if last.kind == "rate-limit" or last.status == 429:
+            if not injected:
+                _penalize_source(key, penalty_gap_s or limit["gap"], penalty_ttl_s)
+            if attempt + 1 >= max_tries:
+                break
+            wait_s = (last.retry_after_ms / 1000.0
+                      if last.retry_after_ms is not None else retry_429_wait_s)
+            wait_s = min(max(wait_s, 1.0), retry_429_cap_s)
+        elif last.status and last.status < 500:
+            break
+        elif last.kind == "parse":
+            break
+        else:
+            if attempt + 1 >= max_tries:
+                break
+            wait_s = soft_wait_s if (last.kind in ("unreachable", "timeout") and soft_wait_s) \
+                else 1.5 * (attempt + 1)
+        if deadline is not None and _now_monotonic() + wait_s > deadline:
+            break
+        wait_seconds += wait_s
+        _source_timing_record(0.0, wait_s, 0)
+        time.sleep(wait_s)
+
+    if last is None:
+        last = SourceError("source", "source request failed")
+    last.fetch_ms = int(round(fetch_seconds * 1000))
+    last.wait_ms = int(round(wait_seconds * 1000))
+    last.requests = attempts
+    last.attempts = attempts
+    last.source_key = key
+    raise last
+
+
+def _box_request_raw(endpoint, api_key, query, variables, timeout_s, *,
+                     source_endpoint=None, rpm=None, tries=3, http=None,
+                     budget_s=None, validator=None):
     url = str(endpoint or "").strip().rstrip("/")
     if not url.endswith("/graphql"):
         url += "/graphql"
     headers = {"Content-Type": "application/json", "Accept": "application/json",
-               "ApiKey": api_key or "", "User-Agent": SYNC_BOX_UA}
-    payload = json.dumps({"query": SYNC_BOX_QUERY, "variables": variables})
-    last = None
-    for attempt in range(max(1, tries)):
+               "ApiKey": api_key or "", "User-Agent": SYNC_BOX_UA,
+               "Api-User-Agent": SYNC_BOX_UA}
+    payload = json.dumps({"query": query, "variables": variables or {}})
+    limit = _source_limits(source_endpoint or url, rpm, kind="box")
+    return _execute_source_request(
+        url, "POST", headers, payload, int(float(timeout_s) * 1000), limit,
+        http=http, tries=tries, budget_s=budget_s,
+        retry_429_wait_s=5.0, retry_429_cap_s=30.0,
+        penalty_gap_s=max(1.0, limit["gap"] * 2),
+        penalty_ttl_s=300.0, validator=validator,
+    )
+
+
+def _box_api(endpoint, api_key, variables, timeout, tries=3, http=None, rpm=None):
+    """直连 stash-box 场景查询。纯读，重试安全。"""
+    def scenes_data(body):
+        if isinstance(body, dict) and body.get("errors"):
+            raise SourceError("source", "stash-box error: %s" % (body["errors"],))
+        return ((body or {}).get("data") or {}).get("queryScenes") or {}
+
+    data, _, _, _ = _box_request_raw(
+        endpoint, api_key, SYNC_BOX_QUERY, variables, timeout, rpm=rpm,
+        tries=tries, http=http, validator=scenes_data,
+    )
+    return data
+
+
+def _source_failure(error, fetch_seconds=0.0, attempts=0, wait_seconds=0.0, default_kind="source"):
+    tries = int(getattr(error, "requests", attempts) or 0)
+    return {
+        "ok": False,
+        "failure": {
+            "kind": str(getattr(error, "kind", default_kind) or default_kind),
+            "message": str(error),
+            "status": getattr(error, "status", None),
+            "retryAfterMs": getattr(error, "retry_after_ms", None),
+            "body": getattr(error, "body", None),
+        },
+        "fetchMs": int(getattr(error, "fetch_ms", round(fetch_seconds * 1000)) or 0),
+        "waitMs": int(getattr(error, "wait_ms", round(wait_seconds * 1000)) or 0),
+        "requests": tries,
+        "attempts": tries,
+        "sourceKey": str(getattr(error, "source_key", "") or ""),
+    }
+
+
+def _source_success(body, fetch_seconds, attempts, wait_seconds=0.0, source_key="", cached=False):
+    out = {
+        "ok": True,
+        "body": body,
+        "fetchMs": int(round(fetch_seconds * 1000)),
+        "waitMs": int(round(wait_seconds * 1000)),
+        "requests": int(attempts),
+        "attempts": int(attempts),
+        "sourceKey": str(source_key or ""),
+    }
+    if cached:
+        out["cached"] = True
+    return out
+
+
+# 同一查询跨进程单飞 + 短 TTL 复用：重复刷新 / 多标签页 / 组件并发只打一次源站。
+# 只缓存成功响应，不缓存失败；缓存键包含 API Key 的哈希，密钥与响应分文件存放。
+QUERY_CACHE_SUBDIR = "query-cache"
+QUERY_CACHE_TTL_BOX_MS = 45_000
+QUERY_CACHE_TTL_TPDB_MS = 60_000
+QUERY_CACHE_MAX_BYTES = 4 * 1024 * 1024
+_QUERY_MUTATION_RE = re.compile(
+    r"^\s*(?:#[^\n]*\n\s*)*(mutation|subscription)\b", re.IGNORECASE
+)
+
+
+def _query_cache_dir(root=None):
+    return os.path.join(plugin_data_dir(root), QUERY_CACHE_SUBDIR)
+
+
+def _query_cache_hash(payload):
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _query_cache_ttl_ms(args, default_ms):
+    if _arg(args, "bypassCache", False) is True:
+        return 0
+    raw = _arg(args, "cacheTtlMs", None)
+    if raw is None or raw == "":
+        return default_ms
+    try:
+        return max(0, min(300_000, int(float(raw))))
+    except (TypeError, ValueError):
+        return default_ms
+
+
+def _query_cache_read(path, ttl_ms):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        if not isinstance(doc, dict) or "body" not in doc:
+            return False, None
+        age = int(time.time() * 1000) - int(doc.get("at") or 0)
+        if 0 <= age <= ttl_ms:
+            return True, doc.get("body")
+    except (OSError, ValueError, TypeError):
+        pass
+    return False, None
+
+
+def _query_cache_prune(directory, now_ms):
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    if len(names) <= 80:
+        return
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(directory, name)
         try:
-            if not injected:
-                _pace_box_request(url)
-            body = http(url, "POST", headers, payload, int(timeout * 1000))
-            if isinstance(body, dict) and body.get("errors"):
-                raise SourceError("source", "stash-box error: %s" % (body["errors"],))
-            return ((body or {}).get("data") or {}).get("queryScenes") or {}
+            if now_ms - int(os.path.getmtime(path) * 1000) > 10 * 60 * 1000:
+                os.remove(path)
+        except OSError:
+            continue
+
+
+def _query_cache_write(path, body):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        now_ms = int(time.time() * 1000)
+        text = json.dumps({"at": now_ms, "body": body}, ensure_ascii=False,
+                          separators=(",", ":"))
+        if len(text.encode("utf-8")) > QUERY_CACHE_MAX_BYTES:
+            return
+        _write_atomic(path, text)
+        _query_cache_prune(os.path.dirname(path), now_ms)
+    except (OSError, TypeError, ValueError) as error:  # noqa: BLE001 - 缓存失败不阻断取数
+        _log("warn", "查询缓存写入失败: %s" % error)
+
+
+def _query_cache_run(args, payload, default_ttl_ms, source_key, root, budget_s, fetch):
+    ttl_ms = _query_cache_ttl_ms(args, default_ttl_ms)
+    if ttl_ms <= 0:
+        return fetch()
+    key = _query_cache_hash(payload)
+    path = os.path.join(_query_cache_dir(root), key + ".json")
+    lock = None
+    try:
+        lock = _cross_lock("qcache-" + key[:20], root, timeout=max(15.0, float(budget_s) + 5.0))
+        lock.__enter__()
+    except Exception as error:  # noqa: BLE001 - 抢不到单飞锁就直连，不堵死查询
+        _log("warn", "查询单飞锁获取失败，直接查询: %s" % error)
+        lock = None
+    try:
+        hit, body = _query_cache_read(path, ttl_ms)
+        if hit:
+            return _source_success(body, 0.0, 0, 0.0, source_key=source_key, cached=True)
+        result = fetch()
+        if isinstance(result, dict) and result.get("ok") is True:
+            _query_cache_write(path, result.get("body"))
+        return result
+    finally:
+        if lock is not None:
+            try:
+                lock.__exit__(None, None, None)
+            except OSError:
+                pass
+
+
+def _config_boxes_quiet(gql):
+    try:
+        return _stash_boxes(gql)
+    except Exception:  # noqa: BLE001 - 配置读取失败时退回默认限额，不挡住取数
+        return []
+
+
+def do_box_gql(args, gql=None, http=None, root=None):
+    token = _QUERY_ROUND.set(_stats_round_of(args))
+    try:
+        return _do_box_gql(args, gql=gql, http=http, root=root)
+    finally:
+        _QUERY_ROUND.reset(token)
+
+
+def _do_box_gql(args, gql=None, http=None, root=None):
+    """浏览器 stash-box GraphQL 查询的后端出口：统一限流、重试与真实 UA。"""
+    endpoint = str(_arg(args, "endpoint", "") or "").strip()
+    source_endpoint = str(_arg(args, "sourceEndpoint", "") or endpoint).strip()
+    api_key = str(_arg(args, "apiKey", "") or "").strip()
+    query = str(_arg(args, "query", "") or "")
+    variables = _arg(args, "variables", {}) or {}
+    if not endpoint or not query:
+        return _source_failure(SourceError("blocked", "endpoint/query required"))
+    timeout_ms = _int_arg(args, "timeoutMs", 20000, 500, 120000)
+    budget_ms = _int_arg(args, "budgetMs", 45000, 1000, 180000)
+    boxes = _config_boxes_quiet(gql)
+    box = _find_source_box(boxes, source_endpoint)
+    stash_rpm = box.get("max_requests_per_minute") if box else None
+    source_key = _source_limits(source_endpoint or endpoint, stash_rpm, kind="box")["host"]
+
+    def fetch():
+        try:
+            body, fetch_seconds, attempts, wait_seconds = _box_request_raw(
+                endpoint, api_key, query, variables, timeout_ms / 1000.0,
+                source_endpoint=source_endpoint, rpm=stash_rpm, tries=3,
+                http=http, budget_s=budget_ms / 1000.0,
+            )
+            return _source_success(body, fetch_seconds, attempts, wait_seconds,
+                                   source_key=source_key)
         except SourceError as error:
-            last = error
-            if error.status and error.status < 500:
-                raise
-        except Exception as error:  # noqa: BLE001 - 网络层各种异常统一重试
-            last = error
-        if attempt + 1 < tries:
-            time.sleep(1.5 * (attempt + 1))
-    raise last if last else RuntimeError("stash-box request failed")
+            return _source_failure(error)
+
+    ttl = 0 if _QUERY_MUTATION_RE.match(query) else QUERY_CACHE_TTL_BOX_MS
+    return _query_cache_run(
+        args,
+        {"mode": "box_gql", "endpoint": endpoint, "sourceEndpoint": source_endpoint,
+         "apiKey": api_key, "query": query, "variables": variables},
+        ttl, source_key, root, budget_ms / 1000.0, fetch,
+    )
+
+
+def do_tpdb_get(args, gql=None, http=None, root=None):
+    token = _QUERY_ROUND.set(_stats_round_of(args))
+    try:
+        return _do_tpdb_get(args, gql=gql, http=http, root=root)
+    finally:
+        _QUERY_ROUND.reset(token)
+
+
+def _do_tpdb_get(args, gql=None, http=None, root=None):
+    """浏览器 TPDB REST 查询的后端出口：与同步共用同一条严格限速队列。"""
+    endpoint = str(_arg(args, "endpoint", "") or TPDB_SOURCE_ENDPOINT).strip()
+    api_key = str(_arg(args, "apiKey", "") or "").strip()
+    path = str(_arg(args, "path", "") or "").strip()
+    if not path.startswith("/"):
+        return _source_failure(SourceError("blocked", "path required"))
+    timeout_ms = _int_arg(args, "timeoutMs", 20000, 500, 120000)
+    budget_ms = _int_arg(args, "budgetMs", 45000, 1000, 180000)
+    boxes = _config_boxes_quiet(gql)
+    box = _find_source_box(boxes, TPDB_SOURCE_ENDPOINT) or _find_source_box(boxes, endpoint)
+    stash_rpm = box.get("max_requests_per_minute") if box else None
+    limit = _source_limits(TPDB_SOURCE_ENDPOINT, stash_rpm, kind="tpdb")
+    source_key = limit["host"]
+
+    def fetch():
+        headers = {"Accept": "application/json",
+                   "Authorization": "Bearer %s" % api_key,
+                   "User-Agent": SYNC_BOX_UA}
+        try:
+            body, fetch_seconds, attempts, wait_seconds = _execute_source_request(
+                TPDB_REST_BASE + path, "GET", headers, None, timeout_ms, limit,
+                http=http, tries=3, budget_s=budget_ms / 1000.0,
+                soft_wait_s=10.0, retry_429_wait_s=10.0, retry_429_cap_s=30.0,
+                penalty_gap_s=2.0, penalty_ttl_s=600.0,
+            )
+            return _source_success(body, fetch_seconds, attempts, wait_seconds,
+                                   source_key=source_key)
+        except SourceError as error:
+            return _source_failure(error)
+
+    return _query_cache_run(
+        args,
+        {"mode": "tpdb_get", "endpoint": endpoint, "apiKey": api_key, "path": path},
+        QUERY_CACHE_TTL_TPDB_MS, source_key, root, budget_ms / 1000.0, fetch,
+    )
+
+
+def do_box_stats(args, gql=None, root=None):
+    """设置页「最近一轮刷新」：返回当前源最近指定轮次的请求次数与每分钟峰值。"""
+    target_endpoint = str(_arg(args, "endpoint", "") or "").strip()
+    target_key = _source_key_of(target_endpoint) if target_endpoint else ""
+    round_id = str(_arg(args, "roundId", "") or "").strip()[:80]
+    if _arg(args, "reset", False) is True:
+        _reset_source_stats(root, target_key or None)
+    if not target_endpoint:
+        return {"ok": True, "sources": []}
+    snapshot = _source_stats_snapshot(root, target_key or None)
+    boxes = _config_boxes_quiet(gql)
+    rows = []
+    seen = set()
+    for box in boxes:
+        if not isinstance(box, dict):
+            continue
+        endpoint = str(box.get("endpoint") or "").strip()
+        if not endpoint:
+            continue
+        host = _source_key_of(endpoint)
+        if host != target_key and not _same_box_endpoint(endpoint, target_endpoint):
+            continue
+        kind = "tpdb" if "theporndb" in host else "box"
+        info = _source_limits(endpoint, box.get("max_requests_per_minute"), kind=kind)
+        key = info["host"]
+        seen.add(key)
+        stat = snapshot.get(key) or {}
+        round_stat = _source_round_stats(root, key, round_id)
+        rows.append({
+            "key": key,
+            "name": str(box.get("name") or key),
+            "endpoint": endpoint,
+            "host": key,
+            "kind": kind,
+            "rpm": info["rpm"],
+            "stashRpm": info["stashRpm"],
+            "capRpm": info["capRpm"],
+            "roundTracked": round_stat["tracked"],
+            "roundRequests": round_stat["requests"],
+            "roundPeakRpm": round_stat["peakRpm"],
+            "waitMs": int(stat.get("waitMs") or 0),
+            "penaltyUntil": int(stat.get("penaltyUntil") or 0),
+            "last429At": int(stat.get("last429At") or 0),
+            "rateLimited": int(stat.get("rateLimited") or 0),
+        })
+    for key, stat in snapshot.items():
+        if key in seen or (target_key and key != target_key):
+            continue
+        round_stat = _source_round_stats(root, key, round_id)
+        rows.append({
+            "key": key,
+            "name": key,
+            "endpoint": stat.get("endpoint") or target_endpoint,
+            "host": key,
+            "kind": stat.get("kind") or "box",
+            "rpm": int(stat.get("rpm") or 0),
+            "stashRpm": int(stat.get("stashRpm") or 0),
+            "capRpm": stat.get("capRpm"),
+            "roundTracked": round_stat["tracked"],
+            "roundRequests": round_stat["requests"],
+            "roundPeakRpm": round_stat["peakRpm"],
+            "waitMs": int(stat.get("waitMs") or 0),
+            "penaltyUntil": int(stat.get("penaltyUntil") or 0),
+            "last429At": int(stat.get("last429At") or 0),
+            "rateLimited": int(stat.get("rateLimited") or 0),
+        })
+    return {"ok": True, "sources": rows}
 
 
 def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers",
-                http=None, known_ids=None):
+                http=None, known_ids=None, rpm=None):
     out = []
     for page in range(1, SYNC_BOX_MAX_PAGES + 1):
         inp = {"per_page": SYNC_BOX_PAGE_SIZE, "page": page, "sort": "DATE", "direction": "DESC"}
@@ -1680,7 +2405,7 @@ def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers",
             inp[kind] = {"value": box_ids, "modifier": "INCLUDES"}
         if since:
             inp["date"] = {"value": since, "modifier": "GREATER_THAN"}
-        res = _box_api(endpoint, api_key, {"input": inp}, timeout, http=http)
+        res = _box_api(endpoint, api_key, {"input": inp}, timeout, http=http, rpm=rpm)
         rows = res.get("scenes") or []
         out.extend(rows)
         if known_ids and len(rows) >= SYNC_BOX_PAGE_SIZE:
@@ -1694,44 +2419,140 @@ def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers",
     return out
 
 
-def _tpdb_api(api_key, path, timeout=None, tries=3, http=None):
-    """REST GET（Bearer 鉴权）。每次尝试前串行节流 0.4s，与原版一致。"""
-    http = http or _http_json
+def _tpdb_api(api_key, path, timeout=None, tries=3, http=None, rpm=None):
+    """REST GET（Bearer 鉴权），与浏览器版共用后端跨进程限流队列（1.1 秒一条）。"""
+    limit = _source_limits(TPDB_SOURCE_ENDPOINT, rpm, kind="tpdb")
     headers = {"Accept": "application/json", "Authorization": "Bearer %s" % (api_key or ""),
                "User-Agent": SYNC_BOX_UA}
-    last = None
-    for attempt in range(max(1, tries)):
-        if TPDB_REST_GAP:
-            time.sleep(TPDB_REST_GAP)
-        try:
-            return http(TPDB_REST_BASE + path, "GET", headers, None,
-                        int((timeout or TPDB_REST_TIMEOUT) * 1000))
-        except SourceError as error:
-            if error.status == 404:
-                return None
-            last = error
-            if error.status and error.status < 500:
-                raise
-        except Exception as error:  # noqa: BLE001
-            last = error
-        if attempt + 1 < tries:
-            time.sleep(1.5 * (attempt + 1))
-    raise last if last else RuntimeError("TPDB request failed")
+    body, _, _, _ = _execute_source_request(
+        TPDB_REST_BASE + path, "GET", headers, None,
+        int((timeout or TPDB_REST_TIMEOUT) * 1000), limit,
+        http=http, tries=tries, soft_wait_s=10.0,
+        retry_429_wait_s=10.0, retry_429_cap_s=30.0,
+        penalty_gap_s=2.0, penalty_ttl_s=600.0, return_404_none=True,
+    )
+    return body
 
 
-def _tpdb_int_id(api_key, kind, uuid, http=None):
+TPDB_ID_CACHE_FILE = "tpdb-ids.json"
+TPDB_ID_TTL_S = 30 * 24 * 3600
+TPDB_ID_MISS_TTL_S = 6 * 3600
+TPDB_ID_CACHE_MAX = 20000
+TPDB_ID_TOUCH_AGE_S = 12 * 3600
+_TPDB_ID_MISSING = object()
+
+
+def _tpdb_id_cache_key(kind, uuid):
+    return ("%s:%s" % (kind, str(uuid or "").strip().lower()))
+
+
+def _tpdb_id_cache_path(root=None):
+    return os.path.join(plugin_data_dir(root), TPDB_ID_CACHE_FILE)
+
+
+def _tpdb_id_cache_load(root=None):
+    try:
+        with open(_tpdb_id_cache_path(root), "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        entries = doc.get("entries") if isinstance(doc, dict) else None
+        if isinstance(entries, dict):
+            return entries
+    except (OSError, ValueError, TypeError):
+        pass
+    return {}
+
+
+def _tpdb_id_cache_get(kind, uuid, root=None):
+    entry = _tpdb_id_cache_load(root).get(_tpdb_id_cache_key(kind, uuid))
+    if not isinstance(entry, dict) or "id" not in entry:
+        return _TPDB_ID_MISSING
+    value = entry.get("id")
+    ttl = TPDB_ID_TTL_S if value is not None else TPDB_ID_MISS_TTL_S
+    try:
+        age = int(time.time()) - int(entry.get("at") or 0)
+    except (TypeError, ValueError):
+        return _TPDB_ID_MISSING
+    if 0 <= age <= ttl:
+        return value
+    return _TPDB_ID_MISSING
+
+
+def _tpdb_id_cache_touch_many(items, root=None):
+    """命中续期：只更新正缓存（值为 None 的负缓存不续期，到期后重查）。"""
+    if not items:
+        return
+    try:
+        with _cross_lock("tpdb-ids", root):
+            entries = _tpdb_id_cache_load(root)
+            now_s = int(time.time())
+            changed = False
+            for kind, uuid, value in items:
+                if value is None:
+                    continue
+                key = _tpdb_id_cache_key(kind, uuid)
+                entry = entries.get(key)
+                if not isinstance(entry, dict) or entry.get("id") != value:
+                    continue
+                try:
+                    age = now_s - int(entry.get("at") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if age < TPDB_ID_TOUCH_AGE_S:
+                    continue
+                entry["at"] = now_s
+                changed = True
+            if not changed:
+                return
+            path = _tpdb_id_cache_path(root)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            _write_atomic(path, json.dumps({"version": 1, "entries": entries},
+                                           ensure_ascii=False, separators=(",", ":")))
+    except Exception as error:  # noqa: BLE001 - 续期失败不阻断查询
+        _log("warn", "TPDB ID 缓存续期失败: %s" % error)
+
+
+def _tpdb_id_cache_put(kind, uuid, value, root=None):
+    try:
+        with _cross_lock("tpdb-ids", root):
+            entries = _tpdb_id_cache_load(root)
+            now_s = int(time.time())
+            entries[_tpdb_id_cache_key(kind, uuid)] = {"id": value, "at": now_s}
+            if len(entries) > TPDB_ID_CACHE_MAX:
+                kept = sorted(entries.items(), key=lambda kv: int((kv[1] or {}).get("at") or 0))
+                entries = dict(kept[-TPDB_ID_CACHE_MAX:])
+            path = _tpdb_id_cache_path(root)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            _write_atomic(path, json.dumps({"version": 1, "entries": entries},
+                                           ensure_ascii=False, separators=(",", ":")))
+    except Exception as error:  # noqa: BLE001 - 缓存写失败不阻断同步
+        _log("warn", "TPDB ID 缓存写入失败: %s" % error)
+
+
+def _tpdb_int_id(api_key, kind, uuid, http=None, rpm=None, root=None, touch_batch=None):
+    cached = _tpdb_id_cache_get(kind, uuid, root)
+    if cached is not _TPDB_ID_MISSING:
+        if touch_batch is not None:
+            touch_batch.append((kind, uuid, cached))
+        else:
+            _tpdb_id_cache_touch_many([(kind, uuid, cached)], root)
+        return cached
     path = ("/sites/" if kind == "studio" else "/performers/") + \
         urllib.parse.quote(str(uuid), safe="")
-    data = _tpdb_api(api_key, path, http=http)
+    data = _tpdb_api(api_key, path, http=http, rpm=rpm)
     if not isinstance(data, dict):
-        return data if isinstance(data, int) else None
+        iid = data if isinstance(data, int) else None
+        _tpdb_id_cache_put(kind, uuid, iid, root)
+        return iid
     if isinstance(data.get("data"), dict):
         data = data["data"]
     if kind == "studio":
-        return data.get("id")
-    if data.get("is_parent") is False:
-        return None
-    return data.get("_id")
+        iid = data.get("id")
+    elif data.get("is_parent") is False:
+        iid = None
+    else:
+        iid = data.get("_id")
+    _tpdb_id_cache_put(kind, uuid, iid, root)
+    return iid
 
 
 def _tpdb_gender(raw):
@@ -1795,15 +2616,19 @@ def _tpdb_scene(raw):
     }
 
 
-def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None, known_ids=None):
+def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None, known_ids=None, rpm=None,
+                 root=None):
     scenes, seen, skipped = [], set(), []
     pairs = []
+    touched = []
     for uid in uuid_ids:
-        iid = _tpdb_int_id(api_key, "studio" if kind == "studios" else "performer", uid, http=http)
+        iid = _tpdb_int_id(api_key, "studio" if kind == "studios" else "performer", uid,
+                           http=http, rpm=rpm, root=root, touch_batch=touched)
         if iid is None:
             skipped.append(str(uid))
         else:
             pairs.append((str(uid), iid))
+    _tpdb_id_cache_touch_many(touched, root)
     jobs = []
     if kind == "studios":
         for uid, iid in pairs:
@@ -1819,7 +2644,7 @@ def _tpdb_scenes(api_key, kind, uuid_ids, since, http=None, known_ids=None):
         if since:
             tail += "&date=" + urllib.parse.quote(since, safe="") + "&date_operation=%3E"
         while page <= TPDB_MAX_PAGES and got < TPDB_MAX_ROWS:
-            body = _tpdb_api(api_key, path + tail + "&page=%d" % page, http=http)
+            body = _tpdb_api(api_key, path + tail + "&page=%d" % page, http=http, rpm=rpm)
             rows = ((body or {}).get("data") or []) if isinstance(body, dict) else []
             if not rows:
                 break
@@ -1912,6 +2737,14 @@ def _linked_ids(gql, scope):
 
 
 def do_sync_fetch(args, gql=None, http=None, root=None):
+    token = _QUERY_ROUND.set(_stats_round_of(args))
+    try:
+        return _do_sync_fetch(args, gql=gql, http=http, root=root)
+    finally:
+        _QUERY_ROUND.reset(token)
+
+
+def _do_sync_fetch(args, gql=None, http=None, root=None):
     mode = str(_arg(args, "syncMode", "incr") or "incr").strip().lower()
     mode = "full" if mode == "full" else "incr"
     window = _arg_int(args, "windowDays", SYNC_WINDOW_DEFAULT, 1, 3650)
@@ -1931,8 +2764,7 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
                 target_ids.append(sid)
     partial = bool(target_ids)
 
-    data = gql("{configuration{general{stashBoxes{name endpoint api_key}}}}")
-    boxes = ((data.get("configuration") or {}).get("general") or {}).get("stashBoxes") or []
+    boxes = _stash_boxes(gql)
     linked = {} if partial else _linked_ids(gql, scope)
     floor = (today() - datetime.timedelta(days=window)).isoformat()
 
@@ -1990,19 +2822,21 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             x for x in prev_ids if x.strip().lower() not in current_norm
         ]
 
-        fetch_seconds = 0.0
+        fetch_http_seconds = 0.0
+        fetch_wait_seconds = 0.0
 
-        def fetch_rows(ids_sub, since_value, known, box_is_tpdb, box_api_key, box_ep):
-            nonlocal fetch_seconds
+        def fetch_rows(ids_sub, since_value, known, box_is_tpdb, box_api_key, box_ep, box_rpm=None):
+            nonlocal fetch_http_seconds, fetch_wait_seconds
             got_scenes, got_seen, got_batches, got_failed = [], set(), 0, None
             got_skipped, got_truncated = [], False
-            started = time.perf_counter()
+            frame = _source_timing_push()
             try:
                 if box_is_tpdb:
                     got_batches = 1
                     try:
                         got_scenes, got_skipped, got_truncated = _tpdb_scenes(
-                            box_api_key, kind, ids_sub, since_value, http=http, known_ids=known)
+                            box_api_key, kind, ids_sub, since_value, http=http, known_ids=known,
+                            rpm=box_rpm, root=root)
                     except Exception as error:  # noqa: BLE001 - 整轮失败要回报，不吞
                         got_failed = str(error)
                 else:
@@ -2010,7 +2844,8 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
                         got_batches += 1
                         try:
                             rows = _box_scenes(box_ep, box_api_key, ids_sub[i:i + SYNC_PERF_BATCH], since_value,
-                                               timeout, kind=kind, http=http, known_ids=known)
+                                               timeout, kind=kind, http=http, known_ids=known,
+                                               rpm=box_rpm)
                         except Exception as error:  # noqa: BLE001
                             got_failed = str(error)
                             break
@@ -2020,22 +2855,28 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
                                 got_seen.add(sid)
                                 got_scenes.append(sc)
             finally:
-                # 只计源站请求链路的墙钟耗时（含重试/翻页/限流等待），不含入库与本地拼装
-                fetch_seconds += max(0.0, time.perf_counter() - started)
+                _source_timing_pop()
+                # 只计源站 HTTP 耗时与后端等待（排队/退避），不含入库与本地拼装
+                fetch_http_seconds += frame["fetch"]
+                fetch_wait_seconds += frame["wait"]
             return got_scenes, got_skipped, got_batches, got_truncated, got_failed
 
         scenes, skipped_ids, batches, truncated, failed = fetch_rows(
-            box_ids, since, known_ids, is_tpdb, api_key, ep)
+            box_ids, since, known_ids, is_tpdb, api_key, ep,
+            box.get("max_requests_per_minute"))
         if failed:
             # 一批失败就整轮作废：宁可这一轮空转，也不写半份数据（水位不动，不会丢）
             results.append({"host": host, "scope": scope, "ok": False, "since": since,
                             "batches": batches, "rows": len(scenes), "error": failed,
-                            "syncMode": box_mode, "fetchMs": max(0, int(round(fetch_seconds * 1000)))})
+                            "syncMode": box_mode,
+                            "fetchMs": max(0, int(round(fetch_http_seconds * 1000))),
+                            "waitMs": max(0, int(round(fetch_wait_seconds * 1000)))})
             continue
 
         if added_ids and box_mode == "incr":
             more, more_skipped, more_batches, more_trunc, more_failed = fetch_rows(
-                added_ids, floor, None, is_tpdb, api_key, ep)
+                added_ids, floor, None, is_tpdb, api_key, ep,
+                box.get("max_requests_per_minute"))
             batches += more_batches
             skipped_ids.extend(more_skipped)
             truncated = truncated or more_trunc
@@ -2043,7 +2884,8 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
                 results.append({"host": host, "scope": scope, "ok": False, "since": since,
                                 "batches": batches, "rows": len(scenes), "error": more_failed,
                                 "syncMode": box_mode,
-                                "fetchMs": max(0, int(round(fetch_seconds * 1000)))})
+                                "fetchMs": max(0, int(round(fetch_http_seconds * 1000))),
+                                "waitMs": max(0, int(round(fetch_wait_seconds * 1000)))})
                 continue
             seen_now = {str(sc.get("id") or "") for sc in scenes}
             for sc in more:
@@ -2080,7 +2922,8 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
             cleaned = _drop_removed_actor_scenes(
                 host, removed_ids, keep_ids, scope=scope, root=root)
             removed_rows = int(cleaned.get("removed") or 0)
-        fetch_ms = max(0, int(round(fetch_seconds * 1000)))
+        fetch_ms = max(0, int(round(fetch_http_seconds * 1000)))
+        wait_ms = max(0, int(round(fetch_wait_seconds * 1000)))
         row = {"host": host, "scope": scope, "ok": True, "since": since, "batches": batches,
                "rows": len(scenes), "maxDate": max_date, "syncMode": box_mode,
                "partial": partial, "rev": out["rev"], "written": out["written"],
@@ -2088,7 +2931,7 @@ def do_sync_fetch(args, gql=None, http=None, root=None):
                "oversized": out["oversized"], "actorAdded": len(added_ids),
                "actorRemoved": len(removed_ids), "removedRows": removed_rows,
                "totalRows": sum(c.get("rows") or 0 for c in out["chunks"]),
-               "fetchMs": fetch_ms}
+               "fetchMs": fetch_ms, "waitMs": wait_ms}
         if is_tpdb:
             row["via"] = "rest"
             row["skippedIds"] = skipped_ids
@@ -2328,7 +3171,7 @@ def _co_star_sort_name(value):
 
 
 def _build_co_star_rows(items, anchor_ids, followed_ids, ignored_pid, genders, preview_counted, today_iso):
-    """与浏览器 buildCoStars 同口径，返回最多 96 位（按默认排名顺序）。"""
+    """服务端权威共演统计，返回最多 96 位（按默认排名顺序）。"""
     acc = {}
     for item in items:
         date = item.get("release_date") or ""
@@ -2447,66 +3290,48 @@ def _build_co_star_rows(items, anchor_ids, followed_ids, ignored_pid, genders, p
     return out[:COSTAR_CAP]
 
 
-def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEAVY, tries=3, http=None):
+def _box_performer_profiles(endpoint, api_key, ids, timeout=SYNC_BOX_TIMEOUT_HEAVY, tries=3,
+                            http=None, rpm=None):
     """批量查演员资料（全部头像 URL / 别名 / 生日 / 国籍）；只按 96 位一批。"""
     ids = [str(x or "").strip() for x in ids if str(x or "").strip()]
     if not ids:
         return {}
-    injected = http is not None
-    http = http or _http_json
-    url = str(endpoint or "").strip().rstrip("/")
-    if not url.endswith("/graphql"):
-        url += "/graphql"
-    headers = {"Content-Type": "application/json", "Accept": "application/json",
-               "ApiKey": api_key or "", "User-Agent": SYNC_BOX_UA}
     fields = ("id name aliases gender birth_date country images{url}")
     parts = []
     for idx, pid in enumerate(ids):
         parts.append("p%d:findPerformer(id:%s){%s}" % (idx, json.dumps(pid), fields))
-    payload = json.dumps({"query": "query{" + " ".join(parts) + "}"})
-    last = None
-    for attempt in range(max(1, tries)):
-        try:
-            if not injected:
-                _pace_box_request(url)
-            body = http(url, "POST", headers, payload, int(timeout * 1000))
-            data = _unwrap(body)
-            out = {}
-            for idx, pid in enumerate(ids):
-                key = "p%d" % idx
-                if key not in data:
-                    continue
-                row = data.get(key)
-                if row is None:
-                    out[pid.lower()] = None
-                    continue
-                if not isinstance(row, dict):
-                    continue
-                images = []
-                for img in row.get("images") or []:
-                    if isinstance(img, dict) and img.get("url"):
-                        url = str(img["url"]).strip()
-                        if url and url not in images:
-                            images.append(url)
-                image = images[0] if images else ""
-                aliases = [str(a) for a in (row.get("aliases") or []) if str(a).strip()]
-                out[pid.lower()] = {
-                    "image": image,
-                    "images": images,
-                    "aliases": aliases,
-                    "birthdate": str(row.get("birth_date") or ""),
-                    "country": str(row.get("country") or ""),
-                }
-            return out
-        except SourceError as error:
-            last = error
-            if error.status and error.status < 500:
-                raise
-        except Exception as error:  # noqa: BLE001
-            last = error
-        if attempt + 1 < tries:
-            time.sleep(1.5 * (attempt + 1))
-    raise last if last else RuntimeError("stash-box performer request failed")
+    query = "query{" + " ".join(parts) + "}"
+    data, _, _, _ = _box_request_raw(
+        endpoint, api_key, query, {}, timeout, rpm=rpm, tries=tries, http=http,
+        validator=_unwrap,
+    )
+    out = {}
+    for idx, pid in enumerate(ids):
+        key = "p%d" % idx
+        if key not in data:
+            continue
+        row = data.get(key)
+        if row is None:
+            out[pid.lower()] = None
+            continue
+        if not isinstance(row, dict):
+            continue
+        images = []
+        for img in row.get("images") or []:
+            if isinstance(img, dict) and img.get("url"):
+                url = str(img["url"]).strip()
+                if url and url not in images:
+                    images.append(url)
+        image = images[0] if images else ""
+        aliases = [str(a) for a in (row.get("aliases") or []) if str(a).strip()]
+        out[pid.lower()] = {
+            "image": image,
+            "images": images,
+            "aliases": aliases,
+            "birthdate": str(row.get("birth_date") or ""),
+            "country": str(row.get("country") or ""),
+        }
+    return out
 
 
 def _actor_profile_images(rec):
@@ -2537,10 +3362,9 @@ def _costar_box_for_host(gql, host, endpoint):
     if gql is None:
         return None
     try:
-        data = gql("{configuration{general{stashBoxes{name endpoint api_key}}}}")
+        boxes = _stash_boxes(gql)
     except Exception:  # noqa: BLE001
         return None
-    boxes = ((data or {}).get("configuration") or {}).get("general", {}).get("stashBoxes") or []
     wanted = endpoint or ("https://%s/graphql" % host)
     for row in boxes:
         if not isinstance(row, dict):
@@ -2604,7 +3428,7 @@ def do_costars_sync(args, gql=None, http=None, root=None):
 
     followed_ids = {pid for pid in followed_ids if not ignored_pid(pid)}
     anchor_ids = set(linked_ids) | set(followed_ids)
-    # 已忽略的库内演员不能当锚点：先从锚点集合里去掉（buildCoStars 的 anchors filter）
+    # 已忽略的库内演员不能当锚点：先从锚点集合里去掉
     anchor_ids = {pid for pid in anchor_ids if not ignored_pid(pid)}
 
     prefs_doc = meta_load("prefs", root).get("data") or {}
@@ -2712,6 +3536,7 @@ def do_costars_sync(args, gql=None, http=None, root=None):
                     fetched.update(_box_performer_profiles(
                         box.get("endpoint"), box.get("api_key") or "", batch,
                         timeout=SYNC_BOX_TIMEOUT_HEAVY, http=http,
+                        rpm=box.get("max_requests_per_minute"),
                     ))
             except Exception:  # noqa: BLE001 - 单次资料失败不阻断榜单
                 fetch_ok = False
@@ -3018,12 +3843,6 @@ def _follow_owned_scan(gql, code_dedupe=False):
     return {"keys": keys, "codes": codes, "codeDedupe": bool(code_dedupe)}
 
 
-def _follow_owned_from_gql(gql):
-    """兼容旧调用：只取已入库身份键。"""
-    out = _follow_owned_scan(gql, False)
-    return None if out is None else out["keys"]
-
-
 def _follow_poll_state_load(root=None):
     raw = _follow_read_json(_follow_data_file(FOLLOW_POLL_STATE_FILE, root))
     if not isinstance(raw, dict):
@@ -3105,9 +3924,7 @@ def _follow_boxes(raw_boxes):
 def _follow_query_boxes(gql):
     if gql is None:
         return []
-    data = gql("{configuration{general{stashBoxes{name endpoint api_key}}}}")
-    rows = ((data or {}).get("configuration") or {}).get("general", {}).get("stashBoxes") or []
-    return _follow_boxes(rows)
+    return _follow_boxes(_stash_boxes(gql))
 
 
 def _follow_pick_box(boxes, wanted):
@@ -3678,6 +4495,10 @@ def run_plugin_operation(payload):
         if mode == "test":
             conn = payload.get("server_connection") if isinstance(payload, dict) else None
             result.update(handler(args, gql=_server_gql(payload) if conn else None) or {})
+            return result
+        if mode in ("box_gql", "tpdb_get", "box_stats"):
+            result = dict(base)
+            result.update(handler(args, gql=_server_gql(payload)) or {})
             return result
         # 只传 args：第二个位置参数是测试用的 root，绝不能把整个 fragment 塞进去
         # （那样 plugin_data_dir 会拿 dict 的 repr 当路径，报 WinError 123）。
@@ -4652,6 +5473,7 @@ def _test_path_items(args, gql=None):
             "downloaderPassword": _arg_text(args, "downloaderPassword"),
             "savePath": _arg_text(args, "savePath"),
             "stashPath": _arg_text(args, "stashPath"),
+            "pathProbe": args.get("pathProbe", False) if isinstance(args, dict) else False,
         }
     )
     dlc = None
@@ -4786,18 +5608,6 @@ def _whisparr_profiles_fetch(base, key):
     return out, None
 
 
-def do_whisparr_profiles(args, root=None):
-    base = _arg_text(args, "whisparrUrl").rstrip("/")
-    key = _arg_text(args, "whisparrApiKey")
-    if not base or not key:
-        return {"configured": False, "profiles": []}
-    profiles, error = _whisparr_profiles_fetch(base, key)
-    if error:
-        return {"configured": True, "ok": False, "profiles": [],
-                "error": _whisparr_err(error[0], error[1])}
-    return {"configured": True, "ok": True, "profiles": profiles}
-
-
 def do_whisparr_status(args, root=None):
     base = _arg_text(args, "whisparrUrl").rstrip("/")
     key = _arg_text(args, "whisparrApiKey")
@@ -4929,9 +5739,11 @@ OP_HANDLERS = {
     "meta_query": do_meta_query,
     "meta_reset": do_meta_reset,
     "search": do_search,
+    "box_gql": do_box_gql,
+    "tpdb_get": do_tpdb_get,
+    "box_stats": do_box_stats,
     "push_download": do_push_download,
     "test": do_test,
-    "whisparr_profiles": do_whisparr_profiles,
     "whisparr_status": do_whisparr_status,
     "whisparr_push": do_whisparr_push,
     "maintenance_reset": do_maintenance_reset,

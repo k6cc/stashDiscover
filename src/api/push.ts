@@ -74,24 +74,6 @@ export interface WhisparrProfile {
   name: string;
 }
 
-export interface WhisparrProfilesResponse {
-  configured: boolean;
-  ok?: boolean;
-  profiles: WhisparrProfile[];
-  error?: string;
-}
-
-export async function whisparrProfiles(
-  whisparrUrl: string,
-  whisparrApiKey: string,
-): Promise<WhisparrProfilesResponse> {
-  return runPluginOp<WhisparrProfilesResponse>({
-    mode: "whisparr_profiles",
-    whisparrUrl,
-    whisparrApiKey,
-  });
-}
-
 export interface WhisparrStatusResponse {
   configured: boolean;
   ok?: boolean;

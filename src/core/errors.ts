@@ -175,31 +175,6 @@ export function classifyError(error: unknown): ErrorKind {
   return "unknown";
 }
 
-/**
- * 严重度：一个模块依赖多份数据时，取最严重的一条当正文（原版 `mergeErr` 的 rank）。
- * 3.0 现有模块都只依赖单个数据集，这个表先给诊断与将来合并用。
- */
-export function errorSeverity(kind: ErrorKind): number {
-  switch (kind) {
-    case "auth":
-      return 6;
-    case "rate-limit":
-      return 5;
-    case "blocked":
-      return 4;
-    case "graphql":
-      return 3;
-    case "parse":
-      return 2;
-    case "timeout":
-      return 2;
-    case "unreachable":
-      return 1;
-    default:
-      return 0;
-  }
-}
-
 /** 兜底：给任何错误一句能读的话 */
 export function describeError(error: unknown): string {
   return errorMessage(classifyError(error));

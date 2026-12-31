@@ -1,5 +1,5 @@
 /**
- * 搜索：多字段匹配 + 高亮片段（纯函数）。
+ * 搜索：多字段匹配（纯函数）。
  *
  * 字段口径与原版发现页 `itemHaystack` 一致：标题 / 番号 / 简介 / 工作室 / 演员 / 标签 /
  * 源名（同一部片在不同源上的叫法可能不同，原版也比 `item.boxName`）。全部小写后做子串
@@ -28,7 +28,7 @@ function joinPerformers(item: SceneItem): string {
   return item.performers.map((performer) => performer.name).join(" ");
 }
 
-/** 一个字段一段文本：高亮用它，匹配也用它，两处口径不会漂 */
+/** 一个字段一段文本，匹配与单测都按它拼 haystack */
 export function fieldTexts(item: SceneItem): SearchHit[] {
   return [
     { field: "title", text: item.title },
@@ -60,38 +60,4 @@ export function matchesQuery(item: SceneItem, query: string): boolean {
   const needle = normalizeQuery(query);
   if (needle === "") return true;
   return itemHaystack(item).includes(needle);
-}
-
-export function filterByQuery(items: readonly SceneItem[], query: string): SceneItem[] {
-  const needle = normalizeQuery(query);
-  if (needle === "") return items.slice();
-  return items.filter((item) => itemHaystack(item).includes(needle));
-}
-
-export interface HighlightPart {
-  text: string;
-  hit: boolean;
-}
-
-/**
- * 把文本按查询切成「命中 / 未命中」片段。大小写无关，命中所有出现位置；
- * 查询为空或没命中时返回整段未命中（调用方直接拼回去即可）。
- */
-export function highlight(text: string, query: string): HighlightPart[] {
-  const source = String(text ?? "");
-  const needle = normalizeQuery(query);
-  if (source === "" || needle === "") return source === "" ? [] : [{ text: source, hit: false }];
-
-  const lower = source.toLowerCase();
-  const parts: HighlightPart[] = [];
-  let cursor = 0;
-  while (cursor < source.length) {
-    const at = lower.indexOf(needle, cursor);
-    if (at < 0) break;
-    if (at > cursor) parts.push({ text: source.slice(cursor, at), hit: false });
-    parts.push({ text: source.slice(at, at + needle.length), hit: true });
-    cursor = at + needle.length;
-  }
-  if (cursor < source.length) parts.push({ text: source.slice(cursor), hit: false });
-  return parts;
 }

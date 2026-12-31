@@ -46,20 +46,6 @@ function sanitize(raw: unknown): ReturnState | null {
   };
 }
 
-export function saveReturn(
-  storage: StorageLike | null,
-  state: ReturnState,
-  now = Date.now(),
-): void {
-  if (storage === null) return;
-  try {
-    const stored: StoredReturn = { ...state, at: now };
-    storage.setItem(RETURN_KEY, JSON.stringify(stored));
-  } catch {
-    // 隐私模式 / 配额满：返回原位失败不影响主流程
-  }
-}
-
 /** 取回并删除；path 不同或超过 TTL 都返回 null（同时删掉旧记录） */
 export function takeReturn(
   storage: StorageLike | null,

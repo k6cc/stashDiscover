@@ -1582,7 +1582,7 @@ function pushState(settingsPromise: Promise<BackfillPushSettings | null>) {
         ),
       );
     } else {
-      const catInput = inputEl("text", d.pushCategory || "", "SceneBackfill");
+      const catInput = inputEl("text", d.pushCategory || "", "stashDiscover");
       catInput.addEventListener("input", () => {
         d.pushCategory = catInput.value;
         sync();
@@ -1592,8 +1592,8 @@ function pushState(settingsPromise: Promise<BackfillPushSettings | null>) {
           tc("下载器分类", "Downloader category"),
           catInput,
           tc(
-            "留空 = SceneBackfill，不存在会自动建。分类里若绑了保存路径，以分类的为准。",
-            "Empty = SceneBackfill, created if missing. A category save path wins if set.",
+            "留空 = stashDiscover，不存在会自动建。分类里若绑了保存路径，以分类的为准。",
+            "Empty = stashDiscover, created if missing. A category save path wins if set.",
           ),
         ),
       );

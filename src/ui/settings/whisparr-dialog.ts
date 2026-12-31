@@ -71,6 +71,19 @@ export function openWhisparrSettingsDialog(options: WhisparrDialogOptions): void
     ? settings.roots.filter((x) => typeof x === "string" && x !== "")
     : [];
   let draftRoot = String(settings.whisparrRoot ?? "");
+  const draftMappings: { root: string; stashPath: string; probe: boolean }[] = (
+    Array.isArray(settings.whisparrRoots) ? settings.whisparrRoots : []
+  )
+    .map((entry) => ({
+      root: String(entry?.root ?? "").trim(),
+      stashPath: String(entry?.stashPath ?? "").trim(),
+      probe: entry?.probe === true,
+    }))
+    .filter((entry) => entry.root !== "");
+  const defaultStashPath = String(settings.stashPath ?? "").trim();
+  const stashRoots = (Array.isArray(settings.stashRoots) ? settings.stashRoots : [])
+    .map((path) => String(path ?? "").trim())
+    .filter((path) => path !== "");
   let monitored = settings.whisparrMonitored !== false;
   let searchOnAdd = settings.whisparrSearchOnAdd !== false;
   const savedTags = (Array.isArray(settings.whisparrTags) ? settings.whisparrTags : [])
@@ -268,12 +281,184 @@ export function openWhisparrSettingsDialog(options: WhisparrDialogOptions): void
       tc("根目录读取失败：", "Root folders failed: ") + String(settings.rootsError);
   }
 
+  const mappingField = el("div", "ssd-wr-field");
+  const mappingHead = el("div", "ssd-wr-head");
+  const mappingTitle = el("div", "ssd-wr-text");
+  mappingTitle.append(
+    el("span", "ssd-wr-label", tc("路径映射", "Path mapping")),
+    el(
+      "span",
+      "ssd-wr-sub",
+      tc(
+        "左侧是 Whisparr 根目录，右侧填 Stash 里对应的路径",
+        "Left is the Whisparr root, right is its Stash path",
+      ),
+    ),
+  );
+  mappingHead.append(mappingTitle);
+  const mappingRows = el("div", "ssd-wr-maps");
+  mappingField.append(mappingHead, mappingRows);
+  const mappingPopClosers: (() => void)[] = [];
+  let paintMappings: () => void = () => {
+    for (const close of mappingPopClosers.splice(0)) close();
+    mappingRows.replaceChildren();
+    const entries: { root: string; stashPath: string; probe: boolean }[] = [];
+    const seen = new Set<string>();
+    for (const path of roots) {
+      let saved = draftMappings.find((entry) => sameRoot(entry.root, path));
+      const stashPath = saved?.stashPath ?? defaultStashPath;
+      if (saved === undefined) {
+        saved = { root: path, stashPath, probe: false };
+        draftMappings.push(saved);
+      }
+      entries.push({ root: path, stashPath, probe: saved?.probe ?? false });
+      seen.add(path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase());
+    }
+    for (const entry of draftMappings) {
+      const key = entry.root.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      if (entry.root === "" || seen.has(key)) continue;
+      entries.push(entry);
+      seen.add(key);
+    }
+    if (entries.length === 0) {
+      mappingRows.appendChild(el("div", "ssd-wr-empty", tc("暂无根目录", "No root folders")));
+      return;
+    }
+    for (const entry of entries) {
+      const row = el("div", "ssd-wr-line ssd-wr-maprow");
+      const rootText = el("span", "ssd-wr-maproot", entry.root);
+      rootText.title = entry.root;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "ssd-dlg-num ssd-wr-input";
+      input.placeholder = tc("Stash 路径", "Stash path");
+      input.setAttribute(
+        "aria-label",
+        tc(`${entry.root} 的 Stash 路径`, `Stash path for ${entry.root}`),
+      );
+      input.value = entry.stashPath;
+      input.addEventListener("input", () => {
+        const value = input.value;
+        const saved = draftMappings.find((item) => sameRoot(item.root, entry.root));
+        if (saved !== undefined) saved.stashPath = value;
+        else draftMappings.push({ root: entry.root, stashPath: value, probe: entry.probe });
+      });
+      const combo = el("div", "ssd-wr-pathcombo");
+      combo.append(input);
+      if (stashRoots.length > 0) {
+        input.setAttribute("aria-haspopup", "listbox");
+        input.setAttribute("aria-expanded", "false");
+        input.title = tc("选择 Stash 库路径", "Choose Stash library path");
+
+        let pop: HTMLElement | null = null;
+        let removePopListeners: (() => void) | null = null;
+        const closePop = (): void => {
+          if (pop === null) return;
+          pop.remove();
+          pop = null;
+          input.setAttribute("aria-expanded", "false");
+          removePopListeners?.();
+          removePopListeners = null;
+        };
+        mappingPopClosers.push(closePop);
+        const openPop = (): void => {
+          if (pop !== null) return;
+          const panel = el("div", "ssd-wr-tagpop");
+          panel.setAttribute("role", "listbox");
+          panel.setAttribute("aria-label", tc("Stash 库路径", "Stash library paths"));
+          for (const path of stashRoots) {
+            const btn = el("button", "ssd-wr-tagopt") as HTMLButtonElement;
+            btn.type = "button";
+            btn.setAttribute("role", "option");
+            const name = el("span", "ssd-wr-tagopt-name");
+            name.textContent = path;
+            name.title = path;
+            btn.append(name);
+            btn.addEventListener("mousedown", (event) => event.preventDefault());
+            btn.addEventListener("click", () => {
+              input.value = path;
+              input.dispatchEvent(new Event("input"));
+              closePop();
+              input.focus();
+            });
+            panel.appendChild(btn);
+          }
+          pop = panel;
+          document.body.append(panel);
+          input.setAttribute("aria-expanded", "true");
+          placeMenu(input, panel);
+          const onDoc = (event: Event): void => {
+            if (event.type === "mousedown") {
+              const target = event.target as Node;
+              if (pop?.contains(target) === true || combo.contains(target)) return;
+              closePop();
+              return;
+            }
+            if (event.type === "scroll") {
+              if (event.target instanceof Node && pop?.contains(event.target) === true) return;
+              closePop();
+              return;
+            }
+            closePop();
+          };
+          const onKey = (event: KeyboardEvent): void => {
+            if (event.key !== "Escape" && event.key !== "Esc") return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            closePop();
+            input.focus();
+          };
+          document.addEventListener("mousedown", onDoc, true);
+          document.addEventListener("scroll", onDoc, true);
+          window.addEventListener("resize", onDoc, true);
+          window.addEventListener("keydown", onKey, true);
+          removePopListeners = () => {
+            document.removeEventListener("mousedown", onDoc, true);
+            document.removeEventListener("scroll", onDoc, true);
+            window.removeEventListener("resize", onDoc, true);
+            window.removeEventListener("keydown", onKey, true);
+          };
+        };
+        input.addEventListener("click", openPop);
+        combo.addEventListener("focusout", (event) => {
+          const next = event.relatedTarget;
+          if (next instanceof Node && (combo.contains(next) || pop?.contains(next) === true))
+            return;
+          closePop();
+        });
+      }
+      const probeLabel = el("label", "ssd-wr-probe");
+      probeLabel.title = tc(
+        "自检时写临时文件确认 Whisparr 可见",
+        "Write a temporary marker to verify Whisparr can see it",
+      );
+      const probe = document.createElement("input");
+      probe.type = "checkbox";
+      probe.checked = entry.probe;
+      probe.addEventListener("change", () => {
+        const saved = draftMappings.find((item) => sameRoot(item.root, entry.root));
+        if (saved !== undefined) saved.probe = probe.checked;
+        else {
+          draftMappings.push({
+            root: entry.root,
+            stashPath: entry.stashPath,
+            probe: probe.checked,
+          });
+        }
+      });
+      probeLabel.append(probe, el("span", "", tc("探测", "Probe")));
+      row.append(rootText, combo, probeLabel);
+      mappingRows.appendChild(row);
+    }
+  };
+
   newBtn.addEventListener("click", () => {
     newRootRow.hidden = false;
     newBtn.hidden = true;
     rootErr.hidden = true;
     window.setTimeout(() => rootInput.focus(), 0);
   });
+  paintMappings();
   cancelRootBtn.addEventListener("click", () => {
     newRootRow.hidden = true;
     newBtn.hidden = false;
@@ -299,6 +484,7 @@ export function openWhisparrSettingsDialog(options: WhisparrDialogOptions): void
         if (!roots.some((root) => sameRoot(root, actual))) roots.push(actual);
         draftRoot = actual;
         paintRoots();
+        paintMappings();
         newRootRow.hidden = true;
         newBtn.hidden = false;
         rootInput.value = "";
@@ -348,10 +534,10 @@ export function openWhisparrSettingsDialog(options: WhisparrDialogOptions): void
     searchOnAdd = on;
   });
 
-  // 标签：从 Whisparr 已有标签中多选，也可以直接在弹窗里新建。
+  // 推送标签：从 Whisparr 已有标签中多选，也可以直接在弹窗里新建。
   const tagField = el("div", "ssd-wr-field");
   const tagHead = el("div", "ssd-wr-head");
-  const tagLabel = el("span", "ssd-wr-label", tc("标签", "Tags"));
+  const tagLabel = el("span", "ssd-wr-label", tc("推送标签", "Push tags"));
   const newTagBtn = el("button", "ssd-wr-newbtn", tc("新建", "New"));
   newTagBtn.type = "button";
   tagHead.append(tagLabel);
@@ -645,7 +831,7 @@ export function openWhisparrSettingsDialog(options: WhisparrDialogOptions): void
     createTag();
   });
 
-  form.append(rootField, monitoredRow, searchRow, tagField);
+  form.append(rootField, mappingField, monitoredRow, searchRow, tagField);
 
   const acts = el("div", "ssd-dlg-acts");
   const saveBtn = el("button", "ssd-dp-btn primary", tc("保存", "Save"));
@@ -662,6 +848,7 @@ export function openWhisparrSettingsDialog(options: WhisparrDialogOptions): void
     onDestroy: () => {
       closeRootPop();
       closeTagPop();
+      for (const close of mappingPopClosers.splice(0)) close();
     },
   });
   cancelBtn.addEventListener("click", () => dialog.close());
@@ -675,6 +862,13 @@ export function openWhisparrSettingsDialog(options: WhisparrDialogOptions): void
     saveBtn.textContent = tc("保存中…", "Saving…");
     void saveBackfillSettings({
       whisparrRoot: draftRoot,
+      whisparrRoots: draftMappings
+        .map((entry) => ({
+          root: entry.root.trim(),
+          stashPath: entry.stashPath.trim(),
+          probe: entry.probe === true,
+        }))
+        .filter((entry) => entry.root !== ""),
       whisparrMonitored: monitored,
       whisparrSearchOnAdd: searchOnAdd,
       whisparrTags: Array.from(draftTags).sort((a, b) => a - b),

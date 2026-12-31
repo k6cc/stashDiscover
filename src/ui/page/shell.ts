@@ -76,12 +76,10 @@ import { DEFAULT_GENDERS, normalizeGenders, scenePassesGender } from "../../doma
 import { type LocalSceneTitleRow, matchLocalSceneByTitle } from "../../domain/in-library";
 import {
   type CardSize,
-  clampPage,
   normalizeCardSize,
   normalizeMode,
   normalizePerPage,
   normalizeSort,
-  pageCount,
   SORT_KEYS,
   type SortKey,
   sortItems,
@@ -2634,8 +2632,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const buildOptions = {
         today,
         previewCounted: state.previewCounted,
-        genders: state.genders,
-        followedIds: followed,
         isIgnored: (id: string) => isPerformerIgnored(endpointFor(state.host), id),
       };
       // 原版 byActor 是在过滤管线（去已拥有 / 已忽略）之后才分组的，
@@ -4778,9 +4774,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     if (!cacheShown) state.loading.add(key);
     // 网络状态采样：latest/studios 的模块耗时由后端 sync_fetch 的 fetchMs 记录；
-    // 这里只给浏览器直查源站的三个榜单累计真实 HTTP 请求耗时。
+    // 这里给后端查询源站的三个榜单累计源站请求耗时与后端等待（排队/退避）。
     const meter =
-      key === "trending" || key === "popular" || key === "performers" ? createRequestMeter() : null;
+      key === "trending" || key === "popular" || key === "performers"
+        ? createRequestMeter(round?.track === true ? round.id : undefined)
+        : null;
     const statsEpoch = networkStatsEpoch();
     const timingStart = performance.now();
     let timingDone = false;
@@ -4791,7 +4789,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       const ms = Math.max(0, Math.round(performance.now() - timingStart));
       const ok = forcedOk ?? (networkOk && !timedOut && myEpoch === dataEpoch);
       if (meter !== null && meter.requests > 0 && networkStatsEpoch() === statsEpoch) {
-        recordNetworkModule(key, meter.ms, ok);
+        recordNetworkModule(key, meter.ms, ok, meter.waitMs);
       }
       finishRoundTask?.(key, ms, ok);
     };
@@ -4878,6 +4876,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           windowDays: state.lookbackDays,
           genders: state.genders,
           ...(force ? { force: true } : {}),
+          ...(round?.track === true ? { statsRound: round.id } : {}),
         });
         if (myEpoch !== dataEpoch || timedOut) return;
         state.studios = result;
@@ -6529,6 +6528,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       mirrorStartedAt = performance.now();
       const outcome = await data.mirror.refresh(state.host, {
         windowDays: state.lookbackDays,
+        ...(round.track ? { statsRound: round.id } : {}),
       });
       const mirrorMs = Math.max(0, performance.now() - mirrorStartedAt);
       if (myEpoch !== dataEpoch) {

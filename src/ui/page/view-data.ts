@@ -135,7 +135,12 @@ export interface ViewData {
   ): Promise<PerformerDataset>;
   studios(
     host: string | null,
-    options: { windowDays: number; genders: readonly string[]; force?: boolean },
+    options: {
+      windowDays: number;
+      genders: readonly string[];
+      force?: boolean;
+      statsRound?: string;
+    },
   ): Promise<StudioDataset>;
   performerScenes(
     host: string | null,
@@ -434,6 +439,7 @@ export function createViewData(): ViewData {
           scope,
           syncMode: needFull ? "full" : "incr",
           windowDays: options.windowDays,
+          ...(options.statsRound ? { statsRound: options.statsRound } : {}),
         });
         const row = result.sources?.[0];
         // 「工作室」模块只记服务端实际回源耗时；镜像新鲜未发 sync_fetch 不记

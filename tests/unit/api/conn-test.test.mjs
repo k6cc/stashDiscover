@@ -214,6 +214,7 @@ describe("connectionTest", () => {
       downloaderPassword: "p",
       savePath: "/downloads",
       stashPath: "/mnt/downloads",
+      pathProbe: false,
       whisparrUrl: "",
       whisparrApiKey: "",
       trailerProxy: "http://127.0.0.1:7890",

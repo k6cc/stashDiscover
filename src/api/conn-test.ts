@@ -133,6 +133,7 @@ export async function connectionTest(settings: Settings): Promise<CheckItem[]> {
     downloaderPassword: settings.downloaderPassword,
     savePath: settings.savePath,
     stashPath: settings.stashPath,
+    pathProbe: settings.pathProbe,
     whisparrUrl: settings.whisparrUrl,
     whisparrApiKey: settings.whisparrApiKey,
     trailerProxy: settings.trailerProxy,

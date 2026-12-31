@@ -55,6 +55,10 @@ settings:
     displayName: "Stash-side Download Path"
     description: "The same save path as seen by Stash, when Stash and the downloader mount it differently; empty = same as the save path."
     type: STRING
+  pathProbe:
+    displayName: "Downloader Path Probe"
+    description: "Write a temporary marker in the Stash-side folder and verify the downloader can see it during path checks. Default off."
+    type: BOOLEAN
   # Whisparr（下载器流水线的另一种模式）
   whisparrUrl:
     displayName: "Whisparr URL"
@@ -63,10 +67,6 @@ settings:
   whisparrApiKey:
     displayName: "Whisparr API Key"
     description: "Whisparr API key (Settings → General → API Key)."
-    type: STRING
-  whisparrStashRoot:
-    displayName: "Whisparr Stash Root"
-    description: "The Stash-side path that maps to Whisparr's root folder, so finished files can be scanned."
     type: STRING
   preferredBox:
     displayName: "Preferred stash-box"

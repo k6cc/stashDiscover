@@ -11,13 +11,10 @@
 import { AppError } from "../core/errors";
 import { type SourceBox } from "../domain/source";
 import { type SourceContext } from "./context";
-import { requestJson, type RequestMeter } from "./transport";
+import { callSourceOp } from "./source-op";
+import type { RequestMeter } from "./transport";
 
 export const TPDB_BASE = "https://api.theporndb.net";
-/** TPDB 单独降速：实测桶约「10 条 / 10 秒」，900ms 一条 ≈ 1.1 条/秒 */
-export const TPDB_GAP_MS = 900;
-/** 被掐断后恢复要 ~9.7s，通用的 1.5s 软重试等于原地再撞一次墙 */
-export const TPDB_NET_RETRY_MS = 10_000;
 /** 每页条数上限：探测到的值超过它时回落到默认值 */
 export const PER_PAGE_CEIL = 100;
 /** 探不出来时的保守值 */
@@ -187,35 +184,24 @@ export function scenePerPage(want: number | undefined, ctx: SourceContext): numb
   return ceiling === null ? wanted : Math.min(wanted, ceiling);
 }
 
-function gateKey(box: SourceBox): string {
-  return box.endpoint;
-}
-
 export async function tpdbGet(
   box: SourceBox,
   path: string,
   options: TpdbOptions,
 ): Promise<unknown> {
   const { ctx } = options;
-  // 每个 TPDB 源固定 900ms 间隔
-  if (ctx.gate.gapOf(gateKey(box)) === 0) ctx.gate.setGap(gateKey(box), TPDB_GAP_MS);
-
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (box.apiKey) headers.Authorization = `Bearer ${box.apiKey}`;
-
   const send = (): Promise<unknown> =>
-    requestJson(
-      `${TPDB_BASE}${path}`,
-      {
-        method: "GET",
-        headers,
-        timeoutMs: options.timeoutMs,
-        softWaitMs: TPDB_NET_RETRY_MS,
-        gateKey: gateKey(box),
-        ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
-        ...(options.meter === undefined ? {} : { meter: options.meter }),
-      },
+    callSourceOp(
       ctx,
+      {
+        mode: "tpdb_get",
+        endpoint: TPDB_BASE,
+        apiKey: box.apiKey,
+        path,
+        timeoutMs: options.timeoutMs,
+        ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+      },
+      options.meter,
     );
 
   try {

@@ -300,6 +300,9 @@ export interface BackfillPushSettings {
   whisparrConfigured?: boolean;
   whisparrProfile?: string;
   whisparrRoot?: string;
+  whisparrRoots?: { root: string; stashPath: string; probe?: boolean }[];
+  stashPath?: string;
+  stashRoots?: string[];
   whisparrMonitored?: boolean;
   whisparrSearchOnAdd?: boolean;
   whisparrTags?: number[];
@@ -329,6 +332,7 @@ export interface BackfillPushValues {
   pushTagsOn: boolean;
   whisparrProfile: string;
   whisparrRoot?: string;
+  whisparrRoots?: { root: string; stashPath: string; probe?: boolean }[];
   whisparrMonitored?: boolean;
   whisparrSearchOnAdd?: boolean;
   whisparrTags?: number[];

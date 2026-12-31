@@ -1,6 +1,7 @@
 """补档引擎已随 3.0 内嵌：入口分发、记录裁剪、重新订阅、任务声明的契约测试。"""
 
 import io
+import json
 import os
 import re
 import sys
@@ -1137,6 +1138,92 @@ class BackfillMergedSettingsTests(unittest.TestCase):
                 self.assertFalse(view["whisparrMonitored"])
                 self.assertEqual(view["whisparrTags"], [4, 2])
 
+    def test_whisparr_root_mappings_roundtrip_and_resolve(self):
+        from backend.backfill import engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(engine, "data_dir", return_value=tmp):
+                ctx = engine.Ctx({"server_connection": {}, "args": {}})
+                engine.save_settings(
+                    ctx,
+                    {
+                        "whisparrRoots": [
+                            {"root": "/media", "stashPath": "/stash"},
+                            {"root": "/media/4k", "stashPath": "/stash-4k"},
+                            {"root": "/media", "stashPath": "/stash"},
+                        ]
+                    },
+                )
+                loaded = engine.load_settings(ctx)
+                self.assertEqual(
+                    loaded["whisparrRoots"],
+                    [
+                        {"root": "/media", "stashPath": "/stash"},
+                        {"root": "/media/4k", "stashPath": "/stash-4k"},
+                    ],
+                )
+                view = engine.settings_view({}, loaded)
+                self.assertEqual(view["whisparrRoots"], loaded["whisparrRoots"])
+                out = engine.do_settings_update(
+                    engine.Ctx(
+                        {
+                            "server_connection": {},
+                            "args": {
+                                "values": {
+                                    "whisparrRoots": [
+                                        {"root": "/media", "stash_path": "/mapped"}
+                                    ]
+                                }
+                            },
+                        }
+                    )
+                )
+                self.assertEqual(
+                    out["settings"]["whisparrRoots"],
+                    [{"root": "/media", "stashPath": "/mapped"}],
+                )
+
+        class FakeW:
+            root_pref = ""
+            calls = 0
+
+            def roots(self):
+                FakeW.calls += 1
+                return ["/media", "/media/4k"]
+
+        settings = {
+            "whisparrRoots": [
+                {"root": "/media", "stashPath": "/stash"},
+                {"root": "/media/4k", "stashPath": "/stash-4k"},
+            ]
+        }
+        W = FakeW()
+        self.assertEqual(
+            engine.whisparr_stash_path({}, W, "/media/4k/a.mp4", settings=settings),
+            "/stash-4k/a.mp4",
+        )
+        self.assertEqual(
+            engine.whisparr_stash_path({}, W, "/media/a.mp4", settings=settings),
+            "/stash/a.mp4",
+        )
+        self.assertEqual(
+            engine.whisparr_stash_path(
+                {}, W, "/old/a.mp4", settings=settings, fallback=("/old", "/old-stash")
+            ),
+            "/old-stash/a.mp4",
+        )
+        self.assertEqual(
+            engine.whisparr_stash_path(
+                {"whisparrStashRoot": "/legacy-stash"},
+                W,
+                "/media/a.mp4",
+                settings={"whisparrRoot": "/media"},
+            ),
+            "/media/a.mp4",
+        )
+        self.assertEqual(engine.whisparr_target_for_root({}, settings, "/media/4k"), "/stash-4k")
+        self.assertEqual(engine.whisparr_target_for_root({}, settings, "/unknown"), "")
+
     def test_whisparr_add_scene_uses_saved_options(self):
         from backend.backfill import engine
 
@@ -1201,13 +1288,14 @@ class BackfillMergedSettingsTests(unittest.TestCase):
                 ctx.gql = mock.Mock(
                     return_value={
                         "configuration": {
+                            "general": {"stashes": [{"path": "/data/scenes"}]},
                             "plugins": {
                                 "stashDiscover": {
                                     "whisparrUrl": "http://w:6969",
                                     "whisparrApiKey": "k",
                                     "enableDiscoverPage": True,
                                 }
-                            }
+                            },
                         }
                     }
                 )
@@ -1216,6 +1304,7 @@ class BackfillMergedSettingsTests(unittest.TestCase):
                 self.assertEqual(out["roots"], ["/downloads/whisparr"])
                 self.assertEqual(out["tags"], [{"id": 7, "label": "batch"}])
                 self.assertEqual(out["profiles"], [{"id": 1, "name": "Any"}])
+                self.assertEqual(out["stashRoots"], ["/data/scenes"])
 
     def test_whisparr_root_create_forwards_path_and_returns_roots(self):
         from backend.backfill import engine
@@ -1500,6 +1589,87 @@ class BackfillPathDefaultsTests(unittest.TestCase):
             self.assertTrue(ok_remote)
             self.assertEqual(state_remote, "unknown")
             self.assertEqual(detail_remote, "/downloads")
+
+
+class BackfillPathProbeTests(unittest.TestCase):
+    def test_downloader_path_probe_ok_and_invisible(self):
+        from backend.backfill import engine
+
+        class Ctx:
+            zh = True
+
+            def __init__(self):
+                self.calls = 0
+
+            def gql(self, query):
+                return {"configuration": {"general": {"stashes": []}}}
+
+            def arg(self, key, default=None):
+                return default
+
+            def config(self):
+                return {}
+
+        class FakeQB:
+            def __init__(self, visible):
+                self.visible = visible
+
+            def api(self, path):
+                if not self.visible:
+                    return "[]"
+                marker = [x for x in os.listdir(self.root) if x.startswith(".sd-probe-")]
+                return json.dumps(marker)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = engine._normalize_config({
+                "downloaderType": "qb",
+                "downloaderUrl": "http://qb:8080",
+                "savePath": "/downloads",
+                "stashPath": tmp,
+                "pathProbe": True,
+            })
+            qb = FakeQB(True)
+            qb.root = tmp
+            ok, state, detail, hint = engine.path_mapping_check(Ctx(), cfg, dlc=qb)
+            self.assertTrue(ok)
+            self.assertEqual(state, "ok")
+            self.assertIn("两侧可见", hint)
+            self.assertEqual([x for x in os.listdir(tmp) if x.startswith(".sd-probe-")], [])
+            qb.visible = False
+            ok2, state2, _, hint2 = engine.path_mapping_check(Ctx(), cfg, dlc=qb)
+            self.assertFalse(ok2)
+            self.assertEqual(state2, "bad")
+            self.assertIn("不可见", hint2)
+            self.assertEqual([x for x in os.listdir(tmp) if x.startswith(".sd-probe-")], [])
+
+    def test_whisparr_probe_mapping_ok_and_cleanup(self):
+        from backend.backfill import engine
+
+        class FakeW:
+            def __init__(self, visible):
+                self.visible = visible
+
+            def filesystem_names(self, root):
+                if not self.visible:
+                    return set()
+                return {x.casefold() for x in os.listdir(self.root)}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            w = FakeW(True)
+            w.root = tmp
+            ok, reason, detail = engine._probe_whisparr_mapping(
+                w, {"root": "/media", "stashPath": tmp}
+            )
+            self.assertTrue(ok)
+            self.assertEqual(reason, "ok")
+            self.assertEqual([x for x in os.listdir(tmp) if x.startswith(".sd-probe-")], [])
+            w.visible = False
+            ok2, reason2, _ = engine._probe_whisparr_mapping(
+                w, {"root": "/media", "stashPath": tmp}
+            )
+            self.assertFalse(ok2)
+            self.assertEqual(reason2, "invisible")
+            self.assertEqual([x for x in os.listdir(tmp) if x.startswith(".sd-probe-")], [])
 
 
 class BackfillManifestTests(unittest.TestCase):

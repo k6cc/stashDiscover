@@ -387,7 +387,7 @@ class MirrorActorLifecycleTests(unittest.TestCase):
         )
         calls = []
 
-        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None):
+        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None, rpm=None):
             calls.append({"ids": list(ids), "since": since})
             if list(ids) == [self.P2]:
                 return [make_scene("s_old", self._day(12), (self.P2,))]
@@ -509,7 +509,7 @@ class MirrorActorLifecycleTests(unittest.TestCase):
         )
         calls = []
 
-        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None):
+        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None, rpm=None):
             calls.append({"ids": list(ids), "since": since})
             return [make_scene("s_old", self._day(12), (self.P2,))]
 
@@ -651,7 +651,7 @@ class MirrorStudioLifecycleTests(unittest.TestCase):
         )
         calls = []
 
-        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None):
+        def fake_box(ep, key, ids, since, timeout, kind="performers", http=None, known_ids=None, rpm=None):
             calls.append({"ids": list(ids), "since": since})
             if list(ids) == [self.S2]:
                 return [self._scene("s_old", 12, self.S2)]
@@ -698,3 +698,4 @@ class MirrorStudioLifecycleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

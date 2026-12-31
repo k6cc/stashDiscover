@@ -1,6 +1,6 @@
 /** 后端关注角标：状态归一化、共享快照字段归一化（6h 计时由后端负责） */
 import { describe, expect, it } from "vitest";
-import { normalizeBackendBadge, normalizePollState, POLL_MIN_MS } from "../../../src/core/poll";
+import { normalizeBackendBadge, normalizePollState } from "../../../src/core/poll";
 
 describe("关注角标状态", () => {
   it("状态归一化：脏值回 0，host 回空串", () => {
@@ -51,9 +51,5 @@ describe("关注角标状态", () => {
       lastOk: false,
       lastPollAt: 0,
     });
-  });
-
-  it("6 小时轮询常量保持不变", () => {
-    expect(POLL_MIN_MS).toBe(6 * 3600 * 1000);
   });
 });

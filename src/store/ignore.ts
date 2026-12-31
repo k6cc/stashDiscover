@@ -476,6 +476,12 @@ function reapplyLocal(ops: PendingOps): void {
   saveLocal();
 }
 
+/** 把服务端快照 adopt 之后，尚未同步的新增 / 删除重新叠回本地（界面不能丢操作） */
+function reapplyPendingLocal(): void {
+  if (pendingCount() === 0) return;
+  reapplyLocal(pending);
+}
+
 export interface IgnoreBatch {
   del: string[];
   add: { scenes: Record<string, IgnoreRecord>; performers: Record<string, IgnoreRecord> };
@@ -555,6 +561,7 @@ async function submitSnapshot(ops: PendingOps, allowStale: boolean): Promise<boo
         adoptIgnoreIds(result.ids, nextRev);
         rememberIgnoreRev(nextRev);
         reapplyLocal(ops);
+        reapplyPendingLocal();
         return submitSnapshot(ops, false);
       }
       return false;
@@ -636,6 +643,7 @@ export function bootstrapIgnore(): Promise<void> {
         const ids = (await metaQuery({ kind: "scenes", idsOnly: true })).ids;
         if (ids === undefined) return;
         adoptIgnoreIds(ids, serverRev, local.trimmed);
+        reapplyPendingLocal();
         emitChanged();
         rememberIgnoreSynced(serverRev);
         return;
@@ -672,6 +680,7 @@ export function bootstrapIgnore(): Promise<void> {
       const ids = snap?.ids ?? (await metaQuery({ kind: "scenes", idsOnly: true })).ids;
       if (ids === undefined) return;
       adoptIgnoreIds(ids, serverRev, trimmed);
+      reapplyPendingLocal();
       emitChanged();
       rememberIgnoreSynced(serverRev);
     } catch {

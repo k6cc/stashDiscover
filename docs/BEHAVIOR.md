@@ -30,11 +30,10 @@
 | tab 超时 | 单页 15 s / 总预算 45 s / 单源 50 页 | `core/scan-budget.ts` |
 | 单次调用总预算 | 45 s | `core/timeouts.ts` |
 | 端点探测 | 单次 8 s；坏端点 10 分钟不再试 | 同上 |
-| 429 重试（浏览器直连） | 最多 2 次（单次调用最多 3 个请求） | `core/ratelimit.ts` |
-| 退避（浏览器直连） | 2 s / 4 s；`Retry-After` 上限 15 s | 同上 |
-| 限流惩罚（浏览器直连） | 该源 5 分钟内间隔 1 s | 同上 |
-| 后端回源重试 | 3 次；1.5 s / 3 s；4xx（含 429）不重试 | `backend/stashDiscover.py` §15.4 |
-| TPDB 串行节流 | 每次请求前 0.4 s | 同上 |
+| 浏览器直连源站 | 已取消：stash-box / TPDB 全走插件后端统一查询网关 | `api/source-op.ts` |
+| 后端统一查询重试 | 最多 3 次；429 等 `Retry-After`（缺省 5 s / TPDB 10 s，限制 1–30 s）；5xx/网络 1.5 s / 3 s；4xx 与非 429 <500 不重试；TPDB 404 视为无记录 | `backend/stashDiscover.py` |
+| 后端按源限额 | 读 Stash `max_requests_per_minute`（0/缺失按 240）；保留 300 ms 地板（约 200 次/分）；StashDB 官方主机硬上限 60 次/分（1 s）；TPDB 1.1 s/条（约 54 次/分）；跨进程队列存 `plugin-data/stashDiscover/request-pacer.json` | 同上 |
+| 429 惩罚 | 该源 5 分钟内排队间隔取至少 1 s 与当前间隔的 2 倍；同时记录最近 429 / 累计次数供设置页排查 | 同上 |
 | 镜像容量 | max(96 MB, 配额 × 50%)，上限 512 MB；超限淘汰到 85% | `store/capacity.ts` |
 | 导航角标缓存 | `SSD:dp:unread.v1`，口径版本 `UNREAD_VERSION = 1` | `ui/nav-badge.ts` |
 | 角标封顶文案 | > 99 显示 `99+` | 同上 |
@@ -555,9 +554,9 @@ items
 | 服务端存什么 | `meta-ignore.json`：带标题/番号/工作室/日期/前 4 位演员/总数/封面；演员带别名/头像/生日/国籍/性别 |
 | 为什么分开 | 完整快照约 4.7 MB，`localStorage` 装不下；列表过滤每帧都要问本地 id 集 |
 | 写路径 | 立即改内存与本地 → 500 ms 合并 → `meta_merge` 增量（单批 300 KB，按每条实际 JSON 的 UTF-8 字节估算切批） |
-| stale | adopt 服务端 id 集后重放本批 |
+| stale | adopt 服务端 id 集后重放本批与当前 `pending` 新操作，保留新 rev |
 | 淘汰 | 每类上限 10000，服务端按 `at` 淘汰并回传 `droppedKeys`，本地照着删 |
-| 首读对齐 | 发现页走 `bootstrap_get`；同标签页 5 分钟内 `sessionStorage.SSD:ign:syncedAt` 节流直接 `skip:["ignore"]`，否则带本地 `rev` 条件读（服务端 `meta_peek_rev` 文件头一致只回 `{rev, unchanged:true}`，不回 ids）；演员/工作室「发现」tab 挂载时才 `bootstrapIgnore`，无快照回退 `meta_query limit=0` 文件头快读 |
+| 首读对齐 | 发现页走 `bootstrap_get`；同标签页 5 分钟内 `sessionStorage.SSD:ign:syncedAt` 节流直接 `skip:["ignore"]`，否则带本地 `rev` 条件读（服务端 `meta_peek_rev` 文件头一致只回 `{rev, unchanged:true}`，不回 ids）；演员/工作室「发现」tab 挂载时才 `bootstrapIgnore`，无快照回退 `meta_query limit=0` 文件头快读；adopt 服务端 ids 后回放当前 `pending`，拉取期间新做的忽略/恢复不被覆盖 |
 | 管理页取数 | `meta_query` 分块，一屏 96 行，上限 200；`limit=0 && !q && !idsOnly` 只读文件头 rev（`peek:true`，不解析整份 JSON） |
 | 导出 | 只带键 `endpoint:id` |
 | 导入 | 只补本地没有的键，不覆盖已有记录与忽略时间；展示字段缺省时管理页显示「已忽略的记录」 |
@@ -575,7 +574,7 @@ items
 - 推送：
   - qBittorrent：URL + 用户名 + 密码（或 5.2+ `qbt_` API Key）；分类可选，连接测试会校验分类存在。
   - Motrix：桌面 RPC 或 Server 2.4+；用户名可空，密码位放 RPC Secret / 登录 key。
-  - Whisparr v3：**仅 stashdb 源**；可指定质量档案，空则自动（Any / 最小 id）；根目录、监控、添加后立即搜索与标签按设置页 Whisparr 设置弹窗保存值发送（根目录未选时用 Whisparr 第一个根目录，标签多选已有或新建标签）。
+  - Whisparr v3：**仅 stashdb 源**；可指定质量档案，空则自动（Any / 最小 id）；根目录、监控、添加后立即搜索与标签按设置页 Whisparr 设置弹窗保存值发送；弹窗还可为每个 Whisparr 根目录填一条 Stash 侧路径映射（最长前缀匹配；推送时记录本次映射，导入匹配不到当前配置时回退任务记录），未单独保存的映射默认预填设置页 `stashPath` 并可从 Stash 库扫描路径下拉选择或手动修改。每个路径映射可单独打开「探测」：自检时在对应 Stash 侧目录写 `.sd-probe-*.txt`，通过 Whisparr `/api/v3/filesystem` 反查该根目录是否可见，完毕清理临时文件；默认关闭。
 - 所有源站与下载器请求都走后端，前端不直连。
 
 ### 14.1 连接测试（底层能力 / 原生设置页「测试」按钮）
@@ -616,45 +615,31 @@ V3 设置页内部不单独展示「连接测试」模块（与「自检」重�
 | 端点探测 | 8 s |
 | 坏端点冷却 | 10 分钟 |
 
-`attemptOnce` 会把单次尝试压到「总预算剩余」以内；预算耗尽直接 `timeout`，不再发请求。
+后端统一网关按 `budgetMs` 控制单次调用总预算；预算耗尽可能不再派发下一次尝试。
 
-### 15.2 重试（浏览器直连）
+### 15.2 统一查询网关（插件后端）
 
-- **常驻频率闸**（`RequestLimiter`，原版 `_boxRateLimiter = createRateLimiter(3, 300)`）：
-  最多 3 个 stash-box 请求在飞、两次派发间隔 ≥300 ms；一次调用（含内部重试）只占一个槽位。
-  只挂在三条重路径上：批量场景取数（`sceneList`，含演员/工作室 tab 与关注页）、演员搜索
-  （`findPerformer`）、演员详情（`performerDetail`）。TPDB 走 REST、不占这道闸；
-  标签、工作室树等轻查询也不占。演员详情选择集里的 `band_size / waist_size / hip_size` 在 stash-box 是数值字段
-  （`cup_size` 是字符串），解析时按标量转字符串再交给 `performerFieldValues` 拼接三围（如 `90F-56-88`），
-  不能只用字符串判断导致只剩罩杯字母。
-- 关注页轮询在 3.0 改为读后端镜像（`mirror.refresh`），不再直连源站，因此没有原版那条
-  独立的轮询过闸点。
-- 只重试两类：`rate-limit`（429）与网络层偶发（断连 / 超时 / 坏响应）。
-- 鉴权失败、其他 4xx/5xx、GraphQL 报错一律不重试。
-- 429：最多 2 次重试；等待 `Retry-After` 或 2 s/4 s；源要求超过 15 s 则直接报错。
-- 网络偶发：只重试一次，等 1.5 s；TPDB 被掐断可传 `softWaitMs`（约 9.7 s）并保留至少 5 s 尝试时间。
-- 退避 + 完整一次尝试放不下就放弃，不硬等。
+- 浏览器不再直连 stash-box / TPDB；`box.ts` / `tpdb.ts` 只把参数交给后端 `box_gql` / `tpdb_get`，由后端限流、重试、UA 与耗时统计。`context.ts` 只负责端点改写、坏端点冷却、`per_page` 学习值与后端调用入口，`transport.ts` 只保留 `RequestMeter`。
+- 所有 stash-box GraphQL 与 TPDB REST 共用同一个跨进程队列（`request-pacer.json` + 文件锁），镜像同步、共演补查、列表/热门/演员查询互不叠加，按源总预算计算。
+- 同一查询跨进程单飞并复用短 TTL 响应缓存：`box_gql` 45 秒、`tpdb_get` 60 秒；只缓存成功响应，`mutation`/`subscription`、失败与预检错误不缓存；`bypassCache` 可跳过缓存，`cacheTtlMs` 可覆盖 0–300 秒；缓存文件在 `plugin-data/stashDiscover/query-cache/`，键包含 API Key 哈希，不保存明文密钥；命中时返回 `cached: true` 且 `fetchMs / waitMs / requests` 为 0。`box_gql` / `tpdb_get` 返回同时带 `attempts` 与 `sourceKey`（失败也带），用于排查重试次数与命中的源。
+- 同步取 TPDB 演员/工作室时，UUID→整型 ID 缓存在 `plugin-data/stashDiscover/tpdb-ids.json`：命中 30 天、负结果（404 / 非父级）6 小时（不续期）、最多 20000 条；正缓存命中满 12 小时后续期，单次同步整批合并写一次；跨进程锁 + 原子写，缓存读写失败不阻断同步。
+- UA 使用真实版本号（`stashDiscover/<version>`），同时发 `User-Agent` 与 Api-User-Agent。
+- 429 与 5xx/网络自动退避重试（最多 3 次）；429 记该源 5 分钟惩罚并把排队间隔提高到至少 1 s 与当前间隔的 2 倍；4xx 与非 429 <500 立即失败；TPDB 404 返回空记录；GraphQL `errors` 在同步路径重试、浏览器出口返回给前端按 `graphql` 归类。
+- 前端 `box.ts` 保留端点等价自愈（`unreachable` 时改写并记住）、`tpdb.ts` 保留 422 学 `per_page=25` 与 401 等 600 ms 重试一次；网络状态按后端返回的 `fetchMs / waitMs / requests` 累计模块耗时与失败（无计时字段的预检失败不记账）。`fetchMs` 只含源站 HTTP 尝试耗时，`waitMs` 单独记录跨进程排队与重试退避。
+- 演员详情三围在 stash-box 是数值字段（`cup_size` 是字符串），解析时按标量转字符串再交给 `performerFieldValues` 拼接（如 `90F-56-88`），不能只用字符串判断导致只剩罩杯字母。
 
-### 15.3 端点自愈（浏览器直连）
+### 15.3 端点自愈与分类
 
-- 同一源的等价写法（`/graphql`、带尾斜杠、大小写 host）共用一条 `SourceGate` 队列。
+- 同一源的等价写法（`/graphql`、带尾斜杠、大小写 host）共用同一条队列与限额。
 - 探测失败的候选端点记 10 分钟坏标记，期间不再试。
 - 403/401 归 `auth`，429 归 `rate-limit`，连不上归 `unreachable`，其余归 `source`。
 
-### 15.4 后端回源（镜像同步）
+### 15.4 限额读取与查询频率排查
 
-`sync_fetch` 由后端直连源站，口径**照原版 v2.10.1 的 Python 实现**，不复制浏览器那套：
-
-| 项 | 后端做法 |
-|---|---|
-| 重试次数 | 3 次（含首次） |
-| 退避 | 1.5 s / 3 s（`1.5 × 第几次`） |
-| 4xx（含 429） | **立即抛出，不重试** |
-| 404（TPDB） | 视为「记录不存在」，返 `None`，不算失败 |
-| GraphQL `errors` | 当普通异常处理，走同样的 3 次重试 |
-| stash-box 串行最小间隔 | 每次尝试前按 endpoint 进程内 ≥300 ms（约 200 次/分钟），覆盖 `sync_fetch` 与共演资料补查 |
-| TPDB 节流 | 每次尝试前 `time.sleep(0.4)` |
-| 按源排队 / 429 惩罚 | **没有**；这套只在浏览器直连侧 |
+- 其他源读取 Stash `configuration.general.stashBoxes.max_requests_per_minute`；用户手动调低时按用户值，0/缺失按 240，并保留 300 ms 地板（有效约 200 次/分）。
+- 官方 `stashdb.org` 硬上限 60 次/分，不因 Stash 设置 240 放宽；用户调低时取更低值。
+- TPDB 单独按约 1.1 秒一条（上限约 54 次/分），同一 API 共用队列；同步里的演员 UUID→数字 ID、翻页与浏览器出口都走这条队列。
+- 设置页「网络状态」第 4 张卡由「最慢模块」改为「查询频率」，调用后端 `box_stats` 只返回当前查询源（请求带当前源 endpoint 与最新刷新轮次 id，后端只读取并计算这一源）的最近一轮刷新请求次数与每分钟峰值：统计该轮（手动主刷新或超 12 小时自动更新，`round.track === true` 时生成并随刷新请求传 `statsRound`）实际向源站发起的 HTTP 请求次数（含重试，缓存命中不计，后台预取/共演/非刷新操作不计）及任意 60 秒窗口最大请求数；后端按源保存最近 12 轮事件时间戳（每轮最多 1000 条），超过 1 分钟仍可查。悬停补充预计排队、源站硬上限 / Stash 设置 / 限流剩余 / 最近 429 / 累计 429；生效惩罚中或 5 分钟内有 429 时标红；停留在设置页时主刷新完成会自动刷新该卡；无轮次记录显示 `—`；重置按钮同时清空本地网络状态与当前源的查询频率轮次事件（保留当前惩罚）。
 
 ### 15.5 文案分工
 
@@ -666,24 +651,24 @@ V3 设置页内部不单独展示「连接测试」模块（与「自检」重�
 | 鉴权 | 说 API Key / 权限 |
 | 能力不足 | 说这个源不提供该榜单 / 工作室树 |
 
-### 15.6 错误分类与严重度
+### 15.6 错误分类
 
 `ErrorKind` 九类，`classifyError` 在传输层归类（原版 `discover.js:3827` / `stashDiscover.js:733` 同口径）：
 
-| kind | 触发 | 严重度 |
-|---|---|---|
-| `auth` | 401 / 403 | 6 |
-| `rate-limit` | 429（带 `Retry-After`） | 5 |
-| `blocked` | 其它非 2xx（如 404 / 500 / 502） | 4 |
-| `graphql` | 响应 200 但带 `errors` | 3 |
-| `parse` | 响应不是 JSON / JSON 解析失败 | 2 |
-| `timeout` | 超时 / 主动中断 | 2 |
-| `unreachable` | 网络层失败（CORS、DNS、离线） | 1 |
-| `source` | 源站业务错误（兜底） | 0 |
-| `unknown` | 其它 | 0 |
+| kind | 触发 |
+|---|---|
+| `auth` | 401 / 403 |
+| `rate-limit` | 429（带 `Retry-After`） |
+| `blocked` | 其它非 2xx（如 404 / 500 / 502） |
+| `graphql` | 响应 200 但带 `errors` |
+| `parse` | 响应不是 JSON / JSON 解析失败 |
+| `timeout` | 超时 / 主动中断 |
+| `unreachable` | 网络层失败（CORS、DNS、离线） |
+| `source` | 源站业务错误（兜底） |
+| `unknown` | 其它 |
 
 只有 `timeout` / `unreachable` / `rate-limit` 走重试；`blocked` / `graphql` / `parse` 不重试
-（重试不会变好，只会多打三次源站）。`errorSeverity()` 供「多数据集同屏、只显示最严重那条」时择优。
+（重试不会变好，只会多打三次源站）。
 
 ## 16. 主题、样式与导航
 
@@ -789,7 +774,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
   - **推送**（`backfill_settings` / `backfill_settings_update` / `backfill_qb_tags` / `backfill_qb_tag_create`）：Whisparr 模式显示质量档案下拉（读不到 profiles 显示提示）；Motrix 显示「下载器不支持」且无保存；qB 模式显示下载器分类输入 + 推送标签开关、输入框、已选胶囊与 fixed 悬浮多选层（`z-index:100100`，输入过滤、回车选择或新建缺失标签、上下键、Esc 只关浮层不关弹窗、点击外部关闭）；保存走 `values` 批量结构；qB 标签列表读取失败时字段下方显示错误且保留已保存选择。
   - 「初始化插件？」弹窗副标题为「会删除本机全部 SSD:* 偏好与两个浏览器库，并删除服务端的关注 / 忽略 / 性别 / 已读 / 设置五份 meta 与整棵镜像目录。此操作不可撤销。」，主按钮「初始化」为红底白字（`.ssd-dp-btn-danger`）。
 - **设置页危险按钮取色**：初始态「重建本源镜像」「初始化插件」「清理全部缓存」用提醒粉红 tonal（`.ssd-set-btn.is-danger`：文字 `--ssd-re-tx`，底 11% / 边 38% / hover 20% + 实边 `--ssd-re`）；二次确认 `.ssd-set-confirm.is-armed` 与初始化弹窗主按钮「初始化」用正红 `--ssd-danger`（`#f03e3e`）；armed 二次确认态 hover 保持正红实心底、白字、边框与底色同色并轻微提亮 `filter: brightness(1.08)`（不落入半透明底或额外描边）；初始化确认弹窗主按钮 hover 边框同样与底色同色；`--ssd-danger` 统一承载危险 / 报错语义，`--ssd-danger-soft`（`#ee9285`）保留给软错误提示（预告失败 X、预取错误段 / 错误点等）。
-- **网络状态模块**：设置页「补档」下方、自检上方；面板与自检同款视觉——蓝色强调渐变底（8% → transparent 46%）+ 顶部 2px 渐变条 + 13px 圆角 + 1px 柔边框。用于排查网络问题，数据存 `SSD:dp:network.v1`（只存本机），底部提示文案同一行右侧有「重置」按钮（提示文案占左侧可换行、按钮右对齐；清空记录、作废在途采样并记录关注轮询基线）；切换「查询源」时也会自动重置并重绘该模块。`modules` 记录各条网络链路最近一次真实耗时与成败：`latest` 取服务端 `sync_fetch(scope=perf)` 返回的 `fetchMs`（仅浏览器触发的手动刷新 / 超 12 小时后台更新实际回源时记录，不含镜像拉块、本地拼装与入库）；`studios` 取 `sync_fetch(scope=studios)` 的 `fetchMs`（仅镜像缺失 / 过期 / 强制回源时记录）；`trending / popular / performers` 由浏览器传输层累计真实源站 fetch 尝试耗时（重试 / 翻页逐次累加，不含本地限流等待、退避、过滤、排序、拼装与写缓存；没有真实源站请求不记）；超时 / 失败算失败；镜像读取或新鲜缓存不再产生模块采样。`rounds` 仍记录最近 7 次「整轮刷新」作为指标卡与折线图口径：手动 `doRefresh` 从刷新开始计时，镜像刷新计为 `latest` 请求，其余数据集作为任务，全部落定或失败后成一截，换源取消旧轮次；打开页面时超过 12 小时（或镜像缺失）触发的后台静默全量更新也写入同一 `rounds`（`background: true` 且 `autoUpdate: true`，与紧随其后的 `ensureDatasets()` 合并成同一轮；旧版遗留的无 `autoUpdate` 后台轮次读取时丢弃）。改回看窗口、导入关注、切源、轮询重读等辅助静默刷新、首屏按需加载与 `onPollUpdate` 一律 `track: false`：不写 `rounds`、不进「本次耗时」与折线图，只在发生真实回源/直查时更新模块采样。`side.server` 记录浏览器 ↔ Stash 服务端的轻量 GraphQL ping 往返延迟（打开设置页网络状态时触发，30 秒内不重复；失败也记录；不再累计 `sync_fetch`）；`side.followPoll` 记录后端 worker 最近一次真实回源轮询的 `fetchMs`（由 `follow_badge_get` 的 `lastMs / lastOk / lastPollAt` 同步，不取前端读取快照的往返耗时；无关注 / 无源不写新耗时）；`side.costars` 记录服务端共演同步最近一次实际向源站补查演员资料的耗时（`costars_sync` 返回的 `profileMs / profileOk`；TPDB 空资料、无源、无需补查不返回，按“最近一次同步”口径本次没补查会清掉旧值显示 `—`）。重置后 `followPollAfter` / `followPollBaselinePending` 作为关注轮询基线：旧共享快照的 `lastPollAt` 不复活，只有更新时间的真实轮询才写入；重置后刷新页面只有真实新的回源 / 直查 / 轮询或服务端新 ping 才会出现。`NETWORK_SHARE_KEYS` 排除按需加载的 `popular`（累计热门）：`networkModuleShares` 占比横条、占比图例、最慢模块与「最近 N 个模块」徽章都不含累计热门（`modules.popular` 仍保留采样）。UI：顶部一行 4 张指标卡（本次耗时、平均耗时、网络抖动、最慢模块；均为整轮刷新口径；「最慢模块」显示模块名 + 耗时；抖动 = 相邻且模块集合相同的两轮刷新总耗时差均值）；下方 `.ssd-net-layout` 两栏面板：左「模块网络耗时占比」（分块横条 + 双列图例，图例带 ms/百分比，失败红标，各模块与侧项悬停 `title` 说明对应口径；图例末尾用 `.ssd-net-legend-divider` 虚线隔开四行侧项：「服务端」「关注轮询」「共同出演」「累计热门」，侧项改用线性图标 `.ssd-net-sideico`（服务端=服务器机架、关注轮询=与关注 tab 同一条 `ICONS.follow` 爱心、共同出演=与共同出演角标同款的双圆相交线性图标、累计热门=火焰），中性色失败转危险色，仅显示 ms/失败，无百分比、不计入占比分母与横条；「关注轮询」尚无真实轮询记录时显示 `—` 且不标失败，悬停 `title` 提示「服务端回源耗时 · 上次轮询：N 分钟/小时前 · 成功/失败」或「尚未轮询」；「共同出演」重置后或从未产生记录时不显示整行，第一次共演同步记录后才常显，同步过但本次无需补查演员资料时显示 `—`，悬停 `title` 提示「服务端向源站补查演员资料的耗时 · 上次同步：N 分钟/小时前 · 成功/失败」或「最近一次同步无需补查演员资料」；累计热门固定排在服务端 / 关注轮询 / 共同出演之后），右「近 7 次刷新总耗时」（压缩版 SVG 网格折线图，横向 5 条 + 每个数据点纵向网格，最多 7 个点，失败点红色，后台自动更新点为空心蓝圈，末点标注本次耗时，说明提示带「后台自动更新」）；hint 文案为「模块取各链路最近一次真实回源/直查耗时；服务端=浏览器与服务端通信延迟；抖动=相邻同模块刷新耗时差均值。」，不再重复最慢模块。无记录显示空态文案（仅有侧项时仍显示侧项图例）。≤720px 指标卡 2×2、两栏改单列。
+- **网络状态模块**：设置页「补档」下方、自检上方；面板与自检同款视觉——蓝色强调渐变底（8% → transparent 46%）+ 顶部 2px 渐变条 + 13px 圆角 + 1px 柔边框。用于排查网络问题，数据存 `SSD:dp:network.v1`（只存本机），底部提示文案同一行右侧有「重置」按钮（提示文案占左侧可换行、按钮右对齐；清空记录、作废在途采样并记录关注轮询基线）；切换「查询源」时也会自动重置并重绘该模块。`modules` 记录各条网络链路最近一次源站查询耗时与成败：`latest` 取服务端 `sync_fetch(scope=perf)` 返回的 `fetchMs`（源站 HTTP 耗时）与 `waitMs`（后端排队/退避，仅悬停补充显示；仅浏览器触发的手动刷新 / 超 12 小时后台更新实际源站查询时记录，不含镜像拉块、本地拼装与入库）；`studios` 取 `sync_fetch(scope=studios)` 的 `fetchMs / waitMs`（仅镜像缺失 / 过期 / 强制查询时记录）；`trending / popular / performers` 由插件后端统一查询层返回同样的 `fetchMs / waitMs`（`fetchMs` 只含源站 HTTP 尝试，`waitMs` 是跨进程排队与重试退避；不含过滤、排序、拼装与写缓存）；超时 / 失败同样按后端返回的计时记账并标失败（无计时字段的预检失败不记）；镜像读取或新鲜缓存不再产生模块采样。`rounds` 仍记录最近 7 次「整轮刷新」作为指标卡与折线图口径：手动 `doRefresh` 从刷新开始计时，镜像刷新计为 `latest` 请求，其余数据集作为任务，全部落定或失败后成一截，换源取消旧轮次；每轮生成唯一 `id`（落盘归一化去空白并截断 80 字符，旧版无 `id` 仍可读）并在落盘时派发 `ssd:network-round`，`round.track === true` 时把该 `id` 作为 `statsRound` 随刷新请求传给后端计数（缓存命中不经过限流槽位不计数；后台预取/共演等不带 `statsRound` 的操作不计）；打开页面时超过 12 小时（或镜像缺失）触发的后台静默全量更新也写入同一 `rounds`（`background: true` 且 `autoUpdate: true`，与紧随其后的 `ensureDatasets()` 合并成同一轮；旧版遗留的无 `autoUpdate` 后台轮次读取时丢弃）。改回看窗口、导入关注、切源、轮询重读等辅助静默刷新、首屏按需加载与 `onPollUpdate` 一律 `track: false`：不写 `rounds`、不进「本次耗时」与折线图，只在发生真实源站查询时更新模块采样。`side.server` 记录浏览器 ↔ Stash 服务端的轻量 GraphQL ping 往返延迟（打开设置页网络状态时触发，30 秒内不重复；失败也记录；不再累计 `sync_fetch`）；`side.followPoll` 记录后端 worker 最近一次真实回源轮询的 `fetchMs`（由 `follow_badge_get` 的 `lastMs / lastOk / lastPollAt` 同步，不取前端读取快照的往返耗时；无关注 / 无源不写新耗时）；`side.costars` 记录服务端共演同步最近一次实际向源站补查演员资料的耗时（`costars_sync` 返回的 `profileMs / profileOk`；TPDB 空资料、无源、无需补查不返回，按“最近一次同步”口径本次没补查会清掉旧值显示 `—`）。重置后 `followPollAfter` / `followPollBaselinePending` 作为关注轮询基线：旧共享快照的 `lastPollAt` 不复活，只有更新时间的真实轮询才写入；重置后刷新页面只有真实新的源站查询 / 轮询或服务端新 ping 才会出现。`NETWORK_SHARE_KEYS` 排除按需加载的 `popular`（累计热门）：`networkModuleShares` 占比横条、占比图例、「最近 N 个模块」徽章都不含累计热门（`modules.popular` 仍保留采样）。UI：顶部一行 4 张指标卡（本次耗时、平均耗时、网络抖动、查询频率；前 3 张为整轮刷新口径，抖动 = 相邻且模块集合相同的两轮刷新总耗时差均值；「查询频率」调后端 `box_stats` 只显示当前查询源（源名以右上角小号圆角徽章展示，数值与其余指标卡同样左对齐）的最近一轮刷新请求次数与每分钟峰值（如 `N 次 · 峰值 M/分`，不列出其他源，后端也只算当前源），以最新轮次 `id` 为缓存键加载并监听 `ssd:network-round` 在主刷新完成后自动刷新，超过 1 分钟仍可查，无轮次记录显示 `—`；悬停以「记录最近一轮刷新」说明口径，只补充预计排队 / 源站硬上限 / Stash 设置 / 限流剩余 / 最近 429 / 累计 429（卡片上已显示的请求次数、峰值、上限不重复），限流中或 5 分钟内出现 429 标红；重置时同时清空当前源的后端轮次事件）；下方 `.ssd-net-layout` 两栏面板：左「模块网络耗时占比」（分块横条 + 双列图例，图例带 ms/百分比，失败红标，各模块与侧项悬停 `title` 说明对应口径；图例末尾用 `.ssd-net-legend-divider` 虚线隔开四行侧项：「服务端」「关注轮询」「共同出演」「累计热门」，侧项改用线性图标 `.ssd-net-sideico`（服务端=服务器机架、关注轮询=与关注 tab 同一条 `ICONS.follow` 爱心、共同出演=与共同出演角标同款的双圆相交线性图标、累计热门=火焰），中性色失败转危险色，仅显示 ms/失败，无百分比、不计入占比分母与横条；「关注轮询」尚无真实轮询记录时显示 `—` 且不标失败，悬停 `title` 提示「服务端查询源站耗时 · 上次轮询：N 分钟/小时前 · 成功/失败」或「尚未轮询」；「共同出演」重置后或从未产生记录时不显示整行，第一次共演同步记录后才常显，同步过但本次无需补查演员资料时显示 `—`，悬停 `title` 提示「服务端向源站补查演员资料的耗时 · 上次同步：N 分钟/小时前 · 成功/失败」或「最近一次同步无需补查演员资料」；累计热门固定排在服务端 / 关注轮询 / 共同出演之后），右「近 7 次刷新总耗时」（压缩版 SVG 网格折线图，横向 5 条 + 每个数据点纵向网格，最多 7 个点，失败点红色，后台自动更新点为空心蓝圈，末点标注本次耗时，说明提示带「后台自动更新」）；hint 文案为「模块取各链路最近一次源站查询耗时；服务端=浏览器与服务端通信延迟；抖动=相邻同模块刷新耗时差均值。」，不再重复最慢模块。无记录显示空态文案（仅有侧项时仍显示侧项图例）。≤720px 指标卡 2×2、两栏改单列。
 - **自检模块**：设置页最底部（初始化页脚上方），标题只叫「自检」（英文 `Self-check`），不写「SB」。`src/api/backfill.ts::runBackfillSelfTest()` 调 `runPluginOp({ mode: "backfill_selftest" })`，设置页打开自动跑一次并有「重新检测」按钮；结果只缓存在前端模块内存 60 秒（无持久化），避免设置弹窗引发页面重绘时重复探测。面板参考原版 checks panel：`.ssd-set-self` 带绿色顶边渐变、图标块标题、状态胶囊（通过绿 / 无法判断黄 / 需处理红 / 检测中中性）、说明行；检查项 `selfCheckRowNode()` 为左侧色条卡片，含 `OK / ! / ? / –` 胶囊 + 固定宽名称列（桌面 196px）+ 说明/建议一段（非 ok 带 ` — hint`）；≤640px 收成 `36px + 1fr` 两列，值列在名称下方；加载/失败/无项目为虚线空态块。
 - **设置页底部顺序与页脚间距**：固定顺序：… 界面 → 预告和剧照 → 补档（总开关 + 弹窗入口）→ 网络状态 → 自检 → 初始化页脚；不展示「连接测试」模块。`.ssd-set-foot` `margin-top:0` + `padding-top:14px`，自检到分隔线（14px flex gap）与分隔线到「初始化插件」按钮（14px）上下对称。
 - **设置存储归属**：
@@ -833,9 +818,9 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 
 - SceneBackfill（SB 1.3.2）并入 3.0，**默认 SB 不存在**、不迁 9999 旧数据、不做跨插件层。
 - 服务端数据目录：`plugin-data/stashDiscover/backfill/`（`state.json`、`history.json`、`settings.json`、`locks/`）；配置目录优先采用 `server_connection.Dir`，缺失时再向上查找 `config.yml`；引擎设 `PLUGIN_ID="stashDiscover"`、`DATA_SUBDIR="backfill"`，**不读原版 `plugin-data/SceneBackfill/`**（旧独立插件即使仍安装也当不存在）。
-- 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`whisparrStashRoot`、`savePath`、`stashPath`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` 共用；`downloaderCategory` 已从 Stash 插件设置页删除（`downloaderCategory` 键不再存在于 yml / 前端 Settings）。Stash 原生插件设置页按 Indexer / Downloader / Whisparr 同类字段相邻成组，删除重复的 `jackettUrl` / `jackettApiKey` / `jackettTimeout`；前端 `normalizeSettings` 与后端 `_normalize_config` 对旧配置回退：`indexerUrl←jackettUrl`、`indexerApiKey←jackettApiKey`、`netTimeout←jackettTimeout`，新 `indexer` 为空且旧 URL 存在时推断 `indexer="jackett"`。
-- 路径默认口径：`savePath` 空 = `/downloads`，`stashPath` 空 = 同 `savePath`；推送、入库路径映射、qB 临时目录检查与自检统一使用 `download_paths` 生效值，自检不再把空值报「未填写」。自检的「下载器写入路径」「Stash 读取路径」「路径一致性」与设置页测试共用同一套核查：下载器侧是否支持（qB 本机查目录、远程未知；Motrix Server 查可写根目录白名单），Stash 侧是否可读且在 Stash 库路径内，两侧路径相同为通过、不同则显示 `?`（qB 可用空间明显不一致则判失败并提示可能不是同一份文件）。
-- 下载器分类唯一来源：补档配置弹窗「推送」模块 `pushCategory`（存 `backfill/settings.json`，允许留空原样保存）。有值时补档推送与发现页 / 发现 tab 场景弹窗「找资源」推送共用；发现页「找资源」每次推送前经 `backfill_settings` 读取（不受 `enableDiscoverPage=false` 影响），有值传该值、为空或读取失败传空串（保留旧找资源无分类行为）；补档自身推送空值时回落默认 `SceneBackfill`。原版 `SceneBackfill` 的 `settings.json` 不参与读取。
+- 设置唯一来源为 3.0 yml：`pipeline`、`indexer`、`indexerUrl`、`indexerApiKey`、`netTimeout`、`savePath`、`stashPath`、`pathProbe`、`saveBackfillMeta`；原 SB 的 `downloader` / `downloaderKey` 映射到 3.0 的 `downloaderType` / `downloaderPassword`；`whisparrUrl` / `whisparrApiKey`、`downloaderUrl` / `downloaderUsername` 共用；`downloaderCategory` 已从 Stash 插件设置页删除（`downloaderCategory` 键不再存在于 yml / 前端 Settings）。Stash 原生插件设置页按 Indexer / Downloader / Whisparr 同类字段相邻成组，删除重复的 `jackettUrl` / `jackettApiKey` / `jackettTimeout`；前端 `normalizeSettings` 与后端 `_normalize_config` 对旧配置回退：`indexerUrl←jackettUrl`、`indexerApiKey←jackettApiKey`、`netTimeout←jackettTimeout`，新 `indexer` 为空且旧 URL 存在时推断 `indexer="jackett"`。
+- 路径默认口径：`savePath` 空 = `/downloads`，`stashPath` 空 = 同 `savePath`；推送、入库路径映射、qB 临时目录检查与自检统一使用 `download_paths` 生效值，自检不再把空值报「未填写」。自检的「下载器写入路径」「Stash 读取路径」「路径一致性」与设置页测试共用同一套核查：下载器侧是否支持（qB 本机查目录、远程未知；Motrix Server 查可写根目录白名单），Stash 侧是否可读且在 Stash 库路径内，两侧路径相同为通过、不同则显示 `?`（qB 可用空间明显不一致则判失败并提示可能不是同一份文件）。可选开关 `pathProbe`（默认关）打开且两侧路径不同、下载器为 qB 时，在 Stash 侧目录写 `.sd-probe-*.txt` 并通过 qB `getDirectoryContent` 反查，可见判通过、不可见判失败、不支持目录列举或无法连接归 unknown 并说明跳过原因；Motrix 自动跳过探测。
+- 下载器分类唯一来源：补档配置弹窗「推送」模块 `pushCategory`（存 `backfill/settings.json`，允许留空原样保存）。有值时补档推送与发现页 / 发现 tab 场景弹窗「找资源」推送共用；发现页「找资源」每次推送前经 `backfill_settings` 读取（不受 `enableDiscoverPage=false` 影响），有值传该值、为空或读取失败传空串（保留旧找资源无分类行为）；补档自身推送空值时回落默认 `stashDiscover`。原版 `SceneBackfill` 的 `settings.json` 不参与读取。
 - 自动化开关与筛选存服务端 control（`backfill_control`）：总开关 `enabled`（默认开启）、`autoSearch` / `autoPush` / `autoImport`（默认全关）、`maxTotalGB` / `maxPerDay` / `searchGap` / `searchPerHour`；筛选规则存 `state.json` 的 `rules`（`backfill_rules`，含 DSL `text`、范围/门槛/未知策略、排序偏好与高级项）；推送设置存 `backfill/settings.json`（`backfill_settings` / `backfill_settings_update`：`whisparrProfile` / `whisparrRoot` / `whisparrMonitored` / `whisparrSearchOnAdd` / `whisparrTags` / `pushCategory` / `pushTagsOn` / `pushTags`；`pushCategory` 默认空串且原样保存）。三个 task：`BackfillTick` / `BackfillSearch` / `BackfillImport`（缩略至同一 tick 分发）。
 - 补档总开关关闭（`enabled=false`）：`do_tick` 直接返回 `disabled` idle 不执行任何动作，`ticker` 视作 idle；保存关闭时会写 stop 标记并通知在跑 worker 退出（仅在本次确实带 `enabled` 参数时处理停标记）；前端隐藏补档 tab 与胶囊、停止胶囊轮询，当前在补档页则回总览，`?view=backfill` 深链落到总览；已有订阅、下载、记录数据保留，重新开启恢复。
 
@@ -914,7 +899,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 - 补档子 tab 改用发现页同款分段胶囊与子 tab 计数；补档页显示发现页工具栏（搜索 / 网格列表 / 卡片大小 / 多选）；补档卡片、列表与点击弹窗沿用 SB 设计，主题变量改为 SF 同款 `light-dark()` 字面颜色令牌（不引入 SB 的 `--sb-*` 采样脚本），作用域限定 `.ssd-bf` / `.ssd-bf-dialog`，可与独立 SB 插件互不干扰。
 - 订阅详情 / 下载 / 记录弹窗按 SB 原版重建；下载待关联对象补齐手动「关联」按钮（走 `backfill_import` + `sceneId`，对应后端 `_import_one`，不与导入弹窗 `ids` 冲突）；记录弹窗为同一套 SB 弹窗头简化版而非独立 done modal。
 - 订阅三组与下载四组仅在有条目时显示分组头；记录子 tab 为 3.0 新增，使用与订阅/下载相同的 tile / row 外壳与日期分组头。
-- 设置页承载补档总开关与「自动化开关与筛选」弹窗（自动化 / 筛选规则 / 推送三模块）；连接/路径等 yml 项由 Stash 原生插件设置页显示。
+- 设置页承载补档总开关与「自动化开关与筛选」弹窗（自动化 / 筛选规则 / 推送三模块，筛选规则与推送之间保持与其余面板相同的纵向间距）；连接/路径等 yml 项由 Stash 原生插件设置页显示。
 
 ### 22.8 交互与视觉细节（现行口径）
 
@@ -966,7 +951,7 @@ Whisparr 档案 `whisparrProfile`、回看窗口 `lookbackDays`、场景卡角�
 ### 22.10 Whisparr 直发、空场景自动导入与记录清理
 
 - 补档模式（`self` / `whisparr`）存于发现页设置 → 补档的 `backfill/settings.json`，按模式独立保存；总开关与关联后保存为共享设置。发现页主按钮按模式与源站映射：stashdb + Whisparr 为直接发送到 Whisparr；其他源 + Whisparr 为加入库；下载器模式均为订阅（stashdb 场景额外提供 Whisparr 发送）；补档关闭时以加入库兜底。Whisparr 直接发送会建立补档任务并发送，后续下载、入库与记录在补档页统一管理；Whisparr 设置仅保留适用的自动化与关联后保存项，自检与设置测试按当前模式检查 Whisparr 版本与根目录。
-- 设置页 Whisparr 模块提供独立「Whisparr 设置」行，弹窗配置根目录、监控、添加后立即搜索、标签四项（`whisparrRoot` / `whisparrMonitored` / `whisparrSearchOnAdd` / `whisparrTags`，默认自动根目录、监控开、添加后立即搜索开、标签空）：弹窗内标题下方、表单各行之间与底部操作区上方用主题边框色分割线分隔；根目录从 Whisparr `rootfolder` 下拉选择，也可输入路径经 `backfill_whisparr_root_create` 调用 `POST /api/v3/rootfolder` 新建并回填；标签可读时用多选下拉展示（读取失败回退复选框），也可经 `backfill_whisparr_tag_create` 调用 `POST /api/v3/tag` 新建并自动勾选（仅允许小写字母、数字和连字符；读取失败保留已保存选择）；发现页直接发送与补档/自动化发送都按这些设置构造影片请求，路径映射优先按所选根目录（Stash 侧仍由 `whisparrStashRoot` 映射）。
+- 设置页 Whisparr 模块未在 Stash 插件设置里配置 Whisparr 时也始终显示：隐藏「推送质量档案」下拉，改为提示「未在插件页面配置」，「Whisparr 设置」按钮置灰禁用且悬停不变鼠标指针；配置后显示质量档案下拉与独立「Whisparr 设置」行，弹窗配置根目录、监控、添加后立即搜索、推送标签四项（`whisparrRoot` / `whisparrMonitored` / `whisparrSearchOnAdd` / `whisparrTags`，默认自动根目录、监控开、添加后立即搜索开、推送标签空），每个路径映射另带「探测」勾选（默认关）；弹窗内标题下方、表单各行之间与底部操作区上方用主题边框色分割线分隔；根目录从 Whisparr `rootfolder` 下拉选择，也可输入路径经 `backfill_whisparr_root_create` 调用 `POST /api/v3/rootfolder` 新建并回填；标签可读时用多选下拉展示（读取失败回退复选框），也可经 `backfill_whisparr_tag_create` 调用 `POST /api/v3/tag` 新建并自动勾选（仅允许小写字母、数字和连字符；读取失败保留已保存选择）；路径映射左侧 Whisparr 根目录显示为直角底色路径值，右侧输入框默认预填 `stashPath`、可手动修改或从 Stash 库扫描路径（`do_settings.stashRoots`）下拉选择，窄屏自动换行；发现页直接发送与补档/自动化发送都按这些设置构造影片请求，路径映射按所选根目录生效（`whisparrStashRoot` 已删除，不做旧配置兼容）。
 - 「空场景自动导入订阅」为共享总控开关：开启时后台轮询抓取最近 300 个空文件场景（手动刷新全库分页补齐）；下载器与 Whisparr 模式均生效。自动导入/手动刷新同时轮转抽查最多 50 条本地未完成任务：Stash 已不存在的归档至「记录 · 已删除」并注明「场景不存在」，已有文件的非下载中任务归档为「已有文件」；查询异常不清理任何记录。
 - 「记录 · 已删除」兼作自动导入的阻断标记：被删除的本地空场景不会被自动导入重新加入；手动导入该场景会清除标记并恢复。删除已删除记录时若其原因为「场景不存在」则不再加锁；其它情况在自动导入重新加入时写入锁（跳过自动推送），手动重新导入/订阅会清除待加锁标记。
 

@@ -1768,7 +1768,7 @@ async function openImportDialog(): Promise<void> {
   toolbar.append(allWrap, reload, submit);
   body.append(head, listWrap, toolbar);
 
-  const dialog = openDialog({
+  openDialog({
     label: tc("导入", "Import"),
     className: "ssd-bf-dialog ssd-bf-import-dialog",
     body,

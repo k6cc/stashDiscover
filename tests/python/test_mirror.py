@@ -383,15 +383,19 @@ class SyncFetchTest(unittest.TestCase):
         self.assertEqual(cat["windowDays"], 30)
 
     def test_sync_fetch_reports_source_fetch_ms(self):
+        clock = {"t": 1000.0}
+
         def http(url, method, headers, body, timeout_ms):
+            clock["t"] += 0.25
             return {"data": {"queryScenes": {"count": 1, "scenes": [
                 scene("a1", "2026-12-10")]}}}
 
-        with mock.patch.object(SD.time, "perf_counter", side_effect=[1.0, 1.25]):
+        with mock.patch.object(SD, "_now_monotonic", side_effect=lambda: clock["t"]):
             out = SD.do_sync_fetch({"syncMode": "full", "windowDays": 30},
                                    gql=self.fake_gql(), http=http)
         self.assertTrue(out["sources"][0]["ok"])
         self.assertEqual(out["sources"][0]["fetchMs"], 250)
+        self.assertEqual(out["sources"][0]["waitMs"], 0)
 
     def test_sync_fetch_skips_invalid_linked_stash_ids(self):
         valid = "22222222-2222-4222-8222-222222222222"

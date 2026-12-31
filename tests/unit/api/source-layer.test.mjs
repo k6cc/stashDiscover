@@ -1,6 +1,6 @@
 /**
- * 源接入层：假 fetch + 真实响应夹具。覆盖成功、空结果、429 退避、超时、坏端点自愈、
- * TPDB 的 per_page 自学习与「无热度榜」能力缺口。全程无网络、无真实等待。
+ * 源接入层：假插件后端 + 真实响应夹具。浏览器只负责参数与错误分类映射，
+ * 限速、429 重试与 UA 都在后端（由 Python 单测覆盖）。
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -20,32 +20,34 @@ import { discoveryTimeout, tabPageTimeout } from "../../../src/core/timeouts";
 const fixture = (name) =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 
-function jsonResponse(body, status = 200, headers = {}) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
+function ok(body, extra = {}) {
+  return { ok: true, body, fetchMs: 10, requests: 1, ...extra };
 }
 
-function fakeFetch(handler) {
+function fail(failure) {
+  return { ok: false, failure };
+}
+
+function fakeBackend(handler) {
   const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, init });
-    return handler(url, init, calls.length - 1);
+  const invoke = async (args) => {
+    calls.push(args);
+    return handler(args, calls.length - 1);
   };
-  return { calls, fetchImpl };
+  return { calls, invoke };
 }
 
-function contextFor(fetchImpl, extra = {}) {
+function contextFor(handler, extra = {}) {
   const sleeps = [];
+  const { calls, invoke } = fakeBackend(handler);
   const ctx = createSourceContext({
-    fetchImpl,
+    invoke,
     sleep: async (ms) => {
       sleeps.push(ms);
     },
     ...extra,
   });
-  return { ctx, sleeps };
+  return { ctx, calls, sleeps };
 }
 
 const BOX = { name: "stashdb", endpoint: "https://stashdb.test/graphql", apiKey: "key" };
@@ -63,108 +65,114 @@ const INPUT = {
 describe("场景列表", () => {
   it("成功：按 source 查询、字段归一（null 变空串）", async () => {
     const page = fixture("box-scene-page.json");
-    const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ data: { queryScenes: page } }));
-    const { ctx } = contextFor(fetchImpl);
+    const { ctx, calls } = contextFor(() => ok({ data: { queryScenes: page } }));
 
     const result = await sceneList(BOX, INPUT, { ctx });
 
     expect(result.count).toBe(2);
     expect(result.scenes).toHaveLength(2);
-    expect(result.scenes[0].performer).toBeUndefined(); // 演员在 performers 里，不额外开字段
+    expect(result.scenes[0].performer).toBeUndefined();
     expect(result.scenes[0].performers[0].performer.gender).toBe("FEMALE");
     expect(result.scenes[1].details).toBe("");
     expect(result.scenes[1].studio).toBeNull();
     expect(result.hasMore).toBe(false);
 
-    const body = JSON.parse(calls[0].init.body);
-    expect(body.variables.input.performers.value).toEqual([PERF]);
-    expect(body.variables.input.date).toBeUndefined();
-    expect(calls[0].url).toBe(BOX.endpoint);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].mode).toBe("box_gql");
+    expect(calls[0].endpoint).toBe(BOX.endpoint);
+    expect(calls[0].sourceEndpoint).toBe(BOX.endpoint);
+    expect(calls[0].apiKey).toBe("key");
+    expect(calls[0].variables.input.performers.value).toEqual([PERF]);
+    expect(calls[0].variables.input.date).toBeUndefined();
   });
 
   it("空结果：queryScenes 为 null 时给 0 条，不报错", async () => {
-    const { fetchImpl } = fakeFetch(() => jsonResponse({ data: { queryScenes: null } }));
-    const { ctx } = contextFor(fetchImpl);
+    const { ctx } = contextFor(() => ok({ data: { queryScenes: null } }));
     const result = await sceneList(BOX, INPUT, { ctx });
     expect(result.count).toBe(0);
     expect(result.scenes).toEqual([]);
   });
 
   it("GraphQL 报错 → graphql 分类（不重试）", async () => {
-    const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ errors: [{ message: "boom" }] }));
-    const { ctx } = contextFor(fetchImpl);
+    const { ctx, calls } = contextFor(() => ok({ errors: [{ message: "boom" }] }));
     await expect(sceneList(BOX, INPUT, { ctx })).rejects.toMatchObject({ kind: "graphql" });
     expect(calls).toHaveLength(1);
   });
 
-  it("返 HTML（非 JSON）→ parse 分类，不重试", async () => {
-    const { calls, fetchImpl } = fakeFetch(
-      () => new Response("<html>proxy error</html>", { status: 200 }),
+  it("后端返回解析失败 → parse 分类", async () => {
+    const { ctx, calls } = contextFor(() =>
+      fail({ kind: "parse", message: "non-JSON response", status: 200, body: "<html>" }),
     );
-    const { ctx } = contextFor(fetchImpl);
     await expect(sceneList(BOX, INPUT, { ctx })).rejects.toMatchObject({ kind: "parse" });
     expect(calls).toHaveLength(1);
   });
 
-  it("429 + Retry-After：退避后重试，成功不报错", async () => {
-    const page = fixture("box-scene-page.json");
-    const { calls, fetchImpl } = fakeFetch((_url, _init, index) =>
-      index === 0
-        ? jsonResponse({ message: "slow down" }, 429, { "Retry-After": "2" })
-        : jsonResponse({ data: { queryScenes: page } }),
+  it("后端限流失败：保留状态与 retryAfterMs", async () => {
+    const { ctx } = contextFor(() =>
+      fail({ kind: "rate-limit", message: "HTTP 429", status: 429, retryAfterMs: 2000 }),
     );
-    const { ctx, sleeps } = contextFor(fetchImpl);
-
-    const result = await sceneList(BOX, INPUT, { ctx });
-
-    expect(result.count).toBe(2);
-    expect(calls).toHaveLength(2);
-    expect(sleeps).toContain(2000); // 源要求的 2s
-    expect(sleeps.some((ms) => ms > 900 && ms <= 1000)).toBe(true); // 惩罚期内的 1s 排队间隔
+    await expect(sceneList(BOX, INPUT, { ctx })).rejects.toMatchObject({
+      kind: "rate-limit",
+      status: 429,
+      retryAfterMs: 2000,
+    });
   });
 
-  it("meter 只累计实际 fetch 耗时，不含 429 退避与重试之间的等待", async () => {
+  it("meter 按后端回报的 fetchMs、waitMs 与请求次数累计", async () => {
     const page = fixture("box-scene-page.json");
-    const { calls, fetchImpl } = fakeFetch((_url, _init, index) =>
-      index === 0
-        ? jsonResponse({ message: "slow down" }, 429, { "Retry-After": "2" })
-        : jsonResponse({ data: { queryScenes: page } }),
+    const { ctx } = contextFor(() =>
+      ok({ data: { queryScenes: page } }, { fetchMs: 65, waitMs: 25, requests: 2 }),
     );
-    const ticks = [0, 25, 100, 140];
-    const perfNow = () => ticks.shift() ?? 140;
-    const { ctx, sleeps } = contextFor(fetchImpl, { perfNow });
     const meter = createRequestMeter();
     const result = await sceneList(BOX, INPUT, { ctx, meter });
     expect(result.count).toBe(2);
-    expect(calls).toHaveLength(2);
-    expect(sleeps.length).toBeGreaterThan(0);
     expect(meter.requests).toBe(2);
     expect(meter.ms).toBe(65);
+    expect(meter.waitMs).toBe(25);
   });
 
-  it("连续 429：重试两次后抛「被限流」，该源进入 5 分钟惩罚期", async () => {
-    const { calls, fetchImpl } = fakeFetch(() => jsonResponse({}, 429, { "Retry-After": "1" }));
-    const { ctx } = contextFor(fetchImpl);
-
-    await expect(sceneList(BOX, INPUT, { ctx })).rejects.toMatchObject({ kind: "rate-limit" });
-    expect(calls).toHaveLength(3);
-    expect(ctx.gate.penalizedUntil(BOX.endpoint)).toBeGreaterThan(Date.now());
-
-    // 惩罚期内两次请求之间至少 1s（第 2 次 take 的等待）
-    const first = ctx.gate.take(BOX.endpoint);
-    const at = Date.now() + first;
-    expect(ctx.gate.take(BOX.endpoint)).toBeGreaterThan(0);
-    expect(at).toBeGreaterThan(0);
+  it("带轮次 id 的 meter 把 statsRound 透传给后端，无轮次不带", async () => {
+    const page = fixture("box-scene-page.json");
+    const { ctx, calls } = contextFor(() => ok({ data: { queryScenes: page } }));
+    await sceneList(BOX, INPUT, { ctx, meter: createRequestMeter("round-1") });
+    await sceneList(BOX, INPUT, { ctx });
+    expect(calls[0].statsRound).toBe("round-1");
+    expect(calls[1].statsRound).toBeUndefined();
   });
 
-  it("超时：按 timeoutMs 中止并归类为 timeout", async () => {
-    const fetchImpl = (_url, init) =>
-      new Promise((_resolve, reject) => {
-        init.signal?.addEventListener("abort", () =>
-          reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
-        );
-      });
-    const { ctx } = contextFor(fetchImpl);
+  it("后端失败也按 fetchMs、waitMs 与请求次数记账，供模块失败采样", async () => {
+    const { ctx } = contextFor(() => ({
+      ok: false,
+      failure: { kind: "timeout", message: "timed out" },
+      fetchMs: 80,
+      waitMs: 120,
+      requests: 2,
+    }));
+    const meter = createRequestMeter();
+    await expect(sceneList(BOX, INPUT, { ctx, meter })).rejects.toMatchObject({
+      kind: "timeout",
+    });
+    expect(meter.requests).toBe(2);
+    expect(meter.ms).toBe(80);
+    expect(meter.waitMs).toBe(120);
+  });
+
+  it("无计时字段的失败不记账，避免把预检错误当成一次网络请求", async () => {
+    const { ctx } = contextFor(() => ({
+      ok: false,
+      failure: { kind: "blocked", message: "endpoint/query required" },
+    }));
+    const meter = createRequestMeter();
+    await expect(sceneList(BOX, INPUT, { ctx, meter })).rejects.toMatchObject({
+      kind: "blocked",
+    });
+    expect(meter.requests).toBe(0);
+    expect(meter.ms).toBe(0);
+    expect(meter.waitMs).toBe(0);
+  });
+
+  it("超时：后端归类为 timeout 并原样透传", async () => {
+    const { ctx } = contextFor(() => fail({ kind: "timeout", message: "timed out" }));
     await expect(sceneList(BOX, INPUT, { ctx, timeoutMs: 30 })).rejects.toMatchObject({
       kind: "timeout",
     });
@@ -173,39 +181,40 @@ describe("场景列表", () => {
   it("端点写成 http：等价端点重试一次并成功，改写被记住", async () => {
     const page = fixture("box-scene-page.json");
     const bad = { ...BOX, endpoint: "http://stashdb.test" };
-    const { calls, fetchImpl } = fakeFetch((url) => {
-      if (url.startsWith("http://")) throw new TypeError("Failed to fetch");
-      return jsonResponse({ data: { queryScenes: page } });
+    const { ctx, calls } = contextFor((args) => {
+      if (String(args.endpoint).startsWith("http://")) {
+        return fail({ kind: "unreachable", message: "Failed to fetch" });
+      }
+      return ok({ data: { queryScenes: page } });
     });
-    const { ctx } = contextFor(fetchImpl);
 
     const result = await sceneList(bad, INPUT, { ctx });
 
     expect(result.count).toBe(2);
     expect(ctx.rewrites.get(bad.endpoint)).toBe("https://stashdb.test/graphql");
-    expect(calls.some((call) => call.url === "https://stashdb.test/graphql")).toBe(true);
+    expect(calls.map((call) => call.endpoint)).toEqual([
+      "http://stashdb.test",
+      "https://stashdb.test/graphql",
+    ]);
   });
 });
 
 describe("热门榜", () => {
   it("热门场景按源站位次原样返回（不重排）", async () => {
     const page = fixture("box-scene-page.json");
-    const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ data: { queryScenes: page } }));
-    const { ctx } = contextFor(fetchImpl);
+    const { ctx, calls } = contextFor(() => ok({ data: { queryScenes: page } }));
 
     const result = await trendingScenes(BOX, { ctx, perPage: 5 });
 
     expect(result.degraded).toBe(false);
     expect(result.scenes.map((scene) => scene.id)).toEqual(page.scenes.map((scene) => scene.id));
-    const body = JSON.parse(calls[0].init.body);
-    expect(body.variables.input.sort).toBe("TRENDING");
-    expect(body.variables.input.per_page).toBe(5);
+    expect(calls[0].variables.input.sort).toBe("TRENDING");
+    expect(calls[0].variables.input.per_page).toBe(5);
   });
 
   it("热门演员：按性别偏好过滤并交错", async () => {
     const page = fixture("box-trending-performers.json");
-    const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ data: { queryPerformers: page } }));
-    const { ctx } = contextFor(fetchImpl);
+    const { ctx, calls } = contextFor(() => ok({ data: { queryPerformers: page } }));
 
     const result = await trendingPerformers(BOX, { ctx, perPage: 2, genders: ["FEMALE"] });
 
@@ -213,25 +222,21 @@ describe("热门榜", () => {
     expect(result.performers).toHaveLength(2);
     expect(result.performers.every((row) => row.gender === "FEMALE")).toBe(true);
     expect(result.performers[0].aliases).toEqual(["F1 Alias A", "F1 Alias B"]);
-    const body = JSON.parse(calls[0].init.body);
-    expect(body.query).toContain("aliases");
+    expect(calls[0].query).toContain("aliases");
     expect(calls).toHaveLength(1);
   });
 
   it("热门演员：性别未知一律剔除，不够也不拿未知补位（原版口径）", async () => {
     const page = fixture("box-trending-performers.json");
-    const { fetchImpl } = fakeFetch((_url, init) => {
-      // 第二次起是降级路径（按性别逐个再查），回空表即可
-      const body = JSON.parse(init.body);
-      if (body.variables.input.gender)
-        return jsonResponse({ data: { queryPerformers: { performers: [] } } });
-      return jsonResponse({ data: { queryPerformers: page } });
+    const { ctx } = contextFor((args) => {
+      if (args.variables.input.gender) {
+        return ok({ data: { queryPerformers: { performers: [] } } });
+      }
+      return ok({ data: { queryPerformers: page } });
     });
-    const { ctx } = contextFor(fetchImpl);
 
     const result = await trendingPerformers(BOX, { ctx, perPage: 24, genders: ["FEMALE"] });
 
-    // 只有 2 位女性 < 12 → 走降级，但未知性别仍不得出现
     expect(result.degraded).toBe(true);
     expect(result.performers.every((row) => row.gender === "FEMALE")).toBe(true);
     expect(result.performers.some((row) => row.name === "Performer U1")).toBe(false);
@@ -239,15 +244,13 @@ describe("热门榜", () => {
 
   it("热门演员：没给性别偏好时按默认「女 + 跨女」过滤", async () => {
     const page = fixture("box-trending-performers.json");
-    const { fetchImpl } = fakeFetch((_url, init) => {
-      const body = JSON.parse(init.body);
-      const gender = body.variables.input.gender;
+    const { ctx } = contextFor((args) => {
+      const gender = args.variables.input.gender;
       const rows = gender
         ? page.performers.filter((row) => row.gender === gender)
         : page.performers;
-      return jsonResponse({ data: { queryPerformers: { ...page, performers: rows } } });
+      return ok({ data: { queryPerformers: { ...page, performers: rows } } });
     });
-    const { ctx } = contextFor(fetchImpl);
 
     const result = await trendingPerformers(BOX, { ctx, perPage: 24 });
 
@@ -256,10 +259,9 @@ describe("热门榜", () => {
   });
 
   it("TPDB 没有热度榜：空 + degraded，一次请求都不发", async () => {
-    const { calls, fetchImpl } = fakeFetch(() => {
+    const { ctx, calls } = contextFor(() => {
       throw new Error("不该发请求");
     });
-    const { ctx } = contextFor(fetchImpl);
 
     await expect(trendingScenes(TPDB, { ctx })).resolves.toEqual({ scenes: [], degraded: true });
     await expect(trendingPerformers(TPDB, { ctx })).resolves.toEqual({
@@ -273,22 +275,20 @@ describe("热门榜", () => {
 describe("批量补演员头像与别名", () => {
   it("同一条 findPerformer 批查同时取 images 与 aliases，只发一次请求", async () => {
     const second = "70000000-0000-4000-8000-000000000002";
-    const { calls, fetchImpl } = fakeFetch(() =>
-      jsonResponse({
+    const { ctx, calls } = contextFor(() =>
+      ok({
         data: {
           p0: { images: [{ url: "https://img.example.test/p0.jpg" }], aliases: ["A1", " ", "A2"] },
           p1: { images: [], aliases: ["B1"] },
         },
       }),
     );
-    const { ctx } = contextFor(fetchImpl);
 
     const result = await performerPortraits(BOX, [PERF, second], { ctx });
 
     expect(calls).toHaveLength(1);
-    const body = JSON.parse(calls[0].init.body);
-    expect(body.query).toContain("aliases");
-    expect(body.query).toContain("images{url}");
+    expect(calls[0].query).toContain("aliases");
+    expect(calls[0].query).toContain("images{url}");
     expect(result.failed).toEqual([]);
     expect(result.info[PERF]).toEqual({
       image: "https://img.example.test/p0.jpg",
@@ -298,8 +298,7 @@ describe("批量补演员头像与别名", () => {
   });
 
   it("失败的分块标记为 failed，不冒充「源站无头像」", async () => {
-    const { fetchImpl } = fakeFetch(() => jsonResponse({ errors: [{ message: "boom" }] }));
-    const { ctx } = contextFor(fetchImpl);
+    const { ctx } = contextFor(() => ok({ errors: [{ message: "boom" }] }));
 
     const result = await performerPortraits(BOX, [PERF], { ctx });
 
@@ -307,10 +306,9 @@ describe("批量补演员头像与别名", () => {
   });
 
   it("TPDB 没有 findPerformer：空表，一次请求都不发", async () => {
-    const { calls, fetchImpl } = fakeFetch(() => {
+    const { ctx, calls } = contextFor(() => {
       throw new Error("不该发请求");
     });
-    const { ctx } = contextFor(fetchImpl);
 
     await expect(performerPortraits(TPDB, [PERF], { ctx })).resolves.toEqual({
       info: {},
@@ -322,8 +320,8 @@ describe("批量补演员头像与别名", () => {
 
 describe("演员详情三围解析", () => {
   it("band_size / waist_size / hip_size 为数字时也保留文本（cup_size 为字符串）", async () => {
-    const { fetchImpl } = fakeFetch(() =>
-      jsonResponse({
+    const { ctx } = contextFor(() =>
+      ok({
         data: {
           findPerformer: {
             id: PERF,
@@ -337,7 +335,6 @@ describe("演员详情三围解析", () => {
         },
       }),
     );
-    const { ctx } = contextFor(fetchImpl);
 
     const detail = await performerDetail(BOX, PERF, { ctx });
 
@@ -352,19 +349,24 @@ describe("演员详情三围解析", () => {
 describe("TPDB REST", () => {
   it("场景列表：per_page 上限自学习（422 → 学 25 → 重发）", async () => {
     const page = fixture("tpdb-scene-page.json");
-    const { calls, fetchImpl } = fakeFetch((url) => {
-      if (url.includes("per_page=100")) {
-        return jsonResponse({ message: "The per page field must not be greater than 25" }, 422);
+    const { ctx, calls } = contextFor((args) => {
+      if (args.path.includes("per_page=100")) {
+        return fail({
+          kind: "source",
+          status: 422,
+          body: JSON.stringify({ message: "The per page field must not be greater than 25" }),
+        });
       }
-      return jsonResponse(page);
+      return ok(page);
     });
-    const { ctx } = contextFor(fetchImpl);
 
     const result = await sceneList(TPDB, { page: 1, per_page: 100, sort: "DATE" }, { ctx });
 
     expect(ctx.perPage.get()).toBe(25);
     expect(calls).toHaveLength(2);
-    expect(calls[1].url).toContain("per_page=25");
+    expect(calls[0].mode).toBe("tpdb_get");
+    expect(calls[0].path).toContain("per_page=100");
+    expect(calls[1].path).toContain("per_page=25");
     expect(result.count).toBe(1);
     expect(result.scenes[0].studio).toEqual({
       id: "99999999-9999-4999-8999-999999999999",
@@ -375,8 +377,8 @@ describe("TPDB REST", () => {
   });
 
   it("演员按名字查找（TPDB 走 REST）", async () => {
-    const { fetchImpl } = fakeFetch(() =>
-      jsonResponse({
+    const { ctx } = contextFor(() =>
+      ok({
         data: [
           {
             id: "abc",
@@ -387,7 +389,6 @@ describe("TPDB REST", () => {
         meta: { total: 1 },
       }),
     );
-    const { ctx } = contextFor(fetchImpl);
     const found = await findPerformer(TPDB, "TPDB Performer", { ctx });
     expect(found).toMatchObject({ id: "abc", name: "TPDB Performer", gender: "FEMALE" });
   });

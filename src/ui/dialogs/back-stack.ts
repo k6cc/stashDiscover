@@ -16,6 +16,7 @@ const SENTINEL = "ssd-dialog";
 const stack: BackEntry[] = [];
 let listening = false;
 let pendingBack: number | null = null;
+let pendingRestore: { x: number; y: number } | null = null;
 
 function currentToken(): unknown {
   const state = window.history.state as BackState | null;
@@ -51,6 +52,14 @@ function unlisten(): void {
 
 function onPop(): void {
   if (currentToken() === SENTINEL) return;
+  const restore = pendingRestore;
+  pendingRestore = null;
+  if (restore !== null) {
+    // 浏览器在 popstate 之后才恢复上一条历史的滚动位置，下一帧再压回去
+    window.requestAnimationFrame(() => {
+      window.scrollTo(restore.x, restore.y);
+    });
+  }
   const top = stack[stack.length - 1];
   if (top === undefined) {
     unlisten();
@@ -71,7 +80,12 @@ function scheduleConsumeSentinel(): void {
   pendingBack = window.setTimeout(() => {
     pendingBack = null;
     if (stack.length === 0 && currentToken() === SENTINEL) {
-      window.history.back();
+      pendingRestore = { x: window.scrollX, y: window.scrollY };
+      try {
+        window.history.back();
+      } catch {
+        pendingRestore = null;
+      }
     }
   }, 0);
 }

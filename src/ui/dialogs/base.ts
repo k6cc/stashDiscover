@@ -69,7 +69,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
     document.documentElement.classList.remove("ssd-modal-open");
     options.onDestroy?.();
     if (silent) return;
-    if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     options.onClose?.();
   }
 
@@ -141,7 +141,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
   releaseHistory = bindBackClose(() => close());
   // 首帧把焦点放进面板：读屏与键盘用户不会还停在背景卡片上
   const firstFocusable = focusables()[0];
-  (firstFocusable ?? modal).focus();
+  (firstFocusable ?? modal).focus({ preventScroll: true });
 
   return { element: modal, body, overlay, close };
 }

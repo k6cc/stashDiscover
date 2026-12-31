@@ -96,6 +96,15 @@ describe("网络状态归一化", () => {
       autoUpdate: true,
     });
   });
+
+  it("轮次 id 只保留非空字符串，旧轮次无 id 仍可读", () => {
+    const stats = normalizeNetworkStats({
+      rounds: [round(100), round(200, { id: "  round-1  " }), round(300, { id: "   " })],
+    });
+    expect(stats.rounds[0].id).toBeUndefined();
+    expect(stats.rounds[1].id).toBe("round-1");
+    expect(stats.rounds[2].id).toBeUndefined();
+  });
 });
 
 describe("刷新轮次采样", () => {
@@ -120,6 +129,7 @@ describe("刷新轮次采样", () => {
   it("镜像 + 所有任务完成后写入一轮；失败任务计入失败率", () => {
     withMemoryStorage(() => {
       const token = beginNetworkRound();
+      expect(token.id).not.toBe("");
       const finishA = claimNetworkRoundTask(token);
       const finishB = claimNetworkRoundTask(token);
       finishA("trending", 120, true);
@@ -129,6 +139,7 @@ describe("刷新轮次采样", () => {
       finishB("studios", 80, false);
       const stats = readNetworkStats();
       expect(stats.rounds).toHaveLength(1);
+      expect(stats.rounds[0].id).toBe(token.id);
       expect(stats.rounds[0].requests).toBe(3);
       expect(stats.rounds[0].failures).toBe(1);
       expect(stats.rounds[0].ok).toBe(false);
@@ -285,16 +296,38 @@ describe("刷新轮次采样", () => {
     });
   });
 
-  it("sync_fetch 回源耗时按 fetchMs 记录，重置后在途采样被丢弃", () => {
+  it("sync_fetch 回源耗时按 fetchMs 记录，reset 后在途采样被丢弃", () => {
     withMemoryStorage(() => {
       const epoch = networkStatsEpoch();
-      recordSyncFetchModule("latest", { fetchMs: 123.6, ok: true }, epoch);
-      expect(readNetworkStats().modules.latest).toMatchObject({ ms: 124, ok: true });
+      recordSyncFetchModule("latest", { fetchMs: 123.6, waitMs: 50.4, ok: true }, epoch);
+      expect(readNetworkStats().modules.latest).toMatchObject({
+        ms: 124,
+        waitMs: 50,
+        ok: true,
+      });
       recordSyncFetchModule("studios", { ok: false }, epoch);
       expect(readNetworkStats().modules.studios).toBeUndefined();
       resetNetworkStats();
       recordSyncFetchModule("latest", { fetchMs: 300, ok: true }, epoch);
       expect(readNetworkStats().modules.latest).toBeUndefined();
+    });
+  });
+
+  it("waitMs 与源站耗时分开保存、归一化并随占比返回；0 不写入", () => {
+    const stats = normalizeNetworkStats({
+      modules: {
+        latest: { ms: 100, waitMs: 60.4, ok: true, at: 1 },
+        trending: { ms: 80, waitMs: 0, ok: true, at: 1 },
+      },
+    });
+    expect(stats.modules.latest.waitMs).toBe(60);
+    expect(stats.modules.trending.waitMs).toBeUndefined();
+    const shares = networkModuleShares(stats);
+    expect(shares.find((item) => item.key === "latest")?.waitMs).toBe(60);
+    expect(shares.find((item) => item.key === "trending")?.waitMs).toBeUndefined();
+    withMemoryStorage(() => {
+      recordNetworkModule("latest", 100, true, 75);
+      expect(readNetworkStats().modules.latest).toMatchObject({ ms: 100, waitMs: 75 });
     });
   });
 

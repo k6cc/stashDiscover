@@ -14,8 +14,6 @@ export const DISCOVERY_HEAVY_TIMEOUT_MS = 35_000;
 export const TAB_PAGE_TIMEOUT_MS = 15_000;
 /** 详情页 tab 一次扫描（多页）的总预算 */
 export const TAB_SCAN_BUDGET_MS = 45_000;
-/** 单次调用的总预算（含等待与重试） */
-export const RETRY_BUDGET_MS = 45_000;
 /** 候选端点的单次探测上限：别把首屏拖久 */
 export const ENDPOINT_PROBE_TIMEOUT_MS = 8_000;
 /** 候选端点全试不通后，10 分钟内不再试 */

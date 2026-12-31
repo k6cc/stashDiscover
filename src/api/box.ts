@@ -1,5 +1,5 @@
 /**
- * stash-box 源接入：取数、端点自愈、限流。
+ * stash-box 源接入：取数、端点自愈。
  *
  * 这一层只负责「把源站的场景/演员/工作室取回来」，不落盘、不缓存、不排序展示。
  * TPDB 的 stash-box 兼容层有缺口（queryScenes 恒空、无热度榜），按能力表改走 REST。
@@ -13,14 +13,14 @@ import type { SourceBox } from "../domain/source";
 import { DEFAULT_GENDERS } from "../domain/gender";
 import type { SourceContext } from "./context";
 import {
-  TPDB_NET_RETRY_MS,
   type TpdbPerformer,
   type TpdbScene,
   tpdbFindPerformer,
   tpdbGlobalScenes,
   tpdbPerformerScenes,
 } from "./tpdb";
-import { requestJson, type RequestMeter } from "./transport";
+import { callSourceOp } from "./source-op";
+import type { RequestMeter } from "./transport";
 
 export const BOX_SCENE_FIELDS =
   "id title code details release_date production_date duration director " +
@@ -82,11 +82,6 @@ export interface PerformerPortraitLookup {
 export interface SideCallOptions {
   timeoutMs?: number;
   budgetMs?: number;
-  /**
-   * 是否占用常驻频率闸（3 并发 + 300ms）。原版只给批量取数、演员搜索、演员详情过闸，
-   * 内部按路径置位，调用方不用管。
-   */
-  limited?: boolean;
   /** 可选：只累计实际源站 HTTP 请求耗时，供网络状态模块采样 */
   meter?: RequestMeter;
   ctx: SourceContext;
@@ -175,7 +170,7 @@ function pageOf(result: unknown, perPage: number, page: number): ScenePage {
   return { count, scenes, hasMore: page * perPage < count };
 }
 
-/** 端点自愈时的单次探测：只试到能连上为止 */
+/** 统一走插件后端查询网关；限流、429 退避与重试都在后端处理 */
 async function callBoxGqlRaw(
   box: SourceBox,
   url: string,
@@ -184,22 +179,19 @@ async function callBoxGqlRaw(
   options: SideCallOptions,
   timeoutMs: number,
 ): Promise<unknown> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (box.apiKey) headers.ApiKey = box.apiKey;
-  return requestJson(
-    url,
-    {
-      method: "POST",
-      headers,
-      body: JSON.stringify(variables === undefined ? { query } : { query, variables }),
-      timeoutMs,
-      softWaitMs: TPDB_NET_RETRY_MS,
-      gateKey: box.endpoint,
-      ...(options.limited === true ? { limited: true } : {}),
-      ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
-      ...(options.meter === undefined ? {} : { meter: options.meter }),
-    },
+  return callSourceOp(
     options.ctx,
+    {
+      mode: "box_gql",
+      endpoint: url,
+      sourceEndpoint: box.endpoint,
+      apiKey: box.apiKey,
+      query,
+      variables: variables ?? {},
+      timeoutMs,
+      ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+    },
+    options.meter,
   );
 }
 
@@ -352,8 +344,7 @@ export async function sceneList(
     box,
     `query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{${BOX_SCENE_FIELDS}}}}`,
     { input },
-    // 批量取数是原版过闸的第一条路径（callBoxSceneList → submit）
-    { ...options, limited: true },
+    options,
   );
   const perPage = input.per_page ?? 100;
   const page = input.page ?? 1;
@@ -605,8 +596,7 @@ export async function findPerformer(
     `query($input:PerformerQueryInput!){queryPerformers(input:$input){count performers{${PERFORMER_FIELDS}}}}`,
     // stash-box 的 PerformerQueryInput.name 就是一个字符串（不是 criterion），实测精确匹配
     { input: { name: wanted, per_page: 10 } },
-    // 跨源演员搜索是原版过闸的第二条路径（searchPerformer → submit）
-    { ...options, limited: true },
+    options,
   );
   const rows = list<unknown>(data.queryPerformers?.performers)
     .map((entry) => normalizePerformer(entry))
@@ -669,8 +659,7 @@ export async function performerDetail(
     box,
     BOX_PERFORMER_DETAIL_QUERY,
     { id },
-    // 演员详情是原版过闸的第三条路径（boxPerfDetail → submit）
-    { ...options, limited: true },
+    options,
   );
   const raw = data.findPerformer as Record<string, unknown> | null | undefined;
   if (!raw) return null;

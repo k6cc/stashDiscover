@@ -54,18 +54,3 @@ export function withinPanelWindow(item: { releaseDate: string }, window: PanelWi
   if (window.since !== null && date < window.since) return false;
   return true;
 }
-
-/** 窗口说明（状态行下方那行小字） */
-export function panelWindowLabel(window: PanelWindow): { zh: string; en: string } {
-  const recent =
-    window.recentDays === 0
-      ? { zh: "全部时间", en: "all time" }
-      : { zh: "近 " + window.recentDays + " 天", en: "last " + window.recentDays + "d" };
-  const preview =
-    window.previewDays < 0
-      ? { zh: "预告隐藏", en: "previews hidden" }
-      : window.previewDays === 0
-        ? { zh: "全部预告", en: "all previews" }
-        : { zh: "预告 " + window.previewDays + " 天", en: "previews " + window.previewDays + "d" };
-  return { zh: recent.zh + " · " + preview.zh, en: recent.en + " · " + preview.en };
-}

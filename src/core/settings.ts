@@ -25,9 +25,9 @@ export interface Settings {
   indexerUrl: string;
   indexerApiKey: string;
   netTimeout: string;
-  whisparrStashRoot: string;
   savePath: string;
   stashPath: string;
+  pathProbe: boolean;
   saveBackfillMeta: boolean;
   sceneTrailerEnabled: boolean;
   sceneShotsEnabled: boolean;
@@ -49,7 +49,6 @@ const STRING_KEYS = [
   "indexerUrl",
   "indexerApiKey",
   "netTimeout",
-  "whisparrStashRoot",
   "savePath",
   "stashPath",
   "trailerProxy",
@@ -74,9 +73,9 @@ export const DEFAULT_SETTINGS: Settings = {
   indexerUrl: "",
   indexerApiKey: "",
   netTimeout: "",
-  whisparrStashRoot: "",
   savePath: "",
   stashPath: "",
+  pathProbe: false,
   // 默认关：订阅默认只入补档队列，不建库内无文件场景
   saveBackfillMeta: false,
   // 默认关：未在 yml 显式开启前，不显示预告位也不探测预告片
@@ -114,6 +113,7 @@ export function normalizeSettings(raw: unknown): Settings {
   out.codeDedupe = toBool(map.codeDedupe, DEFAULT_SETTINGS.codeDedupe);
   out.enableDiscoverPage = toBool(map.enableDiscoverPage, DEFAULT_SETTINGS.enableDiscoverPage);
   out.saveBackfillMeta = toBool(map.saveBackfillMeta, DEFAULT_SETTINGS.saveBackfillMeta);
+  out.pathProbe = toBool(map.pathProbe, DEFAULT_SETTINGS.pathProbe);
   out.sceneTrailerEnabled = toBool(map.sceneTrailerEnabled, DEFAULT_SETTINGS.sceneTrailerEnabled);
   out.sceneShotsEnabled = toBool(map.sceneShotsEnabled, DEFAULT_SETTINGS.sceneShotsEnabled);
   out.trailerProxy = out.trailerProxy.trim();

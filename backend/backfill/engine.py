@@ -36,7 +36,7 @@ if hasattr(sys.stdin, "reconfigure"):
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
 
 PLUGIN_ID = "stashDiscover"
-DEFAULT_CATEGORY = "SceneBackfill"  # qB 分类的出厂值；设置里可改
+DEFAULT_CATEGORY = "stashDiscover"  # qB 分类的出厂值；设置里可改
 DEFAULT_SAVE_PATH = "/downloads"
 DATA_SUBDIR = "backfill"
 
@@ -221,7 +221,7 @@ def _normalize_config(raw):
 
     Shared fields come from 3.0's existing keys (downloaderType,
     downloaderPassword); engine-only fields (pipeline, indexer*, netTimeout,
-    whisparrStashRoot, savePath, stashPath) are read back under their own names.
+    savePath, stashPath) are read back under their own names.
     """
     cfg = dict(raw or {})
     if not str(cfg.get("downloader") or "").strip():
@@ -255,15 +255,6 @@ SHARED_CONTROL_KEYS = (
     "linkGroup",
     "linkShotDir",
     "linkShotLimit",
-)
-MODE_CONTROL_KEYS = (
-    "autoSearch",
-    "autoPush",
-    "autoImport",
-    "maxTotalGB",
-    "maxPerDay",
-    "searchGap",
-    "searchPerHour",
 )
 STATE_WHISPARR = "state-whisparr.json"
 SHARED_STATE = "shared.json"
@@ -395,6 +386,7 @@ def load_settings(ctx):
         "pipeline": "self",
         "whisparrProfile": "",
         "whisparrRoot": "",
+        "whisparrRoots": [],
         "whisparrMonitored": True,
         "whisparrSearchOnAdd": True,
         "whisparrTags": [],
@@ -412,6 +404,7 @@ def load_settings(ctx):
     out["pipeline"] = norm_pipeline(d.get("pipeline"))
     out["whisparrProfile"] = str(d.get("whisparrProfile") or "").strip()
     out["whisparrRoot"] = str(d.get("whisparrRoot") or "").strip()
+    out["whisparrRoots"] = parse_whisparr_roots(d.get("whisparrRoots"))
     out["whisparrMonitored"] = (
         _as_bool(d.get("whisparrMonitored")) if "whisparrMonitored" in d else True
     )
@@ -433,6 +426,8 @@ def save_settings(ctx, patch):
         cur["whisparrProfile"] = str(patch.get("whisparrProfile") or "").strip()
     if "whisparrRoot" in patch:
         cur["whisparrRoot"] = str(patch.get("whisparrRoot") or "").strip()
+    if "whisparrRoots" in patch:
+        cur["whisparrRoots"] = parse_whisparr_roots(patch.get("whisparrRoots"))
     if "whisparrMonitored" in patch:
         cur["whisparrMonitored"] = _as_bool(patch.get("whisparrMonitored"))
     if "whisparrSearchOnAdd" in patch:
@@ -665,8 +660,6 @@ BACKOFF = (900, 3600, 6 * 3600, 24 * 3600)
 # per hour. Both are 0 = off.
 SEARCH_GAP = 15
 SEARCH_PER_HOUR = 60
-# 3.0 口径：不再自动抓无文件场景；由 control.autoImportEmpty 总控开关按需开启。
-AUTO_CAPTURE = False
 # 自动导入空场景回调（ops 启动时注册：分页扫描 + 按番号去重 + 落 A 型记录）。
 EXTRA_IMPORT_EMPTY = None
 # B 型源站订阅的「下载完成 → 扫出新场景并回填元数据」钩子，由 ops 在启动时注册。
@@ -1865,6 +1858,7 @@ class Whisparr:
         )
         self.tag_ids = _int_ids(opts.get("whisparrTags"))
         self.version = ""
+        self.last_root = ""
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def _call(self, method, path, params=None, body=None, timeout=25):
@@ -1936,6 +1930,34 @@ class Whisparr:
             for x in (self._call("GET", "rootfolder") or [])
             if isinstance(x, dict) and x.get("path")
         ]
+
+    def filesystem_names(self, path):
+        """Names visible under a Whisparr-side folder (its own filesystem browser)."""
+        data = self._call("GET", "filesystem", {
+            "path": path,
+            "includeFiles": "true",
+            "allowFoldersWithoutTrailingSlashes": "true",
+        })
+        items = []
+        if isinstance(data, list):
+            items = data
+        elif isinstance(data, dict):
+            for key in ("directories", "files", "items", "entries"):
+                value = data.get(key)
+                if isinstance(value, list):
+                    items.extend(value)
+        names = set()
+        for item in items:
+            if isinstance(item, str):
+                value = item
+            elif isinstance(item, dict):
+                value = item.get("name") or item.get("path") or ""
+            else:
+                continue
+            name = str(value).replace("\\", "/").rstrip("/").split("/")[-1]
+            if name:
+                names.add(name.casefold())
+        return names
 
     @staticmethod
     def _same_root(a, b):
@@ -2031,6 +2053,7 @@ class Whisparr:
         if have:
             return have
         root = self.resolve_root()
+        self.last_root = root
         profiles = self.profiles()
         if not profiles:
             raise WhisparrError("Whisparr has no quality profile")
@@ -2104,18 +2127,118 @@ def whisparr_stash_id(rec):
     return ""
 
 
-def whisparr_stash_path(cfg, W, path):
+def parse_whisparr_roots(raw):
+    """Whisparr root -> Stash path mappings, in saved order (list or JSON string)."""
+    data = raw
+    if isinstance(raw, str):
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = []
+    if not isinstance(data, list):
+        return []
+    out = []
+    seen = set()
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        root = str(entry.get("root") or entry.get("rootPath") or "").strip()
+        stash_path = str(entry.get("stashPath") or entry.get("stash_path") or "").strip()
+        if not root and not stash_path:
+            continue
+        key = (_whisparr_path_key(root), _whisparr_path_key(stash_path))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            "root": root,
+            "stashPath": stash_path,
+            **({"probe": True} if "probe" in entry and _as_bool(entry.get("probe")) else {}),
+        })
+    return out
+
+
+def _whisparr_path_key(value):
+    return str(value or "").replace("\\", "/").rstrip("/").casefold()
+
+
+def _whisparr_mapping_for(content_path, mappings, fallback=None):
+    """Longest configured root that contains content_path; fall back to saved pair."""
+    path_key = _whisparr_path_key(content_path)
+    best = None
+    best_len = -1
+    for entry in mappings or []:
+        root = str(entry.get("root") or "").strip().rstrip("/\\")
+        stash_path = str(entry.get("stashPath") or "").strip().rstrip("/\\")
+        if not root or not stash_path:
+            continue
+        root_key = _whisparr_path_key(root)
+        if not root_key:
+            continue
+        if path_key == root_key or path_key.startswith(root_key + "/"):
+            if len(root_key) > best_len:
+                best = (root, stash_path)
+                best_len = len(root_key)
+    if best is not None:
+        return best
+    if fallback:
+        src, dst = fallback
+        src = str(src or "").strip().rstrip("/\\")
+        dst = str(dst or "").strip().rstrip("/\\")
+        if src and dst:
+            return src, dst
+    return None
+
+
+def whisparr_mappings(cfg, settings=None):
+    local = settings if isinstance(settings, dict) else {}
+    return parse_whisparr_roots(local.get("whisparrRoots"))
+
+
+def _whisparr_effective_mappings(cfg, W, settings):
+    mappings = [dict(entry) for entry in whisparr_mappings(cfg, settings)]
+    if not any(not str(entry.get("root") or "").strip() and entry.get("stashPath") for entry in mappings):
+        return mappings
+    try:
+        default_root = str(getattr(W, "root_pref", "") or "").strip()
+        if not default_root:
+            roots = W.roots()
+            default_root = roots[0] if roots else ""
+    except Exception:
+        default_root = ""
+    for entry in mappings:
+        if not str(entry.get("root") or "").strip() and default_root:
+            entry["root"] = default_root
+    return mappings
+
+
+def whisparr_target_for_root(cfg, settings, root):
+    """Stash-side path for one Whisparr root, or empty when unmapped."""
+    mappings = whisparr_mappings(cfg, settings)
+    root_key = _whisparr_path_key(root)
+    for entry in mappings:
+        entry_root = str(entry.get("root") or "").strip()
+        stash_path = str(entry.get("stashPath") or "").strip()
+        if not stash_path:
+            continue
+        if not entry_root:
+            return stash_path
+        if _whisparr_path_key(entry_root) == root_key:
+            return stash_path
+    return ""
+
+
+def whisparr_stash_path(cfg, W, path, settings=None, fallback=None):
     """Translate a Whisparr-side file path into the path Stash can scan."""
     p = (path or "").replace("\\", "/")
-    to = _settings_str(cfg, "whisparrStashRoot").replace("\\", "/").rstrip("/")
-    if not to:
+    mappings = _whisparr_effective_mappings(cfg, W, settings if isinstance(settings, dict) else {})
+    fb = None
+    if isinstance(fallback, (list, tuple)) and len(fallback) >= 2:
+        fb = (fallback[0], fallback[1])
+    picked = _whisparr_mapping_for(p, mappings, fb)
+    if picked is None:
         return p
-    # 选中的根目录优先；没选时沿用 Whisparr 的第一个根目录
-    q = str(getattr(W, "root_pref", "") or "").replace("\\", "/").rstrip("/")
-    if not q:
-        roots = W.roots()
-        q = (roots[0] if roots else "").replace("\\", "/").rstrip("/")
-    return map_path(p, q, to)
+    return map_path(p, picked[0], picked[1])
 
 
 def downloader_kind(cfg):
@@ -2235,7 +2358,7 @@ def settings_view(cfg, local=None):
         "downloaderKey": downloader_key(cfg),
         "whisparrUrl": whisparr_cfg(cfg)[0],
         "whisparrConfigured": bool(whisparr_cfg(cfg)[0] and whisparr_cfg(cfg)[1]),
-        "whisparrStashRoot": _settings_str(cfg, "whisparrStashRoot"),
+        "whisparrRoots": parse_whisparr_roots(local.get("whisparrRoots")),
         "whisparrProfile": local.get("whisparrProfile") or "",
         "whisparrRoot": local.get("whisparrRoot") or "",
         "whisparrMonitored": bool(local.get("whisparrMonitored", True)),
@@ -3720,38 +3843,62 @@ def do_selftest_whisparr(ctx, cfg, s):
         )
 
     # Whisparr imports into its root folder; Stash has to see that same folder.
-    root = s["whisparrStashRoot"] or s.get("whisparrRoot") or ""
-    if not root:
-        try:
-            roots = W.roots()
-            root = roots[0] if roots else ""
-        except Exception:
-            root = ""
-    exists = bool(root) and os.path.isdir(local_path(root))
-    if not root:
-        add(
-            "downloadPath",
-            "Whisparr 根目录",
-            "Whisparr root folder",
-            False,
-            t_(ctx, "未读到", "not found"),
-            t_(
-                ctx,
-                "Whisparr 里加一个根目录；路径不同名时填 Stash 视角路径",
-                "Add a root folder in Whisparr; set the Stash-side path if it differs",
-            ),
-        )
-    elif not exists:
-        add(
-            "downloadPath",
-            "Whisparr 根目录",
-            "Whisparr root folder",
-            False,
-            t_(ctx, "Stash 看不到这个目录", "Stash cannot see this folder"),
-            t_(ctx, "检查路径映射与 Stash 的挂载", "Check the path mapping and Stash's mounts"),
-        )
+    mapped_targets = [
+        str(entry.get("stashPath") or "").strip()
+        for entry in (s.get("whisparrRoots") or [])
+        if isinstance(entry, dict) and str(entry.get("stashPath") or "").strip()
+    ]
+    if mapped_targets:
+        root = mapped_targets[0]
+        missing = [path for path in mapped_targets if not os.path.isdir(local_path(path))]
+        if missing:
+            add(
+                "downloadPath",
+                "Whisparr 根目录",
+                "Whisparr root folder",
+                False,
+                t_(ctx, "Stash 看不到这个目录", "Stash cannot see this folder"),
+                missing[0],
+            )
+        else:
+            detail = root if len(mapped_targets) == 1 else t_(
+                ctx, "%d 个路径映射" % len(mapped_targets), "%d path mappings" % len(mapped_targets)
+            )
+            add("downloadPath", "Whisparr 根目录", "Whisparr root folder", True, detail)
+        exists = not missing
     else:
-        add("downloadPath", "Whisparr 根目录", "Whisparr root folder", True, root)
+        root = s.get("whisparrRoot") or ""
+        if not root:
+            try:
+                roots = W.roots()
+                root = roots[0] if roots else ""
+            except Exception:
+                root = ""
+        exists = bool(root) and os.path.isdir(local_path(root))
+        if not root:
+            add(
+                "downloadPath",
+                "Whisparr 根目录",
+                "Whisparr root folder",
+                False,
+                t_(ctx, "未读到", "not found"),
+                t_(
+                    ctx,
+                    "Whisparr 里加一个根目录；路径不同名时填 Stash 视角路径",
+                    "Add a root folder in Whisparr; set the Stash-side path if it differs",
+                ),
+            )
+        elif not exists:
+            add(
+                "downloadPath",
+                "Whisparr 根目录",
+                "Whisparr root folder",
+                False,
+                t_(ctx, "Stash 看不到这个目录", "Stash cannot see this folder"),
+                t_(ctx, "检查路径映射与 Stash 的挂载", "Check the path mapping and Stash's mounts"),
+            )
+        else:
+            add("downloadPath", "Whisparr 根目录", "Whisparr root folder", True, root)
 
     lib_roots = stash_roots(ctx)
     if exists:
@@ -3778,6 +3925,57 @@ def do_selftest_whisparr(ctx, cfg, s):
                 detail,
                 t_(ctx, "确认 Stash 对该目录有写权限", "Check write access"),
             )
+        probed = [
+            entry
+            for entry in (s.get("whisparrRoots") or [])
+            if isinstance(entry, dict)
+            and entry.get("probe") is True
+            and str(entry.get("root") or "").strip()
+            and str(entry.get("stashPath") or "").strip()
+        ]
+        if probed:
+            failures = []
+            passed = 0
+            for entry in probed:
+                ok, reason, detail = _probe_whisparr_mapping(W, entry)
+                if ok:
+                    passed += 1
+                    continue
+                if reason == "write":
+                    failures.append(t_(
+                        ctx,
+                        "%s 写标记失败：%s" % (entry.get("stashPath"), detail),
+                        "%s cannot write marker: %s" % (entry.get("stashPath"), detail),
+                    ))
+                elif reason == "invisible":
+                    failures.append(t_(
+                        ctx,
+                        "%s 在 Whisparr 侧不可见" % entry.get("root"),
+                        "%s is not visible to Whisparr" % entry.get("root"),
+                    ))
+                else:
+                    failures.append(t_(
+                        ctx,
+                        "Whisparr 无法列出目录：%s" % detail,
+                        "Whisparr cannot list folders: %s" % detail,
+                    ))
+            if failures:
+                add(
+                    "pathProbe",
+                    "路径探测",
+                    "Path probe",
+                    False,
+                    "; ".join(failures[:2]),
+                    t_(ctx, "确认映射指向同一目录且 Whisparr 可读", "Check both sides see the same folder"),
+                )
+            else:
+                add(
+                    "pathProbe",
+                    "路径探测",
+                    "Path probe",
+                    True,
+                    t_(ctx, "%d 个映射可见" % passed, "%d mappings visible" % passed),
+                )
         try:
             du = shutil.disk_usage(local_path(root))
             disk = {"free": int(du.free), "total": int(du.total)}
@@ -3894,6 +4092,47 @@ def _probe_write(path):
         return True, path
     except Exception as e:
         return False, str(e)[:120]
+
+
+def _write_path_marker(stash_path):
+    directory = local_path(stash_path)
+    marker = ".sd-probe-%s.txt" % os.urandom(4).hex()
+    full = os.path.join(directory, marker)
+    try:
+        with open(full, "w", encoding="utf-8") as f:
+            f.write("stashDiscover path probe")
+    except Exception as e:
+        return "", "", str(e)[:120]
+    return marker, full, ""
+
+
+def _remove_path_marker(full):
+    if not full:
+        return
+    try:
+        os.remove(full)
+    except OSError:
+        pass
+
+
+def _probe_whisparr_mapping(W, entry):
+    root = str(entry.get("root") or "")
+    stash_path = str(entry.get("stashPath") or "")
+    marker, full, write_error = _write_path_marker(stash_path)
+    if write_error:
+        return False, "write", write_error
+    try:
+        for attempt in range(2):
+            names = W.filesystem_names(root)
+            if marker.casefold() in names:
+                return True, "ok", ""
+            if attempt == 0:
+                time.sleep(0.2)
+        return False, "invisible", marker
+    except Exception as e:
+        return False, "list", _safe_text(str(e))[:120]
+    finally:
+        _remove_path_marker(full)
 
 
 def _probe_indexer(cfg, zh=False):
@@ -4197,13 +4436,90 @@ def stash_side_path_check(ctx, cfg):
     return True, "ok", dl, t_(ctx, "库路径：" + matched, "Library path: " + matched)
 
 
+def _qb_directory_names(dlc, path):
+    raw = dlc.api(
+        "/api/v2/app/getDirectoryContent?"
+        + urllib.parse.urlencode({"dirPath": path, "mode": "all"})
+    )
+    data = json.loads(raw or "[]")
+    items = []
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        for key in ("directories", "files", "items", "entries"):
+            value = data.get(key)
+            if isinstance(value, list):
+                items.extend(value)
+    names = set()
+    for item in items:
+        if isinstance(item, str):
+            value = item
+        elif isinstance(item, dict):
+            value = item.get("name") or item.get("path") or ""
+        else:
+            continue
+        name = str(value).replace("\\", "/").rstrip("/").split("/")[-1]
+        if name:
+            names.add(name.casefold())
+    return names
+
+
+def _probe_downloader_path(ctx, cfg, sp, dl, dlc, downloader_error):
+    kind = downloader_kind(cfg)
+    detail = t_(ctx, "下载器侧 " + sp + " → Stash 侧 " + dl, "downloader " + sp + " → Stash " + dl)
+    if kind != "qb":
+        return True, "unknown", detail, t_(
+            ctx,
+            "下载器不支持目录列举，路径探测已跳过",
+            "Downloader cannot list folders; path probe skipped",
+        )
+    if downloader_error or not downloader_url(cfg):
+        return None
+    if dlc is None:
+        try:
+            dlc = make_downloader(cfg)
+            dlc.login()
+        except Exception as e:
+            return True, "unknown", detail, t_(
+                ctx,
+                "下载器连接失败，无法路径探测：" + str(e)[:100],
+                "Downloader connection failed, cannot probe path: " + str(e)[:100],
+            )
+    marker, full, write_error = _write_path_marker(dl)
+    if write_error:
+        return True, "unknown", detail, t_(
+            ctx,
+            "Stash 侧目录无法写标记，路径探测已跳过：" + write_error,
+            "Cannot write marker on Stash side; path probe skipped: " + write_error,
+        )
+    try:
+        names = _qb_directory_names(dlc, sp)
+        if marker.casefold() in names:
+            return True, "ok", detail, t_(
+                ctx, "探测文件在两侧可见", "Probe marker is visible on both sides"
+            )
+        return False, "bad", detail, t_(
+            ctx,
+            "探测文件在 qBittorrent 侧不可见",
+            "Probe marker is not visible to qBittorrent",
+        )
+    except Exception as e:
+        return True, "unknown", detail, t_(
+            ctx,
+            "qBittorrent 无法列出目录，路径探测已跳过：" + str(e)[:100],
+            "qBittorrent cannot list folders; path probe skipped: " + str(e)[:100],
+        )
+    finally:
+        _remove_path_marker(full)
+
+
 def path_mapping_check(ctx, cfg, dlc=None, downloader_error=""):
     """Report whether savePath and stashPath are the same path or mapped.
 
     Returns (ok, state, detail, hint) with state ok / bad / unknown. Different
     paths are legal in Docker (same folder mounted under different names), so
     they stay unknown unless qB's free space proves the two sides see different
-    volumes; matching free space is still only a hint, not proof.
+    volumes, or the optional marker probe proves both sides see the same folder.
     """
     sp, dl = download_paths(cfg)
     if same_path(sp, dl):
@@ -4213,6 +4529,11 @@ def path_mapping_check(ctx, cfg, dlc=None, downloader_error=""):
             t_(ctx, "两侧路径相同：" + sp, "same path on both sides: " + sp),
             "",
         )
+    probe_enabled = _as_bool(cfg.get("pathProbe")) if isinstance(cfg, dict) else False
+    if probe_enabled:
+        probe = _probe_downloader_path(ctx, cfg, sp, dl, dlc, downloader_error)
+        if probe is not None:
+            return probe
     detail = t_(
         ctx,
         "下载器侧 " + sp + " → Stash 侧 " + dl,
@@ -5196,20 +5517,6 @@ def drop_scene_torrents(ctx, rec):
     只删插件自己写的 `plugin-data/.../torrents/`，不碰下载目录与库目录。"""
     for c in (rec or {}).get("candidates") or []:
         drop_torrent(ctx, c.get("infohash") or magnet_hash(c.get("magnet") or ""))
-
-
-def clear_torrents(ctx):
-    """整份 content 缓存被清掉时（切换管线等），种子文件跟着清。"""
-    d = os.path.join(data_dir(ctx), "torrents")
-    try:
-        names = os.listdir(d)
-    except OSError:
-        return
-    for n in names:
-        try:
-            os.remove(os.path.join(d, n))
-        except OSError:
-            pass
 
 
 def prune_torrents(ctx, now=None):
@@ -7708,11 +8015,19 @@ def whisparr_push_scene(ctx, st, sid):
                 "This scene has no StashDB ID, Whisparr cannot match it",
             )
         )
+    cfg = ctx.config()
     settings = load_settings(ctx)
-    W = Whisparr(ctx.config(), settings.get("whisparrProfile") or "", settings)
+    W = Whisparr(cfg, settings.get("whisparrProfile") or "", settings)
     W.login()
     movie = W.add_scene(xid, rec.get("title") or rec.get("code") or "", rec.get("date") or "")
     mf = movie.get("movieFile") or {}
+    root = str(getattr(W, "last_root", "") or "")
+    if not root:
+        try:
+            root = W.resolve_root()
+        except Exception:
+            root = ""
+    stash_target = whisparr_target_for_root(cfg, settings, root) if root else ""
     rec["chosen"] = {
         "hash": xid,
         "movieId": movie.get("id"),
@@ -7721,6 +8036,7 @@ def whisparr_push_scene(ctx, st, sid):
         "size": int(mf.get("size") or 0),
         "magnet": False,
         "picked": "whisparr",
+        **({"pathFrom": root, "pathTo": stash_target} if root and stash_target else {}),
     }
     rec["status"] = "pushed"
     rec["pushedAt"] = int(time.time())
@@ -7868,7 +8184,14 @@ def import_scene_whisparr(ctx, st, sid):
         raise RuntimeError(
             t_(ctx, "Whisparr 还没导入文件", "Whisparr has not imported the file yet")
         )
-    target = whisparr_stash_path(cfg, W, mf["path"])
+    chosen = rec.get("chosen") or {}
+    target = whisparr_stash_path(
+        cfg,
+        W,
+        mf["path"],
+        settings=settings,
+        fallback=(chosen.get("pathFrom") or "", chosen.get("pathTo") or ""),
+    )
     if not os.path.isfile(local_path(target)):
         raise RuntimeError(
             t_(
@@ -8277,6 +8600,7 @@ def do_settings(ctx):
     out["profiles"] = []
     out["roots"] = []
     out["tags"] = []
+    out["stashRoots"] = stash_roots(ctx)
     # 设置页的 Whisparr 模块只看 URL/API Key 是否配置，与当前 Fill Mode 无关。
     url, key = whisparr_cfg(cfg)
     if url and key:
@@ -8347,6 +8671,7 @@ def do_settings_update(ctx):
         "pipeline",
         "whisparrProfile",
         "whisparrRoot",
+        "whisparrRoots",
         "whisparrMonitored",
         "whisparrSearchOnAdd",
         "whisparrTags",
@@ -8390,6 +8715,7 @@ def do_settings_update(ctx):
             "pipeline": cur["pipeline"],
             "whisparrProfile": cur["whisparrProfile"],
             "whisparrRoot": cur["whisparrRoot"],
+            "whisparrRoots": cur["whisparrRoots"],
             "whisparrMonitored": cur["whisparrMonitored"],
             "whisparrSearchOnAdd": cur["whisparrSearchOnAdd"],
             "whisparrTags": cur["whisparrTags"],

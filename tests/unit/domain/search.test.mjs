@@ -1,12 +1,6 @@
-/** 搜索：六字段命中、中文 / 日文 / 带连字符番号、高亮片段 */
+/** 搜索：六字段命中、中文 / 日文 / 带连字符番号 */
 import { describe, expect, it } from "vitest";
-import {
-  fieldTexts,
-  filterByQuery,
-  highlight,
-  itemHaystack,
-  matchesQuery,
-} from "../../../src/domain/search";
+import { fieldTexts, itemHaystack, matchesQuery } from "../../../src/domain/search";
 
 function scene(overrides = {}) {
   return {
@@ -41,7 +35,7 @@ describe("多字段匹配", () => {
   it("大小写与空白无关；空查询全部通过", () => {
     const item = scene();
     expect(matchesQuery(item, "  NIGHT  ")).toBe(true);
-    expect(filterByQuery([item], "   ")).toHaveLength(1);
+    expect(matchesQuery(item, "")).toBe(true);
     expect(matchesQuery(item, "KMPVR")).toBe(false);
   });
 
@@ -64,28 +58,5 @@ describe("多字段匹配", () => {
     const item = scene();
     const parts = fieldTexts(item).map((hit) => hit.text.toLowerCase());
     expect(itemHaystack(item)).toBe(parts.filter(Boolean).join(" "));
-  });
-});
-
-describe("高亮片段", () => {
-  it("命中处切开，大小写保留原文", () => {
-    expect(highlight("Night Shift night", "NIGHT")).toEqual([
-      { text: "Night", hit: true },
-      { text: " Shift ", hit: false },
-      { text: "night", hit: true },
-    ]);
-  });
-
-  it("中文与日文按字符切；未命中返回整段", () => {
-    expect(highlight("深夜の当直", "当直")).toEqual([
-      { text: "深夜の", hit: false },
-      { text: "当直", hit: true },
-    ]);
-    expect(highlight("深夜の当直", "朝")).toEqual([{ text: "深夜の当直", hit: false }]);
-  });
-
-  it("空查询 / 空文本", () => {
-    expect(highlight("abc", "")).toEqual([{ text: "abc", hit: false }]);
-    expect(highlight("", "abc")).toEqual([]);
   });
 });

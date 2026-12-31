@@ -4,13 +4,7 @@
  * 它本身不碰 DOM。
  */
 import { describe, expect, it } from "vitest";
-import {
-  classifyError,
-  errorMessage,
-  errorSeverity,
-  rateLimitMessage,
-  AppError,
-} from "../../src/core/errors";
+import { classifyError, errorMessage, rateLimitMessage, AppError } from "../../src/core/errors";
 import { isZh, setLocale, tc } from "../../src/core/i18n";
 import { DEFAULT_SETTINGS, normalizeSettings, toBool } from "../../src/core/settings";
 import { DEFAULT_MEDIA_CONFIG, normalizeMediaConfig } from "../../src/domain/media";
@@ -52,16 +46,6 @@ describe("错误分类", () => {
     expect(classifyError(new Error("graphql: boom"))).toBe("graphql");
     expect(classifyError(new Error("non-JSON response"))).toBe("parse");
     expect(classifyError(new AppError("parse", "non-JSON response"))).toBe("parse");
-  });
-
-  it("严重度排序与原版 mergeErr 一致", () => {
-    expect(errorSeverity("auth")).toBeGreaterThan(errorSeverity("rate-limit"));
-    expect(errorSeverity("rate-limit")).toBeGreaterThan(errorSeverity("blocked"));
-    expect(errorSeverity("blocked")).toBeGreaterThan(errorSeverity("graphql"));
-    expect(errorSeverity("graphql")).toBeGreaterThan(errorSeverity("parse"));
-    expect(errorSeverity("parse")).toBe(errorSeverity("timeout"));
-    expect(errorSeverity("timeout")).toBeGreaterThan(errorSeverity("unreachable"));
-    expect(errorSeverity("unreachable")).toBeGreaterThan(errorSeverity("unknown"));
   });
 
   it("连不上与超时分开", () => {
