@@ -70,8 +70,15 @@ export function renderTrendingView(ctx: ViewContext): HTMLElement {
     wrap.append(head, stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
+  // 近期热门保留已拥有且不按番号去重；累计热度沿用原有口径
   wrap.appendChild(
-    pagedScenes(items, ctx, { showRank: true, head, unread: false, keepOwned: true }),
+    pagedScenes(
+      items,
+      ctx,
+      popular
+        ? { showRank: true, head, unread: false, keepOwned: true }
+        : { showRank: true, head, unread: false, keepOwned: true, codeDedupe: false },
+    ),
   );
   return wrap;
 }

@@ -11,7 +11,6 @@ import { tc } from "../../core/i18n";
 import { capPerLinkedPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
 import { sortOverviewItems, type UnreadSort } from "../../domain/list";
-import { TRENDING_POOL } from "../../domain/performers";
 import { isPreview, type SceneItem } from "../../domain/scene";
 import { matchesQuery } from "../../domain/search";
 import { enabledOverviewModules, OVERVIEW_ROW_MAX_COLS } from "../../domain/settings-prefs";
@@ -23,6 +22,7 @@ import {
   applyCardImage,
   coBadgeOptions,
   coSub,
+  isPerformerInLibrary,
   latestSub,
   performerCard,
   trendingPool,
@@ -274,7 +274,10 @@ function trendingBlock(ctx: ViewContext): HTMLElement {
   const skip = degraded && !ctx.tpdb;
   const items =
     blocked === null && !skip
-      ? filterScenes(ctx.trending ?? [], ctx).slice(0, ctx.overview.rows.trending * ROW_CAP)
+      ? filterScenes(ctx.trending ?? [], ctx, { keepOwned: true, codeDedupe: false }).slice(
+          0,
+          ctx.overview.rows.trending * ROW_CAP,
+        )
       : [];
   // 副标交代榜单口径：全站榜（不限库内）/ TPDB 没有热度榜时按入库时间
   const note = document.createDocumentFragment();
@@ -366,13 +369,12 @@ function performersBlock(ctx: ViewContext): HTMLElement {
   const needle = ctx.search.trim().toLowerCase();
   const matchName = (name: string): boolean =>
     needle === "" || matchesQuery({ ...emptyScene(), title: name }, ctx.search);
-  // 原版总览「发现演员」：先共同出演（按每源名额截断），名额不满再拿热门演员榜补位
+  // 原版总览「发现演员」：先共同出演（按每源名额截断），名额不满再拿完整热门演员榜补位；
+  // 总名额由模块行数 × 最大列数决定，渲染后 trimGridRows 再按真实列数裁剪。
   const coGroups = blocked === null && blockedLatest === null ? (ctx.coStars ?? []) : [];
   const coList = coGroups.filter((group) => matchName(group.name));
   const pool =
-    blocked === null && blockedLatest === null && !ctx.degraded.performers
-      ? trendingPool(ctx, TRENDING_POOL)
-      : [];
+    blocked === null && blockedLatest === null && !ctx.degraded.performers ? trendingPool(ctx) : [];
   const hotPool = pool.filter((performer) => matchName(performer.name));
   const cap = ctx.overview.rows.performers * ROW_CAP;
   const chosenCo = coList.slice(0, cap);
@@ -380,13 +382,9 @@ function performersBlock(ctx: ViewContext): HTMLElement {
   const chosenHot = hotPool
     .filter((performer) => !coIds.has(performer.id))
     .slice(0, Math.max(0, cap - chosenCo.length));
-  const note =
-    blocked === null && blockedLatest === null && ctx.performers !== null
-      ? tc("不在库", "Not in library")
-      : null;
   const { section, body } = moduleShell(
     tc("发现演员", "Performers"),
-    note,
+    null,
     ICONS.performers,
     () => ctx.onOverviewMore("performers-co"),
     true,
@@ -449,13 +447,13 @@ function performersBlock(ctx: ViewContext): HTMLElement {
               (performer.sceneCount || 0) + " 部作品",
               (performer.sceneCount || 0) + " scenes",
             ),
+            inLibrary: isPerformerInLibrary(ctx, performer),
             badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
             badgeKind: "hot",
             badgeTitle: tc(
               "热门榜第 " + (performer.rank ?? "?") + " 位",
               "Trending #" + (performer.rank ?? "?"),
             ),
-            // 发现演员模块列的是榜单演员（不在库）：开演员详情弹窗
             onOpen: (item) => ctx.onOpenPerformerModal(item, null),
           }),
         );

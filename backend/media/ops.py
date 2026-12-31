@@ -3,6 +3,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 from . import rules, store
 from . import worker as media_worker
@@ -158,6 +159,60 @@ def _shot_plan(state, data_dir, source_urls, persist, now, force_local=False, al
     return plan, downloads
 
 
+def _local_shot_rel(state, data_dir, shot_url, now):
+    record = (state.get("files") or {}).get(store.file_id("shot", shot_url))
+    if not isinstance(record, dict) or record.get("status") != "ok":
+        return ""
+    rel_path = str(record.get("relPath") or "")
+    if not rel_path or store.effective_expiry_ms(state, record) <= now:
+        return ""
+    if not os.path.exists(store.asset_path(data_dir, rel_path)):
+        return ""
+    return rel_path
+
+
+def _write_shot_file(data_dir, state, shot_url, pair, persist, now):
+    """把已下载的剧照写入缓存目录与 files 台账；失败返回空串。"""
+    data, content_type = pair
+    ext = _ext_for_type(content_type, shot_url)
+    rel_path = "shots/" + store.file_name(shot_url, ext)
+    target = store.asset_path(data_dir, rel_path)
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        tmp = target + ".tmp-%d" % os.getpid()
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, target)
+    except OSError:
+        return ""
+    ttl = _ttl_for(state, persist)
+    state.setdefault("files", {})[store.file_id("shot", shot_url)] = {
+        "kind": "shot",
+        "relPath": rel_path,
+        "sourceUrl": shot_url,
+        "bytes": len(data),
+        "fetchedAt": now,
+        "expiresAt": now + ttl,
+        "lastAccessAt": now,
+        "status": "ok",
+    }
+    return rel_path
+
+
+def _shot_job_for_key(state, key):
+    job = state.get("shotJob")
+    if isinstance(job, dict) and str(job.get("key") or "") == key:
+        return job
+    return None
+
+
+def _shot_job_pending_urls(job):
+    if not isinstance(job, dict) or str(job.get("status") or "") == "done":
+        return set()
+    failed = {str(url) for url in job.get("failed") or []}
+    return {str(url) for url in job.get("urls") or [] if str(url) not in failed}
+
+
 def media_probe(args, plugin_dir, data_dir):
     source = _source_key(args)
     scene_id = _scene_id(args)
@@ -166,6 +221,7 @@ def media_probe(args, plugin_dir, data_dir):
     want_shots = args.get("enable_shots") is not False
     persist = args.get("persist") is not False
     force = args.get("force") is True
+    poll_only = args.get("poll") is True
     prefetch_mode = args.get("prefetch") is True
     serve_ready = args.get("_serve_ready", True) is not False
     proxy = _trailer_proxy(args) if want_trailer else ""
@@ -209,28 +265,58 @@ def media_probe(args, plugin_dir, data_dir):
             if fresh and same_links and same_rules and covers:
                 shots = []
                 shots_local_flags = []
+                shots_pending_flags = []
                 shots_status = str(entry.get("shotsStatus") or "none")
                 missing_local = False
                 if want_shots and shots_status == "ok":
                     if not serve_ready:
                         shots = [str(url) for url in entry.get("shots") or []]
                         shots_local_flags = [False] * len(shots)
+                        shots_pending_flags = [False] * len(shots)
                     else:
                         local = entry.get("shotsLocal") if isinstance(entry.get("shotsLocal"), dict) else {}
+                        job = _shot_job_for_key(state, key)
+                        job_pending = _shot_job_pending_urls(job)
                         for url in entry.get("shots") or []:
-                            rel = local.get(url) if isinstance(local, dict) else None
+                            shot_url = str(url)
+                            rel = local.get(shot_url) if isinstance(local, dict) else None
                             if rel:
                                 if os.path.exists(store.asset_path(data_dir, str(rel))):
                                     shots.append(store.asset_url(str(rel)))
                                     shots_local_flags.append(True)
+                                    shots_pending_flags.append(False)
+                                    continue
+                                # 本地文件被清掉：按未本地化继续判断
+                            if force_local:
+                                if job is not None:
+                                    if str(job.get("status") or "") != "done":
+                                        pending = shot_url in job_pending
+                                        shots.append(shot_url)
+                                        shots_local_flags.append(False)
+                                        shots_pending_flags.append(pending)
+                                        continue
+                                    if poll_only:
+                                        # 轮询到失败 / 下载结束：停止转圈并退回源 URL
+                                        shots.append(shot_url)
+                                        shots_local_flags.append(False)
+                                        shots_pending_flags.append(False)
+                                        continue
+                                    # 手动重新打开遇到失败 / 缺失：重新探测并重试一轮
+                                    missing_local = True
+                                    break
+                                if poll_only:
+                                    shots.append(shot_url)
+                                    shots_local_flags.append(False)
+                                    shots_pending_flags.append(False)
                                     continue
                                 missing_local = True
                                 break
-                            if force_local:
+                            if rel:
                                 missing_local = True
                                 break
-                            shots.append(str(url))
+                            shots.append(shot_url)
                             shots_local_flags.append(False)
+                            shots_pending_flags.append(False)
                 if not missing_local:
                     return {
                         "key": key,
@@ -240,6 +326,7 @@ def media_probe(args, plugin_dir, data_dir):
                         else "off",
                         "shots": shots,
                         "shotsLocal": shots_local_flags if want_shots else [],
+                        "shotsPending": shots_pending_flags if want_shots else [],
                         "shotsStatus": shots_status if want_shots else "off",
                         "checkedAt": _int(entry.get("checkedAt")),
                         "cached": True,
@@ -272,10 +359,12 @@ def media_probe(args, plugin_dir, data_dir):
         shots_src = []
         shots_status = "off"
 
-    # 剧照本地化：先短锁读已有记录，再锁外下载图片，最后短锁写文件与台账，
-    # 避免预取/预告片下载 task 在探测期间被长锁挡住。
+    # 剧照本地化：持久缓存 + 手动查看时后台逐张下载，当前请求立即返回；
+    # 预取仍同步完成。先短锁读已有记录，再锁外下载图片，最后短锁写文件与台账。
     plan = []
     downloaded = {}
+    pending_downloads = []
+    async_shots = False
     if want_shots and shots_status == "ok":
         with store.lock(data_dir):
             snapshot = store.load_state(data_dir)
@@ -295,23 +384,33 @@ def media_probe(args, plugin_dir, data_dir):
                 force_local=force_local,
                 allow_local=serve_ready,
             )
-        for shot_url, headers in pending_downloads:
-            try:
-                downloaded[shot_url] = _download_image(shot_url, headers)
-            except Exception:  # noqa: BLE001
-                # 本地化失败退回源 URL，不阻塞其余剧照。
-                continue
+        async_shots = bool(
+            serve_ready and force_local and (not prefetch_mode) and pending_downloads
+        )
+        if not async_shots:
+            for shot_url, headers in pending_downloads:
+                try:
+                    downloaded[shot_url] = _download_image(shot_url, headers)
+                except Exception:  # noqa: BLE001
+                    # 本地化失败退回源 URL，不阻塞其余剧照。
+                    continue
 
+    pending_urls = [shot_url for shot_url, _ in pending_downloads] if async_shots else []
+    pending_set = set(pending_urls)
+    result = {}
+    spawn_gen = ""
     with store.edit_state(data_dir) as state:
         shots_local = {}
         shots_final = []
         shots_local_flags = []
+        shots_pending_flags = []
         if want_shots and shots_status == "ok":
             for item in plan:
                 shot_url = item["url"]
                 if not item.get("local"):
                     shots_final.append(shot_url)
                     shots_local_flags.append(False)
+                    shots_pending_flags.append(False)
                     continue
                 existing = item.get("existing")
                 if existing:
@@ -321,40 +420,29 @@ def media_probe(args, plugin_dir, data_dir):
                     shots_local[shot_url] = existing
                     shots_final.append(store.asset_url(existing))
                     shots_local_flags.append(True)
+                    shots_pending_flags.append(False)
+                    continue
+                if shot_url in pending_set:
+                    shots_final.append(shot_url)
+                    shots_local_flags.append(False)
+                    shots_pending_flags.append(True)
                     continue
                 pair = downloaded.get(shot_url)
                 if pair is None:
                     shots_final.append(shot_url)
                     shots_local_flags.append(False)
+                    shots_pending_flags.append(False)
                     continue
-                data, content_type = pair
-                ext = _ext_for_type(content_type, shot_url)
-                rel_path = "shots/" + store.file_name(shot_url, ext)
-                target = store.asset_path(data_dir, rel_path)
-                try:
-                    os.makedirs(os.path.dirname(target), exist_ok=True)
-                    tmp = target + ".tmp-%d" % os.getpid()
-                    with open(tmp, "wb") as handle:
-                        handle.write(data)
-                    os.replace(tmp, target)
-                except OSError:
+                rel_path = _write_shot_file(data_dir, state, shot_url, pair, persist, now)
+                if not rel_path:
                     shots_final.append(shot_url)
                     shots_local_flags.append(False)
+                    shots_pending_flags.append(False)
                     continue
-                ttl = _ttl_for(state, persist)
-                state.setdefault("files", {})[store.file_id("shot", shot_url)] = {
-                    "kind": "shot",
-                    "relPath": rel_path,
-                    "sourceUrl": shot_url,
-                    "bytes": len(data),
-                    "fetchedAt": now,
-                    "expiresAt": now + ttl,
-                    "lastAccessAt": now,
-                    "status": "ok",
-                }
                 shots_local[shot_url] = rel_path
                 shots_final.append(store.asset_url(rel_path))
                 shots_local_flags.append(True)
+                shots_pending_flags.append(False)
 
         existing_entry = (state.get("entries") or {}).get(key)
         base_entry = {}
@@ -407,17 +495,51 @@ def media_probe(args, plugin_dir, data_dir):
             new_entry.setdefault("shotsStatus", "none")
             new_entry.setdefault("shotsLocal", {})
         state.setdefault("entries", {})[key] = new_entry
-        return {
+        if want_shots and shots_status == "ok" and pending_urls:
+            existing_job = state.get("shotJob")
+            reuse = (
+                isinstance(existing_job, dict)
+                and str(existing_job.get("key") or "") == key
+                and str(existing_job.get("status") or "") == "running"
+                and list(existing_job.get("urls") or []) == pending_urls
+            )
+            if reuse:
+                spawn_gen = str(existing_job.get("gen") or "")
+            else:
+                gen = uuid.uuid4().hex
+                state["shotJob"] = {
+                    "gen": gen,
+                    "key": key,
+                    "source": source,
+                    "sceneId": scene_id,
+                    "urls": pending_urls,
+                    "failed": [],
+                    "status": "running",
+                    "persist": persist,
+                    "createdAt": now,
+                }
+                spawn_gen = gen
+        result = {
             "key": key,
             "trailerUrl": trailer_url,
             "trailerStatus": trailer_status,
             "shots": shots_final,
             "shotsLocal": shots_local_flags if want_shots else [],
+            "shotsPending": shots_pending_flags if want_shots else [],
             "shotsStatus": shots_status,
             "checkedAt": now,
             "cached": False,
             "sourceRule": new_entry["sourceRule"],
         }
+    if spawn_gen:
+        try:
+            from . import shot_worker
+
+            shot_worker.ensure_shot_worker(plugin_dir, data_dir, spawn_gen)
+        except Exception:  # noqa: BLE001
+            # 拉起失败不影响本次返回；前端下次探测/轮询会再次尝试。
+            pass
+    return result
 
 
 def media_trailer_ensure(args, plugin_dir, data_dir):

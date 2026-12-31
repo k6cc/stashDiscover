@@ -84,4 +84,23 @@ describe("名次", () => {
       ["c", 3],
     ]);
   });
+
+  it("热门演员榜按性别过滤时保留源站顺序与原始名次", () => {
+    const performers = [
+      { id: "p1", gender: "MALE" },
+      { id: "p2", gender: "FEMALE" },
+      { id: "p3", gender: "FEMALE" },
+      { id: "p4", gender: "MALE" },
+      { id: "p5", gender: "FEMALE" },
+    ];
+    const kept = rankScenes(performers, {
+      keep: (row) => row.gender === "FEMALE",
+      keyOf: (row) => row.id,
+    });
+    expect(kept.map((row) => [row.item.id, row.rank])).toEqual([
+      ["p2", 2],
+      ["p3", 3],
+      ["p5", 5],
+    ]);
+  });
 });

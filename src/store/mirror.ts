@@ -142,7 +142,7 @@ async function gunzipText(payload: Uint8Array): Promise<string> {
   return new Response(stream).text();
 }
 
-async function decodeChunk(record: DbRecord): Promise<unknown | null> {
+export async function decodeChunk(record: DbRecord): Promise<unknown | null> {
   try {
     if (record.gz === true && record.payload instanceof Uint8Array) {
       return JSON.parse(await gunzipText(record.payload)) as unknown;
@@ -153,7 +153,7 @@ async function decodeChunk(record: DbRecord): Promise<unknown | null> {
   }
 }
 
-async function saveChunk(
+export async function saveChunk(
   deps: MirrorDeps,
   ns: string,
   chunk: Record<string, unknown>,

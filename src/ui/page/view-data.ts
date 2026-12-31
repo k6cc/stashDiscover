@@ -8,12 +8,9 @@
 import {
   performerDetail as boxPerformerDetail,
   performerScenes as boxPerformerScenes,
-  popularScenes as boxPopularScenes,
   performerPortraits,
-  sceneList,
-  trendingPerformers,
-  trendingScenes,
   type PerformerPortraitLookup,
+  type SourcePerformer,
   type SourcePerformerDetail,
 } from "../../api/box";
 import { createSourceContext, type SourceContext } from "../../api/context";
@@ -25,14 +22,14 @@ import {
   type DiscoverSource,
   type RefreshOutcome,
 } from "../../api/mirror-data";
+import { callSourceOp } from "../../api/source-op";
 import { runPluginOp } from "../../api/plugin-op";
 import { favoriteStudioRows, localPerformerRows } from "../../api/stash";
-import { capabilitiesOf } from "../../core/capabilities";
 import { sameBoxEndpoint } from "../../core/endpoints";
 import { AppError } from "../../core/errors";
 import { discoveryTimeout } from "../../core/timeouts";
 import { dedupeByCode } from "../../domain/dedupe";
-import { scenePassesGender } from "../../domain/gender";
+import { DEFAULT_GENDERS, scenePassesGender } from "../../domain/gender";
 import { rankScenePreferences, rankScenes } from "../../domain/rank";
 import { fromSourceScene, hydrateScenes, type SceneItem } from "../../domain/scene";
 import { matchFavoriteStudios } from "../../domain/studio-favorites";
@@ -44,6 +41,12 @@ import {
   MIRROR_FRESH_MS,
   type MirrorDeps,
 } from "../../store/mirror";
+import {
+  moduleDim,
+  syncModule,
+  type ModuleName,
+  type ModuleSyncBody,
+} from "../../store/module-sync";
 import { networkStatsEpoch, recordSyncFetchModule } from "../../store/network-stats";
 import type { RequestMeter } from "../../api/transport";
 
@@ -122,15 +125,15 @@ export interface ViewData {
    * 近期热门原始榜（未按偏好过滤 / 未排名）：浏览器 IDB 缓存这份原榜，
    * 读取时再用 shapeSceneDataset 按当前偏好本地裁剪（原版 trending 口径）。
    */
-  trendingRaw(host: string | null, meter?: RequestMeter): Promise<SceneDataset>;
+  trendingRaw(host: string | null, meter?: RequestMeter, force?: boolean): Promise<SceneDataset>;
   popular(
     host: string | null,
-    options: GenderOptions & { dateAfter?: string },
+    options: GenderOptions & { dateAfter?: string; force?: boolean },
     meter?: RequestMeter,
   ): Promise<SceneDataset>;
   performers(
     host: string | null,
-    options: { genders: readonly string[] },
+    options: { genders: readonly string[]; force?: boolean },
     meter?: RequestMeter,
   ): Promise<PerformerDataset>;
   studios(
@@ -214,11 +217,11 @@ function sceneKeyOf(code: string): string {
     .toLowerCase();
 }
 
-/** 原榜（缓存里的 SceneItem[]）按当前性别偏好 + 番号去重本地排名，不重查源站 */
+/** 原榜（缓存里的 SceneItem[]）按当前性别偏好本地排名（近期热门不做番号去重），不重查源站 */
 export function shapeSceneDataset(dataset: SceneDataset, options: GenderOptions): SceneDataset {
   const ranked = rankScenePreferences(dataset.items, {
     genders: options.genders,
-    codeDedupe: options.codeDedupe,
+    codeDedupe: false,
     allowUnknown: isTpdbHost(dataset.host),
   });
   return {
@@ -253,6 +256,32 @@ export function createViewData(): ViewData {
       deps = { db };
     }
     return deps;
+  }
+
+  async function syncModuleFor(
+    box: DiscoverSource,
+    module: ModuleName,
+    options: {
+      dim: string;
+      dateAfter?: string;
+      meter?: RequestMeter;
+      force?: boolean;
+    },
+  ) {
+    const local = await mirrorDeps();
+    return syncModule(
+      local,
+      {
+        host: box.host,
+        endpoint: box.endpoint,
+        apiKey: box.apiKey,
+        module,
+        dim: options.dim,
+        ...(options.dateAfter === undefined ? {} : { dateAfter: options.dateAfter }),
+        ...(options.force === true ? { force: true } : {}),
+      },
+      async (args) => (await callSourceOp(ctx, args, options.meter)) as ModuleSyncBody,
+    );
   }
 
   // 演员钻取页的源站兜底短缓存：非空 10 分钟、空结果 3 分钟，同 key 并发去重。
@@ -312,38 +341,24 @@ export function createViewData(): ViewData {
     });
   }
 
-  async function trendingRaw(host: string | null, meter?: RequestMeter): Promise<SceneDataset> {
+  async function trendingRaw(
+    host: string | null,
+    meter?: RequestMeter,
+    force = false,
+  ): Promise<SceneDataset> {
     const box = await boxOf(host);
-    if (!capabilitiesOf(box.endpoint).trendingScenes) {
-      // TPDB 没有热度榜：把「热门」作为「网站上新」，用全站最新（不限性别先取整页）
-      if (!isTpdbHost(box.host)) {
-        return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
-      }
-      const page = await sceneList(
-        box,
-        { page: 1, per_page: 100 },
-        { ctx, timeoutMs: discoveryTimeout(), ...(meter === undefined ? {} : { meter }) },
-      );
-      return {
-        host: box.host,
-        sourceName: box.name,
-        items: page.scenes.map((scene) => fromSourceScene(scene, box.host, box.name)),
-        fetchedAt: Date.now(),
-        degraded: true,
-      };
-    }
-    const result = await trendingScenes(box, {
-      ctx,
-      timeoutMs: discoveryTimeout(),
-      perPage: 100,
+    const snapshot = await syncModuleFor(box, "trending", {
+      dim: moduleDim("trending"),
       ...(meter === undefined ? {} : { meter }),
+      force,
     });
+    const scenes = snapshot.scenes as Parameters<typeof fromSourceScene>[0][];
     return {
       host: box.host,
       sourceName: box.name,
-      items: result.scenes.map((scene) => fromSourceScene(scene, box.host, box.name)),
+      items: scenes.map((scene) => fromSourceScene(scene, box.host, box.name)),
       fetchedAt: Date.now(),
-      degraded: result.degraded,
+      degraded: snapshot.degraded,
     };
   }
 
@@ -358,40 +373,52 @@ export function createViewData(): ViewData {
 
     async popular(host, options, meter) {
       const box = await boxOf(host);
-      if (!capabilitiesOf(box.endpoint).trendingScenes) {
-        return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
-      }
-      const result = await boxPopularScenes(box, {
-        ctx,
-        timeoutMs: discoveryTimeout(),
-        perPage: 100,
+      const snapshot = await syncModuleFor(box, "popular", {
+        dim: moduleDim("popular", options.dateAfter),
         ...(options.dateAfter === undefined ? {} : { dateAfter: options.dateAfter }),
         ...(meter === undefined ? {} : { meter }),
+        force: options.force === true,
       });
-      const items = rankAndShape(box.host, box.name, result.scenes, options);
+      if (snapshot.degraded) {
+        return { host: box.host, sourceName: box.name, items: [], fetchedAt: 0, degraded: true };
+      }
+      const rawScenes = snapshot.scenes as Parameters<typeof fromSourceScene>[0][];
+      const items = rankAndShape(box.host, box.name, rawScenes, options);
       return {
         host: box.host,
         sourceName: box.name,
         items,
         fetchedAt: Date.now(),
-        degraded: result.degraded,
+        degraded: false,
       };
     },
 
     async performers(host, options, meter) {
       const box = await boxOf(host);
-      // perPage=30 是「榜位条数」（原版 `getTrendingPerformers` 默认 30）：取数层再按
-      // `max(perPage*3, 90)` 请求、本地性别过滤后交错，出来正好是前 30 个榜位。
-      // 补位（已在库 / 已忽略被摘掉）只在这 30 位里找，与原版 TRENDING_POOL 同口径。
-      const result = await trendingPerformers(box, {
-        ctx,
-        timeoutMs: discoveryTimeout(),
-        perPage: 30,
-        genders: options.genders,
+      const snapshot = await syncModuleFor(box, "performers", {
+        dim: moduleDim("performers"),
         ...(meter === undefined ? {} : { meter }),
+        force: options.force === true,
+      });
+      if (snapshot.degraded) {
+        return { items: [], degraded: true };
+      }
+      const genders = options.genders.length === 0 ? DEFAULT_GENDERS : options.genders;
+      const allowed = new Set(genders.map((gender) => gender.toUpperCase()));
+      const rows: SourcePerformer[] = [];
+      for (const raw of snapshot.performers) {
+        if (raw === null || typeof raw !== "object") continue;
+        const entry = raw as SourcePerformer;
+        if (String(entry.id ?? "") === "") continue;
+        rows.push(entry);
+      }
+      // 名次取快照原始顺序（过滤/去重之前），性别过滤只剔除条目、不重排不重编号
+      const ranked = rankScenes(rows, {
+        keep: (row) => row.gender !== null && allowed.has(String(row.gender).toUpperCase()),
+        keyOf: (row) => String(row.id ?? ""),
       });
       return {
-        items: result.performers.map((performer, index) => ({
+        items: ranked.map(({ item: performer, rank }) => ({
           id: performer.id,
           name: performer.name,
           aliases: performer.aliases,
@@ -404,9 +431,9 @@ export function createViewData(): ViewData {
           gender: String(performer.gender ?? "").toUpperCase(),
           sceneCount: performer.scene_count,
           image: performer.images[0]?.url ?? "",
-          rank: index + 1,
+          rank,
         })),
-        degraded: result.degraded,
+        degraded: false,
       };
     },
 

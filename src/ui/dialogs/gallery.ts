@@ -30,7 +30,7 @@ import {
   probeCoverUrl,
   riskyCoverUrl,
 } from "../components/cover";
-import { openImageViewer } from "./image-viewer";
+import { openImageViewer, type ImageViewerHandle, type ImageViewerImage } from "./image-viewer";
 
 const POLL_MS = 900;
 const PROBE_DELAY_MS = 250;
@@ -43,7 +43,7 @@ const CROSS_SVG =
 type Slide =
   | { kind: "cover"; url: string }
   | { kind: "trailer" }
-  | { kind: "shot"; url: string; local: boolean };
+  | { kind: "shot"; url: string; local: boolean; pending: boolean };
 
 interface GalleryOptions {
   surface?: "page" | "tab";
@@ -113,6 +113,7 @@ export function buildGalleryCover(
   let valid = true;
   let shotUrls: string[] = [];
   let shotLocals: boolean[] = [];
+  let shotPending: boolean[] = [];
   let slides: Slide[] = [];
   let index = 0;
   let probe: MediaProbeResult | null = null;
@@ -126,9 +127,14 @@ export function buildGalleryCover(
   let trailerTaskStarted = false;
   let waitingTaskPolls = 0;
   let pollTimer = 0;
+  let shotPollTimer = 0;
+  let shotPollFails = 0;
+  let shotRequestSeq = 0;
   let probeTimer = 0;
   let suppressHeroClick = false;
   let disposed = false;
+  let viewerHandle: ImageViewerHandle | null = null;
+  let viewerToken = 0;
   const probeAbort = new AbortController();
   let observer: MutationObserver | null = null;
 
@@ -143,8 +149,14 @@ export function buildGalleryCover(
       probeTimer = 0;
     }
     stopPolling();
+    stopShotPolling();
     probeAbort.abort();
     observer?.disconnect();
+    if (viewerHandle !== null) {
+      const handle = viewerHandle;
+      viewerHandle = null;
+      handle.close();
+    }
   }
 
   function scheduleProbe(): void {
@@ -162,7 +174,12 @@ export function buildGalleryCover(
     if (settings.sceneTrailerEnabled) nextSlides.push({ kind: "trailer" });
     if (settings.sceneShotsEnabled) {
       shotUrls.forEach((url, i) => {
-        nextSlides.push({ kind: "shot", url, local: shotLocals[i] === true });
+        nextSlides.push({
+          kind: "shot",
+          url,
+          local: shotLocals[i] === true,
+          pending: shotPending[i] === true,
+        });
       });
     }
     slides = nextSlides;
@@ -171,7 +188,20 @@ export function buildGalleryCover(
 
   function paintOverlay(): void {
     overlay.replaceChildren();
-    if (slides[index]?.kind !== "trailer") {
+    overlay.removeAttribute("role");
+    overlay.removeAttribute("aria-label");
+    const currentSlide = slides[index];
+    if (currentSlide?.kind === "shot" && currentSlide.pending) {
+      overlay.hidden = false;
+      overlay.setAttribute("role", "status");
+      overlay.setAttribute("aria-label", tc("正在下载剧照", "Downloading screenshot"));
+      const spinner = document.createElement("span");
+      spinner.className = "ssd-carousel-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      overlay.appendChild(spinner);
+      return;
+    }
+    if (currentSlide?.kind !== "trailer") {
       overlay.hidden = true;
       return;
     }
@@ -311,8 +341,13 @@ export function buildGalleryCover(
     if (slide.kind === "cover" || slide.kind === "shot") {
       if (!video.hidden) video.pause();
       video.hidden = true;
-      overlay.hidden = true;
       trailerBackdrop.hidden = true;
+      if (slide.kind === "shot" && slide.pending) {
+        hero.style.backgroundImage = "";
+        hero.style.backgroundColor = "#000";
+        hero.style.cursor = "default";
+        return;
+      }
       hero.style.backgroundImage = cssUrl(slide.url);
       hero.style.backgroundColor = "#000";
       hero.style.cursor = "zoom-in";
@@ -343,27 +378,47 @@ export function buildGalleryCover(
     applySlide();
   }
 
+  type ViewerEntry = {
+    slideIndex: number;
+    entry: Extract<Slide, { kind: "cover" | "shot" }>;
+  };
+
+  function viewerEntries(): ViewerEntry[] {
+    const list: ViewerEntry[] = [];
+    slides.forEach((entry, slideIndex) => {
+      if (entry.kind === "cover" || entry.kind === "shot") list.push({ entry, slideIndex });
+    });
+    return list;
+  }
+
+  function viewerImages(entries: ViewerEntry[]): ImageViewerImage[] {
+    return entries.map(({ entry }) =>
+      entry.kind === "shot" ? { url: entry.url, pending: entry.pending } : { url: entry.url },
+    );
+  }
+
+  function syncViewer(): void {
+    if (viewerHandle === null) return;
+    viewerHandle.update(viewerImages(viewerEntries()));
+  }
+
   function openViewerForCurrent(): void {
     const slide = slides[index];
     if (slide === undefined || (slide.kind !== "cover" && slide.kind !== "shot")) return;
-    const entries = slides
-      .map((entry, slideIndex) => ({ entry, slideIndex }))
-      .filter(
-        (item): item is { entry: Extract<Slide, { kind: "cover" | "shot" }>; slideIndex: number } =>
-          item.entry.kind === "cover" || item.entry.kind === "shot",
-      );
+    const entries = viewerEntries();
     if (entries.length === 0) return;
-    const images = entries.map((item) => item.entry.url);
     const start = Math.max(
       entries.findIndex((item) => item.slideIndex === index),
       0,
     );
-    openImageViewer({
-      images,
+    const token = ++viewerToken;
+    viewerHandle = openImageViewer({
+      images: viewerImages(entries),
       startIndex: start,
       onClose: (viewerIndex) => {
+        if (token === viewerToken) viewerHandle = null;
         if (!alive()) return;
-        const target = entries[viewerIndex]?.slideIndex;
+        const target = viewerEntries()[viewerIndex]?.slideIndex;
         if (target === undefined || target === index) return;
         const old = slides[index];
         if (old?.kind === "trailer" && !video.hidden) video.pause();
@@ -378,6 +433,17 @@ export function buildGalleryCover(
       window.clearTimeout(pollTimer);
       pollTimer = 0;
     }
+  }
+
+  function stopShotPolling(): void {
+    if (shotPollTimer !== 0) {
+      window.clearTimeout(shotPollTimer);
+      shotPollTimer = 0;
+    }
+  }
+
+  function hasPendingShots(): boolean {
+    return shotPending.some((pending) => pending);
   }
 
   function trailerErrorText(error?: string): string {
@@ -522,8 +588,75 @@ export function buildGalleryCover(
     void ensureTrailer(true);
   }
 
+  function applyShotResult(result: MediaProbeResult): void {
+    shotUrls = [];
+    shotLocals = [];
+    shotPending = [];
+    const seenShots = new Set<string>();
+    result.shots.forEach((url, i) => {
+      if (url === "" || seenShots.has(url)) return;
+      seenShots.add(url);
+      const local = Boolean(result.shotsLocal?.[i]) || url.startsWith("/plugin/");
+      shotUrls.push(url);
+      shotLocals.push(local);
+      shotPending.push(!local && Boolean(result.shotsPending?.[i]));
+    });
+    rebuildSlides();
+    // 剧照结果独立到达后立即刷新页码/上色/翻页，不等待预告片探测或其余剧照下载。
+    applySlide();
+    syncViewer();
+  }
+
+  function startShotPolling(): void {
+    stopShotPolling();
+    if (!alive() || !settings.sceneShotsEnabled || !hasPendingShots()) return;
+    shotPollTimer = window.setTimeout(() => {
+      shotPollTimer = 0;
+      void pollShotsStatus();
+    }, POLL_MS);
+  }
+
+  async function pollShotsStatus(): Promise<void> {
+    if (!alive() || !settings.sceneShotsEnabled) return;
+    const seq = ++shotRequestSeq;
+    const links = item.urls.map((entry) => entry.url).filter((url) => url !== "");
+    try {
+      const result = await mediaProbe(
+        {
+          source: item.host,
+          scene_id: item.id,
+          links,
+          enable_trailer: false,
+          enable_shots: true,
+          persist,
+          poll: true,
+          proxy: "",
+        },
+        { signal: probeAbort.signal },
+      );
+      if (!alive() || seq !== shotRequestSeq) return;
+      shotPollFails = 0;
+      applyShotResult(result);
+      if (hasPendingShots()) startShotPolling();
+    } catch {
+      if (!alive() || seq !== shotRequestSeq) return;
+      shotPollFails += 1;
+      if (shotPollFails >= 8) {
+        // 连续轮询失败：停止转圈，未完成的剧照退回源 URL。
+        shotPending = shotPending.map(() => false);
+        rebuildSlides();
+        applySlide();
+        return;
+      }
+      startShotPolling();
+    }
+  }
+
   async function probeShots(force: boolean): Promise<void> {
     if (!alive() || !settings.sceneShotsEnabled) return;
+    stopShotPolling();
+    shotPollFails = 0;
+    const seq = ++shotRequestSeq;
     shotsProbeState = "loading";
     applySlide();
     const links = item.urls.map((entry) => entry.url).filter((url) => url !== "");
@@ -541,22 +674,12 @@ export function buildGalleryCover(
         },
         { signal: probeAbort.signal },
       );
-      if (!alive()) return;
+      if (!alive() || seq !== shotRequestSeq) return;
       shotsProbeState = "done";
-      shotUrls = [];
-      shotLocals = [];
-      const seenShots = new Set<string>();
-      result.shots.forEach((url, i) => {
-        if (url === "" || seenShots.has(url)) return;
-        seenShots.add(url);
-        shotUrls.push(url);
-        shotLocals.push(Boolean(result.shotsLocal?.[i]) || url.startsWith("/plugin/"));
-      });
-      rebuildSlides();
-      // 剧照结果独立到达后立即刷新页码/上色/翻页，不等待预告片探测。
-      applySlide();
+      applyShotResult(result);
+      if (hasPendingShots()) startShotPolling();
     } catch {
-      if (!alive()) return;
+      if (!alive() || seq !== shotRequestSeq) return;
       shotsProbeState = "error";
       applySlide();
     }
@@ -681,7 +804,9 @@ export function buildGalleryCover(
       suppressHeroClick = false;
       return;
     }
-    if (slides[index]?.kind === "trailer") return;
+    const slide = slides[index];
+    if (slide === undefined || slide.kind === "trailer") return;
+    if (slide.kind === "shot" && slide.pending) return;
     event.stopPropagation();
     openViewerForCurrent();
   });
@@ -717,6 +842,7 @@ export function buildGalleryCover(
         coverImage = riskyCover;
         rebuildSlides();
         applySlide();
+        syncViewer();
       } else if (status === "error") {
         markCoverFailed(riskyCover);
       }

@@ -2,7 +2,7 @@
  * 发现演员：本地有更新 / 共同出演 / 热门演员榜。
  *
  * 前两个子源的数据都在外壳里按 latest 场景派生（域规则在 domain/performers.ts）；
- * 这里只负责排序、分页、卡片与空态。热门榜仍取源站榜单，不分页（名次有意义）。
+ * 这里只负责排序、分页、卡片与空态。热门榜取源站榜单，本地过滤后按发现页「每页」偏好分页。
  */
 import { tc } from "../../core/i18n";
 import { ageFromBirth, countryIso } from "../../domain/format";
@@ -13,8 +13,6 @@ import {
   type PerformerSceneGroup,
   type PerformerSortKey,
   type PerformerTab,
-  TRENDING_POOL,
-  TRENDING_SHOW,
 } from "../../domain/performers";
 import { buildPager } from "../components/pager";
 import { el } from "../dom";
@@ -34,8 +32,12 @@ import {
 
 /** 搜索命中时一次铺完的上限（原版 SEL_MAX） */
 const SEARCH_LIMIT = 96;
-/** 子 tab 与网格之间那行的分页是窄屏补位，宽屏只留底部 */
-const NARROW_ONLY = "ssd-dp-headrow-pager is-narrow-only";
+/** 子 tab 右上的顶部分页：桌面小档隐藏（窄屏在子 tab 右侧补位），其余情况始终显示 */
+function topPagerClass(ctx: ViewContext): string {
+  return ctx.mode !== "list" && ctx.csize === 0
+    ? "ssd-dp-headrow-pager is-narrow-only"
+    : "ssd-dp-headrow-pager";
+}
 
 export function genderLabel(gender: string): string {
   switch (gender.toUpperCase()) {
@@ -120,6 +122,8 @@ export interface PerformerCardOptions {
   badgeKind?: "co" | "co-plus" | "hot";
   /** 新作全都读过：角标转中性色 */
   badgeRead?: boolean;
+  /** 热门榜里已在库的演员：中/大卡左上角徽章区叠放「在库中」，小卡显示左上角回形针 */
+  inLibrary?: boolean;
   followed?: boolean;
   image?: string;
   /** 打开时回传带当前头像的条目（大档封面 / 小卡头像 / 列表缩略图都适用） */
@@ -312,7 +316,7 @@ export function performerCard(
     card.appendChild(check);
   }
 
-  if (options.badge !== undefined) {
+  const makeBadge = (): HTMLElement => {
     const badge = el(
       "span",
       "ssd-dp-mini-badge" + (options.badgeKind ? " " + options.badgeKind : ""),
@@ -326,7 +330,29 @@ export function performerCard(
     }
     badge.appendChild(document.createTextNode(options.badge ?? ""));
     if (options.badgeTitle !== undefined) badge.title = options.badgeTitle;
-    card.appendChild(badge);
+    return badge;
+  };
+  if (options.badge !== undefined || options.inLibrary === true) {
+    if (poster) {
+      const stack = el("div", "ssd-dp-mini-badges");
+      if (options.badge !== undefined) stack.appendChild(makeBadge());
+      if (options.inLibrary === true) {
+        const libBadge = el("span", "ssd-dp-mini-badge inlib", tc("在库中", "In library"));
+        libBadge.title = tc("库里有这位演员", "This performer is in your library");
+        stack.appendChild(libBadge);
+      }
+      card.appendChild(stack);
+    } else {
+      if (options.badge !== undefined) card.appendChild(makeBadge());
+      if (options.inLibrary === true) {
+        const clip = el("span", "ssd-perf-libclip");
+        clip.innerHTML = ICONS.paperclip;
+        clip.title = tc("库里有这位演员", "This performer is in your library");
+        clip.setAttribute("role", "img");
+        clip.setAttribute("aria-label", tc("在库中", "In library"));
+        card.appendChild(clip);
+      }
+    }
   }
 
   const open = options.onOpen ?? ((item: PerformerItem): void => ctx.onOpenPerformer(item));
@@ -421,24 +447,36 @@ export function renderPerformersView(ctx: ViewContext): HTMLElement {
   );
   wrap.appendChild(headrow);
 
-  if (ctx.perfSrc === "hot") return renderHotTab(wrap, ctx);
+  if (ctx.perfSrc === "hot") return renderHotTab(wrap, headrow, ctx);
   return renderDerivedTab(wrap, headrow, ctx);
 }
 
 /**
- * 榜单池 → 展示用的那批（原版 `trendingPerfMinis` 同口径）：
- * 已忽略 / 已在库的从榜上摘掉、后面的顶上来，但**角标保留原始名次**
- * （所以会跳号，例如 #27 出现在第 3 张是正常的）。
+ * 榜单池 → 展示用的那批：
+ * 只剔除已忽略演员（已在库的仍保留，另标「在库中」徽章），**角标保留原始名次**
+ * （所以会跳号）。不传 limit 返回全部。
  */
-export function trendingPool(ctx: ViewContext, limit: number): PerformerItem[] {
+export function trendingPool(ctx: ViewContext, limit = Number.POSITIVE_INFINITY): PerformerItem[] {
   const out: PerformerItem[] = [];
-  for (const performer of (ctx.performers ?? []).slice(0, TRENDING_POOL)) {
+  for (const performer of ctx.performers ?? []) {
     if (out.length >= limit) break;
-    if (ctx.libIds?.has(performer.id) === true) continue;
     if (ctx.isIgnoredPerformer(performer.id)) continue;
     out.push(performer);
   }
   return out;
+}
+
+export function isPerformerInLibrary(ctx: ViewContext, performer: PerformerItem): boolean {
+  return (
+    ctx.libLocalIds?.has(performer.id.toLowerCase()) === true ||
+    ctx.libIds?.has(performer.id) === true
+  );
+}
+
+export function inLibraryTag(): HTMLElement {
+  const tag = el("span", "ssd-perf-inlib", tc("在库中", "In library"));
+  tag.title = tc("库里有这位演员", "This performer is in your library");
+  return tag;
 }
 
 interface PerformerRowEntry {
@@ -448,6 +486,7 @@ interface PerformerRowEntry {
   latest?: string;
   coWith?: string;
   rank?: number;
+  owned?: boolean;
   onOpen: (item: PerformerItem) => void;
 }
 
@@ -735,6 +774,11 @@ export function performerTable(
     nameLink.appendChild(nameText);
     nameLink.addEventListener("click", activate);
     nameCell.appendChild(nameLink);
+    if (entry.owned === true) {
+      const badges = el("div", "ssd-perf-row-badges");
+      badges.appendChild(inLibraryTag());
+      nameCell.appendChild(badges);
+    }
 
     const followed = entry.followed === true;
     const followCell = el("td", "follow-data");
@@ -875,8 +919,8 @@ export function performerTable(
   return { el: rows, nodes };
 }
 
-/** 热门演员榜：固定一屏，不分页，角标带原始位次 */
-function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
+/** 热门演员榜：本地过滤后展示全部结果，按「每页」偏好分页，角标带原始位次 */
+function renderHotTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "performers");
   if (blocked !== null) {
     wrap.appendChild(blocked);
@@ -896,40 +940,57 @@ function renderHotTab(wrap: HTMLElement, ctx: ViewContext): HTMLElement {
     wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
-  const pool = sortHotPerformers(trendingPool(ctx, TRENDING_SHOW), ctx.perfSort);
+  const all = sortHotPerformers(trendingPool(ctx), ctx.perfSort);
+  if (all.length === 0) {
+    wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
+    return wrap;
+  }
+  const pages = pageCount(all.length, ctx.perPage);
+  const page = clampPage(ctx.page, pages);
+  const start = (page - 1) * ctx.perPage;
+  const shown = all.slice(start, start + ctx.perPage);
+  if (pages > 1) {
+    const top = el("div", topPagerClass(ctx));
+    top.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
+    headrow.appendChild(top);
+  }
   if (ctx.mode === "list") {
     const table = performerTable(
-      pool.map((performer) => ({
+      shown.map((performer) => ({
         performer,
         count: performer.sceneCount || 0,
         ...(performer.rank !== undefined ? { rank: performer.rank } : {}),
-        // 榜单演员都不在库：开演员详情弹窗，场景按 id 问源站
+        ...(isPerformerInLibrary(ctx, performer) ? { owned: true } : {}),
         onOpen: (item: PerformerItem) => ctx.onOpenPerformerModal(item, null),
       })),
       ctx,
       "hot",
     );
     wrap.appendChild(table.el);
-    return wrap;
+  } else {
+    const grid = el("div", "ssd-perf-grid mini");
+    grid.dataset.csize = String(ctx.csize);
+    for (const performer of shown) {
+      grid.appendChild(
+        performerCard(performer, ctx, {
+          selectable: true,
+          sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
+          inLibrary: isPerformerInLibrary(ctx, performer),
+          badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
+          badgeKind: "hot",
+          badgeTitle: tc(
+            "热门榜第 " + (performer.rank ?? "?") + " 位",
+            "Trending #" + (performer.rank ?? "?"),
+          ),
+          onOpen: (item: PerformerItem) => ctx.onOpenPerformerModal(item, null),
+        }),
+      );
+    }
+    wrap.appendChild(grid);
   }
-  const grid = el("div", "ssd-perf-grid mini");
-  grid.dataset.csize = String(ctx.csize);
-  for (const performer of pool) {
-    grid.appendChild(
-      performerCard(performer, ctx, {
-        selectable: true,
-        sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
-        badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
-        badgeKind: "hot",
-        badgeTitle: tc(
-          "热门榜第 " + (performer.rank ?? "?") + " 位",
-          "Trending #" + (performer.rank ?? "?"),
-        ),
-        onOpen: (item: PerformerItem) => ctx.onOpenPerformerModal(item, null),
-      }),
-    );
+  if (pages > 1) {
+    wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
   }
-  wrap.appendChild(grid);
   return wrap;
 }
 
@@ -999,7 +1060,7 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
   const shown = paged ? capped.slice(start, start + ctx.perPage) : capped;
 
   if (paged && pages > 1) {
-    const top = el("div", NARROW_ONLY);
+    const top = el("div", topPagerClass(ctx));
     top.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
     headrow.appendChild(top);
   }

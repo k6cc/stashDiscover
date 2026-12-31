@@ -120,9 +120,20 @@
   margin-top: 4px;
 }
 
-.ssd-badges.ssd-list-badges > * {
+.ssd-badges.ssd-list-badges > *:not(.ssd-inlib-link),
+.ssd-perf-row-badges > * {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
   padding: 0 5px;
-  line-height: 15px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ssd-badges.ssd-list-badges > *:not(.ssd-inlib-link) {
   border-radius: 4px;
 }
 
@@ -264,7 +275,7 @@
 
 /* 榜单名次：橙棕，跳号是刻意的（本地过滤会剔条目） */
 .ssd-overlay-rank {
-  background: #c2410c;
+  background: rgb(194 65 12 / 78%);
 }
 
 /* 预告：紫 */

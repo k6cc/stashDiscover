@@ -423,7 +423,7 @@
   white-space: nowrap;
 }
 
-/* 角标：骑在卡片右上角外沿（橙底白字 = 新作；co / hot 分别为蓝 / 橙半透明） */
+/* 角标：骑在卡片右上角外沿（橙底白字 = 新作；co 蓝半透明；hot 榜单名次为橙棕底白字） */
 .ssd-dp-mini-badge {
   position: absolute;
   top: 0;
@@ -478,15 +478,65 @@
 }
 
 .ssd-dp-mini-badge.hot {
-  color: var(--ssd-or-tx);
-  background: color-mix(in srgb, var(--ssd-or) 18%, transparent);
+  color: #fff;
+  background: rgb(194 65 12 / 78%);
 }
 
-/* 新作但都读过：中性底，数字低调显示 */
+/* 新作但都读过：只换中性配色，字重与徽章样式尺寸保持未读原样 */
 .ssd-dp-mini-badge.is-read {
   color: var(--ssd-tx2);
   background: var(--ssd-ui2);
-  box-shadow: inset 0 0 0 1px var(--ssd-line2);
+}
+
+/* 热门演员榜里已在库的演员：保留在榜，中/大卡在左上角徽章区竖向叠放 */
+.ssd-dp-mini-badge.inlib {
+  color: #fff;
+  background: #1d6fa5;
+}
+
+/* 热门演员榜列表模式：在库徽章单独一行放在名称下方，左对齐，保留卡片徽章样式/颜色 */
+.ssd-perf-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ssd-perf-row-badges .ssd-perf-inlib {
+  margin-left: 0;
+}
+
+.ssd-perf-inlib {
+  color: #fff;
+  background: #1d6fa5;
+  border-radius: 999px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+}
+
+/* 小卡在库标记：小卡左上角回形针图标（同场景详情弹窗本地演员名的回形针） */
+.ssd-perf-libclip {
+  position: absolute;
+  top: -4px;
+  left: -1px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ssd-accent);
+  pointer-events: none;
+}
+
+.ssd-perf-libclip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke-width: 2.6;
+}
+
+.ssd-dp-mini.is-selecting .ssd-perf-libclip {
+  display: none;
 }
 
 /* ─── 演员卡三档：中档（.is-poster.is-sm 原生卡缩小版） / 大档（.is-poster 原生 Stash 演员卡） ── */
@@ -728,7 +778,28 @@
   transform: none;
 }
 
+/* 中/大卡左上角徽章区：多枚徽章竖向排列，多选态整体下移到复选框下方 */
+.ssd-dp-mini.is-poster .ssd-dp-mini-badges {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.ssd-dp-mini.is-poster .ssd-dp-mini-badges > .ssd-dp-mini-badge {
+  position: static;
+  transform: none;
+}
+
 .ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badge {
+  top: 30px;
+}
+
+.ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badges {
   top: 30px;
 }
 
@@ -809,7 +880,17 @@
   font-size: 9.5px;
 }
 
+.ssd-dp-mini.is-poster.is-sm .ssd-dp-mini-badges {
+  top: 6px;
+  left: 6px;
+  gap: 2px;
+}
+
 .ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badge {
+  top: 28px;
+}
+
+.ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badges {
   top: 28px;
 }
 
@@ -1366,7 +1447,7 @@
   margin-left: auto;
 }
 
-/* 发现演员：桌面只留底部翻页，窄屏在子 tab 右侧再补一套 */
+/* 发现演员：桌面小档只留底部翻页，窄屏 / 中档 / 大档 / 列表在子 tab 右侧也显示顶部翻页 */
 .ssd-dp-headrow-pager.is-narrow-only {
   display: none;
 }
@@ -1720,6 +1801,7 @@
   min-height: 0;
   padding: 18px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .ssd-dp-modal-head {

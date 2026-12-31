@@ -214,6 +214,7 @@ def empty_state():
         "files": {},
         "prefetch": None,
         "prefetchPaused": False,
+        "shotJob": None,
     }
 
 
@@ -234,6 +235,8 @@ def normalize_state(raw):
         prefetch.setdefault("statuses", {})
         state["prefetch"] = prefetch
     state["prefetchPaused"] = raw.get("prefetchPaused") is True
+    shot_job = raw.get("shotJob")
+    state["shotJob"] = dict(shot_job) if isinstance(shot_job, dict) else None
     return state
 
 
@@ -386,6 +389,7 @@ def clear_all(state, data_dir):
     state["entries"] = {}
     state["prefetch"] = None
     state["prefetchPaused"] = False
+    state["shotJob"] = None
     return {"removed": removed, "freedBytes": 0}
 
 
@@ -489,6 +493,8 @@ def sweep(state, data_dir, now=None, refresh_action=False):
             expires = int(prefetch.get("expiresAt") or 0)
             if expires <= 0 or now >= expires:
                 state["prefetch"] = None
+    if not cfg["persistent"]:
+        state["shotJob"] = None
 
     return {"removed": len(removed), "freedBytes": 0}
 

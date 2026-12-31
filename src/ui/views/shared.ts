@@ -23,7 +23,7 @@ import type { ViewContext } from "./context";
 export function filterScenes(
   items: readonly SceneItem[],
   ctx: ViewContext,
-  options: { keepOwned?: boolean; showInLib?: boolean } = {},
+  options: { keepOwned?: boolean; showInLib?: boolean; codeDedupe?: boolean } = {},
 ): SceneItem[] {
   const marked = items.map((item) => {
     if (options.keepOwned !== true || item.inLib !== undefined || !ctx.isOwnedScene(item)) {
@@ -36,13 +36,15 @@ export function filterScenes(
     marked.filter((item) => {
       if (ctx.isIgnoredScene(item)) return false;
       if (item.inLib?.how === "title") {
-        // 按标题认领的场景默认隐藏；「显示」后仍可查看，补上编号后下一次刷新隐藏
-        return options.showInLib === true && !ctx.isOwnedScene(item);
+        // 按标题认领的场景默认隐藏；「显示」或榜单保留已拥有（keepOwned）时仍可查看
+        return (
+          options.keepOwned === true || (options.showInLib === true && !ctx.isOwnedScene(item))
+        );
       }
       return options.keepOwned === true || !ctx.isOwnedScene(item);
     }),
     (item) => item.code,
-    ctx.settings.codeDedupe,
+    options.codeDedupe ?? ctx.settings.codeDedupe,
   );
   const searched = visible.filter((item) => matchesQuery(item, ctx.search));
   if (!isTagActive(ctx.tags)) return searched;
@@ -525,6 +527,8 @@ export interface PagedOptions {
   readable?: boolean;
   /** 热门 / 累计热度保留已入库（仍过滤已忽略） */
   keepOwned?: boolean;
+  /** 覆盖全局 Scene Code Dedupe（近期热门明确不按番号去重） */
+  codeDedupe?: boolean;
   /** 展开按标题认领的已入库场景 */
   showInLib?: boolean;
 }
@@ -562,6 +566,7 @@ export function scenePage(
   const filtered = filterScenes(items, ctx, {
     ...(options.keepOwned === true ? { keepOwned: true } : {}),
     ...(options.showInLib === true ? { showInLib: true } : {}),
+    ...(options.codeDedupe === undefined ? {} : { codeDedupe: options.codeDedupe }),
   });
   const sorted =
     options.sort === undefined

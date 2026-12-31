@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from backend.media import ops, rules, store, worker  # noqa: E402
+from backend.media import ops, rules, shot_worker, store, worker  # noqa: E402
 
 
 class MediaRulesTest(unittest.TestCase):
@@ -760,12 +760,13 @@ class MediaOpsTest(unittest.TestCase):
             self.assertEqual(short["shotsLocal"], [False, False])
             self.assertTrue(all(url.startswith("https://") for url in short["shots"]))
             self.assertEqual(dl.call_count, 0)
-            # 持久缓存开启 + 手动查看：r18 剧照也下载保存
+            # 持久缓存开启 + 手动查看：立即返回待下载，后台 worker 逐张落盘
             ops.media_config_set({"persistent": True}, self.plugin, self.data)
             manual = ops.media_probe(args, self.plugin, self.data)
-            self.assertEqual(dl.call_count, 2)
-            self.assertEqual(manual["shotsLocal"], [True, True])
-            self.assertTrue(all(url.startswith("/plugin/stashDiscover/assets/") for url in manual["shots"]))
+            self.assertEqual(dl.call_count, 0)
+            self.assertEqual(manual["shots"], ["https://pics.dmm.co.jp/a.jpg", "https://pics.dmm.co.jp/b.jpg"])
+            self.assertEqual(manual["shotsLocal"], [False, False])
+            self.assertEqual(manual["shotsPending"], [True, True])
             # 预取默认关闭下载文件：即使持久开启也不强制落盘
             with mock.patch.object(rules, "find", return_value=found), mock.patch.object(
                 ops, "_download_image", return_value=image
@@ -773,6 +774,138 @@ class MediaOpsTest(unittest.TestCase):
                 prefetch = ops.media_probe({**args, "scene_id": "s2", "prefetch": True}, self.plugin, self.data)
                 self.assertEqual(dl2.call_count, 0)
                 self.assertEqual(prefetch["shotsLocal"], [False, False])
+
+    def test_manual_probe_downloads_shots_one_by_one_in_background(self):
+        found = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg", "https://pics.dmm.co.jp/b.jpg"],
+            "trailer": "",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        image = (b"jpeg-data", "image/jpeg")
+        args = {
+            "source": "r18",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/videos/vod/movies/detail/-/combined=abc/json"}],
+            "enable_trailer": False,
+            "enable_shots": True,
+            "persist": True,
+        }
+        ops.media_config_set({"persistent": True}, self.plugin, self.data)
+        with mock.patch.object(rules, "find", return_value=found):
+            first = ops.media_probe(args, self.plugin, self.data)
+        self.assertEqual(first["shotsPending"], [True, True])
+        state = store.load_state(self.data)
+        job = state.get("shotJob")
+        self.assertIsInstance(job, dict)
+        self.assertEqual(job["urls"], ["https://pics.dmm.co.jp/a.jpg", "https://pics.dmm.co.jp/b.jpg"])
+        self.assertEqual(job["status"], "running")
+
+        calls = []
+        mid = []
+
+        def fake_download(url, headers):
+            calls.append(url)
+            if len(calls) == 2:
+                # 第一张已落盘、第二张仍待下载时，轮询应看到一张可看一张加载中
+                mid.append(ops.media_probe(args, self.plugin, self.data))
+            return image
+
+        with mock.patch.object(ops, "_download_image", side_effect=fake_download):
+            code = shot_worker.run(
+                {"plugin_dir": self.plugin, "data_dir": self.data, "gen": job["gen"]}
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, ["https://pics.dmm.co.jp/a.jpg", "https://pics.dmm.co.jp/b.jpg"])
+        self.assertEqual(len(mid), 1)
+        self.assertEqual(mid[0]["shotsLocal"], [True, False])
+        self.assertEqual(mid[0]["shotsPending"], [False, True])
+        self.assertTrue(mid[0]["shots"][0].startswith("/plugin/stashDiscover/assets/"))
+        final = ops.media_probe(args, self.plugin, self.data)
+        self.assertEqual(final["shotsLocal"], [True, True])
+        self.assertEqual(final["shotsPending"], [False, False])
+        self.assertTrue(all(url.startswith("/plugin/stashDiscover/assets/") for url in final["shots"]))
+        self.assertEqual(store.load_state(self.data)["shotJob"]["status"], "done")
+
+    def test_failed_shot_retries_on_reopen_but_not_during_poll(self):
+        found = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg", "https://pics.dmm.co.jp/b.jpg"],
+            "trailer": "",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        image = (b"jpeg-data", "image/jpeg")
+        args = {
+            "source": "r18",
+            "scene_id": "s1",
+            "links": [{"url": "https://r18.dev/videos/vod/movies/detail/-/combined=abc/json"}],
+            "enable_trailer": False,
+            "enable_shots": True,
+            "persist": True,
+        }
+        ops.media_config_set({"persistent": True}, self.plugin, self.data)
+        with mock.patch.object(rules, "find", return_value=found):
+            ops.media_probe(args, self.plugin, self.data)
+        job = store.load_state(self.data)["shotJob"]
+
+        def flaky_download(url, headers):
+            if url.endswith("b.jpg"):
+                raise OSError("boom")
+            return image
+
+        with mock.patch.object(ops, "_download_image", side_effect=flaky_download):
+            shot_worker.run({"plugin_dir": self.plugin, "data_dir": self.data, "gen": job["gen"]})
+        done = store.load_state(self.data)["shotJob"]
+        self.assertEqual(done["status"], "done")
+        self.assertEqual(done["failed"], ["https://pics.dmm.co.jp/b.jpg"])
+        with mock.patch.object(rules, "find", side_effect=AssertionError("poll must not re-probe")):
+            polled = ops.media_probe({**args, "poll": True}, self.plugin, self.data)
+        self.assertEqual(polled["shotsLocal"], [True, False])
+        self.assertEqual(polled["shotsPending"], [False, False])
+        # 重新打开弹窗（非轮询）时重新探测并只重试失败那张
+        with mock.patch.object(rules, "find", return_value=found) as find_again:
+            reopened = ops.media_probe(args, self.plugin, self.data)
+        self.assertEqual(find_again.call_count, 1)
+        self.assertEqual(reopened["shotsLocal"], [True, False])
+        self.assertEqual(reopened["shotsPending"], [False, True])
+        new_job = store.load_state(self.data)["shotJob"]
+        self.assertEqual(new_job["urls"], ["https://pics.dmm.co.jp/b.jpg"])
+        self.assertEqual(new_job["status"], "running")
+
+    def test_new_scene_shot_job_supersedes_old_generation(self):
+        found = {
+            "shots": ["https://pics.dmm.co.jp/a.jpg"],
+            "trailer": "",
+            "source": "r18",
+            "matchedRule": "r18",
+            "errors": [],
+        }
+        image = (b"jpeg-data", "image/jpeg")
+        base = {
+            "source": "r18",
+            "links": [{"url": "https://r18.dev/videos/vod/movies/detail/-/combined=abc/json"}],
+            "enable_trailer": False,
+            "enable_shots": True,
+            "persist": True,
+        }
+        ops.media_config_set({"persistent": True}, self.plugin, self.data)
+        with mock.patch.object(rules, "find", return_value=found):
+            ops.media_probe({**base, "scene_id": "s1"}, self.plugin, self.data)
+            old_gen = store.load_state(self.data)["shotJob"]["gen"]
+            ops.media_probe({**base, "scene_id": "s2"}, self.plugin, self.data)
+        state = store.load_state(self.data)
+        new_job = state.get("shotJob")
+        self.assertEqual(new_job["key"], "r18|s2")
+        self.assertNotEqual(new_job["gen"], old_gen)
+        with mock.patch.object(ops, "_download_image", return_value=image) as dl:
+            code = shot_worker.run(
+                {"plugin_dir": self.plugin, "data_dir": self.data, "gen": old_gen}
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(dl.call_count, 0)
+        self.assertEqual(store.load_state(self.data)["shotJob"]["gen"], new_job["gen"])
 
     def test_trailer_fetch_downloads_and_resumes(self):
         payload = b"\x00\x00\x00\x18ftypmp42" + b"x" * 4096

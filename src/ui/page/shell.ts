@@ -213,6 +213,7 @@ import { closeImageViewer, openImageViewer } from "../dialogs/image-viewer";
 import { openSceneImportConfirm } from "../dialogs/import-confirm";
 import { openPerformerImport } from "../dialogs/performer-import";
 import { openSceneDialog } from "../dialogs/scene-dialog";
+import { acquireModalScrollLock } from "../dialogs/scroll-lock";
 import { clear, el } from "../dom";
 import { applyBackendBadge } from "../follow-poll";
 import { ICONS, MODAL_X_ICON } from "../icons";
@@ -3091,7 +3092,12 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.trendingTab = tab;
         writePagePrefs({ trendSub: tab });
         state.pageByView[state.view] = 1;
-        ensureDatasets();
+        if (tab === "popular") {
+          ensureDatasets();
+          void loadDataset("popular", false, undefined, { ensure: true });
+        } else {
+          ensureDatasets();
+        }
         render();
       },
       onLatestTab: (tab) => {
@@ -3113,7 +3119,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.popular = null;
         delete state.errors.popular;
         state.pageByView[state.view] = 1;
-        void loadDataset("popular", true);
+        void loadDataset("popular", false, undefined, { ensure: true });
         render();
       },
       onPopSince: (date) => {
@@ -3129,7 +3135,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         state.popular = null;
         delete state.errors.popular;
         state.pageByView[state.view] = 1;
-        void loadDataset("popular", true);
+        void loadDataset("popular", false, undefined, { ensure: true });
         render();
       },
       onToggleFollowPerformer: (performer) => togglePerformerFollowCard(performer),
@@ -4702,6 +4708,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     key: DatasetKey,
     force = false,
     round?: NetworkRoundToken,
+    options: { ensure?: boolean } = {},
   ): Promise<void> {
     if (key === "studios") {
       // 手动 / 定时加载会接管本次校验，作废进行中的静默校验结果
@@ -4714,7 +4721,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const cachePreApplied =
       prehit !== undefined && requestCacheKey !== null && prehit.cacheKey === requestCacheKey;
     if (cachePreApplied) bootHydrated.delete(key);
-    if (!force && !cachePreApplied && isLoaded(key)) return;
+    if (!force && options.ensure !== true && !cachePreApplied && isLoaded(key)) return;
     const myEpoch = dataEpoch;
     const myRun = ++loadRunSeq;
     loadEpoch.set(key, myEpoch);
@@ -4726,16 +4733,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
     if (cachePreApplied && prehit !== undefined) {
       cacheShown = true;
-      // 首屏已经用持久缓存画过：新鲜源站数据直接跳过源站请求与重绘；
-      // latest / studios 走本机镜像，仍要校验一次，但全程不出现加载占位。
-      if (prehit.fresh && key !== "latest" && key !== "studios") {
-        if (loadRun.get(key) === myRun) {
-          loadRun.delete(key);
-          loadEpoch.delete(key);
-          inFlight.delete(key);
-        }
-        return;
-      }
+      // 首屏已经用持久缓存画过；服务端快照仍在后台校验/更新。
     } else if (!force && requestCacheKey !== null) {
       const cache = await getViewCache();
       if (myEpoch !== dataEpoch) {
@@ -4760,14 +4758,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           delete state.errors[key];
           cacheShown = true;
           afterDataset(key);
-          if (hit.fresh && key !== "latest" && key !== "studios") {
-            if (loadRun.get(key) === myRun) {
-              loadRun.delete(key);
-              loadEpoch.delete(key);
-              inFlight.delete(key);
-            }
-            return;
-          }
         }
       }
     }
@@ -4839,7 +4829,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
         }
         networkOk = true;
       } else if (key === "trending") {
-        const raw = await data.trendingRaw(state.host, meter ?? undefined);
+        const raw = await data.trendingRaw(state.host, meter ?? undefined, force);
         if (myEpoch !== dataEpoch || timedOut) return;
         state.trending = shapeSceneDataset(raw, genderOptions());
         state.degraded.trending = raw.degraded;
@@ -4852,6 +4842,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           {
             ...genderOptions(),
             ...(dateAfter === undefined ? {} : { dateAfter }),
+            ...(force ? { force: true } : {}),
           },
           meter ?? undefined,
         );
@@ -4863,7 +4854,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       } else if (key === "performers") {
         const result = await data.performers(
           state.host,
-          { genders: state.genders },
+          { genders: state.genders, ...(force ? { force: true } : {}) },
           meter ?? undefined,
         );
         if (myEpoch !== dataEpoch || timedOut) return;
@@ -4924,7 +4915,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
    * 所以任意 tab 都得让 latest / studios 就位，否则切 tab 页头数字会跳。
    */
   function loadKeys(): DatasetKey[] {
-    const keys = [...datasetsFor(state.view)];
+    // 累计热度只在用户打开「累计热度」子 tab 时加载（平时启动 / 其他 tab 不触发）
+    const keys = [...datasetsFor(state.view)].filter(
+      (key) => key !== "popular" || (state.view === "trending" && state.trendingTab === "popular"),
+    );
     if (state.view === "settings") return keys;
     for (const key of ["latest", "studios"] as const) {
       if (!keys.includes(key)) keys.push(key);
@@ -5060,7 +5054,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       content.appendChild(renderDrill(state.drill));
       return;
     }
-    // 三个子源都要库内演员表：热门榜靠它把已在库的人从榜上摘掉（原版同口径）
+    // 三个子源都要库内演员表：热门榜保留已在库演员并显示「在库中」徽章
     if (state.view === "performers") ensurePerformerLibrary();
     if (state.view === "overview") ensurePerformerLibrary();
     const ctx = viewContext();
@@ -5413,12 +5407,14 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     modal.setAttribute("aria-modal", "true");
     modal.setAttribute("aria-label", performer.name);
 
+    const releaseScrollLock = acquireModalScrollLock();
     let releaseHistory: (() => void) | null = null;
     const close = (): void => {
       releaseHistory?.();
       releaseHistory = null;
       window.removeEventListener("keydown", onKey);
       overlay.remove();
+      releaseScrollLock();
       closeImageViewer();
       if (performerModalClose === close) performerModalClose = null;
     };

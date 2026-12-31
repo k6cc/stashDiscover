@@ -321,7 +321,7 @@
     gap: 12px;
   }
 
-  /* 发现演员：窄屏在子 tab 右侧补一套顶部分页（宽屏只留底部） */
+  /* 发现演员：窄屏始终在子 tab 右侧显示顶部翻页（小档桌面隐藏的也补回） */
   .ssd-dp-headrow-pager.is-narrow-only {
     display: flex;
   }
@@ -365,7 +365,15 @@
     top: 33px;
   }
 
+  .ssd-dp-mini.is-poster.is-selecting .ssd-dp-mini-badges {
+    top: 33px;
+  }
+
   .ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badge {
+    top: 32px;
+  }
+
+  .ssd-dp-mini.is-poster.is-sm.is-selecting .ssd-dp-mini-badges {
     top: 32px;
   }
 }

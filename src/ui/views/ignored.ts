@@ -14,6 +14,7 @@ import { buildPager } from "../components/pager";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
 import { bindBackClose } from "../dialogs/back-stack";
+import { acquireModalScrollLock } from "../dialogs/scroll-lock";
 import type { IgnoredRow, ViewContext } from "./context";
 import { errorBox, loadingBox, stateBox } from "./shared";
 
@@ -233,11 +234,14 @@ function modalShell(label: string): {
   modal.setAttribute("aria-label", label);
 
   let releaseHistory: (() => void) | null = null;
+  let releaseScrollLock: (() => void) | null = null;
   const close = (): void => {
     releaseHistory?.();
     releaseHistory = null;
     window.removeEventListener("keydown", onKey);
     overlay.remove();
+    releaseScrollLock?.();
+    releaseScrollLock = null;
   };
   const onKey = (event: KeyboardEvent): void => {
     if (event.key === "Escape") close();
@@ -259,6 +263,7 @@ function modalShell(label: string): {
   window.addEventListener("keydown", onKey);
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
+  releaseScrollLock = acquireModalScrollLock();
   releaseHistory = bindBackClose(close);
   return { overlay, body, close };
 }

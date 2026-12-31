@@ -1504,6 +1504,13 @@ def do_maintenance_reset(args, root=None):
                         pass
         else:
             shutil.rmtree(target, ignore_errors=True)
+    module_root = os.path.join(plugin_data_dir(root), MODULE_SUBDIR)
+    module_target = (os.path.join(module_root, _safe_host(host))
+                     if host else module_root)
+    if os.path.isdir(module_target):
+        for _base, _dirs, files in os.walk(module_target):
+            removed += len(files)
+        shutil.rmtree(module_target, ignore_errors=True)
     # 对应源的演员资料缓存一起清掉；全局清理由 maintenance_init 处理
     cache = _actor_cache_path(host) if host else ""
     if cache and os.path.isfile(cache):
@@ -2394,6 +2401,528 @@ def do_box_stats(args, gql=None, root=None):
             "rateLimited": int(stat.get("rateLimited") or 0),
         })
     return {"ok": True, "sources": rows}
+
+
+# ─── 发现页模块元数据快照（近期热门 / 累计热度 / 热门演员榜）──────────────────
+MODULE_SUBDIR = "modules"
+MODULE_FMT = 1
+MODULE_KINDS = ("trending", "popular", "performers")
+MODULE_TTL_MS = {
+    "trending": 6 * 3600 * 1000,
+    "performers": 6 * 3600 * 1000,
+}
+MODULE_SCENE_CHUNK_ROWS = 25
+MODULE_PERF_TOP = 100
+MODULE_PERF_PAGE_SIZE = 100
+MODULE_PERF_MAX_PAGES = 10
+
+
+def _module_dim_token(dim):
+    raw = str(dim or "base").lower()
+    safe = re.sub(r"[^a-z0-9_-]", "_", raw)[:48] or "base"
+    return "%s-%s" % (safe, hashlib.sha1(raw.encode("utf-8")).hexdigest()[:8])
+
+
+def _module_dir(host, module, dim, root=None):
+    return os.path.join(
+        plugin_data_dir(root), MODULE_SUBDIR, _safe_host(host), module,
+        _module_dim_token(dim),
+    )
+
+
+def _module_chunk_path(d, key, hash_):
+    return os.path.join(d, "chunk-%s-%s.json" % (key, hash_))
+
+
+def _module_catalog_read(d):
+    try:
+        with open(_catalog_path(d), "r", encoding="utf-8") as f:
+            cat = json.load(f)
+        if (isinstance(cat, dict) and cat.get("fm") == MODULE_FMT
+                and isinstance(cat.get("chunks"), list)
+                and int(cat.get("generatedAt") or 0) > 0):
+            return cat
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def _module_chunk_read(d, key, hash_):
+    try:
+        with open(_module_chunk_path(d, key, hash_), "r", encoding="utf-8") as f:
+            row = json.load(f)
+        return row if isinstance(row, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _module_payload_hash(body):
+    return hashlib.sha256(_canonical(body).encode("utf-8")).hexdigest()[:16]
+
+
+def _module_stale(module, cat, now_ms=None):
+    if not isinstance(cat, dict) or cat.get("fm") != MODULE_FMT:
+        return True
+    gen = int(cat.get("generatedAt") or 0)
+    if gen <= 0:
+        return True
+    if module == "popular":
+        day = datetime.date.fromtimestamp(gen / 1000.0).isoformat()
+        return day != today().isoformat()
+    ttl = int(cat.get("ttlMs") or MODULE_TTL_MS.get(module, 0) or 0)
+    now = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    return ttl > 0 and now - gen > ttl
+
+
+def _module_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return ""
+
+
+def _module_scene(raw):
+    row = raw if isinstance(raw, dict) else {}
+    studio = row.get("studio") if isinstance(row.get("studio"), dict) else None
+    urls = []
+    for entry in row.get("urls") or []:
+        if not isinstance(entry, dict):
+            continue
+        url = _module_text(entry.get("url"))
+        if not url:
+            continue
+        site = entry.get("site") if isinstance(entry.get("site"), dict) else {}
+        urls.append({"url": url, "site": {"name": _module_text(site.get("name"))}})
+    performers = []
+    for entry in row.get("performers") or []:
+        if not isinstance(entry, dict):
+            continue
+        pf = entry.get("performer") if isinstance(entry.get("performer"), dict) else {}
+        pid = _module_text(pf.get("id"))
+        if not pid:
+            continue
+        gender = pf.get("gender") if isinstance(pf.get("gender"), str) else None
+        performers.append({
+            "as": _module_text(entry.get("as")),
+            "performer": {"id": pid, "name": _module_text(pf.get("name")),
+                          "gender": gender},
+        })
+    tags = []
+    for tag in row.get("tags") or []:
+        if isinstance(tag, dict) and _module_text(tag.get("name")):
+            tags.append({"id": _module_text(tag.get("id")),
+                         "name": _module_text(tag.get("name"))})
+    images = []
+    for image in row.get("images") or []:
+        if isinstance(image, dict) and _module_text(image.get("url")):
+            images.append({"url": _module_text(image.get("url"))})
+    duration = row.get("duration")
+    if not isinstance(duration, (int, float)) or isinstance(duration, bool):
+        duration = 0
+    return {
+        "id": _module_text(row.get("id")),
+        "title": _module_text(row.get("title")),
+        "code": _module_text(row.get("code")),
+        "details": _module_text(row.get("details")),
+        "release_date": _module_text(row.get("release_date"))[:10],
+        "production_date": _module_text(row.get("production_date"))[:10],
+        "duration": max(0, int(round(duration))),
+        "director": _module_text(row.get("director")),
+        "urls": urls,
+        "studio": ({"id": _module_text(studio.get("id")),
+                    "name": _module_text(studio.get("name"))} if studio else None),
+        "performers": performers,
+        "tags": tags,
+        "images": images,
+    }
+
+
+def _module_scene_chunks(module, scenes):
+    chunks = []
+    for start in range(0, len(scenes), MODULE_SCENE_CHUNK_ROWS):
+        part = scenes[start:start + MODULE_SCENE_CHUNK_ROWS]
+        key = "s-%03d" % (start // MODULE_SCENE_CHUNK_ROWS)
+        body = {"key": key, "fm": MODULE_FMT, "module": module,
+                "rows": len(part), "scenes": part}
+        digest = _module_payload_hash(body)
+        payload = dict(body)
+        payload["hash"] = digest
+        chunks.append((
+            {"key": key, "hash": digest, "rows": len(part),
+             "bytes": len(_canonical(payload).encode("utf-8"))},
+            payload,
+        ))
+    return chunks
+
+
+def _module_performer_entry(raw):
+    if not isinstance(raw, dict):
+        return None
+    pid = str(raw.get("id") or "").strip()
+    if not pid:
+        return None
+    gender = raw.get("gender") if isinstance(raw.get("gender"), str) else None
+    count = raw.get("scene_count")
+    if not isinstance(count, (int, float)) or isinstance(count, bool):
+        count = 0
+    aliases = []
+    raw_aliases = raw.get("aliases")
+    for alias in raw_aliases if isinstance(raw_aliases, list) else []:
+        text = str(alias or "").strip()
+        if text and text not in aliases:
+            aliases.append(text)
+    images = []
+    raw_images = raw.get("images")
+    for image in raw_images if isinstance(raw_images, list) else []:
+        if not isinstance(image, dict):
+            continue
+        url = str(image.get("url") or "").strip()
+        if url and url not in images:
+            images.append({"url": url})
+    return {
+        "id": pid,
+        "name": str(raw.get("name") or ""),
+        "aliases": aliases,
+        "gender": gender,
+        "birth_date": str(raw.get("birth_date") or "").strip() or None,
+        "country": str(raw.get("country") or "").strip() or None,
+        "images": images,
+        "scene_count": max(0, int(count)),
+    }
+
+
+def _module_performer_chunks(entries):
+    chunks = []
+    for entry in entries:
+        pid = str(entry.get("id") or "")
+        key = "p-" + hashlib.sha1(pid.encode("utf-8")).hexdigest()[:16]
+        body = {"key": key, "fm": MODULE_FMT, "module": "performers",
+                "rows": 1, "entry": entry}
+        digest = _module_payload_hash(body)
+        payload = dict(body)
+        payload["hash"] = digest
+        chunks.append((
+            {"key": key, "hash": digest, "rows": 1,
+             "bytes": len(_canonical(payload).encode("utf-8"))},
+            payload,
+        ))
+    return chunks
+
+
+def _module_write_snapshot(host, module, dim, chunks, extra, degraded, root=None):
+    d = _module_dir(host, module, dim, root)
+    os.makedirs(d, exist_ok=True)
+    prev = _module_catalog_read(d)
+    revoked = int(prev.get("rev") or 0) if prev else 0
+    descs = []
+    keep = set()
+    for desc, payload in chunks:
+        path = _module_chunk_path(d, desc["key"], desc["hash"])
+        keep.add(os.path.basename(path))
+        if not os.path.isfile(path):
+            _write_atomic(path, _canonical(payload))
+        descs.append(desc)
+    catalog = {
+        "fm": MODULE_FMT,
+        "host": host,
+        "module": module,
+        "dim": dim,
+        "rev": revoked + 1,
+        "generatedAt": int(time.time() * 1000),
+        "ttlMs": int(MODULE_TTL_MS.get(module, 0)),
+        "degraded": bool(degraded),
+        "chunks": descs,
+    }
+    catalog.update(extra or {})
+    _write_atomic(_catalog_path(d), _canonical(catalog))
+    for name in os.listdir(d):
+        if name.startswith("chunk-") and name.endswith(".json") and name not in keep:
+            try:
+                os.remove(os.path.join(d, name))
+            except OSError:
+                pass
+    if module == "popular":
+        _module_prune_popular(host, dim, root)
+    return catalog
+
+
+def _module_prune_popular(host, keep_dim, root=None):
+    parent = os.path.join(plugin_data_dir(root), MODULE_SUBDIR, _safe_host(host), "popular")
+    keep = _module_dim_token(keep_dim)
+    today_iso = today().isoformat()
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        return
+    for name in names:
+        if name == keep:
+            continue
+        path = os.path.join(parent, name)
+        if not os.path.isdir(path):
+            continue
+        cat = _module_catalog_read(path)
+        gen = int((cat or {}).get("generatedAt") or 0)
+        day = datetime.date.fromtimestamp(gen / 1000.0).isoformat() if gen > 0 else ""
+        if day != today_iso:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def _module_box_query(acc, endpoint, api_key, query, variables, timeout_s, rpm, http,
+                      validator):
+    body, fetch_s, attempts, wait_s = _box_request_raw(
+        endpoint, api_key, query, variables, timeout_s, source_endpoint=endpoint,
+        rpm=rpm, tries=3, http=http, budget_s=timeout_s, validator=validator,
+    )
+    acc["fetchMs"] += int(round(fetch_s * 1000))
+    acc["waitMs"] += int(round(wait_s * 1000))
+    acc["requests"] += int(attempts)
+    return body
+
+
+def _module_unwrap_query_scenes(body):
+    if isinstance(body, dict) and body.get("errors"):
+        raise SourceError("source", "stash-box error: %s" % (body["errors"],))
+    data = (body or {}).get("data") if isinstance(body, dict) else None
+    if data is None:
+        raise SourceError("source", "stash-box error: empty data")
+    return (data or {}).get("queryScenes") or {}
+
+
+def _module_unwrap_performers(body):
+    if isinstance(body, dict) and body.get("errors"):
+        raise SourceError("source", "stash-box error: %s" % (body["errors"],))
+    data = (body or {}).get("data") if isinstance(body, dict) else None
+    if data is None:
+        raise SourceError("source", "stash-box error: empty data")
+    return (data or {}).get("queryPerformers") or {}
+
+
+def _module_tpdb_get(acc, api_key, path, http, rpm):
+    limit = _source_limits(TPDB_SOURCE_ENDPOINT, rpm, kind="tpdb")
+    headers = {"Accept": "application/json",
+               "Authorization": "Bearer %s" % (api_key or ""),
+               "User-Agent": SYNC_BOX_UA}
+    body, fetch_s, attempts, wait_s = _execute_source_request(
+        TPDB_REST_BASE + path, "GET", headers, None, TPDB_REST_TIMEOUT * 1000,
+        limit, http=http, tries=3, soft_wait_s=10.0, retry_429_wait_s=10.0,
+        retry_429_cap_s=30.0, penalty_gap_s=2.0, penalty_ttl_s=600.0,
+        return_404_none=True,
+    )
+    acc["fetchMs"] += int(round(fetch_s * 1000))
+    acc["waitMs"] += int(round(wait_s * 1000))
+    acc["requests"] += int(attempts)
+    return body
+
+
+def _module_fetch_trending(host, endpoint, api_key, date_after, timeout_s, rpm, http,
+                           acc):
+    if "theporndb" in host or "theporndb" in endpoint:
+        body = _module_tpdb_get(acc, api_key,
+                                "/scenes?per_page=%d&page=1&orderBy=recently_created"
+                                % TPDB_PER_PAGE, http, rpm)
+        rows = ((body or {}).get("data") or []) if isinstance(body, dict) else []
+        scenes, seen = [], set()
+        for raw in rows:
+            scene = _module_scene(_tpdb_scene(raw))
+            if not scene["id"] or scene["id"] in seen:
+                continue
+            seen.add(scene["id"])
+            scenes.append(scene)
+        return scenes, True
+    inp = {"per_page": 100, "page": 1, "sort": "TRENDING", "direction": "DESC"}
+    data = _module_box_query(
+        acc, endpoint, api_key, SYNC_BOX_QUERY, {"input": inp}, timeout_s, rpm, http,
+        _module_unwrap_query_scenes,
+    )
+    scenes, seen = [], set()
+    for raw in (data or {}).get("scenes") or []:
+        scene = _module_scene(raw)
+        if not scene["id"] or scene["id"] in seen:
+            continue
+        seen.add(scene["id"])
+        scenes.append(scene)
+    return scenes, False
+
+
+def _module_fetch_popular(host, endpoint, api_key, date_after, timeout_s, rpm, http,
+                          acc):
+    if "theporndb" in host or "theporndb" in endpoint:
+        return [], True
+    inp = {"per_page": 100, "page": 1, "sort": "POPULARITY", "direction": "DESC"}
+    if date_after:
+        inp["date"] = {"value": date_after, "modifier": "GREATER_THAN"}
+    data = _module_box_query(
+        acc, endpoint, api_key, SYNC_BOX_QUERY, {"input": inp}, timeout_s, rpm, http,
+        _module_unwrap_query_scenes,
+    )
+    scenes, seen = [], set()
+    for raw in (data or {}).get("scenes") or []:
+        scene = _module_scene(raw)
+        if not scene["id"] or scene["id"] in seen:
+            continue
+        seen.add(scene["id"])
+        scenes.append(scene)
+    return scenes, False
+
+
+def _module_fetch_performer_list(endpoint, api_key, timeout_s, rpm, http, acc):
+    query = ("query($input:PerformerQueryInput!){queryPerformers(input:$input){"
+             "count performers{id name gender scene_count aliases birth_date country "
+             "images{url}}}}")
+    out, seen = [], set()
+    for page in range(1, MODULE_PERF_MAX_PAGES + 1):
+        inp = {"sort": "LAST_SCENE", "direction": "DESC", "page": page,
+               "per_page": MODULE_PERF_PAGE_SIZE}
+        data = _module_box_query(
+            acc, endpoint, api_key, query, {"input": inp}, timeout_s, rpm, http,
+            _module_unwrap_performers,
+        )
+        rows = (data or {}).get("performers") or []
+        if not rows:
+            break
+        fresh = 0
+        for raw in rows:
+            entry = _module_performer_entry(raw)
+            if entry is None or entry["id"] in seen:
+                continue
+            seen.add(entry["id"])
+            out.append(entry)
+            fresh += 1
+            if len(out) >= MODULE_PERF_TOP:
+                break
+        count = int((data or {}).get("count") or 0)
+        if len(out) >= MODULE_PERF_TOP or fresh == 0:
+            break
+        if count > 0 and len(seen) >= min(count, MODULE_PERF_TOP):
+            break
+    return out
+
+
+def _module_fetch_performers(host, endpoint, api_key, timeout_s, rpm, http, acc):
+    if "theporndb" in host or "theporndb" in endpoint:
+        return [], {"ranks": []}, [], True
+    entries = _module_fetch_performer_list(endpoint, api_key, timeout_s, rpm, http, acc)
+    chunks = _module_performer_chunks(entries)
+    ranks = [str(entry.get("id")) for entry in entries]
+    return chunks, {"ranks": ranks}, [], False
+
+
+def _module_build(host, endpoint, api_key, module, date_after, timeout_s, rpm,
+                  http, acc):
+    if module in ("trending", "popular"):
+        if module == "trending":
+            scenes, degraded = _module_fetch_trending(
+                host, endpoint, api_key, date_after, timeout_s, rpm, http, acc)
+        else:
+            scenes, degraded = _module_fetch_popular(
+                host, endpoint, api_key, date_after, timeout_s, rpm, http, acc)
+        return _module_scene_chunks(module, scenes), {
+            "itemCount": len(scenes),
+            "degraded": bool(degraded),
+        }, bool(degraded)
+    chunks, extra, _, degraded = _module_fetch_performers(
+        host, endpoint, api_key, timeout_s, rpm, http, acc)
+    extra["itemCount"] = len(extra.get("ranks") or [])
+    return chunks, extra, bool(degraded)
+
+
+def do_module_sync(args, gql=None, http=None, root=None):
+    token = _QUERY_ROUND.set(_stats_round_of(args))
+    try:
+        return _do_module_sync(args, gql=gql, http=http, root=root)
+    finally:
+        _QUERY_ROUND.reset(token)
+
+
+def _do_module_sync(args, gql=None, http=None, root=None):
+    host = str(_arg(args, "host", "") or "").strip().lower()
+    endpoint = str(_arg(args, "endpoint", "") or "").strip()
+    api_key = str(_arg(args, "apiKey", "") or "").strip()
+    module = str(_arg(args, "module", "") or "").strip().lower()
+    dim = str(_arg(args, "dim", "") or "base").strip() or "base"
+    date_after = str(_arg(args, "dateAfter", "") or "").strip()
+    force = _arg(args, "force", False) is True
+    if not host or module not in MODULE_KINDS or not endpoint or not api_key:
+        return {"ok": False, "failure": {"kind": "blocked",
+                                         "message": "host/module/endpoint/apiKey required"}}
+    is_tpdb = "theporndb" in host or "theporndb" in endpoint
+    boxes = _config_boxes_quiet(gql)
+    box = _find_source_box(boxes, endpoint)
+    stash_rpm = box.get("max_requests_per_minute") if box else None
+    limit = _source_limits(endpoint, stash_rpm, kind="tpdb" if is_tpdb else "box")
+    source_key = limit["host"]
+    timeout_s = _arg_int(args, "timeoutSec", 25, 5, 120)
+    d = _module_dir(host, module, dim, root)
+    now_ms = int(time.time() * 1000)
+    acc = {"fetchMs": 0, "waitMs": 0, "requests": 0}
+    refreshed = False
+    cat = _module_catalog_read(d)
+    need_refresh = force or _module_stale(module, cat, now_ms)
+    if need_refresh:
+        lock = None
+        try:
+            lock_name = "mod-" + hashlib.sha1(
+                ("%s|%s|%s" % (_safe_host(host), module, _module_dim_token(dim)))
+                .encode("utf-8")).hexdigest()[:16]
+            lock = _cross_lock(lock_name, root, timeout=90.0)
+            lock.__enter__()
+        except Exception as error:  # noqa: BLE001
+            lock = None
+            if cat is None:
+                return {"ok": False, "failure": {"kind": "blocked",
+                                                 "message": str(error)}}
+        try:
+            if lock is not None:
+                cat = _module_catalog_read(d)
+                if force or _module_stale(module, cat, now_ms):
+                    try:
+                        chunks, extra, degraded = _module_build(
+                            host, endpoint, api_key, module, date_after,
+                            timeout_s, stash_rpm, http, acc)
+                    except SourceError as error:
+                        return _source_failure(error, default_kind="source")
+                    finally:
+                        pass
+                    cat = _module_write_snapshot(
+                        host, module, dim, chunks, extra, degraded, root)
+                    refreshed = True
+                cat = _module_catalog_read(d) or cat
+        finally:
+            if lock is not None:
+                try:
+                    lock.__exit__(None, None, None)
+                except OSError:
+                    pass
+    if cat is None:
+        return {"ok": False, "failure": {"kind": "source",
+                                         "message": "模块快照生成失败"}}
+    known = _arg(args, "known", {}) if isinstance(_arg(args, "known", {}), dict) else {}
+    chunks = {}
+    for desc in cat.get("chunks") or []:
+        if not isinstance(desc, dict):
+            continue
+        key = str(desc.get("key") or "")
+        digest = str(desc.get("hash") or "")
+        if not key or not digest:
+            continue
+        if str(known.get(key) or "") == digest:
+            continue
+        payload = _module_chunk_read(d, key, digest)
+        if payload is None:
+            return {"ok": False, "failure": {"kind": "source",
+                                             "message": "模块快照块缺失，请重试"}}
+        chunks[key] = payload
+    body = {
+        "catalog": cat,
+        "chunks": chunks,
+        "refreshed": refreshed,
+        "stale": _module_stale(module, cat, now_ms) and not refreshed,
+    }
+    return _source_success(
+        body, acc["fetchMs"] / 1000.0, acc["requests"], acc["waitMs"] / 1000.0,
+        source_key=source_key, cached=not refreshed,
+    )
 
 
 def _box_scenes(endpoint, api_key, box_ids, since, timeout, kind="performers",
@@ -4444,6 +4973,10 @@ def run_plugin_operation(payload):
             result = dict(base)
             result.update(do_sync_fetch(args, gql=_server_gql(payload)) or {})
             return result
+        if mode == "module_sync":
+            result = dict(base)
+            result.update(do_module_sync(args, gql=_server_gql(payload)) or {})
+            return result
         if mode == "perf_fill_new":
             result = dict(base)
             result.update(do_perf_fill_new(args, gql=_server_gql(payload)) or {})
@@ -5740,6 +6273,7 @@ OP_HANDLERS = {
     "meta_reset": do_meta_reset,
     "search": do_search,
     "box_gql": do_box_gql,
+    "module_sync": do_module_sync,
     "tpdb_get": do_tpdb_get,
     "box_stats": do_box_stats,
     "push_download": do_push_download,

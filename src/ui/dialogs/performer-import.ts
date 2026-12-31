@@ -31,6 +31,7 @@ import {
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
 import { bindBackClose } from "./back-stack";
+import { acquireModalScrollLock } from "./scroll-lock";
 import { brandName, row, type RowHandle } from "./import-confirm";
 
 const FIELD_LABELS: Record<PerformerFieldKey, [string, string]> = {
@@ -141,6 +142,7 @@ export function openPerformerImport(options: PerformerImportOptions): void {
 
   let closed = false;
   let releaseHistory: (() => void) | null = null;
+  const releaseScrollLock = acquireModalScrollLock();
   function close(): void {
     if (closed) return;
     closed = true;
@@ -148,7 +150,7 @@ export function openPerformerImport(options: PerformerImportOptions): void {
     releaseHistory = null;
     window.removeEventListener("keydown", onKeyDown, true);
     overlay.remove();
-    document.documentElement.classList.remove("ssd-modal-open");
+    releaseScrollLock();
   }
   function onKeyDown(event: KeyboardEvent): void {
     if (event.key !== "Escape") return;
@@ -162,7 +164,6 @@ export function openPerformerImport(options: PerformerImportOptions): void {
   closeButton.addEventListener("click", close);
   cancel.addEventListener("click", close);
   window.addEventListener("keydown", onKeyDown, true);
-  document.documentElement.classList.add("ssd-modal-open");
   document.body.appendChild(overlay);
   releaseHistory = bindBackClose(close);
 

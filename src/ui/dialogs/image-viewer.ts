@@ -20,8 +20,14 @@ const NEXT_ICON =
   '<path d="M9 6l6 6-6 6"/></svg>';
 const DRAG_RESUME_MS = 700;
 
+export interface ImageViewerImage {
+  url: string;
+  /** 后台仍在下载的剧照：显示加载圈占位，可先翻页，完成后通过 update() 原地替换 */
+  pending?: boolean;
+}
+
 export interface ImageViewerOptions {
-  images: readonly string[];
+  images: readonly (string | ImageViewerImage)[];
   startIndex?: number;
   /** 关闭时回传最后停留的图片下标（0 基；调用方据此同步当前选用图） */
   onClose?: (index: number) => void;
@@ -29,6 +35,18 @@ export interface ImageViewerOptions {
 
 export interface ImageViewerHandle {
   close(): void;
+  /** 原地更新图片列表（数量可增长 / URL 可从 pending 变为就绪），保持当前页与滚动位置 */
+  update(images: readonly (string | ImageViewerImage)[]): void;
+}
+
+function normalizeImages(images: readonly (string | ImageViewerImage)[]): ImageViewerImage[] {
+  const out: ImageViewerImage[] = [];
+  for (const entry of images) {
+    const item = typeof entry === "string" ? { url: entry } : entry;
+    if (item.url === "") continue;
+    out.push({ url: item.url, pending: item.pending === true });
+  }
+  return out;
 }
 
 let activeClose: (() => void) | null = null;
@@ -39,11 +57,11 @@ export function closeImageViewer(): void {
 }
 
 export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle | null {
-  const images = options.images.filter((url) => url !== "");
-  if (images.length === 0) return null;
+  const items = normalizeImages(options.images);
+  if (items.length === 0) return null;
   activeClose?.();
 
-  const startIndex = Math.min(Math.max(options.startIndex ?? 0, 0), images.length - 1);
+  const startIndex = Math.min(Math.max(options.startIndex ?? 0, 0), items.length - 1);
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
@@ -56,7 +74,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
   const slides: HTMLDivElement[] = [];
   const imgs: HTMLImageElement[] = [];
   const slideStates: Array<"idle" | "loading" | "loaded" | "error"> = [];
-  for (let i = 0; i < images.length; i++) {
+  function appendSlide(): void {
     const slide = el("div", "ssd-viewer-slide");
     const spinner = el("div", "ssd-viewer-spinner");
     spinner.setAttribute("aria-hidden", "true");
@@ -72,6 +90,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     imgs.push(img);
     slideStates.push("idle");
   }
+  for (let i = 0; i < items.length; i++) appendSlide();
 
   const closeBtn = el("button", "ssd-viewer-close", MODAL_X_ICON);
   closeBtn.type = "button";
@@ -107,13 +126,15 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
   let cancelSnapRestore: (() => void) | null = null;
 
   const paint = (): void => {
-    counter.textContent = `${index + 1} / ${images.length}`;
+    counter.textContent = `${index + 1} / ${items.length}`;
     prev.hidden = index <= 0;
-    next.hidden = index >= images.length - 1;
+    next.hidden = index >= items.length - 1;
   };
 
   function ensureLoaded(i: number): void {
-    if (closed || i < 0 || i >= images.length) return;
+    if (closed || i < 0 || i >= items.length) return;
+    const item = items[i];
+    if (item === undefined || item.pending) return;
     if (slideStates[i] !== "idle") return;
     const img = imgs[i];
     const slide = slides[i];
@@ -123,7 +144,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     const onLoad = (): void => {
       img.onload = null;
       img.onerror = null;
-      if (closed || slideStates[i] === "loaded") return;
+      if (closed || slideStates[i] !== "loading") return;
       slideStates[i] = "loaded";
       slide.classList.remove("is-loading");
       slide.classList.add("is-loaded");
@@ -132,7 +153,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     const onError = (): void => {
       img.onload = null;
       img.onerror = null;
-      if (closed || slideStates[i] === "error") return;
+      if (closed || slideStates[i] !== "loading") return;
       slideStates[i] = "error";
       slide.classList.remove("is-loading");
       slide.classList.add("is-error");
@@ -140,18 +161,71 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     };
     img.onload = onLoad;
     img.onerror = onError;
-    img.src = images[i] ?? "";
+    img.src = item.url;
     if (img.complete) {
       if (img.naturalWidth > 0) onLoad();
       else onError();
     }
   }
 
+  function resetSlide(i: number): void {
+    const img = imgs[i];
+    const slide = slides[i];
+    if (img === undefined || slide === undefined) return;
+    img.onload = null;
+    img.onerror = null;
+    img.removeAttribute("src");
+    slide.classList.remove("is-loading", "is-loaded", "is-error");
+    slideStates[i] = "idle";
+  }
+
+  function updateImages(nextImages: readonly (string | ImageViewerImage)[]): void {
+    if (closed) return;
+    const nextItems = normalizeImages(nextImages);
+    if (nextItems.length === 0) return;
+    const oldLength = items.length;
+    const sharedLength = Math.min(oldLength, nextItems.length);
+    for (let i = 0; i < sharedLength; i++) {
+      const previous = items[i];
+      const next = nextItems[i];
+      if (previous === undefined || next === undefined) continue;
+      if (next.pending) {
+        if (!previous.pending || previous.url !== next.url) resetSlide(i);
+      } else if (previous.pending || previous.url !== next.url) {
+        resetSlide(i);
+      }
+      items[i] = next;
+    }
+    if (nextItems.length > oldLength) {
+      for (let i = oldLength; i < nextItems.length; i++) {
+        const next = nextItems[i];
+        if (next === undefined) continue;
+        items.push(next);
+        appendSlide();
+      }
+    } else if (nextItems.length < oldLength) {
+      for (let i = oldLength - 1; i >= nextItems.length; i--) {
+        slides[i]?.remove();
+      }
+      items.length = nextItems.length;
+      slides.length = nextItems.length;
+      imgs.length = nextItems.length;
+      slideStates.length = nextItems.length;
+      if (index >= items.length) {
+        index = items.length - 1;
+        const width = track.clientWidth;
+        if (width > 0) track.scrollLeft = index * width;
+      }
+    }
+    paint();
+    activateCurrent();
+  }
+
   /** 只预取当前页的下一张；当前页未落定、拖动中或已切换时不加载 */
   function prefetchNext(from: number): void {
     if (closed || index !== from) return;
     if (track.classList.contains("is-dragging")) return;
-    if (from + 1 >= images.length) return;
+    if (from + 1 >= items.length) return;
     ensureLoaded(from + 1);
   }
 
@@ -168,10 +242,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     if (closed) return;
     const width = track.clientWidth;
     if (width <= 0) return;
-    const nextIndex = Math.min(
-      Math.max(Math.round(track.scrollLeft / width), 0),
-      images.length - 1,
-    );
+    const nextIndex = Math.min(Math.max(Math.round(track.scrollLeft / width), 0), items.length - 1);
     if (nextIndex === index) return;
     index = nextIndex;
     paint();
@@ -190,8 +261,8 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     if (closed) return;
     const width = track.clientWidth;
     if (width <= 0) return;
-    const current = Math.min(Math.max(Math.round(track.scrollLeft / width), 0), images.length - 1);
-    const target = Math.min(Math.max(current + delta, 0), images.length - 1);
+    const current = Math.min(Math.max(Math.round(track.scrollLeft / width), 0), items.length - 1);
+    const target = Math.min(Math.max(current + delta, 0), items.length - 1);
     if (target === current) return;
     track.scrollTo({ left: target * width, behavior: "smooth" });
   };
@@ -241,7 +312,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     let target = startPage;
     if (displacement > threshold) target = startPage + 1;
     else if (displacement < -threshold) target = startPage - 1;
-    target = Math.min(Math.max(target, 0), images.length - 1);
+    target = Math.min(Math.max(target, 0), items.length - 1);
     track.scrollTo({ left: target * width, behavior: "smooth" });
     scheduleSnapRestore();
   };
@@ -331,7 +402,7 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
     const width = track.clientWidth;
     const finalIndex =
       width > 0
-        ? Math.min(Math.max(Math.round(track.scrollLeft / width), 0), images.length - 1)
+        ? Math.min(Math.max(Math.round(track.scrollLeft / width), 0), items.length - 1)
         : index;
     if (cancelSnapRestore !== null) {
       cancelSnapRestore();
@@ -399,5 +470,5 @@ export function openImageViewer(options: ImageViewerOptions): ImageViewerHandle 
   activateCurrent();
   closeBtn.focus({ preventScroll: true });
 
-  return { close };
+  return { close, update: updateImages };
 }

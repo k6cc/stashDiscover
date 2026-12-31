@@ -9,6 +9,7 @@ import { tc } from "../../core/i18n";
 import { el } from "../dom";
 import { MODAL_X_ICON } from "../icons";
 import { bindBackClose } from "./back-stack";
+import { acquireModalScrollLock } from "./scroll-lock";
 
 export interface DialogOptions {
   /** 读屏用的标题（不显示；面板里的标题由调用方自己画） */
@@ -59,6 +60,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
 
   let closed = false;
   let releaseHistory: (() => void) | null = null;
+  const releaseScrollLock = acquireModalScrollLock();
   function close(silent = false): void {
     if (closed) return;
     closed = true;
@@ -66,7 +68,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
     releaseHistory = null;
     document.removeEventListener("keydown", onKeyDown, true);
     overlay.remove();
-    document.documentElement.classList.remove("ssd-modal-open");
+    releaseScrollLock();
     options.onDestroy?.();
     if (silent) return;
     if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
@@ -135,7 +137,6 @@ export function openDialog(options: DialogOptions): DialogHandle {
   });
   closeButton.addEventListener("click", () => close());
   document.addEventListener("keydown", onKeyDown, true);
-  document.documentElement.classList.add("ssd-modal-open");
 
   document.body.appendChild(overlay);
   releaseHistory = bindBackClose(() => close());

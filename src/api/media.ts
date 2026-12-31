@@ -14,6 +14,8 @@ export interface MediaProbeResult {
   shots: string[];
   /** 与 shots 对齐：该张是否命中服务端本地缓存文件 */
   shotsLocal?: boolean[];
+  /** 与 shots 对齐：该张是否仍在后台逐张下载中 */
+  shotsPending?: boolean[];
   shotsStatus: string;
   checkedAt: number;
   cached: boolean;
@@ -76,6 +78,8 @@ export async function mediaProbe(
     persist: boolean;
     /** 预取驱动的探测：是否强制本地化剧照由服务端按 prefetchDownload 配置决定 */
     prefetch?: boolean;
+    /** 场景详情后台剧照轮询：失败 / 已结束任务不触发重新探测 */
+    poll?: boolean;
     force?: boolean;
     /** 预告片代理（HTTP/HTTPS）；空串直连 */
     proxy?: string;
