@@ -18,7 +18,14 @@ import {
   type SortKey,
   type ViewMode,
 } from "../../domain/list";
+import { filterSearchHistory } from "../../domain/search-history";
 import type { TagOption, TagRules } from "../../domain/tags";
+import {
+  deleteSearchHistoryTerm,
+  readSearchHistory,
+  saveSearchHistoryTerm,
+  type SearchHistoryScope,
+} from "../../store/search-history";
 import { el } from "../dom";
 import { ICONS } from "../icons";
 import { mountTagFilter, type TagFilterHandle } from "./tag-filter";
@@ -66,6 +73,8 @@ export interface ToolbarState {
   lockPerPage?: boolean;
   /** 搜索框占位文案（补档页可覆盖） */
   searchPlaceholder?: string;
+  /** 搜索历史作用域：发现页 / 补档页分开两份；null = 不显示历史 */
+  searchHistoryScope?: SearchHistoryScope | null;
   /** 补档订阅页「索引器 / 分辨率」视图筛选（空数组 = 不显示） */
   bfIndexer?: string;
   bfResolution?: string;
@@ -98,7 +107,9 @@ export interface ToolbarHandle {
 }
 
 const SEARCH_MIN_WIDTH = 180;
-const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_DEBOUNCE_MS = 280;
+const SEARCH_HISTORY_SAVE_MS = 800;
+const HISTORY_LABEL_MAX = 12;
 
 function sortLabel(sort: SortKey): string {
   switch (sort) {
@@ -130,40 +141,200 @@ export function sceneSortOptions(keys: readonly SortKey[] = SORT_KEYS): ToolbarS
 export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
   const bar = el("div", "ssd-dp-toolbar");
 
-  // ── 搜索框 + 清空 ────────────────────────────────────────────────────────
+  // ── 搜索框 + 清空 + 历史 ────────────────────────────────────────────────
   const search = document.createElement("input");
   search.type = "search";
   search.className = "grow";
   search.value = "";
+  search.setAttribute("autocomplete", "off");
+  search.setAttribute("autocorrect", "off");
+  search.setAttribute("autocapitalize", "off");
+  search.spellcheck = false;
   const searchWrap = el("span", "ssd-dp-searchwrap");
   searchWrap.appendChild(search);
   const searchClear = el("button", "ssd-clear-x", ICONS.close);
   searchClear.type = "button";
   searchClear.tabIndex = -1;
   searchWrap.appendChild(searchClear);
+  const historyPanel = el("div", "ssd-dp-searchhistory");
+  historyPanel.hidden = true;
+  historyPanel.setAttribute("role", "listbox");
+  searchWrap.appendChild(historyPanel);
   bar.appendChild(searchWrap);
 
-  let debounce = 0;
+  let searchTimer = 0;
+  let historyTimer = 0;
+  let compositionTimer = 0;
+  let composing = false;
+  let searchFocused = false;
+  let historyOpen = false;
+  let historyScope: SearchHistoryScope | null = null;
+  let history: string[] = [];
+  let notifiedSearch: string | null = null;
+
+  const stopSearchTimer = (): void => {
+    if (searchTimer !== 0) window.clearTimeout(searchTimer);
+    searchTimer = 0;
+  };
+  const stopHistoryTimer = (): void => {
+    if (historyTimer !== 0) window.clearTimeout(historyTimer);
+    historyTimer = 0;
+  };
+  const stopCompositionTimer = (): void => {
+    if (compositionTimer !== 0) window.clearTimeout(compositionTimer);
+    compositionTimer = 0;
+  };
+  const emitSearch = (value: string): void => {
+    if (value === notifiedSearch) return;
+    notifiedSearch = value;
+    events.onSearch(value);
+  };
+  const scheduleSearch = (): void => {
+    stopSearchTimer();
+    if (search.value === "") {
+      emitSearch("");
+      return;
+    }
+    searchTimer = window.setTimeout(() => {
+      searchTimer = 0;
+      emitSearch(search.value);
+    }, SEARCH_DEBOUNCE_MS);
+  };
   const syncClear = (): void => {
     searchClear.classList.toggle("on", search.value !== "");
   };
-  search.addEventListener("input", () => {
+  const renderHistory = (): void => {
+    if (historyScope === null || !searchFocused || !historyOpen) {
+      historyPanel.hidden = true;
+      return;
+    }
+    const items = filterSearchHistory(history, search.value);
+    if (items.length === 0) {
+      historyPanel.replaceChildren();
+      historyPanel.hidden = true;
+      return;
+    }
+    historyPanel.replaceChildren(
+      ...items.map((term) => {
+        const chip = el("div", "ssd-dp-searchhistory-chip");
+        chip.setAttribute("role", "option");
+        chip.tabIndex = -1;
+        chip.title = term;
+        const text = el("span", "ssd-dp-searchhistory-text");
+        text.textContent =
+          term.length > HISTORY_LABEL_MAX ? term.slice(0, HISTORY_LABEL_MAX) + "…" : term;
+        const remove = el("button", "ssd-dp-searchhistory-x", ICONS.close);
+        remove.type = "button";
+        remove.title = tc("删除历史", "Remove from history");
+        remove.setAttribute("aria-label", remove.title);
+        chip.addEventListener("mousedown", (event) => event.preventDefault());
+        chip.addEventListener("click", (event) => {
+          event.preventDefault();
+          stopSearchTimer();
+          stopHistoryTimer();
+          stopCompositionTimer();
+          search.value = term;
+          syncClear();
+          historyOpen = false;
+          if (historyScope !== null) {
+            history = saveSearchHistoryTerm(historyScope, term);
+          }
+          emitSearch(term);
+          renderHistory();
+          search.focus();
+        });
+        remove.addEventListener("mousedown", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        });
+        remove.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (historyScope === null) return;
+          history = deleteSearchHistoryTerm(historyScope, term);
+          renderHistory();
+        });
+        chip.append(text, remove);
+        return chip;
+      }),
+    );
+    historyPanel.hidden = false;
+  };
+  const scheduleHistorySave = (): void => {
+    if (historyScope === null) return;
+    stopHistoryTimer();
+    historyTimer = window.setTimeout(() => {
+      historyTimer = 0;
+      if (historyScope === null) return;
+      const next = saveSearchHistoryTerm(historyScope, search.value);
+      if (next.join("\u0000") !== history.join("\u0000")) {
+        history = next;
+        renderHistory();
+      }
+    }, SEARCH_HISTORY_SAVE_MS);
+  };
+  const flushHistorySave = (): void => {
+    if (historyTimer === 0) return;
+    stopHistoryTimer();
+    if (historyScope !== null) history = saveSearchHistoryTerm(historyScope, search.value);
+  };
+
+  search.addEventListener("focus", () => {
+    searchFocused = true;
+    historyOpen = true;
+    renderHistory();
+  });
+  search.addEventListener("blur", () => {
+    searchFocused = false;
+    historyOpen = false;
+    stopHistoryTimer();
+    if (historyScope !== null) history = saveSearchHistoryTerm(historyScope, search.value);
+    renderHistory();
+  });
+  search.addEventListener("compositionstart", () => {
+    composing = true;
+    stopSearchTimer();
+    stopHistoryTimer();
+    stopCompositionTimer();
+  });
+  search.addEventListener("input", (event) => {
     syncClear();
-    window.clearTimeout(debounce);
-    debounce = window.setTimeout(() => events.onSearch(search.value), SEARCH_DEBOUNCE_MS);
+    if (composing || (event as InputEvent).isComposing === true) {
+      stopSearchTimer();
+      stopHistoryTimer();
+      return;
+    }
+    historyOpen = true;
+    scheduleSearch();
+    scheduleHistorySave();
+    renderHistory();
   });
   search.addEventListener("compositionend", () => {
+    composing = false;
     syncClear();
-    window.clearTimeout(debounce);
-    debounce = window.setTimeout(() => events.onSearch(search.value), SEARCH_DEBOUNCE_MS);
+    stopSearchTimer();
+    stopHistoryTimer();
+    stopCompositionTimer();
+    compositionTimer = window.setTimeout(() => {
+      compositionTimer = 0;
+      syncClear();
+      historyOpen = true;
+      scheduleSearch();
+      scheduleHistorySave();
+      renderHistory();
+    }, 0);
   });
   searchClear.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    window.clearTimeout(debounce);
+    stopSearchTimer();
+    stopHistoryTimer();
+    stopCompositionTimer();
     search.value = "";
     syncClear();
-    events.onSearch("");
+    historyOpen = true;
+    emitSearch("");
+    renderHistory();
     search.focus();
   });
   syncClear();
@@ -589,9 +760,24 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
     },
     update(next) {
       state = next;
+      const nextScope = next.searchHistoryScope ?? null;
+      if (nextScope !== historyScope) {
+        flushHistorySave();
+        stopHistoryTimer();
+        historyScope = nextScope;
+        history = historyScope === null ? [] : readSearchHistory(historyScope);
+        historyOpen = false;
+        renderHistory();
+      }
       if (search.value !== next.search) {
+        flushHistorySave();
+        stopSearchTimer();
+        stopCompositionTimer();
+        composing = false;
         search.value = next.search;
+        notifiedSearch = next.search;
         syncClear();
+        renderHistory();
       }
       search.placeholder =
         next.searchPlaceholder ??
@@ -663,7 +849,10 @@ export function mountToolbar(events: ToolbarEvents): ToolbarHandle {
       syncCollapse();
     },
     destroy() {
-      window.clearTimeout(debounce);
+      flushHistorySave();
+      stopSearchTimer();
+      stopHistoryTimer();
+      stopCompositionTimer();
       window.clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("pointerdown", onDocPointer, true);

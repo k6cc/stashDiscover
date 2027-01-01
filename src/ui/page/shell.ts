@@ -274,7 +274,6 @@ import {
   type ItemNode,
   inLibraryRow,
   loadingBox,
-  SEARCH_LIMIT,
   scenePage,
   sceneRows,
   stateBox,
@@ -352,14 +351,18 @@ function performerSortOptions(tab: PerformerTab): { value: PerformerSortKey; lab
     return [
       { value: "new-desc", label: tc("新作数 ↓", "New works ↓") },
       ...base.filter((option) => option.value !== "default"),
+      { value: "country-asc", label: tc("国籍 A→Z", "Country A→Z") },
       { value: "age-asc", label: tc("年龄 ↑", "Age ↑") },
       { value: "latest-desc", label: tc("最新作品 ↓", "Newest ↓") },
       { value: "works-desc", label: tc("作品数 ↓", "Scenes ↓") },
+      { value: "followed", label: tc("已关注", "Followed") },
     ];
   }
   if (tab === "co") {
     return [
       ...base,
+      { value: "country-asc", label: tc("国籍 A→Z", "Country A→Z") },
+      { value: "age-asc", label: tc("年龄 ↑", "Age ↑") },
       { value: "count-desc", label: tc("同场次数 ↓", "Co-scenes ↓") },
       { value: "latest-desc", label: tc("最新作品 ↓", "Newest ↓") },
       { value: "co-desc", label: tc("共演人数 ↓", "Co-stars ↓") },
@@ -368,7 +371,11 @@ function performerSortOptions(tab: PerformerTab): { value: PerformerSortKey; lab
   return [
     { value: "default", label: tc("原榜顺序", "List order") },
     { value: "name", label: tc("名字 A→Z", "Name A→Z") },
+    { value: "country-asc", label: tc("国籍 A→Z", "Country A→Z") },
+    { value: "age-asc", label: tc("年龄 ↑", "Age ↑") },
     { value: "works-desc", label: tc("作品数 ↓", "Scenes ↓") },
+    { value: "inlib", label: tc("在库中", "In library") },
+    { value: "not-inlib", label: tc("不在库中", "Not in library") },
   ];
 }
 
@@ -468,13 +475,10 @@ type Drill =
       name: string;
       image: string;
       gender: string;
-      sceneCount: number;
-      items: SceneItem[] | null;
-      error: string | null;
+      /** 只读本地镜像 / 关注窗口缓存；空数组 = 回看窗口内没有新作品 */
+      items: SceneItem[];
       /** 本地库内档案（别名 / 生日 / 国籍 / localId）；undefined = 还没查，null = 查过没有 */
       local?: PerformerLocalInfo | null;
-      /** 从「本地有更新 / 共同出演」进来：统计行说「新作品」 */
-      fresh?: boolean;
       titleRows?: LocalSceneTitleRow[] | null;
       showInLib?: boolean;
     };
@@ -1402,7 +1406,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   // ── 视图上下文 ──────────────────────────────────────────────────────────
   function currentItemsRaw(): SceneItem[] {
-    if (state.drill !== null) return state.drill.items ?? [];
+    if (state.drill !== null) return state.drill.items;
     switch (state.view) {
       case "latest": {
         const items = state.latest?.items ?? [];
@@ -3050,34 +3054,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           items: group.items,
         });
       },
-      onOpenPerformer: (performer) => {
-        const drill: Drill = {
-          kind: "performer",
-          id: performer.id,
-          name: performer.name,
-          image: performer.image,
-          gender: performer.gender,
-          sceneCount: performer.sceneCount,
-          items: null,
-          error: null,
-        };
-        openDrill(drill);
-        void loadPerformerScenes(drill);
-      },
-      onOpenPerformerScenes: (performer, items) => {
-        // 本地有更新 / 共同出演：场景已经在镜像里，直接开钻取，不再问源站
-        openDrill({
-          kind: "performer",
-          id: performer.id,
-          name: performer.name,
-          image: performer.image,
-          gender: performer.gender,
-          sceneCount: Math.max(performer.sceneCount, items.length),
-          items,
-          error: null,
-          fresh: true,
-        });
-      },
+      onOpenPerformer: (performer) => openPerformerDrill(performer),
       onOpenPerformerModal: (performer, items) => openPerformerModal(performer, items),
       onPerfSrc: (tab) => {
         state.perfSrc = tab;
@@ -4944,18 +4921,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     void Promise.allSettled(loads).finally(() => finishBackgroundRound(round));
   }
 
-  async function loadPerformerScenes(drill: Extract<Drill, { kind: "performer" }>): Promise<void> {
-    try {
-      drill.items = await data.performerScenes(state.host, drill.id, {
-        ...genderOptions(),
-        windowDays: state.lookbackDays,
-      });
-    } catch (error) {
-      drill.error = error instanceof AppError ? error.message : describeError(error);
-    }
-    renderContent();
-  }
-
   // ── 页头 / 工具栏 ───────────────────────────────────────────────────────
   function renderHeaderAndToolbar(): void {
     const latest = state.latest;
@@ -5005,6 +4970,11 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     const perfView = state.view === "performers" && state.drill === null;
     toolbar.update({
       search: isBf ? bfSearch : state.search,
+      searchHistoryScope: isBf
+        ? "backfill"
+        : state.view === "ignored" || state.view === "settings"
+          ? null
+          : "discover",
       sort: perfView ? state.perfSortByTab[state.perfSrc] : effectiveCurrentSort(),
       sortOptions: perfView ? performerSortOptions(state.perfSrc) : currentSceneSortOptions(),
       perPage: state.perPage,
@@ -5198,11 +5168,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
 
   /** 统计行：`N 部新作品 · M 部预告 · 最新 YYYY-MM-DD`（预告口径跟设置走） */
   function drillStatText(drill: Extract<Drill, { kind: "performer" }>): string {
-    if (drill.items === null) {
-      return drill.sceneCount > 0
-        ? tc(drill.sceneCount + " 部作品", drill.sceneCount + " scenes")
-        : "";
-    }
     const today = todayIso();
     const previews = state.previewCounted
       ? 0
@@ -5212,11 +5177,7 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       (acc, item) => (item.releaseDate > acc ? item.releaseDate : acc),
       "",
     );
-    const segments = [
-      drill.fresh === true
-        ? tc(count + " 部新作品", count + " new")
-        : tc(count + " 部作品", count + " scenes"),
-    ];
+    const segments = [tc(count + " 部新作品", count + " new")];
     if (previews > 0) segments.push(tc(previews + " 部预告", previews + " preview"));
     if (newest !== "") segments.push(tc("最新 " + newest, "newest " + newest));
     return segments.join(" · ");
@@ -5870,15 +5831,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       return wrap;
     }
 
-    if (drill.items === null) {
-      wrap.appendChild(
-        drill.error === null
-          ? loadingBox()
-          : errorBox(drill.error, () => void loadPerformerScenes(drill)),
-      );
-      return wrap;
-    }
-
     const ctx = viewContext();
     const titleLocalId = drillTitleLocalId(drill);
     if (titleLocalId !== "") {
@@ -5905,11 +5857,20 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           { today: ctx.today },
         ),
     });
-    const { pageItems, page, pages, total, searchCapped } = pageData;
+    const { pageItems, page, pages, total } = pageData;
+    const searchActive = ctx.search.trim() !== "";
 
-    if (pages > 1) {
+    if (pages > 1 || searchActive) {
       const row = el("div", "ssd-dp-headrow-pager");
-      row.appendChild(buildPager({ page, pages, total, onGo: (next) => ctx.onPage(next) }));
+      row.appendChild(
+        buildPager({
+          page,
+          pages,
+          total,
+          buttons: pages > 1,
+          onGo: (next) => ctx.onPage(next),
+        }),
+      );
       acts.appendChild(row);
     }
     const inLibRow = inLibraryRow(inLibCount, showInLib, () => {
@@ -5930,14 +5891,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ? sceneRows(pageItems, ctx, false, { unread: true })
           : cardGrid(pageItems, ctx, { unread: true }),
     );
-    if (searchCapped > 0) {
-      const hint = el("div", "ssd-dp-genderhint");
-      hint.textContent = tc(
-        "命中 " + searchCapped + " 部，此处只列前 " + SEARCH_LIMIT + " 部，请细化关键词",
-        searchCapped + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
-      );
-      wrap.appendChild(hint);
-    }
     if (pages > 1) {
       wrap.appendChild(
         buildPager({ page, pages, count: false, dock: true, onGo: (next) => ctx.onPage(next) }),
@@ -6046,7 +5999,8 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           { today: ctx.today },
         ),
     });
-    const { pageItems, page, pages, total, searchCapped } = pageData;
+    const { pageItems, page, pages, total } = pageData;
+    const searchActive = ctx.search.trim() !== "";
 
     const acts = el("div", "ssd-dp-pfactions");
     if (local) {
@@ -6073,9 +6027,17 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       if (boxText !== null) boxText.textContent = boxBrandName(endpoint);
       acts.appendChild(boxBtn);
     }
-    if (pages > 1) {
+    if (pages > 1 || searchActive) {
       const row = el("div", "ssd-dp-headrow-pager");
-      row.appendChild(buildPager({ page, pages, total, onGo: ctx.onPage }));
+      row.appendChild(
+        buildPager({
+          page,
+          pages,
+          total,
+          buttons: pages > 1,
+          onGo: (next) => ctx.onPage(next),
+        }),
+      );
       acts.appendChild(row);
     }
     wrap.appendChild(acts);
@@ -6097,14 +6059,6 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
           ? sceneRows(pageItems, ctx, false, { unread: true })
           : cardGrid(pageItems, ctx, { unread: true }),
     );
-    if (searchCapped > 0) {
-      const hint = el("div", "ssd-dp-genderhint");
-      hint.textContent = tc(
-        "命中 " + searchCapped + " 部，此处只列前 " + SEARCH_LIMIT + " 部，请细化关键词",
-        searchCapped + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
-      );
-      wrap.appendChild(hint);
-    }
     if (pages > 1) {
       wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
     }
@@ -6887,7 +6841,33 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
     }
   }
 
-  /** 卡片演员浮窗 / 详情演员名：本地或源站演员都进发现页演员钻取，返回时恢复原页与位置 */
+  /** 统一演员钻取入口：场景只读本地镜像 / 关注窗口缓存，不查源站 */
+  function openPerformerDrill(
+    performer: Pick<PerformerItem, "id" | "name" | "image" | "gender">,
+    localIdHint?: string,
+  ): void {
+    const localId = localIdHint ?? state.perfLibLocal.get(performer.id.toLowerCase()) ?? "";
+    const image =
+      performer.image !== ""
+        ? performer.image
+        : localId !== ""
+          ? appUrl("/performer/" + encodeURIComponent(localId) + "/image")
+          : "";
+    const key = performer.id.toLowerCase();
+    const items = visibleLatestItems()
+      .filter((item) => item.performers.some((entry) => entry.id.toLowerCase() === key))
+      .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
+    openDrill({
+      kind: "performer",
+      id: performer.id,
+      name: performer.name,
+      image,
+      gender: performer.gender,
+      items,
+    });
+  }
+
+  /** 卡片演员浮窗 / 详情演员名：本地或源站演员都进同一个演员钻取页，返回时恢复原页与位置 */
   function openPerformerFromRef(performer: PerformerRef, localIdHint?: string): void {
     const localId =
       localIdHint ?? performer.localId ?? state.perfLibLocal.get(performer.id.toLowerCase());
@@ -6897,26 +6877,10 @@ export function mountShell(host: HTMLElement, options: ShellOptions = {}): Shell
       }
       return;
     }
-    const key = performer.id.toLowerCase();
-    const items = visibleLatestItems()
-      .filter((item) => item.performers.some((entry) => entry.id.toLowerCase() === key))
-      .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
-    const drill: Drill = {
-      kind: "performer",
-      id: performer.id,
-      name: performer.name,
-      image:
-        localId === undefined || localId === ""
-          ? ""
-          : appUrl("/performer/" + encodeURIComponent(localId) + "/image"),
-      gender: performer.gender,
-      sceneCount: items.length,
-      items: items.length > 0 ? items : null,
-      error: null,
-      ...(items.length > 0 ? { fresh: true } : {}),
-    };
-    openDrill(drill);
-    if (items.length === 0) void loadPerformerScenes(drill);
+    openPerformerDrill(
+      { id: performer.id, name: performer.name, image: "", gender: performer.gender },
+      localId,
+    );
   }
 
   // ── 视图 / URL / 语言 ───────────────────────────────────────────────────

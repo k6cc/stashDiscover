@@ -12,7 +12,7 @@ import { capPerLinkedPerformer } from "../../domain/caps";
 import type { OverviewModule } from "../../domain/datasets";
 import { sortOverviewItems, type UnreadSort } from "../../domain/list";
 import { isPreview, type SceneItem } from "../../domain/scene";
-import { matchesQuery } from "../../domain/search";
+import { matchesPerformerQuery } from "../../domain/performers";
 import { enabledOverviewModules, OVERVIEW_ROW_MAX_COLS } from "../../domain/settings-prefs";
 import { el } from "../dom";
 import { ICONS } from "../icons";
@@ -131,7 +131,8 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
   // 原版 notifyItems(g)：预告不计入统计时只数已发布；一个人只有预告就整组不出现。
   // 「人次」也是这些已发布条数之和，不是分组里的全部条数。
   const showPreview = ctx.previewCounted;
-  const groups =
+  const searchActive = ctx.search.trim() !== "";
+  const rawGroups =
     blocked === null
       ? (ctx.performerGroups ?? [])
           .map((group) => {
@@ -143,6 +144,9 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
           .filter((entry) => entry.shown.length > 0)
           .map((entry) => ({ ...entry.group, count: entry.shown.length }))
       : [];
+  const groups = rawGroups.filter((group) =>
+    matchesPerformerQuery(group.name, ctx.libAliases?.get(group.id.toLowerCase()), ctx.search),
+  );
   const appearances = groups.reduce((sum, group) => sum + group.count, 0);
   const note =
     blocked === null && ctx.performerGroups !== null
@@ -175,9 +179,11 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
   if (groups.length === 0) {
     body.appendChild(
       stateBox(
-        ctx.performerPreviewOnly
-          ? tc("仅有预告内容（未计入统计）", "Preview-only releases (not counted in stats)")
-          : tc("回看期内没有新作品", "No new releases in the lookback window"),
+        searchActive && rawGroups.length > 0
+          ? tc("没有匹配的演员", "No matching performers")
+          : ctx.performerPreviewOnly
+            ? tc("仅有预告内容（未计入统计）", "Preview-only releases (not counted in stats)")
+            : tc("回看期内没有新作品", "No new releases in the lookback window"),
       ),
     );
     return section;
@@ -203,7 +209,7 @@ function actorsBlock(ctx: ViewContext): HTMLElement {
       badgeTitle: tc(group.count + " 部新作品", group.count + " new"),
       badgeRead: group.scenes.every((scene) => ctx.isReadScene(scene)),
       followed: ctx.isFollowed({ id: group.id, name: group.name, gender: group.gender }),
-      onOpen: (item) => ctx.onOpenPerformerScenes(item, group.scenes.slice()),
+      onOpen: (item) => ctx.onOpenPerformer(item),
     });
     cards.set(group.id, card);
     grid.appendChild(card);
@@ -366,16 +372,18 @@ function previewBlock(ctx: ViewContext): HTMLElement {
 function performersBlock(ctx: ViewContext): HTMLElement {
   const blocked = blockedBy(ctx, "performers");
   const blockedLatest = blockedBy(ctx, "latest");
-  const needle = ctx.search.trim().toLowerCase();
-  const matchName = (name: string): boolean =>
-    needle === "" || matchesQuery({ ...emptyScene(), title: name }, ctx.search);
+  const searchActive = ctx.search.trim() !== "";
   // 原版总览「发现演员」：先共同出演（按每源名额截断），名额不满再拿完整热门演员榜补位；
   // 总名额由模块行数 × 最大列数决定，渲染后 trimGridRows 再按真实列数裁剪。
   const coGroups = blocked === null && blockedLatest === null ? (ctx.coStars ?? []) : [];
-  const coList = coGroups.filter((group) => matchName(group.name));
+  const coList = coGroups.filter((group) =>
+    matchesPerformerQuery(group.name, group.aliases, ctx.search),
+  );
   const pool =
     blocked === null && blockedLatest === null && !ctx.degraded.performers ? trendingPool(ctx) : [];
-  const hotPool = pool.filter((performer) => matchName(performer.name));
+  const hotPool = pool.filter((performer) =>
+    matchesPerformerQuery(performer.name, performer.aliases, ctx.search),
+  );
   const cap = ctx.overview.rows.performers * ROW_CAP;
   const chosenCo = coList.slice(0, cap);
   const coIds = new Set(chosenCo.map((group) => group.id));
@@ -400,12 +408,14 @@ function performersBlock(ctx: ViewContext): HTMLElement {
       if (status === null) {
         body.appendChild(
           stateBox(
-            ctx.degraded.performers
-              ? tc(
-                  "该源不提供热门演员榜；共同出演暂无可发现演员",
-                  "No trending list on this source; no co-starred performers to discover",
-                )
-              : tc("暂无可发现的演员", "No performers to discover"),
+            searchActive
+              ? tc("没有匹配的演员", "No matching performers")
+              : ctx.degraded.performers
+                ? tc(
+                    "该源不提供热门演员榜；共同出演暂无可发现演员",
+                    "No trending list on this source; no co-starred performers to discover",
+                  )
+                : tc("暂无可发现的演员", "No performers to discover"),
           ),
         );
       }
@@ -574,24 +584,4 @@ export function renderOverviewView(ctx: ViewContext): HTMLElement {
   }
   flushOverviewTrims();
   return wrap;
-}
-
-/** 只为复用 matchesQuery 的字段拼接；演员只有名字可搜 */
-function emptyScene() {
-  return {
-    id: "",
-    host: "",
-    title: "",
-    code: "",
-    details: "",
-    releaseDate: "",
-    productionDate: "",
-    duration: 0,
-    director: "",
-    studio: "",
-    performers: [],
-    tags: [],
-    images: [],
-    urls: [],
-  };
 }

@@ -1704,13 +1704,19 @@ export function mountPanel(pane: HTMLElement, kind: PanelKind, id: string): () =
     };
     searchWrap.appendChild(searchInput);
     syncClear();
+    let composing = false;
+    searchInput.addEventListener("compositionstart", () => {
+      composing = true;
+      stopSearchTimer();
+    });
     searchInput.addEventListener("input", (event) => {
-      if ((event as InputEvent).isComposing === true) return;
+      if (composing || (event as InputEvent).isComposing === true) return;
       syncClear();
       stopSearchTimer();
-      searchTimer = window.setTimeout(applySearch, 250);
+      searchTimer = window.setTimeout(applySearch, 280);
     });
     searchInput.addEventListener("compositionend", () => {
+      composing = false;
       syncClear();
       stopSearchTimer();
       searchTimer = window.setTimeout(applySearch, 0);

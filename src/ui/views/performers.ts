@@ -10,6 +10,7 @@ import { appUrl } from "../../core/url";
 import { clampPage, pageCount } from "../../domain/list";
 import {
   type CoStarGroup,
+  matchesPerformerQuery,
   type PerformerSceneGroup,
   type PerformerSortKey,
   type PerformerTab,
@@ -30,13 +31,31 @@ import {
   subtabs,
 } from "./shared";
 
-/** 搜索命中时一次铺完的上限（原版 SEL_MAX） */
-const SEARCH_LIMIT = 96;
-/** 子 tab 右上的顶部分页：桌面小档隐藏（窄屏在子 tab 右侧补位），其余情况始终显示 */
 function topPagerClass(ctx: ViewContext): string {
   return ctx.mode !== "list" && ctx.csize === 0
     ? "ssd-dp-headrow-pager is-narrow-only"
     : "ssd-dp-headrow-pager";
+}
+
+function appendTopPerformerPager(
+  ctx: ViewContext,
+  headrow: HTMLElement,
+  page: number,
+  pages: number,
+  total: number,
+): void {
+  const top = el("div", topPagerClass(ctx));
+  top.appendChild(
+    buildPager({
+      page,
+      pages,
+      total,
+      totalLabel: (count) => tc("共 " + count + " 位", count + " performers"),
+      buttons: pages > 1,
+      onGo: ctx.onPage,
+    }),
+  );
+  headrow.appendChild(top);
 }
 
 export function genderLabel(gender: string): string {
@@ -533,12 +552,58 @@ function ageFromBirthdate(raw: string | undefined): number | null {
 function sortHotPerformers(
   pool: readonly PerformerItem[],
   sort: PerformerSortKey,
+  ctx: ViewContext,
 ): PerformerItem[] {
   const out = pool.slice();
-  if (sort === "name") {
-    out.sort((a, b) => a.name.localeCompare(b.name));
-  } else if (sort === "works-desc") {
-    out.sort((a, b) => (b.sceneCount || 0) - (a.sceneCount || 0) || a.name.localeCompare(b.name));
+  const sourceOrder = new Map(pool.map((performer, index) => [performer.id, index]));
+  const bySource = (a: PerformerItem, b: PerformerItem): number =>
+    (sourceOrder.get(a.id) ?? 0) - (sourceOrder.get(b.id) ?? 0);
+  const ageOf = (performer: PerformerItem): number | null => ageFromBirthdate(performer.birthdate);
+  const countryOf = (performer: PerformerItem): string =>
+    perfDisplayCountry(performer.country).trim();
+  switch (sort) {
+    case "name":
+      out.sort((a, b) => a.name.localeCompare(b.name));
+      break;
+    case "works-desc":
+      out.sort((a, b) => (b.sceneCount || 0) - (a.sceneCount || 0) || a.name.localeCompare(b.name));
+      break;
+    case "age-asc":
+      out.sort((a, b) => {
+        const left = ageOf(a);
+        const right = ageOf(b);
+        if (left === null && right === null) return bySource(a, b);
+        if (left === null) return 1;
+        if (right === null) return -1;
+        return left - right || bySource(a, b);
+      });
+      break;
+    case "country-asc":
+      out.sort((a, b) => {
+        const left = countryOf(a);
+        const right = countryOf(b);
+        if (left === "" && right === "") return bySource(a, b);
+        if (left === "") return 1;
+        if (right === "") return -1;
+        return left.localeCompare(right) || bySource(a, b);
+      });
+      break;
+    case "inlib":
+      out.sort((a, b) => {
+        const left = isPerformerInLibrary(ctx, a) ? 1 : 0;
+        const right = isPerformerInLibrary(ctx, b) ? 1 : 0;
+        return right - left || bySource(a, b);
+      });
+      break;
+    case "not-inlib":
+      out.sort((a, b) => {
+        const left = isPerformerInLibrary(ctx, a) ? 1 : 0;
+        const right = isPerformerInLibrary(ctx, b) ? 1 : 0;
+        return left - right || bySource(a, b);
+      });
+      break;
+    default:
+      break;
   }
   return out;
 }
@@ -552,10 +617,20 @@ function sortDerivedGroups<T extends PerformerSceneGroup | CoStarGroup>(
   const out = groups.slice();
   const byName = (a: T, b: T): number => a.name.localeCompare(b.name);
   const ageOf = (group: T): number => {
-    const meta = local ? ctx.libMeta?.get(group.id.toLowerCase()) : undefined;
-    const age = ageFromBirthdate(meta?.birthdate);
+    const raw = local
+      ? ctx.libMeta?.get(group.id.toLowerCase())?.birthdate
+      : (group as CoStarGroup).birthdate;
+    const age = ageFromBirthdate(raw);
     return age === null ? Number.POSITIVE_INFINITY : age;
   };
+  const countryOf = (group: T): string => {
+    const raw = local
+      ? ctx.libMeta?.get(group.id.toLowerCase())?.country
+      : (group as CoStarGroup).country;
+    return perfDisplayCountry(raw).trim();
+  };
+  const followedOf = (group: T): number =>
+    ctx.isFollowed({ id: group.id, name: group.name, gender: group.gender }) ? 0 : 1;
   const worksOf = (group: T): number => {
     if (!local) return group.count;
     const meta = ctx.libMeta?.get(group.id.toLowerCase());
@@ -576,6 +651,25 @@ function sortDerivedGroups<T extends PerformerSceneGroup | CoStarGroup>(
         }
         return byName(a, b);
       });
+      break;
+    case "country-asc":
+      out.sort((a, b) => {
+        const left = countryOf(a);
+        const right = countryOf(b);
+        if (left === "" && right === "") return byName(a, b);
+        if (left === "") return 1;
+        if (right === "") return -1;
+        return left.localeCompare(right) || byName(a, b);
+      });
+      break;
+    case "followed":
+      out.sort(
+        (a, b) =>
+          followedOf(a) - followedOf(b) ||
+          b.count - a.count ||
+          b.newest.localeCompare(a.newest) ||
+          byName(a, b),
+      );
       break;
     case "new-desc":
     case "count-desc":
@@ -940,20 +1034,33 @@ function renderHotTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewContext)
     wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
     return wrap;
   }
-  const all = sortHotPerformers(trendingPool(ctx), ctx.perfSort);
+  const searchActive = ctx.search.trim() !== "";
+  const pool = trendingPool(ctx);
+  const filtered = searchActive
+    ? pool.filter((performer) =>
+        matchesPerformerQuery(performer.name, performer.aliases, ctx.search),
+      )
+    : pool;
+  const all = sortHotPerformers(filtered, ctx.perfSort, ctx);
   if (all.length === 0) {
-    wrap.appendChild(stateBox(tc("这个列表还是空的", "This list is empty")));
+    wrap.appendChild(
+      stateBox(
+        searchActive
+          ? tc("没有匹配的演员", "No matching performers")
+          : tc("这个列表还是空的", "This list is empty"),
+      ),
+    );
     return wrap;
   }
   const pages = pageCount(all.length, ctx.perPage);
   const page = clampPage(ctx.page, pages);
   const start = (page - 1) * ctx.perPage;
   const shown = all.slice(start, start + ctx.perPage);
-  if (pages > 1) {
-    const top = el("div", topPagerClass(ctx));
-    top.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
-    headrow.appendChild(top);
-  }
+  appendTopPerformerPager(ctx, headrow, page, pages, all.length);
+  const openPerformer = (item: PerformerItem): void => {
+    if (isPerformerInLibrary(ctx, item)) ctx.onOpenPerformer(item);
+    else ctx.onOpenPerformerModal(item, null);
+  };
   if (ctx.mode === "list") {
     const table = performerTable(
       shown.map((performer) => ({
@@ -961,7 +1068,7 @@ function renderHotTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewContext)
         count: performer.sceneCount || 0,
         ...(performer.rank !== undefined ? { rank: performer.rank } : {}),
         ...(isPerformerInLibrary(ctx, performer) ? { owned: true } : {}),
-        onOpen: (item: PerformerItem) => ctx.onOpenPerformerModal(item, null),
+        onOpen: openPerformer,
       })),
       ctx,
       "hot",
@@ -971,18 +1078,20 @@ function renderHotTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewContext)
     const grid = el("div", "ssd-perf-grid mini");
     grid.dataset.csize = String(ctx.csize);
     for (const performer of shown) {
+      const inLibrary = isPerformerInLibrary(ctx, performer);
       grid.appendChild(
         performerCard(performer, ctx, {
           selectable: true,
           sub: tc((performer.sceneCount || 0) + " 部作品", (performer.sceneCount || 0) + " scenes"),
-          inLibrary: isPerformerInLibrary(ctx, performer),
+          inLibrary,
+          followed: inLibrary && ctx.isFollowed(performer),
           badge: tc("热门榜 #" + (performer.rank ?? "?"), "#" + (performer.rank ?? "?")),
           badgeKind: "hot",
           badgeTitle: tc(
             "热门榜第 " + (performer.rank ?? "?") + " 位",
             "Trending #" + (performer.rank ?? "?"),
           ),
-          onOpen: (item: PerformerItem) => ctx.onOpenPerformerModal(item, null),
+          onOpen: openPerformer,
         }),
       );
     }
@@ -1029,41 +1138,39 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
       if (all.length === 0) return wrap;
     }
   }
-  const needle = ctx.search.trim().toLowerCase();
+  const searchActive = ctx.search.trim() !== "";
+  const aliasesOf = (group: PerformerSceneGroup | CoStarGroup): readonly string[] =>
+    local
+      ? (ctx.libAliases?.get(group.id.toLowerCase()) ?? [])
+      : ((group as CoStarGroup).aliases ?? []);
   const matched = sortDerivedGroups(
-    needle === "" ? all : all.filter((group) => group.name.toLowerCase().includes(needle)),
+    all.filter((group) => matchesPerformerQuery(group.name, aliasesOf(group), ctx.search)),
     ctx.perfSort,
     local,
     ctx,
   );
-  const paged = needle === "";
-  const capped = paged ? matched : matched.slice(0, SEARCH_LIMIT);
 
-  if (capped.length === 0) {
+  if (matched.length === 0) {
     wrap.appendChild(
       stateBox(
-        local
-          ? ctx.performerPreviewOnly
-            ? tc("仅有预告内容（未计入统计）", "Preview-only releases (not counted in stats)")
-            : tc("回看期内没有新作品", "No new releases in the lookback window")
-          : needle !== ""
-            ? tc("没有匹配的演员", "No matching performers")
+        searchActive && all.length > 0
+          ? tc("没有匹配的演员", "No matching performers")
+          : local
+            ? ctx.performerPreviewOnly
+              ? tc("仅有预告内容（未计入统计）", "Preview-only releases (not counted in stats)")
+              : tc("回看期内没有新作品", "No new releases in the lookback window")
             : tc("暂无共同出演的演员", "No co-starred performers yet"),
       ),
     );
     return wrap;
   }
 
-  const pages = paged ? pageCount(capped.length, ctx.perPage) : 1;
-  const page = paged ? clampPage(ctx.page, pages) : 1;
-  const start = paged ? (page - 1) * ctx.perPage : 0;
-  const shown = paged ? capped.slice(start, start + ctx.perPage) : capped;
+  const pages = pageCount(matched.length, ctx.perPage);
+  const page = clampPage(ctx.page, pages);
+  const start = (page - 1) * ctx.perPage;
+  const shown = matched.slice(start, start + ctx.perPage);
 
-  if (paged && pages > 1) {
-    const top = el("div", topPagerClass(ctx));
-    top.appendChild(buildPager({ page, pages, count: false, onGo: ctx.onPage }));
-    headrow.appendChild(top);
-  }
+  appendTopPerformerPager(ctx, headrow, page, pages, matched.length);
 
   const cards = new Map<string, HTMLElement>();
   const models = shown.map((group) => {
@@ -1101,10 +1208,11 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
             coWith: (group as CoStarGroup).coWith,
           }),
     };
-    const followed = ctx.isFollowed({ id: group.id, name: group.name, gender: localGender });
+    const followed =
+      local && ctx.isFollowed({ id: group.id, name: group.name, gender: localGender });
     const open = (item: PerformerItem): void => {
       // 本地有更新有库内档案 → 钻取页；共同出演不在库 → 演员详情弹窗
-      if (local) ctx.onOpenPerformerScenes(item, group.scenes.slice());
+      if (local) ctx.onOpenPerformer(item);
       else ctx.onOpenPerformerModal(item, group.scenes.slice());
     };
     return { group, performer, followed, open };
@@ -1167,17 +1275,7 @@ function renderDerivedTab(wrap: HTMLElement, headrow: HTMLElement, ctx: ViewCont
     }
   }
 
-  if (!paged && matched.length > SEARCH_LIMIT) {
-    wrap.appendChild(
-      stateBox(
-        tc(
-          "命中 " + matched.length + " 位，此处只列前 " + SEARCH_LIMIT + " 位，请细化关键词",
-          matched.length + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
-        ),
-      ),
-    );
-  }
-  if (paged && pages > 1) {
+  if (pages > 1) {
     wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));
   }
   return wrap;

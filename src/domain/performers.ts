@@ -6,6 +6,7 @@
  * 预览是否计入统计由调用方按设备偏好传入（与关注页 / 统计同一口径）。
  */
 import { isPreview, type SceneItem } from "./scene";
+import { normalizeQuery } from "./search";
 
 export const PERFORMER_TABS = ["local", "co", "hot"] as const;
 export type PerformerTab = (typeof PERFORMER_TABS)[number];
@@ -19,13 +20,29 @@ export type PerformerSortKey =
   | "latest-desc"
   | "works-desc"
   | "count-desc"
-  | "co-desc";
+  | "co-desc"
+  | "followed"
+  | "country-asc"
+  | "inlib"
+  | "not-inlib";
 
 export const PERFORMER_SORT_KEYS: Record<PerformerTab, readonly PerformerSortKey[]> = {
-  local: ["new-desc", "name", "age-asc", "latest-desc", "works-desc"],
-  co: ["default", "name", "count-desc", "latest-desc", "co-desc"],
-  hot: ["default", "name", "works-desc"],
+  local: ["new-desc", "name", "country-asc", "age-asc", "latest-desc", "works-desc", "followed"],
+  co: ["default", "name", "country-asc", "age-asc", "count-desc", "latest-desc", "co-desc"],
+  hot: ["default", "name", "country-asc", "age-asc", "works-desc", "inlib", "not-inlib"],
 };
+
+/** 演员搜索：名称与别名都参与子串匹配（大小写不敏感，空查询命中全部） */
+export function matchesPerformerQuery(
+  name: string,
+  aliases: readonly string[] | null | undefined,
+  query: string,
+): boolean {
+  const needle = normalizeQuery(query);
+  if (needle === "") return true;
+  if (name.trim().toLowerCase().includes(needle)) return true;
+  return (aliases ?? []).some((alias) => alias.trim().toLowerCase().includes(needle));
+}
 
 export function normalizePerformerSort(value: unknown, tab: PerformerTab): PerformerSortKey {
   const keys = PERFORMER_SORT_KEYS[tab];

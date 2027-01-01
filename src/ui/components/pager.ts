@@ -8,10 +8,14 @@ import { el } from "../dom";
 export interface PagerOptions {
   page: number;
   pages: number;
-  /** 过滤后的总数：原版写「共 N 部」 */
+  /** 过滤后的总数：默认写「共 N 部」 */
   total?: number;
+  /** 总数文案覆盖（演员页用「共 N 位」）；仅在 total 有值时生效 */
+  totalLabel?: (total: number) => string;
   /** 底部那条分页不带计数（原版只在标题行显示「共 N 部」） */
   count?: boolean;
+  /** 只显示计数、不渲染翻页按钮（搜索命中只有 1 页时也保留总数提示） */
+  buttons?: boolean;
   /** 底部翻页吸底居中悬停；顶部标题行里的分页保持普通右对齐 */
   dock?: boolean;
   onGo(page: number): void;
@@ -27,9 +31,10 @@ export function buildPager(options: PagerOptions): HTMLElement {
     total.textContent =
       options.total === undefined
         ? tc("共 " + pages + " 页", pages + " pages")
-        : tc("共 " + count + " 部", count + " scenes");
+        : (options.totalLabel?.(count) ?? tc("共 " + count + " 部", count + " scenes"));
     wrap.appendChild(total);
   }
+  if (options.buttons === false) return wrap;
 
   const button = (
     label: string,

@@ -428,7 +428,26 @@ export function renderIgnoredView(ctx: ViewContext): HTMLElement {
     "Search title, code, studio, performer…",
   );
   search.setAttribute("aria-label", tc("搜索已忽略记录", "Search ignored records"));
-  search.addEventListener("input", () => ctx.onIgnoredSearch(search.value));
+  let composing = false;
+  let composeEndTimer = 0;
+  const emitIgnoredSearch = (): void => ctx.onIgnoredSearch(search.value);
+  search.addEventListener("compositionstart", () => {
+    composing = true;
+    if (composeEndTimer !== 0) window.clearTimeout(composeEndTimer);
+    composeEndTimer = 0;
+  });
+  search.addEventListener("input", (event) => {
+    if (composing || (event as InputEvent).isComposing === true) return;
+    emitIgnoredSearch();
+  });
+  search.addEventListener("compositionend", () => {
+    composing = false;
+    if (composeEndTimer !== 0) window.clearTimeout(composeEndTimer);
+    composeEndTimer = window.setTimeout(() => {
+      composeEndTimer = 0;
+      if (search.isConnected) emitIgnoredSearch();
+    }, 0);
+  });
   searchWrap.appendChild(search);
   head.appendChild(searchWrap);
 

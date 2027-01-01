@@ -10,6 +10,7 @@
 import { tc } from "../../core/i18n";
 import { appUrl } from "../../core/url";
 import type { SceneItem } from "../../domain/scene";
+import { matchesPerformerQuery } from "../../domain/performers";
 import type { FollowGroup } from "../../domain/unread";
 import { createFollowBtn } from "../components/follow-btn";
 import { openDialog } from "../dialogs/base";
@@ -81,10 +82,17 @@ function subParts(group: FollowGroup, previewCounted: boolean): string[] {
   return parts;
 }
 
-/** 组内场景（先搜索/标签过滤；演员名命中搜索时整组保留） */
+function performerAliases(group: FollowGroup, ctx: ViewContext): readonly string[] {
+  return ctx.libAliases?.get(group.performer.stashId.toLowerCase()) ?? [];
+}
+
+/** 组内场景（先搜索/标签过滤；演员名或别名命中搜索时整组保留） */
 function groupItems(group: FollowGroup, ctx: ViewContext): SceneItem[] {
   const needle = ctx.search.trim().toLowerCase();
-  if (needle !== "" && group.performer.name.toLowerCase().includes(needle)) {
+  if (
+    needle !== "" &&
+    matchesPerformerQuery(group.performer.name, performerAliases(group, ctx), ctx.search)
+  ) {
     return group.items;
   }
   return filterScenes(group.items, ctx);
@@ -271,16 +279,13 @@ function groupNode(group: FollowGroup, ctx: ViewContext): HTMLElement {
 }
 
 function openPerformer(group: FollowGroup, ctx: ViewContext): void {
-  ctx.onOpenPerformerScenes(
-    {
-      id: group.performer.stashId,
-      name: group.performer.name,
-      gender: "",
-      sceneCount: group.items.length,
-      image: group.performer.image ?? "",
-    },
-    group.items.slice(),
-  );
+  ctx.onOpenPerformer({
+    id: group.performer.stashId,
+    name: group.performer.name,
+    gender: "",
+    sceneCount: group.items.length,
+    image: group.performer.image ?? "",
+  });
 }
 
 export function renderFollowView(ctx: ViewContext): HTMLElement {
@@ -352,11 +357,9 @@ export function renderFollowBody(ctx: ViewContext): HTMLElement {
     return wrap;
   }
 
-  const needle = ctx.search.trim().toLowerCase();
   const visible = ctx.follow.groups.filter(
     (group) =>
-      needle === "" ||
-      group.performer.name.toLowerCase().includes(needle) ||
+      matchesPerformerQuery(group.performer.name, performerAliases(group, ctx), ctx.search) ||
       groupItems(group, ctx).length > 0,
   );
   if (visible.length === 0) {

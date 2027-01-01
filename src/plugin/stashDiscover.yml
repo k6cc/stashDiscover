@@ -1,6 +1,6 @@
 name: stashDiscover
 description: Browse scenes, performers, and studios from stash-box sources, track new releases, and manage imports and backfill.
-version: 3.0.0
+version: 3.0.1
 url: https://discourse.stashapp.cc/t/stash-discover/17710
 errLog: info
 

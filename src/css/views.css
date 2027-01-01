@@ -1447,8 +1447,12 @@
   margin-left: auto;
 }
 
-/* 发现演员：桌面小档只留底部翻页，窄屏 / 中档 / 大档 / 列表在子 tab 右侧也显示顶部翻页 */
+/* 发现演员：桌面小档只留计数（翻页仍交给底部）；窄屏 / 中档 / 大档 / 列表在子 tab 右侧也显示顶部翻页 */
 .ssd-dp-headrow-pager.is-narrow-only {
+  display: flex;
+}
+
+.ssd-dp-headrow-pager.is-narrow-only .ssd-pager > :not(.ssd-pagecount) {
   display: none;
 }
 

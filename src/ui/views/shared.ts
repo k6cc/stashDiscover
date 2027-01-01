@@ -551,12 +551,7 @@ export interface ScenePageResult {
   page: number;
   pages: number;
   total: number;
-  /** 搜索命中超过 192 时的原始命中数（>0 表示被截断） */
-  searchCapped: number;
 }
-
-/** 发现页搜索一次铺完、上限与多选一致（192） */
-export const SEARCH_LIMIT = 192;
 
 export function scenePage(
   items: readonly SceneItem[],
@@ -573,16 +568,6 @@ export function scenePage(
       ? sortItems(filtered, ctx.sort, unreadSortFor(ctx), { today: ctx.today })
       : options.sort(filtered.slice());
   const capped = options.cap === undefined ? sorted : options.cap(sorted);
-  if (ctx.search.trim() !== "") {
-    const pageItems = capped.slice(0, SEARCH_LIMIT);
-    return {
-      pageItems,
-      page: 1,
-      pages: 1,
-      total: pageItems.length,
-      searchCapped: capped.length > SEARCH_LIMIT ? capped.length : 0,
-    };
-  }
   const pages = pageCount(capped.length, ctx.perPage);
   const page = clampPage(ctx.page, pages);
   const start = (page - 1) * ctx.perPage;
@@ -591,7 +576,6 @@ export function scenePage(
     page,
     pages,
     total: capped.length,
-    searchCapped: 0,
   };
 }
 
@@ -611,9 +595,13 @@ export function pagedScenes(
   ctx: ViewContext,
   options: PagedOptions = {},
 ): HTMLElement {
-  const { pageItems, page, pages, total, searchCapped } = pageOf(items, ctx, options);
+  const { pageItems, page, pages, total } = pageOf(items, ctx, options);
   const wrap = el("div", "ssd-view-list");
-  const pager = pages > 1 ? buildPager({ page, pages, total, onGo: ctx.onPage }) : null;
+  const searchActive = ctx.search.trim() !== "";
+  const pager =
+    pages > 1 || searchActive
+      ? buildPager({ page, pages, total, buttons: pages > 1, onGo: ctx.onPage })
+      : null;
   if (options.head !== undefined || pager !== null) {
     const row = el("div", "ssd-dp-headrow");
     if (options.head !== undefined) row.appendChild(options.head);
@@ -641,14 +629,6 @@ export function pagedScenes(
         })
       : cardGrid(pageItems, ctx, gridOptions),
   );
-  if (searchCapped > 0) {
-    const hint = el("div", "ssd-dp-genderhint");
-    hint.textContent = tc(
-      "命中 " + searchCapped + " 部，此处只列前 " + SEARCH_LIMIT + " 部，请细化关键词",
-      searchCapped + " matches — showing the first " + SEARCH_LIMIT + "; narrow the keyword",
-    );
-    wrap.appendChild(hint);
-  }
   // 原版网格下方还有一条不带计数的分页；底部翻页吸底居中
   if (pages > 1) {
     wrap.appendChild(buildPager({ page, pages, count: false, dock: true, onGo: ctx.onPage }));

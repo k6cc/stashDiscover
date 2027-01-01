@@ -278,10 +278,9 @@ export interface ViewContext {
       | "trending-recent",
   ): void;
   onOpenStudio(group: StudioGroup): void;
+  /** 统一演员钻取页：场景只读本地镜像 / 关注窗口缓存，不查源站 */
   onOpenPerformer(performer: PerformerItem): void;
-  /** 用已在内存的场景直接开演员钻取（本地有更新 / 共同出演） */
-  onOpenPerformerScenes(performer: PerformerItem, items: SceneItem[]): void;
-  /** 演员详情弹窗（共同出演 / 热门榜 / 总览发现演员）：items 为空时按 id 问源站 */
+  /** 演员详情弹窗：items 为空时按演员 id 向源站查询相关场景 */
   onOpenPerformerModal(performer: PerformerItem, items: SceneItem[] | null): void;
   onPerfSrc(tab: PerformerTab): void;
   /** 批量补演员头像与别名（同一条源站 findPerformer 批查）；先返回缓存，陈旧条目后台复核后回调 onUpdate */

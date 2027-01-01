@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLocalPerformers,
+  matchesPerformerQuery,
   normalizePerformerSort,
   normalizePerformerTab,
+  PERFORMER_SORT_KEYS,
 } from "../../../src/domain/performers";
 import { perfListColumnsStorageKey } from "../../../src/ui/views/performers";
 
@@ -55,6 +57,35 @@ describe("子源规范化", () => {
   it("其他子tab缺省 / 脏值仍回到默认", () => {
     expect(normalizePerformerSort(undefined, "co")).toBe("default");
     expect(normalizePerformerSort("weird", "hot")).toBe("default");
+  });
+
+  it("三个子 tab 各自保留新增排序键", () => {
+    for (const key of ["followed", "country-asc"]) {
+      expect(normalizePerformerSort(key, "local")).toBe(key);
+    }
+    for (const key of ["age-asc", "country-asc"]) {
+      expect(normalizePerformerSort(key, "co")).toBe(key);
+    }
+    for (const key of ["age-asc", "country-asc", "inlib", "not-inlib"]) {
+      expect(normalizePerformerSort(key, "hot")).toBe(key);
+    }
+    expect(normalizePerformerSort("followed", "co")).toBe("default");
+    expect(normalizePerformerSort("inlib", "local")).toBe("new-desc");
+  });
+
+  it("三个子 tab 的国籍排序紧跟名字排序", () => {
+    for (const tab of ["local", "co", "hot"]) {
+      const keys = PERFORMER_SORT_KEYS[tab];
+      expect(keys.indexOf("country-asc")).toBe(keys.indexOf("name") + 1);
+    }
+  });
+
+  it("演员搜索同时匹配名称与别名，空查询命中", () => {
+    expect(matchesPerformerQuery("Alice", ["Alicia"], "")).toBe(true);
+    expect(matchesPerformerQuery("Alice", ["Alicia"], "alice")).toBe(true);
+    expect(matchesPerformerQuery("Alice", ["Alicia"], "ALICIA")).toBe(true);
+    expect(matchesPerformerQuery("Alice", [], "bob")).toBe(false);
+    expect(matchesPerformerQuery("Alice", undefined, "bob")).toBe(false);
   });
 
   it("发现演员列表字段开关按子tab使用独立存储键", () => {

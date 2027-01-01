@@ -321,9 +321,17 @@
     gap: 12px;
   }
 
-  /* 发现演员：窄屏始终在子 tab 右侧显示顶部翻页（小档桌面隐藏的也补回） */
+  /* 发现演员：窄屏始终在子 tab 右侧显示顶部翻页（小档桌面隐藏的翻页按钮也补回） */
   .ssd-dp-headrow-pager.is-narrow-only {
     display: flex;
+  }
+
+  .ssd-dp-headrow-pager.is-narrow-only .ssd-pager > .ssd-pagebtn {
+    display: inline-flex;
+  }
+
+  .ssd-dp-headrow-pager.is-narrow-only .ssd-pager > .ssd-pg-sep {
+    display: block;
   }
 
   /* 模块统计说明在窄屏独占一行（原版 390 下标题行 38.6 高） */
